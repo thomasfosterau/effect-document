@@ -16,4 +16,4 @@ Releases use [Changesets](https://github.com/changesets/changesets) and npm [tru
 2. **npm**: publish the first version by hand from a clean `trunk` as `thomasfosterau` (`vp install --frozen-lockfile`, `vp run release:dry-run`, then `vp run release`, then `git push origin --tags`; never from the package directory), then add a trusted publisher for `@thomasfosterau/effect-document` (GitHub Actions, `thomasfosterau/effect-document`, workflow `release.yml`, environment `release`) and remove any automation tokens.
 3. **Environment `release`**: required reviewer (the owner), deployments from `trunk` only.
 4. **`trunk`**: require pull requests and the CI checks `ci (node lts)` and `ci (node latest)`.
-5. **Workflow lockfile**: generate `.github/workflows/actions.lock` with `gh actions-lock` and regenerate it after changing any `uses:`.
+5. **Pinned actions**: pin every `uses:` to a full commit SHA with its version in a comment (`@<sha> # v7.0.1`).
