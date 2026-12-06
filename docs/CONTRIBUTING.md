@@ -5,7 +5,6 @@
 The main branch is `trunk`. Branch off `trunk`, open a pull request into `trunk`, and squash-merge with a conventional prefix (`feat:`, `fix:`, `docs:`, `chore:`).
 
 - **Open a draft PR early**, so others can see the work is taken.
-- **One PR per change**, even a large one spanning many commits.
 - **Rebase, don't merge.** Rebase onto `origin/trunk`; never merge `trunk` into your branch.
 - **File issues** for problems you spot outside your change rather than fixing them in passing or leaving a TODO. Keep issue bodies evergreen: edit them in place as findings and decisions change.
 - **Dependabot** keeps dependencies current; update one by hand only when your work needs it or Dependabot can't (see [Dependencies](#dependencies)).
