@@ -208,6 +208,13 @@ export default defineConfig({
           "vp check && vp run --concurrency-limit 2 check && vp run -r test:unit && vp run test:integration && vp run corpora:fetch && vp run test:validate && vp run test:corpus && vp run test:interop && vp run -r build && vp run check:dist && vp run examples && vp run check:pack && pnpm audit --audit-level high",
         cache: false,
       },
+      // The `latest` CI leg: only what runs on Node, so the Node-independent
+      // gates run once (create's docs/testing.md).
+      "ci:node": {
+        command:
+          "vp run -r test:unit && vp run test:integration && vp run corpora:fetch && vp run test:corpus && vp run -r build && vp run check:dist && vp run examples",
+        cache: false,
+      },
       // The package's `check`, then the root config (integration suite,
       // examples, bench, and the root vite configs). Named explicitly: a `from: "dependencies"` edge
       // doesn't follow the root's own devDependencies.

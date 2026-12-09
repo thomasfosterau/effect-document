@@ -5,6 +5,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [trunk]
   workflow_dispatch:
@@ -58,42 +59,17 @@ jobs:
           key: interop-apt-v1-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
           restore-keys: |
             interop-apt-v1-${{ runner.os }}-
-      # xmllint for `test:validate`; on `lts`, the tools `test:interop` drives.
+      # xmllint for `test:validate` and the tools `test:interop` drives, which
+      # run only on `lts`.
       - name: Install system tools
-        env:
-          WITH_INTEROP: ${{ matrix.node == 'lts' }}
+        if: matrix.node == 'lts'
         run: |
-          packages="libxml2-utils"
-          if [ "$WITH_INTEROP" = true ]; then
-            packages="$packages libreoffice-writer libreoffice-calc libreoffice-impress qpdf poppler-utils pandoc"
-          fi
           mkdir -p ~/apt-cache/partial
           sudo apt-get update -q
-          # shellcheck disable=SC2086 # the package list is split on purpose
-          sudo apt-get install -yq --no-install-recommends -o Dir::Cache::Archives="$HOME/apt-cache" $packages
+          sudo apt-get install -yq --no-install-recommends -o Dir::Cache::Archives="$HOME/apt-cache" \
+            libxml2-utils libreoffice-writer libreoffice-calc libreoffice-impress qpdf poppler-utils pandoc
           # apt writes the cache as root; the cache action saves it as the runner user
           sudo chown -R "$(id -u):$(id -g)" ~/apt-cache
       - name: CI
-        run: vp run ci
-
-  # Not part of the required `ci` checks.
-  devcontainer:
-    name: devcontainer
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with:
-          version-file: pnpm-workspace.yaml
-          node-version: lts
-          run-install: false
-      - name: Build and start the container
-        run: vp dlx @devcontainers/cli@0.89.0 up --workspace-folder .
-      - name: Check Vite+ in the container
-        run: vp dlx @devcontainers/cli@0.89.0 exec --workspace-folder . vp --version
+        # Format, lint and type checks don't depend on Node: the latest leg runs only ci:node.
+        run: vp run ${{ matrix.node == 'lts' && 'ci' || 'ci:node' }}
