@@ -78,6 +78,8 @@ overrides:
   vitest@*: "catalog:"
   # bench/ only: PptxGenJS pins a vulnerable image-size the benchmarks never reach.
   pptxgenjs>image-size: ^2.0.4
+  # bench/ only: ExcelJS pins an unzipper with a Zip Slip advisory the benchmarks never reach.
+  exceljs>unzipper: ^0.12.4
 nodeLinker: hoisted
 allowBuilds:
   esbuild: true
