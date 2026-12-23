@@ -89,7 +89,7 @@ layer(NodeServices.layer)((it) => {
         bundleWith({ [METADATA_COMPONENT]: new Uint8Array([0, 9, 0, 0, 1]) }),
       );
       assert(Result.isFailure(failed));
-      expect(failed.failure.component).toBe(METADATA_COMPONENT);
+      expect(failed.failure.component).toEqual(Option.some(METADATA_COMPONENT));
     });
   });
 

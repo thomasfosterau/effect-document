@@ -42,11 +42,11 @@ export const i64 = (n: bigint): ArrayBuffer => {
 
 /** One archived-object record: length-prefixed ArchiveInfo, then the payloads. */
 export const record = (
-  identifier: number | bigint | undefined,
+  identifier: number | bigint | "none",
   messages: ReadonlyArray<{ readonly type: number; readonly payload: ReadonlyArray<number> }>,
 ): number[] => {
   const info = [
-    ...(identifier === undefined ? [] : varintField(1, identifier)),
+    ...(identifier === "none" ? [] : varintField(1, identifier)),
     ...messages.flatMap((m) =>
       lenField(2, [...varintField(1, m.type), ...varintField(3, m.payload.length)]),
     ),

@@ -203,6 +203,11 @@ const containerProblem = (data: Uint8Array): Option.Option<OpcError> => {
     : Option.none();
 };
 
+interface ContentTypes {
+  readonly defaults: ReadonlyMap<string, string>;
+  readonly overrides: ReadonlyMap<string, string>;
+}
+
 /**
  * A read-only view over an OPC package. Parts are inflated lazily, one at a
  * time when first read, within {@link OpcLimits}; part names match
@@ -213,10 +218,8 @@ export class OpcReader {
   private readonly cache = new Map<string, Uint8Array>();
   private readonly limits: ResolvedOpcLimits;
   private inflated = 0;
-  private contentTypes:
-    | { defaults: Map<string, string>; overrides: Map<string, string> }
-    | null
-    | undefined;
+  /** `[Content_Types].xml`, once read (no types when the package has none). */
+  private contentTypes: Option.Option<ContentTypes> = Option.none();
 
   private readonly data: Uint8Array;
 
@@ -258,13 +261,13 @@ export class OpcReader {
     return [...this.entries.values()].map((e) => e.name);
   }
 
-  /** The raw bytes of a part, or null if absent. */
-  bytes(path: string): Uint8Array | null {
+  /** The raw bytes of a part, or none if absent. */
+  bytes(path: string): Option.Option<Uint8Array> {
     const key = (path.startsWith("/") ? path.substring(1) : path).toLowerCase();
     const cached = this.cache.get(key);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) return Option.some(cached);
     const entry = this.entries.get(key);
-    if (entry === undefined) return null;
+    if (entry === undefined) return Option.none();
     // charge the declared size before inflating: fflate never inflates past it
     const { maxEntrySize, maxTotalSize } = this.limits;
     if (entry.originalSize > maxEntrySize) {
@@ -279,12 +282,11 @@ export class OpcReader {
         `the parts read exceed the ${maxTotalSize}-byte total limit`,
       );
     }
-    const out =
-      unzipSync(this.data, { filter: (file) => file.name === entry.name })[entry.name] ?? null;
-    if (out === null) return null;
+    const out = unzipSync(this.data, { filter: (file) => file.name === entry.name })[entry.name];
+    if (out === undefined) return Option.none();
     this.inflated += entry.originalSize;
     this.cache.set(key, out);
-    return out;
+    return Option.some(out);
   }
 
   /**
@@ -322,31 +324,30 @@ export class OpcReader {
     Rec.toEntries(found).forEach(([name, data]) => this.cache.set(name.toLowerCase(), data));
   }
 
-  /** The text of a part (UTF-8 or UTF-16, by BOM or declaration), or null if absent. */
-  text(path: string): string | null {
-    const b = this.bytes(path);
-    return b === null ? null : decodePart(b);
+  /** The text of a part (UTF-8 or UTF-16, by BOM or declaration), or none if absent. */
+  text(path: string): Option.Option<string> {
+    return Option.map(this.bytes(path), decodePart);
   }
 
   /**
-   * A part parsed as XML, or null if absent; malformed XML throws an
+   * A part parsed as XML, or none if absent; malformed XML throws an
    * {@link XmlPartError}. `fastContentOf` names an element whose content is
    * read by the fast scanner (see `parseXmlResult`).
    */
-  xml(path: string, fastContentOf?: string): XmlElement | null {
-    const text = this.text(path);
-    if (text === null) return null;
-    const result = parseXmlResult(text, fastContentOf);
-    if (Result.isFailure(result)) throw new XmlPartError(path.replace(/^\//, ""), result.failure);
-    return result.success;
+  xml(path: string, fastContentOf?: string): Option.Option<XmlElement> {
+    return Option.map(this.text(path), (text) => {
+      const result = parseXmlResult(text, fastContentOf);
+      if (Result.isFailure(result)) throw new XmlPartError(path.replace(/^\//, ""), result.failure);
+      return result.success;
+    });
   }
 
   /** The relationships declared for the given part (resolved to absolute paths). */
   rels(partPath: string): ReadonlyArray<Relationship> {
     const dir = dirOf(partPath);
     const root = this.xml(relsPartOf(partPath));
-    if (root === null) return [];
-    return findChildren(root, "Relationship").map((r) => {
+    if (Option.isNone(root)) return [];
+    return findChildren(root.value, "Relationship").map((r) => {
       const target = getAttr(r, "Target") ?? "";
       // External targets (hyperlink URLs, etc.) are absolute - never resolve them.
       const external = getAttr(r, "TargetMode") === "External";
@@ -367,35 +368,38 @@ export class OpcReader {
 
   /**
    * A part's content type from `[Content_Types].xml` (an Override for the part,
-   * else the Default for its extension); undefined if the package declares none.
+   * else the Default for its extension); none if the package declares none.
    */
-  contentType(path: string): string | undefined {
-    if (this.contentTypes === undefined) {
-      const root = this.xml("[Content_Types].xml");
-      if (root === null) this.contentTypes = null;
-      else {
-        this.contentTypes = {
-          defaults: new Map(
-            findChildren(root, "Default").map((d) => [
-              (getAttr(d, "Extension") ?? "").toLowerCase(),
-              getAttr(d, "ContentType") ?? "",
-            ]),
-          ),
-          overrides: new Map(
-            findChildren(root, "Override").map((o) => [
-              decodePartName(getAttr(o, "PartName") ?? "")
-                .replace(/^\//, "")
-                .toLowerCase(),
-              getAttr(o, "ContentType") ?? "",
-            ]),
-          ),
-        };
-      }
-    }
-    if (this.contentTypes === null) return undefined;
+  contentType(path: string): Option.Option<string> {
+    const types = Option.getOrElse(this.contentTypes, () => this.readContentTypes());
+    this.contentTypes = Option.some(types);
     const key = (path.startsWith("/") ? path.substring(1) : path).toLowerCase();
     const ext = key.includes(".") ? key.substring(key.lastIndexOf(".") + 1) : "";
-    return this.contentTypes.overrides.get(key) ?? this.contentTypes.defaults.get(ext);
+    return Option.fromUndefinedOr(types.overrides.get(key) ?? types.defaults.get(ext));
+  }
+
+  private readContentTypes(): ContentTypes {
+    const entries = (name: string): ReadonlyArray<XmlElement> =>
+      Option.match(this.xml("[Content_Types].xml"), {
+        onNone: () => [],
+        onSome: (root) => findChildren(root, name),
+      });
+    return {
+      defaults: new Map(
+        entries("Default").map((d) => [
+          (getAttr(d, "Extension") ?? "").toLowerCase(),
+          getAttr(d, "ContentType") ?? "",
+        ]),
+      ),
+      overrides: new Map(
+        entries("Override").map((o) => [
+          decodePartName(getAttr(o, "PartName") ?? "")
+            .replace(/^\//, "")
+            .toLowerCase(),
+          getAttr(o, "ContentType") ?? "",
+        ]),
+      ),
+    };
   }
 
   /**
@@ -404,12 +408,12 @@ export class OpcReader {
    * reader). Packages without `[Content_Types].xml` are not checked.
    */
   expectMainPart(path: string, format: string, accepted: ReadonlyArray<string>): void {
-    if (this.text("[Content_Types].xml") === null) return;
+    if (Option.isNone(this.text("[Content_Types].xml"))) return;
     const type = this.contentType(path);
-    if (type === undefined || !accepted.includes(type)) {
+    if (!Option.exists(type, (t) => accepted.includes(t))) {
       throw new OpcError(
         "WrongPackageType",
-        `not a ${format} package: main part /${path} has content type "${type ?? "none"}"`,
+        `not a ${format} package: main part /${path} has content type "${Option.getOrElse(type, () => "none")}"`,
       );
     }
   }
@@ -449,3 +453,10 @@ export const NS_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relati
 export const NS_REL_DOC = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 /** The content-types namespace. */
 export const NS_CONTENT_TYPES = "http://schemas.openxmlformats.org/package/2006/content-types";
+
+/** A part the format requires, parsed; `what` names it in the "MissingPart" error when it is absent. */
+export const requiredXml = (pkg: OpcReader, path: string, what: string): XmlElement => {
+  const root = pkg.xml(path);
+  if (Option.isNone(root)) throw new OpcError("MissingPart", `missing ${what} part: ${path}`);
+  return root.value;
+};

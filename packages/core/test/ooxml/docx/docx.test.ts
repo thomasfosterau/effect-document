@@ -45,9 +45,9 @@ const roundtrip = (blocks: ReadonlyArray<Block>) =>
     return yield* makeDocxReader().read(yield* makeDocxWriter().write(doc(blocks)));
   });
 
-const findInline = (inlines: ReadonlyArray<Inline>, tag: string): Inline | undefined => {
+const findInline = (inlines: ReadonlyArray<Inline>, tag: string): Option.Option<Inline> => {
   for (const i of inlines) {
-    if (i._tag === tag) return i;
+    if (i._tag === tag) return Option.some(i);
     // a note holds blocks: search the inlines of its paragraphs
     const kids = Predicate.isTagged(i, "Note")
       ? i.content.flatMap(inlinesOf)
@@ -55,9 +55,9 @@ const findInline = (inlines: ReadonlyArray<Inline>, tag: string): Inline | undef
         ? i.content
         : [];
     const found = findInline(kids, tag);
-    if (found) return found;
+    if (Option.isSome(found)) return found;
   }
-  return undefined;
+  return Option.none();
 };
 
 /** A one-cell table as the reader returns it (no column specs). */
@@ -83,8 +83,8 @@ describe("DOCX round-trip", () => {
       const p = back.blocks[0];
       expect(p?._tag).toBe("Para");
       assert(p?._tag === "Para");
-      expect(findInline(p.content, "Strong")).toBeDefined();
-      expect(findInline(p.content, "Emph")).toBeDefined();
+      expect(Option.isSome(findInline(p.content, "Strong"))).toBe(true);
+      expect(Option.isSome(findInline(p.content, "Emph"))).toBe(true);
     }),
   );
 
@@ -247,7 +247,11 @@ describe("DOCX nesting limit", () => {
       const error = yield* Effect.flip(
         makeDocxReader({ maxDepth: Option.some(10) }).read(yield* nestedDocx(10)),
       );
-      expect(error).toMatchObject({ _tag: "ParseError", format: "docx", code: "LimitExceeded" });
+      expect(error).toMatchObject({
+        _tag: "ParseError",
+        format: "docx",
+        code: Option.some("LimitExceeded"),
+      });
     }),
   );
 
@@ -261,7 +265,7 @@ describe("DOCX nesting limit", () => {
   it.effect("the default limit refuses very deep nesting", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(makeDocxReader().read(deepTables(1500)));
-      expect(error).toMatchObject({ code: "LimitExceeded" });
+      expect(error).toMatchObject({ code: Option.some("LimitExceeded") });
     }),
   );
 
@@ -278,7 +282,7 @@ describe("DOCX nesting limit", () => {
 const r = (text: string, rPr = "") =>
   `<w:r><w:rPr>${rPr}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
 /** A paragraph-like block's inlines (none for any other block). */
-const inlinesOf = (b: Block | undefined): ReadonlyArray<Inline> =>
+const inlinesOf = (b?: Block): ReadonlyArray<Inline> =>
   b !== undefined &&
   (Predicate.isTagged(b, "Para") ||
     Predicate.isTagged(b, "Plain") ||
@@ -349,7 +353,9 @@ describe("DOCX correctness", () => {
     Effect.gen(function* () {
       const url = `https://example.com/?q="x"&y=1`;
       const back = yield* roundtrip([para([link([str("l")], url)])]);
-      expect(findInline(inlinesOf(back.blocks[0]), "Link")).toMatchObject({ target: { url } });
+      expect(findInline(inlinesOf(back.blocks[0]), "Link")).toMatchObject(
+        Option.some({ target: { url } }),
+      );
     }),
   );
 

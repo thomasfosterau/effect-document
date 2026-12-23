@@ -30,6 +30,7 @@ import {
   trustAs,
   Worksheet,
   worksheet,
+  SourcePosition,
 } from "@thomasfosterau/effect-document";
 import {
   type CsvDialect,
@@ -644,7 +645,9 @@ describe("CSV scanner", () => {
       expect(Result.isFailure(r)).toBe(true);
       assert(Result.isFailure(r));
       expect(r.failure.reason).toContain("closing quote");
-      expect(r.failure.position).toEqual({ row: 3, column: 0 });
+      expect(r.failure.position).toEqual(
+        Option.some(SourcePosition.make({ row: Option.some(3), column: Option.some(0) })),
+      );
     }),
   );
 
@@ -653,7 +656,9 @@ describe("CSV scanner", () => {
       const r = yield* Effect.result(
         scanCsv("a,b\n1\n", undefined, { treatFirstRowAsHeader: Option.some(true) }),
       );
-      expect(Result.isFailure(r) && r.failure.position).toEqual({ row: 1 });
+      expect(Result.isFailure(r) && r.failure.position).toEqual(
+        Option.some(SourcePosition.make({ row: Option.some(1) })),
+      );
     }),
   );
 
@@ -673,7 +678,9 @@ describe("CSV scanner", () => {
       const r = yield* Effect.result(
         scanCsv('# note\n\na,"b\nc"\r\nd\n', undefined, { lineCommentMarker: Option.some("#") }),
       );
-      expect(Result.isFailure(r) && r.failure.position).toEqual({ row: 4 });
+      expect(Result.isFailure(r) && r.failure.position).toEqual(
+        Option.some(SourcePosition.make({ row: Option.some(4) })),
+      );
     }),
   );
 
@@ -812,7 +819,9 @@ describe("CSV scanner fast path", () => {
     Effect.gen(function* () {
       const r = yield* Effect.result(scanCsv('a,b\n"open,c\n'));
       // the grammar's position: the end of the input, where the closing quote was due
-      expect(Result.isFailure(r) && r.failure.position).toEqual({ row: 2, column: 0 });
+      expect(Result.isFailure(r) && r.failure.position).toEqual(
+        Option.some(SourcePosition.make({ row: Option.some(2), column: Option.some(0) })),
+      );
       expect(Result.isFailure(r) && r.failure.reason).toContain("Unclosed quoted field");
     }),
   );
@@ -1349,7 +1358,7 @@ describe("CSV stream scanner", () => {
       });
       expect(outcome(r)).toEqual({
         reason: 'Header "a" appears in columns 1 and 2',
-        position: { row: 0, column: 1 },
+        position: Option.some(SourcePosition.make({ row: Option.some(0), column: Option.some(1) })),
       });
     }),
   );
@@ -1379,14 +1388,18 @@ describe("CSV stream scanner", () => {
       expect(Result.isFailure(r) && r.failure.reason).toBe(
         "Unclosed quoted field: expected a closing quote",
       );
-      expect(Result.isFailure(r) && r.failure.position).toEqual({ row: 4, column: 0 });
+      expect(Result.isFailure(r) && r.failure.position).toEqual(
+        Option.some(SourcePosition.make({ row: Option.some(4), column: Option.some(0) })),
+      );
     }),
   );
 
   it.effect("column-count errors report the source row", () =>
     Effect.gen(function* () {
       const r = yield* collect(['a,"b\nc"\n\n', "d\n"]);
-      expect(Result.isFailure(r) && r.failure.position).toEqual({ row: 3 });
+      expect(Result.isFailure(r) && r.failure.position).toEqual(
+        Option.some(SourcePosition.make({ row: Option.some(3) })),
+      );
     }),
   );
 
@@ -1847,7 +1860,9 @@ describe("validateHeaders", () => {
       });
       assert(Result.isFailure(first));
       expect(first.failure.reason).toBe("Header 1 is empty");
-      expect(first.failure.position).toEqual({ row: 0, column: 0 });
+      expect(first.failure.position).toEqual(
+        Option.some(SourcePosition.make({ row: Option.some(0), column: Option.some(0) })),
+      );
       const blank = yield* scan("a, ,b\n1,2,3\n", {
         treatFirstRowAsHeader: Option.some(true),
         validateHeaders: Option.some(true),
@@ -1865,7 +1880,9 @@ describe("validateHeaders", () => {
       });
       assert(Result.isFailure(r));
       expect(r.failure.reason).toBe('Header "a" appears in columns 1 and 3');
-      expect(r.failure.position).toEqual({ row: 0, column: 2 });
+      expect(r.failure.position).toEqual(
+        Option.some(SourcePosition.make({ row: Option.some(0), column: Option.some(2) })),
+      );
     }),
   );
 
@@ -1876,7 +1893,7 @@ describe("validateHeaders", () => {
         validateHeaders: Option.some(true),
       });
       assert(Result.isFailure(bad));
-      expect(bad.failure.position?.row).toBeUndefined();
+      expect(Option.flatMap(bad.failure.position, (p) => p.row)).toEqual(Option.none());
       const good = yield* scan("a,b\n1,2\n", {
         treatFirstRowAsHeader: Option.some(true),
         validateHeaders: Option.some(true),

@@ -85,8 +85,8 @@ export type NormalBlock =
       readonly _tag: "Header";
       readonly level: number;
       readonly text: ReadonlyArray<Token>;
-      /** The heading's id, when it has one. */
-      readonly id?: string | undefined;
+      /** The heading's id, empty when it has none. */
+      readonly id: string;
     }
   | { readonly _tag: "Code"; readonly text: string }
   | { readonly _tag: "Rule" }
@@ -196,50 +196,55 @@ const isCode = Predicate.isTagged("Code");
 
 /** Append `token` to `out`, merging it into the last token with `join` where that gives one. */
 const pushJoined =
-  (join: (out: ReadonlyArray<Token>, token: Token) => Token | "drop" | undefined) =>
+  (join: (out: ReadonlyArray<Token>, token: Token) => Option.Option<Token | "drop">) =>
   (out: Array<Token>, token: Token): Array<Token> => {
     const joined = join(out, token);
-    if (joined === undefined) out.push(token);
-    else if (joined !== "drop") out[out.length - 1] = joined;
+    if (Option.isNone(joined)) out.push(token);
+    else if (joined.value !== "drop") out[out.length - 1] = joined.value;
     return out;
   };
 
 /** Whether `token` is a space or line break: whitespace that ends a run of text. */
-const isGap = (token: Token | undefined): boolean =>
-  token === undefined || isSpace(token) || isBreak(token);
+const isGap = (token?: Token): boolean => token === undefined || isSpace(token) || isBreak(token);
 
 type WordToken = Extract<Token, { readonly _tag: "Word" }>;
+type CodeToken = Extract<Token, { readonly _tag: "Code" }>;
 
 /** `prev` and `word` as one word, when `prev` is a word with the same marks. */
-const joinWord = (prev: Token | undefined, word: WordToken): Token | undefined =>
-  Option.fromUndefinedOr(prev).pipe(
+const joinWord = (prev: Option.Option<Token>, word: WordToken): Option.Option<Token> =>
+  prev.pipe(
     Option.filter((x): x is WordToken => isWord(x) && x.marks === word.marks),
     Option.map((x) => ({ ...x, text: x.text + word.text })),
-    Option.getOrUndefined,
   );
 
 /**
  * Spaces collapse: one at the start, after a space or before a line break is
  * layout. Same-marked words merge.
  */
-const joinToken = (out: ReadonlyArray<Token>, token: Token): Token | "drop" | undefined =>
+const joinToken = (out: ReadonlyArray<Token>, token: Token): Option.Option<Token | "drop"> =>
   Match.valueTags(token, {
-    Space: () => (isGap(out.at(-1)) ? "drop" : undefined),
-    Break: (br) => (isSpace(out.at(-1)) ? br : undefined),
-    Word: (word) => joinWord(out.at(-1), word),
-    Code: () => undefined,
+    Space: () => (isGap(out.at(-1)) ? Option.some("drop" as const) : Option.none()),
+    Break: (br) => (isSpace(out.at(-1)) ? Option.some(br) : Option.none()),
+    Word: (word) => joinWord(Arr.last(out), word),
+    Code: () => Option.none(),
   });
 
 /** `a` and `token` as one code span, when both are code with the same marks. */
-const joinCode = (a: Token | undefined, token: Token): Option.Option<Token> =>
-  a !== undefined && isCode(a) && isCode(token) && a.marks === token.marks
-    ? Option.some({ ...a, text: `${a.text} ${token.text}` })
+const joinCode = (prev: Option.Option<Token>, token: Token): Option.Option<Token> =>
+  isCode(token)
+    ? prev.pipe(
+        Option.filter((a): a is CodeToken => isCode(a) && a.marks === token.marks),
+        Option.map((a) => ({ ...a, text: `${a.text} ${token.text}` })),
+      )
     : Option.none();
 
 /** Inline code, a space and inline code with the same marks: one code span. */
 const pushCode = (merged: Array<Token>, token: Token): Array<Token> => {
   const b = merged.at(-1);
-  const joined = b !== undefined && isSpace(b) ? joinCode(merged.at(-2), token) : Option.none();
+  const joined =
+    b !== undefined && isSpace(b)
+      ? joinCode(Arr.get(merged, merged.length - 2), token)
+      : Option.none();
   if (Option.isSome(joined)) merged.splice(-2, 2, joined.value);
   else merged.push(token);
   return merged;
@@ -266,8 +271,7 @@ const normalizeBlock = (block: Block): NormalBlock =>
       _tag: "Header",
       level,
       text: normalizeInlines(content),
-      // (an absent id is left out of the normal form's JSON)
-      id: Option.getOrUndefined(idOf(attr)),
+      id: Option.getOrElse(idOf(attr), () => ""),
     })),
     Match.tag("CodeBlock", ({ text }): NormalBlock => ({
       _tag: "Code",

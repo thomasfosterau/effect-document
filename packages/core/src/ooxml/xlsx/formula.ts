@@ -8,6 +8,7 @@
  * `$`-anchored parts alone, as Excel does when filling a formula.
  */
 
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { colToIndex, indexToCol } from "./a1.ts";
 
@@ -21,20 +22,23 @@ const MAX_ROW = 1048575;
 const TOKEN =
   /"(?:[^"]|"")*"|'(?:[^']|'')*'|(\$?)([A-Z]{1,3})(\$?)(\d+)|(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})|(\$?)(\d+):(\$?)(\d+)/gi;
 
-const isNameChar = (ch: string | undefined): boolean =>
-  ch !== undefined && /[A-Za-z0-9_.\\]/.test(ch);
+const isNameChar = (ch: string): boolean => /[A-Za-z0-9_.\\]/.test(ch);
 
-const shiftCol = (absolute: string, letters: string, by: number): string | null => {
-  if (absolute === "$") return `$${letters.toUpperCase()}`;
+const shiftCol = (absolute: string, letters: string, by: number): Option.Option<string> => {
+  if (absolute === "$") return Option.some(`$${letters.toUpperCase()}`);
   const col = colToIndex(letters.toUpperCase()) + by;
-  return col < 0 || col > MAX_COL ? null : indexToCol(col);
+  return col < 0 || col > MAX_COL ? Option.none() : Option.some(indexToCol(col));
 };
 
-const shiftRow = (absolute: string, digits: string, by: number): string | null => {
-  if (absolute === "$") return `$${digits}`;
+const shiftRow = (absolute: string, digits: string, by: number): Option.Option<string> => {
+  if (absolute === "$") return Option.some(`$${digits}`);
   const row = Number.parseInt(digits, 10) - 1 + by;
-  return row < 0 || row > MAX_ROW ? null : String(row + 1);
+  return row < 0 || row > MAX_ROW ? Option.none() : Option.some(String(row + 1));
 };
+
+/** The shifted reference made of two parts, or `#REF!` when either is off the sheet. */
+const reference = (a: Option.Option<string>, sep: string, b: Option.Option<string>): string =>
+  Option.isSome(a) && Option.isSome(b) ? `${a.value}${sep}${b.value}` : "#REF!";
 
 /**
  * Move a formula by `rows` × `cols`: relative references shift, absolute ones
@@ -47,8 +51,8 @@ export const translateFormula = (formula: string, rows: number, cols: number): s
     // TOKEN has 12 capture groups, so `replace` passes the match offset 13th
     const offset = groups[12];
     if (!Predicate.isNumber(offset)) return match;
-    const before = formula[offset - 1];
-    const after = formula[offset + match.length];
+    const before = formula.charAt(offset - 1);
+    const after = formula.charAt(offset + match.length);
     // Part of a longer name, a function call ("LOG10("), a sheet prefix
     // ("Sheet1!") or a table name ("Table1[") rather than a reference.
     if (
@@ -69,17 +73,11 @@ export const translateFormula = (formula: string, rows: number, cols: number): s
       if (colToIndex(cl.toUpperCase()) > MAX_COL || Number.parseInt(rd!, 10) - 1 > MAX_ROW) {
         return match;
       }
-      const col = shiftCol(ca!, cl, cols);
-      const row = shiftRow(ra!, rd!, rows);
-      return col === null || row === null ? "#REF!" : `${col}${row}`;
+      return reference(shiftCol(ca!, cl, cols), "", shiftRow(ra!, rd!, rows));
     }
     if (c1 !== undefined) {
-      const from = shiftCol(c1a!, c1, cols);
-      const to = shiftCol(c2a!, c2!, cols);
-      return from === null || to === null ? "#REF!" : `${from}:${to}`;
+      return reference(shiftCol(c1a!, c1, cols), ":", shiftCol(c2a!, c2!, cols));
     }
-    const from = shiftRow(r1a!, r1!, rows);
-    const to = shiftRow(r2a!, r2!, rows);
-    return from === null || to === null ? "#REF!" : `${from}:${to}`;
+    return reference(shiftRow(r1a!, r1!, rows), ":", shiftRow(r2a!, r2!, rows));
   });
 };

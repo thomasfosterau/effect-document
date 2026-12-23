@@ -161,7 +161,7 @@ layer(NodeServices.layer)((it) => {
         );
         assert(Predicate.isTagged(error, "ConversionError"), "expected a ConversionError");
         expect(error.reason).toContain("xlsx.nonFiniteNumber");
-        expect(error.loss?.diagnostics).toHaveLength(4);
+        expect(Option.map(error.loss, (l) => l.diagnostics.length)).toEqual(Option.some(4));
       }),
     );
   });

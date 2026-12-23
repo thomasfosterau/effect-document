@@ -22,7 +22,7 @@ export interface ListEntry {
   /** Where the list starts, if this item begins one. */
   readonly start: number;
   /** The left indent of the item's level, if known: a block indented to it continues the item. */
-  readonly indent: number | undefined;
+  readonly indent: Option.Option<number>;
 }
 
 interface OpenList extends ListEntry {
@@ -81,15 +81,15 @@ export class ListStack {
    * The item a block indented by `indent` continues: the last item of the
    * innermost open list at that indent, after closing the lists nested in it.
    */
-  private continuedItem(indent: number | undefined): Block[] | undefined {
-    if (indent === undefined) return undefined;
+  private continuedItem(indent: Option.Option<number>): Option.Option<Block[]> {
+    if (Option.isNone(indent)) return Option.none();
     const at = this.open.findLastIndex(
-      (l) => l.indent === indent && Arr.isReadonlyArrayNonEmpty(l.items),
+      (l) => Option.contains(l.indent, indent.value) && Arr.isReadonlyArrayNonEmpty(l.items),
     );
     const list = this.open[at];
-    if (list === undefined) return undefined;
+    if (list === undefined) return Option.none();
     this.open.slice(at + 1).forEach(() => this.close());
-    return list.items.at(-1);
+    return Option.fromUndefinedOr(list.items.at(-1));
   }
 
   /**
@@ -97,9 +97,9 @@ export class ListStack {
    * item they are indented to, or else blocks after the lists. `blocks` is
    * told which (`continued`), for a format that reads the two differently.
    */
-  place(indent: number | undefined, blocks: (continued: boolean) => Block[]): void {
+  place(indent: Option.Option<number>, blocks: (continued: boolean) => Block[]): void {
     const item = this.continuedItem(indent);
-    if (item !== undefined) item.push(...blocks(true));
+    if (Option.isSome(item)) item.value.push(...blocks(true));
     else {
       this.closeAll();
       this.out.push(...blocks(false));

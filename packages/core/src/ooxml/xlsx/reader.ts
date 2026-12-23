@@ -35,6 +35,7 @@ import {
   logDiagnostics,
   makeReaderTag,
   ParseError,
+  SourcePosition,
   type Reader,
   worksheetFromRows,
   withSheetComments,
@@ -149,9 +150,9 @@ const parsePart = (
   Effect.try({
     try: () => {
       const root = pkg.xml(path, fastContentOf);
-      if (root === null)
+      if (Option.isNone(root))
         throw new OpcError("MissingPart", `Missing required package part: ${path}`);
-      return root;
+      return root.value;
     },
     catch: (cause) => ooxmlParseError("xlsx", cause),
   });
@@ -181,23 +182,22 @@ const readWorksheetRows = (
   Effect.flatMap(
     Effect.try({
       try: () => {
-        const text = pkg.text(target);
-        return text === null
-          ? Option.none()
-          : Option.map(
-              Option.filter(
-                parseWithScannedContent(text, "sheetData", (xml, from) =>
-                  scanSheetData(xml, from, sharedStrings, maxCells),
-                ),
-                // the rows the tree path reads: the root's first sheetData
-                ({ root, target: scanned }) => findChild(root, "sheetData") === scanned,
+        return Option.flatMap(pkg.text(target), (text) =>
+          Option.map(
+            Option.filter(
+              parseWithScannedContent(text, "sheetData", (xml, from) =>
+                scanSheetData(xml, from, sharedStrings, maxCells),
               ),
-              ({ value, root }) => ({
-                rows: value,
-                root,
-                props: value.rowProps === true ? textRowProps(text) : [],
-              }),
-            );
+              // the rows the tree path reads: the root's first sheetData
+              ({ root, target: scanned }) => findChild(root, "sheetData") === scanned,
+            ),
+            ({ value, root }) => ({
+              rows: value,
+              root,
+              props: value.rowProps === true ? textRowProps(text) : [],
+            }),
+          ),
+        );
       },
       catch: (cause) => ooxmlParseError("xlsx", cause),
     }),
@@ -223,8 +223,10 @@ const tooLarge = (name: string, target: string, remaining: number, maxCells: num
     reason:
       `Worksheet "${name}" holds more than the ${remaining} cells left of the ` +
       `workbook's ${maxCells}-cell limit (maxCells; a row with only a height or a hidden mark counts as a cell)`,
-    code: "LimitExceeded",
-    position: { sheet: name, part: target },
+    code: Option.some("LimitExceeded"),
+    position: Option.some(
+      SourcePosition.make({ sheet: Option.some(name), part: Option.some(target) }),
+    ),
   });
 
 /**
@@ -271,8 +273,8 @@ const commentSources = (
       const hit = memo[0];
       if (hit !== undefined) return hit;
       const rel = workbookRels.find((r) => r.type === REL_PERSONS);
-      const root = rel === undefined ? null : pkg.xml(rel.target);
-      const people = root === null ? {} : readPersons(root);
+      const root = Option.flatMap(Option.fromUndefinedOr(rel), (r) => pkg.xml(r.target));
+      const people = Option.match(root, { onNone: () => ({}), onSome: readPersons });
       memo.push(people);
       return people;
     },
@@ -324,7 +326,12 @@ const inSheet = (error: ParseError, sheet: string): ParseError =>
     format: error.format,
     reason: error.reason,
     code: error.code,
-    position: { ...error.position, sheet },
+    position: Option.some(
+      SourcePosition.make({
+        ...Option.getOrElse(error.position, () => SourcePosition.make({})),
+        sheet: Option.some(sheet),
+      }),
+    ),
     cause: error.cause,
   });
 
@@ -379,7 +386,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
       const { pkg, workbookPath, relationships } = yield* Effect.try({
         try: () => {
           const opened = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
-          if (opened.text("_rels/.rels") === null)
+          if (Option.isNone(opened.text("_rels/.rels")))
             throw new OpcError("MissingPart", "Missing required package part: _rels/.rels");
           const mainPath = opened.rootTarget(REL_OFFICE_DOCUMENT_SUFFIX, "xl/workbook.xml");
           opened.expectMainPart(mainPath, "xlsx", WORKBOOK_CONTENT_TYPES);
@@ -409,7 +416,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
         return yield* new ParseError({
           format: "xlsx",
           reason: "Workbook contains no sheets",
-          code: "MissingPart",
+          code: Option.some("MissingPart"),
         });
       }
 
@@ -449,8 +456,8 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
               return yield* new ParseError({
                 format: "xlsx",
                 reason: `Cannot resolve worksheet part for sheet "${name}" (relationship "${relId}")`,
-                code: "MissingPart",
-                position: { sheet: name },
+                code: Option.some("MissingPart"),
+                position: Option.some(SourcePosition.make({ sheet: Option.some(name) })),
               });
             }
 
@@ -476,8 +483,10 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
               return yield* new ParseError({
                 format: "xlsx",
                 reason: `Worksheet "${name}" has ${laidOut.failure}`,
-                code: "MalformedXml",
-                position: { sheet: name, part: target },
+                code: Option.some("MalformedXml"),
+                position: Option.some(
+                  SourcePosition.make({ sheet: Option.some(name), part: Option.some(target) }),
+                ),
               });
             return yield* sheetWithComments(
               sources,

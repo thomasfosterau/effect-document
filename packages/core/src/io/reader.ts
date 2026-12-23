@@ -57,7 +57,7 @@ export const limitNestingDepth = <D extends Document>(
     ? Effect.fail(
         new ParseError({
           format,
-          code: "LimitExceeded",
+          code: Option.some("LimitExceeded"),
           reason: `Document nests more than ${maxDepth} levels deep (maxDepth)`,
         }),
       )

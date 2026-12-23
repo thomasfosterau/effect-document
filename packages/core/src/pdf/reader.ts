@@ -31,6 +31,7 @@ import {
   makeReaderTag,
   type Meta,
   ParseError,
+  SourcePosition,
   type ParseErrorCode,
   type Reader,
   trustAs,
@@ -86,14 +87,18 @@ export const readMeta = (file: PdfFile): Meta => {
  * {@link PdfLimits}, `MalformedBinary` for any other syntax or
  * filter failure, `Encrypted` for an encrypted file.
  */
-const pdfCode = (cause: unknown): ParseErrorCode | undefined =>
+const pdfCode = (cause: unknown): Option.Option<ParseErrorCode> =>
+  cause instanceof PdfSyntaxError || cause instanceof PdfFilterError
+    ? Option.orElseSome(cause.code, () => "MalformedBinary")
+    : cause instanceof PdfEncryptedError
+      ? Option.some("Encrypted")
+      : Option.none();
+
+/** Where in the file a PDF failure happened: a syntax error's offset. */
+const pdfPosition = (cause: unknown): Option.Option<SourcePosition> =>
   cause instanceof PdfSyntaxError
-    ? (cause.code ?? "MalformedBinary")
-    : cause instanceof PdfFilterError
-      ? (cause.code ?? "MalformedBinary")
-      : cause instanceof PdfEncryptedError
-        ? "Encrypted"
-        : undefined;
+    ? Option.some(SourcePosition.make({ offset: Option.some(cause.offset) }))
+    : Option.none();
 
 /**
  * Open a PDF, failing with a `ParseError` if it can't be read or is encrypted,
@@ -110,7 +115,7 @@ export const openPdf = (
         format: "pdf",
         reason: describeCause(cause),
         code: pdfCode(cause),
-        position: cause instanceof PdfSyntaxError ? { offset: cause.offset } : undefined,
+        position: pdfPosition(cause),
         cause,
       }),
   }).pipe(
@@ -120,7 +125,7 @@ export const openPdf = (
             new ParseError({
               format: "pdf",
               reason: "encrypted PDFs are not supported",
-              code: "Encrypted",
+              code: Option.some("Encrypted"),
             }),
           )
         : Effect.succeed(file),
@@ -266,7 +271,7 @@ const attempt = <A>(f: () => A): Effect.Effect<A, ParseError> =>
         format: "pdf",
         reason: describeCause(cause),
         code: pdfCode(cause),
-        position: cause instanceof PdfSyntaxError ? { offset: cause.offset } : undefined,
+        position: pdfPosition(cause),
         cause,
       }),
   });

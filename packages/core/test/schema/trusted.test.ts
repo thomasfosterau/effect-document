@@ -7,6 +7,7 @@ import {
   CellBoolean,
   CellNumber,
   CellText,
+  type RowCell,
   type SheetCell,
   SheetRow,
   Str,
@@ -58,7 +59,7 @@ describe("constructors without the schema pass", () => {
   });
 
   test("sheetRow is `new SheetRow` of its cells, gaps included", () => {
-    const cells: Array<SheetCell | undefined> = [cell.text("a"), undefined, cell.number(2)];
+    const cells: Array<RowCell> = [cell.text("a"), undefined, cell.number(2)];
     const built = new SheetRow({ index: 3, cells });
     const trusted = sheetRow(3, cells);
     expect(shape(trusted, built)).toEqual(SAME);

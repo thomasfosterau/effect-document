@@ -101,7 +101,7 @@ const parseStep = <A>(
     "Cut",
     e.reason === "Truncated" ? "Take" : "Verify",
     e.detail,
-    e.offset ?? state.pos,
+    Option.getOrElse(e.offset, () => state.pos),
   );
 };
 

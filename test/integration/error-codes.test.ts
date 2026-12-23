@@ -145,7 +145,7 @@ describe("ParseError codes", () => {
     Effect.gen(function* () {
       const error = yield* fail();
       expect(error._tag).toBe("ParseError");
-      expect(error.code).toBe(code);
+      expect(error.code).toEqual(Option.some(code));
     }),
   );
 
@@ -168,17 +168,17 @@ describe("ParseError codes", () => {
         }),
       );
       const error = yield* failure(makeXlsxReader({ maxCells: Option.some(1) }), xlsx);
-      expect(error.code).toBe("LimitExceeded");
-      expect(error.position?.sheet).toBe("Big");
+      expect(error.code).toEqual(Option.some("LimitExceeded"));
+      expect(Option.flatMap(error.position, (p) => p.sheet)).toEqual(Option.some("Big"));
     }),
   );
 
   it.effect("a CSV syntax error keeps its row and column", () =>
     Effect.gen(function* () {
       const error = yield* failure(Csv.makeCsvReader(), text('a,b\n1,"2'));
-      expect(error.code).toBe("MalformedText");
+      expect(error.code).toEqual(Option.some("MalformedText"));
       // CSV rows count from 0: the quote opens on the second row
-      expect(error.position?.row).toBe(1);
+      expect(Option.flatMap(error.position, (p) => p.row)).toEqual(Option.some(1));
     }),
   );
 });

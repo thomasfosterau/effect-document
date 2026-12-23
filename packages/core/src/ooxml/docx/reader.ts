@@ -58,7 +58,7 @@ import {
   type Sniffer,
 } from "../../index.ts";
 import {
-  OpcError,
+  requiredXml,
   type OpcLimits,
   OpcReader,
   readPackageMeta,
@@ -97,7 +97,7 @@ interface Fmt {
   i: boolean;
   u: boolean;
   strike: boolean;
-  vert: "superscript" | "subscript" | null;
+  vert: "superscript" | "subscript" | "baseline";
   caps: boolean;
 }
 
@@ -135,7 +135,12 @@ const readFmt = (r: XmlElement): Fmt => {
     u: uEl !== undefined && uVal !== "none",
     strike: has("strike"),
     caps: has("smallCaps"),
-    vert: vertVal === "superscript" ? "superscript" : vertVal === "subscript" ? "subscript" : null,
+    vert:
+      vertVal === "superscript"
+        ? "superscript"
+        : vertVal === "subscript"
+          ? "subscript"
+          : "baseline",
   };
 };
 
@@ -153,15 +158,15 @@ interface Field {
   readonly result: Piece[];
 }
 
-/** `HYPERLINK "url"` or `HYPERLINK \l "anchor"` as a link target, else null. */
-const hyperlinkField = (instr: string): string | null => {
+/** `HYPERLINK "url"` or `HYPERLINK \l "anchor"` as a link target, if it is one. */
+const hyperlinkField = (instr: string): Option.Option<string> => {
   const m = instr.trim().match(/^HYPERLINK\b(.*)$/i);
-  if (m === null) return null;
+  if (m === null) return Option.none();
   const args = m[1]!;
   const anchor = args.match(/\\l\s+"([^"]*)"/);
-  if (anchor !== null) return `#${anchor[1]}`;
+  if (anchor !== null) return Option.some(`#${anchor[1]}`);
   const url = args.match(/^\s*"([^"]*)"/) ?? args.match(/^\s*(\S+)/);
-  return url === null ? null : url[1]!;
+  return Option.map(Option.fromNullOr(url), (u) => u[1]!);
 };
 
 /** Which bookmarks (by name) become spans carrying their name as an id. */
@@ -208,7 +213,7 @@ class InlineCollector {
   private emitField(field: Field): void {
     const url = hyperlinkField(field.instr);
     const inlines = field.result.filter((x): x is Inline => x !== PAGE_BREAK);
-    if (url !== null) this.push(new Link({ content: inlines, target: { url } }));
+    if (Option.isSome(url)) this.push(new Link({ content: inlines, target: { url: url.value } }));
     else for (const x of field.result) this.push(x);
   }
 
@@ -232,7 +237,7 @@ class InlineCollector {
    * as its id. A bookmark that started inside it and is still open
    * overlaps it, so it is dropped; content with a page break isn't wrapped.
    */
-  private closeBookmark(wid: string | undefined): void {
+  private closeBookmark(wid?: string): void {
     const k = this.bookmarks.findLastIndex((b) => b.wid === wid);
     const bookmark = this.bookmarks[k];
     if (bookmark === undefined) return;
@@ -269,7 +274,7 @@ class InlineCollector {
     if (field !== undefined && field.phase === "instr") field.instr += text;
   }
 
-  private fldChar(type: string | undefined): void {
+  private fldChar(type?: string): void {
     if (type === "begin") this.fields.push({ instr: "", phase: "instr", result: [] });
     else if (type === "separate") {
       const field = this.fields[this.fields.length - 1];
@@ -318,12 +323,12 @@ class InlineCollector {
   private fldSimple(el: XmlElement): void {
     const result = this.inner(el);
     const url = hyperlinkField(getAttr(el, "instr") ?? "");
-    if (url === null) {
+    if (Option.isNone(url)) {
       for (const x of result) this.push(x);
       return;
     }
     const content = result.filter((x): x is Inline => x !== PAGE_BREAK);
-    this.push(new Link({ content, target: { url } }));
+    this.push(new Link({ content, target: { url: url.value } }));
   }
 }
 
@@ -362,37 +367,43 @@ interface Numbering {
   readonly indent: (numId: string, ilvl: number) => number;
 }
 
-const intAttr = (el: XmlElement | undefined, name: string): number | undefined => {
-  const v = el === undefined ? undefined : getAttr(el, name);
-  const n = v === undefined ? Number.NaN : Number.parseInt(v, 10);
-  return Number.isFinite(n) ? n : undefined;
-};
+const intAttr = (el: XmlElement, name: string): Option.Option<number> =>
+  Option.liftPredicate(Number.parseInt(getAttr(el, name) ?? "", 10), Number.isFinite);
 
-/** An element's `w:ind` left indent (`w:left`, or `w:start` as Strict and newer Word write it). */
-const leftIndent = (pPr: XmlElement | undefined): number | undefined => {
-  const ind = pPr === undefined ? undefined : findChild(pPr, "ind");
-  return intAttr(ind, "left") ?? intAttr(ind, "start");
+/** An integer attribute of an element's child `child`. */
+const childInt = (el: XmlElement, child: string, name: string): Option.Option<number> =>
+  Option.flatMap(Option.fromUndefinedOr(findChild(el, child)), (c) => intAttr(c, name));
+
+/** The left indent `el`'s `w:pPr` sets (`w:left`, or `w:start` as Strict and newer Word write it). */
+const leftIndent = (el: XmlElement): Option.Option<number> => {
+  const pPr = findChild(el, "pPr");
+  if (pPr === undefined) return Option.none();
+  return Option.orElse(childInt(pPr, "ind", "left"), () => childInt(pPr, "ind", "start"));
 };
 
 interface Level {
   readonly fmt: string;
   readonly start: number;
-  readonly indent: number | undefined;
+  readonly indent: Option.Option<number>;
 }
 
-const parseNumbering = (root: XmlElement | null): Numbering => {
+const parseNumbering = (part: Option.Option<XmlElement>): Numbering => {
   const abstractFormats = new Map<string, Map<number, Level>>();
   const nums = new Map<string, { abstractId: string; starts: Map<number, number> }>();
-  if (root !== null) {
+  if (Option.isSome(part)) {
+    const root = part.value;
     for (const abs of findChildren(root, "abstractNum")) {
       const levels = new Map<number, Level>();
       for (const lvl of findChildren(abs, "lvl")) {
         const numFmt = findChild(lvl, "numFmt");
-        levels.set(intAttr(lvl, "ilvl") ?? 0, {
-          fmt: numFmt === undefined ? "" : (getAttr(numFmt, "val") ?? ""),
-          start: intAttr(findChild(lvl, "start"), "val") ?? 1,
-          indent: leftIndent(findChild(lvl, "pPr")),
-        });
+        levels.set(
+          Option.getOrElse(intAttr(lvl, "ilvl"), () => 0),
+          {
+            fmt: numFmt === undefined ? "" : (getAttr(numFmt, "val") ?? ""),
+            start: Option.getOrElse(childInt(lvl, "start", "val"), () => 1),
+            indent: leftIndent(lvl),
+          },
+        );
       }
       abstractFormats.set(getAttr(abs, "abstractNumId") ?? "", levels);
     }
@@ -400,8 +411,12 @@ const parseNumbering = (root: XmlElement | null): Numbering => {
       const abs = findChild(num, "abstractNumId");
       const starts = new Map<number, number>();
       for (const o of findChildren(num, "lvlOverride")) {
-        const start = intAttr(findChild(o, "startOverride"), "val");
-        if (start !== undefined) starts.set(intAttr(o, "ilvl") ?? 0, start);
+        const start = childInt(o, "startOverride", "val");
+        if (Option.isSome(start))
+          starts.set(
+            Option.getOrElse(intAttr(o, "ilvl"), () => 0),
+            start.value,
+          );
       }
       nums.set(getAttr(num, "numId") ?? "", {
         abstractId: abs === undefined ? "" : (getAttr(abs, "val") ?? ""),
@@ -413,13 +428,14 @@ const parseNumbering = (root: XmlElement | null): Numbering => {
     abstractFormats.get(nums.get(numId)?.abstractId ?? "")?.get(ilvl);
   return {
     start: (numId, ilvl) => nums.get(numId)?.starts.get(ilvl) ?? level(numId, ilvl)?.start ?? 1,
-    indent: (numId, ilvl) => level(numId, ilvl)?.indent ?? 720 * (ilvl + 1),
+    indent: (numId, ilvl) =>
+      Option.getOrElse(level(numId, ilvl)?.indent ?? Option.none(), () => 720 * (ilvl + 1)),
     kind: (numId, ilvl) => {
       const fmt = level(numId, ilvl)?.fmt;
       if (fmt !== undefined) return fmt === "bullet" || fmt === "none" ? "bullet" : "ordered";
       // Without a numbering part, fall back to this writer's old convention
       // (numId 1 = bullets, 2 = numbered); an unknown definition is a bullet.
-      return root === null && numId === "2" ? "ordered" : "bullet";
+      return Option.isNone(part) && numId === "2" ? "ordered" : "bullet";
     },
   };
 };
@@ -474,21 +490,22 @@ const linkAnchors = (body: XmlElement): HashSet.HashSet<string> =>
 /** Whether a paragraph child is content (a run, link, field…) rather than a marker. */
 const isParagraphContent = (el: XmlElement): boolean => PARAGRAPH_CONTENT.includes(el.name);
 
-const bookmarkId = (p: XmlElement, ctx: Ctx): string | undefined => {
+const bookmarkId = (p: XmlElement, ctx: Ctx): Option.Option<string> => {
   const kids = p.children;
   const first = kids.findIndex(isParagraphContent);
   const last = kids.findLastIndex(isParagraphContent);
   // a heading's id bookmark encloses the whole paragraph: it starts before the
   // first content and ends after the last (or in a later paragraph); one that
   // covers only part of the heading is a span in it
-  return kids
-    .flatMap((el, i): ReadonlyArray<string> => {
+  return Arr.findFirst(
+    kids.flatMap((el, i): ReadonlyArray<string> => {
       if (el.name !== "bookmarkStart" || (first >= 0 && i > first)) return [];
       const wid = getAttr(el, "id");
       const end = kids.findIndex((e) => e.name === "bookmarkEnd" && getAttr(e, "id") === wid);
       return end >= 0 && end < last ? [] : [getAttr(el, "name") ?? ""];
-    })
-    .find(keptBookmark(ctx));
+    }),
+    keptBookmark(ctx),
+  );
 };
 
 /** A paragraph's children that hold its text (the rest are properties, bookmarks, proofing marks). */
@@ -520,59 +537,64 @@ interface ParagraphBookmarks {
  * that become spans: the other kept ones.
  */
 const paragraphBookmarks = (p: XmlElement, ctx: Ctx, heading: boolean): ParagraphBookmarks => {
-  const id = heading ? bookmarkId(p, ctx) : undefined;
+  const id = heading ? bookmarkId(p, ctx) : Option.none();
   const kept = keptBookmark(ctx);
   return {
-    attr: Option.map(Option.fromUndefinedOr(id), (name) =>
-      Attributes.make({ id: Option.some(name) }),
-    ),
-    spans: (name) => kept(name) && name !== id,
+    attr: Option.map(id, (name) => Attributes.make({ id: Option.some(name) })),
+    spans: (name) => kept(name) && !Option.contains(id, name),
   };
 };
 
-const paragraphStyle = (p: XmlElement): string | undefined => {
+/** A paragraph's style id, empty when it names none. */
+const paragraphStyle = (p: XmlElement): string => {
   const pPr = findChild(p, "pPr");
-  if (pPr === undefined) return undefined;
-  const pStyle = findChild(pPr, "pStyle");
-  return pStyle === undefined ? undefined : getAttr(pStyle, "val");
+  const pStyle = pPr === undefined ? undefined : findChild(pPr, "pStyle");
+  return pStyle === undefined ? "" : (getAttr(pStyle, "val") ?? "");
 };
 
+/** The level of a heading style (`Heading1` to `Heading6`). */
+const headingLevel = (style: string): Option.Option<number> =>
+  Option.map(Option.fromNullOr(style.match(/^Heading([1-6])$/)), (m) => Number(m[1]));
+
 /** A paragraph's list membership; `numId="0"` explicitly means "not a list". */
-const listInfo = (p: XmlElement): { numId: string; ilvl: number } | null => {
+const listInfo = (p: XmlElement): Option.Option<{ numId: string; ilvl: number }> => {
   const pPr = findChild(p, "pPr");
-  if (pPr === undefined) return null;
+  if (pPr === undefined) return Option.none();
   const numPr = findChild(pPr, "numPr");
-  if (numPr === undefined) return null;
+  if (numPr === undefined) return Option.none();
   const numIdEl = findChild(numPr, "numId");
   const numId = numIdEl === undefined ? "1" : (getAttr(numIdEl, "val") ?? "1");
-  if (numId === "0") return null;
+  if (numId === "0") return Option.none();
   const ilvlEl = findChild(numPr, "ilvl");
   const ilvl = Number.parseInt(ilvlEl === undefined ? "0" : (getAttr(ilvlEl, "val") ?? "0"), 10);
-  return { numId, ilvl: Number.isFinite(ilvl) ? Math.min(Math.max(ilvl, 0), 8) : 0 };
+  return Option.some({
+    numId,
+    ilvl: Number.isFinite(ilvl) ? Math.min(Math.max(ilvl, 0), 8) : 0,
+  });
 };
 
 const paragraphToBlocks = (p: XmlElement, ctx: Ctx): Block[] => {
   const style = paragraphStyle(p);
-  const heading = style?.match(/^Heading([1-6])$/);
-  const { attr, spans } = paragraphBookmarks(p, ctx, heading !== null && heading !== undefined);
+  const heading = headingLevel(style);
+  const { attr, spans } = paragraphBookmarks(p, ctx, Option.isSome(heading));
   const segments = paragraphSegments(p, ctx.rels, style === "Code" ? NO_BOOKMARKS : spans);
   if (style === "Code") {
     return [new CodeBlock({ text: inlinesToText(segments.flat()) })];
   }
   return segments.map((inlines, n) =>
-    heading && n === 0
-      ? new Header({ level: Number.parseInt(heading[1]!, 10), attr, content: inlines })
+    Option.isSome(heading) && n === 0
+      ? new Header({ level: heading.value, attr, content: inlines })
       : new Para({ content: inlines }),
   );
 };
 
 /** A list paragraph as its item's lead block: a `Header` in a heading style, else a `Plain`. */
 const listItemBlock = (p: XmlElement, ctx: Ctx): Block => {
-  const heading = paragraphStyle(p)?.match(/^Heading([1-6])$/);
-  const { attr, spans } = paragraphBookmarks(p, ctx, heading !== null && heading !== undefined);
+  const heading = headingLevel(paragraphStyle(p));
+  const { attr, spans } = paragraphBookmarks(p, ctx, Option.isSome(heading));
   const content = paragraphInlines(p, ctx.rels, spans);
-  return heading
-    ? new Header({ level: Number.parseInt(heading[1] ?? "1", 10), attr, content })
+  return Option.isSome(heading)
+    ? new Header({ level: heading.value, attr, content })
     : new Plain({ content });
 };
 
@@ -631,14 +653,11 @@ const tableToBlock = (tbl: XmlElement, ctx: Ctx, depth: Depth): Table => {
   return new Table({ colSpecs: [], head, body, foot: [] });
 };
 
-/** A paragraph's own left indent (`w:pPr/w:ind`), if it sets one. */
-const paragraphIndent = (p: XmlElement): number | undefined => leftIndent(findChild(p, "pPr"));
-
 /** A table's left indent (`w:tblPr/w:tblInd`), if it sets one. */
-const tableIndent = (tbl: XmlElement): number | undefined => {
-  const tblPr = findChild(tbl, "tblPr");
-  return intAttr(tblPr === undefined ? undefined : findChild(tblPr, "tblInd"), "w");
-};
+const tableIndent = (tbl: XmlElement): Option.Option<number> =>
+  Option.flatMap(Option.fromUndefinedOr(findChild(tbl, "tblPr")), (tblPr) =>
+    childInt(tblPr, "tblInd", "w"),
+  );
 
 /**
  * Convert an element's `w:p`/`w:tbl` children (and those of block-level
@@ -658,15 +677,15 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
         restart: false,
         start: ctx.numbering.start(li.numId, li.ilvl),
         // a paragraph or table indented to the level continues the item
-        indent: ctx.numbering.indent(li.numId, li.ilvl),
+        indent: Option.some(ctx.numbering.indent(li.numId, li.ilvl)),
       },
       listItemBlock(p, ctx),
     );
 
   const paragraph = (p: XmlElement): void => {
     const li = listInfo(p);
-    if (li === null) lists.place(paragraphIndent(p), () => paragraphToBlocks(p, ctx));
-    else listParagraph(p, li);
+    if (Option.isNone(li)) lists.place(leftIndent(p), () => paragraphToBlocks(p, ctx));
+    else listParagraph(p, li.value);
   };
 
   const visit = (el: XmlElement): void => {
@@ -695,19 +714,17 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         const pkg = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
         const docPath = pkg.rootTarget("/officeDocument", "word/document.xml");
         pkg.expectMainPart(docPath, "docx", MAIN_CONTENT_TYPES);
-        const xml = pkg.text(docPath);
-        if (xml === null) throw new OpcError("MissingPart", `missing document part: ${docPath}`);
+        const root = requiredXml(pkg, docPath, "document");
         const rels = new Map<string, string>();
-        let numberingPath: string | undefined;
-        for (const r of pkg.rels(docPath)) {
-          rels.set(r.id, r.target);
-          if (r.type.endsWith("/numbering")) numberingPath = r.target;
-        }
+        const docRels = pkg.rels(docPath);
+        for (const r of docRels) rels.set(r.id, r.target);
         const numbering = parseNumbering(
-          numberingPath === undefined ? null : pkg.xml(numberingPath),
+          Option.flatMap(
+            Arr.findLast(docRels, (r) => r.type.endsWith("/numbering")),
+            (r) => pkg.xml(r.target),
+          ),
         );
 
-        const root = pkg.xml(docPath)!;
         const body = findChild(root, "body");
         if (body !== undefined && tableNesting(body) > maxDepth) throw new NestingLimit();
         const blocks =
@@ -725,7 +742,7 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         cause instanceof NestingLimit
           ? new ParseError({
               format: "docx",
-              code: "LimitExceeded",
+              code: Option.some("LimitExceeded"),
               reason: `Document nests more than ${maxDepth} levels deep (maxDepth)`,
             })
           : ooxmlParseError("docx", cause),

@@ -12,7 +12,7 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { Encoding } from "@thomasfosterau/effect-ext/Encoding";
-import { type Content, ParseError, text, type Text } from "../index.ts";
+import { type Content, ParseError, SourcePosition, text, type Text } from "../index.ts";
 
 /** How much of the input {@link detectEncoding} looks at: the first 64 KiB, as `detect`'s sniffers do. */
 export const ENCODING_SAMPLE_BYTES = 64 * 1024;
@@ -175,15 +175,15 @@ const decodeFailure =
         new ParseError({
           format: "text",
           reason: `not valid ${encoding} at byte ${e.offset}: ${e.message}`,
-          code: "MalformedText",
-          position: { offset: e.offset },
+          code: Option.some("MalformedText"),
+          position: Option.some(SourcePosition.make({ offset: Option.some(e.offset) })),
           cause: e,
         }),
       UnsupportedEncodingError: (e) =>
         new ParseError({
           format: "text",
           reason: `cannot decode ${encoding}: ${e.message}`,
-          code: "Unsupported",
+          code: Option.some("Unsupported"),
           cause: e,
         }),
     });

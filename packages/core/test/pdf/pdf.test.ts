@@ -499,7 +499,11 @@ layer(NodeServices.layer)((it) => {
         const error = yield* Effect.flip(
           makePdfReader({ maxDepth: Option.some(2) }).read(bytes(pdf)),
         );
-        expect(error).toMatchObject({ _tag: "ParseError", format: "pdf", code: "LimitExceeded" });
+        expect(error).toMatchObject({
+          _tag: "ParseError",
+          format: "pdf",
+          code: Option.some("LimitExceeded"),
+        });
       }),
     );
 
@@ -510,7 +514,11 @@ layer(NodeServices.layer)((it) => {
           { Font: pdfDict({ F1: helvetica }) },
         );
         const error = yield* Effect.flip(makePdfReader().read(bytes(pdf)));
-        expect(error).toMatchObject({ _tag: "ParseError", format: "pdf", code: "LimitExceeded" });
+        expect(error).toMatchObject({
+          _tag: "ParseError",
+          format: "pdf",
+          code: Option.some("LimitExceeded"),
+        });
       }),
     );
   });

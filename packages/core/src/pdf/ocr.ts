@@ -132,7 +132,7 @@ const codecOf = (filter: string): Option.Option<OcrCodec> =>
 type Components = OcrSampledImage["components"];
 
 /** Samples per pixel for the device and CIE-based colour spaces; none for the rest. */
-const componentsOf = (file: PdfFile, space: PdfObject | undefined): Option.Option<Components> => {
+const componentsOf = (file: PdfFile, space?: PdfObject): Option.Option<Components> => {
   if (isName(space)) {
     return Match.value(space.name).pipe(
       Match.when(Match.is("DeviceGray", "G", "CalGray"), () => Option.some<Components>(1)),

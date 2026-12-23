@@ -177,11 +177,11 @@ const ALIASES = HashMap.fromIterable<string, StandardFont>(
 );
 
 /** The standard font a base font name refers to (after stripping a subset tag), if any. */
-export const standardFont = (baseFont: string): StandardFont | undefined => {
+export const standardFont = (baseFont: string): Option.Option<StandardFont> => {
   const name = baseFont.replace(/^[A-Z]{6}\+/, "");
-  return (
-    STANDARD_FONTS.find((font) => font === name) ??
-    Option.getOrUndefined(HashMap.get(ALIASES, name))
+  return Option.orElse(
+    Arr.findFirst(STANDARD_FONTS, (font) => font === name),
+    () => HashMap.get(ALIASES, name),
   );
 };
 

@@ -225,10 +225,8 @@ export interface CommentSources {
 }
 
 /** The part `rel` names, parsed, or the note that it is missing. */
-const partOf = (pkg: OpcReader, rel: Relationship): Result.Result<XmlElement, string> => {
-  const root = pkg.xml(rel.target);
-  return root === null ? Result.fail(`part ${rel.target} is missing`) : Result.succeed(root);
-};
+const partOf = (pkg: OpcReader, rel: Relationship): Result.Result<XmlElement, string> =>
+  Result.fromOption(pkg.xml(rel.target), () => `part ${rel.target} is missing`);
 
 /**
  * A sheet's comments, from its part's relationships `rels`: the legacy

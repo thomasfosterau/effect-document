@@ -30,13 +30,13 @@ interface Marks {
   readonly i: boolean;
   readonly u: boolean;
   readonly strike: boolean;
-  readonly vertAlign: "superscript" | "subscript" | undefined;
+  readonly vertAlign: "superscript" | "subscript" | "baseline";
 }
 
-const NO_MARKS: Marks = { b: false, i: false, u: false, strike: false, vertAlign: undefined };
+const NO_MARKS: Marks = { b: false, i: false, u: false, strike: false, vertAlign: "baseline" };
 
 /** Whether a run has any mark. */
-const isMarked = (m: Marks): boolean => m.b || m.i || m.u || m.strike || m.vertAlign !== undefined;
+const isMarked = (m: Marks): boolean => m.b || m.i || m.u || m.strike || m.vertAlign !== "baseline";
 
 /** Whether two runs' marks are the same. */
 const sameMarks = (a: Marks, b: Marks): boolean =>
@@ -61,7 +61,7 @@ const marksOf = (r: XmlElement): Marks => {
     i: toggle(rPr, "i"),
     u: findChild(rPr, "u") !== undefined && u !== "none",
     strike: toggle(rPr, "strike"),
-    vertAlign: vert === "superscript" || vert === "subscript" ? vert : undefined,
+    vertAlign: vert === "superscript" || vert === "subscript" ? vert : "baseline",
   };
 };
 
@@ -181,7 +181,7 @@ const merged = (pieces: ReadonlyArray<Piece>): ReadonlyArray<Piece> =>
 /** A run's `<rPr>`, or nothing for an unmarked run. */
 const rPrXml = (m: Marks): string =>
   isMarked(m)
-    ? `<rPr>${m.b ? "<b/>" : ""}${m.i ? "<i/>" : ""}${m.strike ? "<strike/>" : ""}${m.u ? "<u/>" : ""}${m.vertAlign === undefined ? "" : `<vertAlign val="${m.vertAlign}"/>`}</rPr>`
+    ? `<rPr>${m.b ? "<b/>" : ""}${m.i ? "<i/>" : ""}${m.strike ? "<strike/>" : ""}${m.u ? "<u/>" : ""}${m.vertAlign === "baseline" ? "" : `<vertAlign val="${m.vertAlign}"/>`}</rPr>`
     : "";
 
 /**

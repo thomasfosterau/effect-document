@@ -36,14 +36,14 @@ export const sniffOpc = (content: Content, signature: OpcSignature): Option.Opti
       const pkg = new OpcReader(bytes);
       const main = pkg.rootTarget("/officeDocument", signature.fallback).replace(/^\//, "");
       const type = pkg.contentType(main);
-      if (type !== undefined)
-        return signature.contentTypes.includes(type)
+      if (Option.isSome(type))
+        return signature.contentTypes.includes(type.value)
           ? Option.some({
               confidence: 0.98,
               evidence: `ZIP with ${main} (${signature.name} main part)`,
             })
           : Option.none();
-      return pkg.bytes(main) === null
+      return Option.isNone(pkg.bytes(main))
         ? Option.none()
         : Option.some({
             confidence: 0.7,

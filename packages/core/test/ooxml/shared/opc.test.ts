@@ -5,7 +5,7 @@ import { assert, describe, expect, test } from "vite-plus/test";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
 import { strToU8, zipSync } from "fflate";
-import { bytes } from "@thomasfosterau/effect-document";
+import { bytes, SourcePosition } from "@thomasfosterau/effect-document";
 import {
   DEFAULT_OPC_LIMITS,
   decodePart,
@@ -50,9 +50,9 @@ describe("OpcReader", () => {
       zip({ "Word/Document.xml": "<a/>", "media/big.bin": new Uint8Array(1000) }),
     );
     expect(pkg.partNames).toContain("media/big.bin");
-    expect(pkg.text("word/document.xml")).toBe("<a/>");
-    expect(pkg.bytes("/WORD/document.XML")).not.toBeNull();
-    expect(pkg.bytes("missing.xml")).toBeNull();
+    expect(pkg.text("word/document.xml")).toEqual(Option.some("<a/>"));
+    expect(Option.isSome(pkg.bytes("/WORD/document.XML"))).toBe(true);
+    expect(pkg.bytes("missing.xml")).toEqual(Option.none());
   });
 
   test("enforces entry-count, per-part and total limits", () => {
@@ -66,7 +66,7 @@ describe("OpcReader", () => {
     const pkg = new OpcReader(data, { maxTotalSize: Option.some(150) });
     pkg.bytes("a.xml");
     expect(() => pkg.bytes("b.xml")).toThrow(/exceed the 150-byte total limit/);
-    expect(pkg.bytes("c.xml")).not.toBeNull();
+    expect(Option.isSome(pkg.bytes("c.xml"))).toBe(true);
   });
 
   test("a zip bomb part is refused before inflating", () => {
@@ -159,7 +159,11 @@ describe("readers", () => {
           yield* docx(),
         ),
       );
-      expect(error).toMatchObject({ _tag: "ParseError", format: "docx", code: "LimitExceeded" });
+      expect(error).toMatchObject({
+        _tag: "ParseError",
+        format: "docx",
+        code: Option.some("LimitExceeded"),
+      });
       expect(error.reason).toContain("LimitExceeded");
     }),
   );
@@ -171,7 +175,9 @@ describe("readers", () => {
       maxEntrySize: 256 * 1024 * 1024,
       maxTotalSize: 512 * 1024 * 1024,
     });
-    expect(new OpcReader(data, { maxEntrySize: Option.none() }).text("a.xml")).toHaveLength(100);
+    expect(new OpcReader(data, { maxEntrySize: Option.none() }).text("a.xml")).toEqual(
+      Option.some("x".repeat(100)),
+    );
   });
 
   it.effect("malformed XML in a part carries its position", () =>
@@ -182,8 +188,16 @@ describe("readers", () => {
       });
       const error = yield* Effect.flip(makeDocxReader().read(bytes(pkg)));
       expect(error.reason).toContain("/word/document.xml");
-      expect(error.code).toBe("MalformedXml");
-      expect(error.position).toEqual({ row: 2, column: 2, part: "word/document.xml" });
+      expect(error.code).toEqual(Option.some("MalformedXml"));
+      expect(error.position).toEqual(
+        Option.some(
+          SourcePosition.make({
+            row: Option.some(2),
+            column: Option.some(2),
+            part: Option.some("word/document.xml"),
+          }),
+        ),
+      );
     }),
   );
 });

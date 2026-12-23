@@ -16,6 +16,7 @@
  * document, both normal forms and a replay token.
  */
 
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";
@@ -55,20 +56,19 @@ interface Limit {
 interface Case {
   readonly format: Format<any, any>;
   readonly family: Family;
-  readonly options?: ShapeOptions | undefined;
-  readonly limits?: ReadonlyArray<Limit> | undefined;
+  readonly options?: ShapeOptions;
+  readonly limits?: ReadonlyArray<Limit>;
   readonly runs: number;
 }
 
-/** Merge each adjacent pair of items that `join` combines (`undefined`: it doesn't). */
+/** Merge each adjacent pair of items that `join` combines (none: it doesn't). */
 const mergeAdjacent =
-  <A>(join: (a: A, b: A) => A | undefined) =>
+  <A>(join: (a: A, b: A) => Option.Option<A>) =>
   (items: ReadonlyArray<A>): ReadonlyArray<A> =>
     items.reduce<Array<A>>((out, item) => {
-      const last = out.at(-1);
-      const joined = last === undefined ? undefined : join(last, item);
-      if (joined === undefined) out.push(item);
-      else out[out.length - 1] = joined;
+      const joined = Option.flatMap(Arr.last(out), (last) => join(last, item));
+      if (Option.isNone(joined)) out.push(item);
+      else out[out.length - 1] = joined.value;
       return out;
     }, []);
 
@@ -78,8 +78,8 @@ const adjacentBulletLists = (normal: Normal): Normal =>
     normal,
     mergeAdjacent<NormalBlock>((a, b) =>
       Predicate.isTagged(a, "Bullets") && Predicate.isTagged(b, "Bullets")
-        ? { ...a, items: [...a.items, ...b.items] }
-        : undefined,
+        ? Option.some({ ...a, items: [...a.items, ...b.items] })
+        : Option.none(),
     ),
   );
 
@@ -117,7 +117,7 @@ const marksOf = (t: Token): ReadonlyArray<string> =>
  */
 const wholeSpanHeadings = (normal: Normal): Normal =>
   mapBlocks(normal, (b) => {
-    if (!Predicate.isTagged(b, "Header") || b.id !== undefined) return b;
+    if (!Predicate.isTagged(b, "Header") || b.id !== "") return b;
     const marked = b.text.filter(
       (t) => !Predicate.isTagged(t, "Space") && !Predicate.isTagged(t, "Break"),
     );

@@ -147,15 +147,11 @@ describe("content streams", () => {
 
 describe("filters", () => {
   test("ASCIIHex, ASCII85 and RunLength", () => {
-    expect(bytesToLatin1(applyFilter("ASCIIHexDecode", enc("48 69>"), undefined))).toBe("Hi");
-    expect(bytesToLatin1(applyFilter("ASCII85Decode", enc("<~9jqo^~>"), undefined))).toBe("Man ");
-    expect(bytesToLatin1(applyFilter("ASCII85Decode", enc("z9jqo~>"), undefined))).toBe(
-      "\0\0\0\0Man",
-    );
+    expect(bytesToLatin1(applyFilter("ASCIIHexDecode", enc("48 69>")))).toBe("Hi");
+    expect(bytesToLatin1(applyFilter("ASCII85Decode", enc("<~9jqo^~>")))).toBe("Man ");
+    expect(bytesToLatin1(applyFilter("ASCII85Decode", enc("z9jqo~>")))).toBe("\0\0\0\0Man");
     expect(
-      bytesToLatin1(
-        applyFilter("RunLengthDecode", Uint8Array.of(2, 65, 66, 67, 254, 68, 128), undefined),
-      ),
+      bytesToLatin1(applyFilter("RunLengthDecode", Uint8Array.of(2, 65, 66, 67, 254, 68, 128))),
     ).toBe("ABCDDD");
   });
 
@@ -205,7 +201,7 @@ describe("filters", () => {
     const out = applyFilter(
       "FlateDecode",
       flateEncode(Uint8Array.from(filtered.flat())),
-      pdfDict({ Predictor: 15, Columns: 3 }),
+      Option.some(pdfDict({ Predictor: 15, Columns: 3 })),
     );
     expect(Array.from(out)).toEqual(raw.flat());
   });
@@ -450,7 +446,7 @@ const nested = (open: string, close: string, n: number) =>
   enc(open.repeat(n) + "1" + close.repeat(n));
 
 describe("nesting limit", () => {
-  const limitExceeded = { _tag: "PdfSyntaxError", code: "LimitExceeded" };
+  const limitExceeded = { _tag: "PdfSyntaxError", code: Option.some("LimitExceeded") };
 
   test("arrays and dictionaries up to MAX_OBJECT_NESTING parse", () => {
     expect(() => parseObject(nested("[", "]", MAX_OBJECT_NESTING))).not.toThrow();
@@ -503,9 +499,8 @@ const onePage = (
   ]);
 
 const refused = (data: Uint8Array, given: PdfLimits) =>
-  Effect.map(
-    Effect.flip(makePdfReader({ limits: Option.some(given) }).read(bytes(data))),
-    (e) => e.code,
+  Effect.map(Effect.flip(makePdfReader({ limits: Option.some(given) }).read(bytes(data))), (e) =>
+    Option.getOrUndefined(e.code),
   );
 
 const inflated = (d: Uint8Array, max: number) => applyFilter("FlateDecode", d, undefined, max);

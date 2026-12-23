@@ -49,6 +49,7 @@ import {
 } from "../index.ts";
 import {
   type PdfDict,
+  type PdfDictEntries,
   type PdfObject,
   type PdfRef,
   latin1ToBytes,
@@ -93,7 +94,7 @@ interface Style {
   readonly mono: boolean;
   readonly underline: boolean;
   readonly strike: boolean;
-  readonly url: string | undefined;
+  readonly url: Option.Option<string>;
 }
 
 const PLAIN: Style = {
@@ -102,7 +103,7 @@ const PLAIN: Style = {
   mono: false,
   underline: false,
   strike: false,
-  url: undefined,
+  url: Option.none(),
 };
 
 const fontOf = (s: Pick<Style, "bold" | "italic" | "mono">): StandardFont => {
@@ -128,7 +129,7 @@ const encode = (text: string): number[] => {
   return out;
 };
 
-const widthCache = new Map<StandardFont, (glyph: string) => number | undefined>();
+const widthCache = new Map<StandardFont, ReturnType<typeof standardWidths>>();
 
 /** The width of text in points. */
 const measure = (text: string, font: StandardFont, size: number): number => {
@@ -151,8 +152,11 @@ interface Piece {
   readonly style: Style;
 }
 
-/** Styled text pieces; `null` marks a hard line break. */
-type Pieces = Array<Piece | null>;
+/** Marks a hard line break among styled text pieces. */
+const HARD_BREAK: unique symbol = Symbol("hardBreak");
+
+/** Styled text pieces and the hard line breaks between them. */
+type Pieces = Array<Piece | typeof HARD_BREAK>;
 
 /** Flatten inlines into styled text pieces. */
 const flatten = (inlines: ReadonlyArray<Inline>, style: Style, out: Pieces = []): Pieces => {
@@ -171,13 +175,13 @@ const flattenInline = (n: InlineOf<PdfFeature>, style: Style, out: Pieces): void
     Str: (s) => void out.push({ text: s.text, style }),
     Space: () => void out.push({ text: " ", style }),
     SoftBreak: () => void out.push({ text: " ", style }),
-    LineBreak: () => void out.push(null),
+    LineBreak: () => void out.push(HARD_BREAK),
     Emph: (m) => void flatten(m.content, { ...style, italic: true }, out),
     Strong: (m) => void flatten(m.content, { ...style, bold: true }, out),
     Underline: (m) => void flatten(m.content, { ...style, underline: true }, out),
     Strikeout: (m) => void flatten(m.content, { ...style, strike: true }, out),
     Code: (c) => void out.push({ text: c.text, style: { ...style, mono: true } }),
-    Link: (l) => void flatten(l.content, { ...style, url: l.target.url }, out),
+    Link: (l) => void flatten(l.content, { ...style, url: Option.some(l.target.url) }, out),
   });
 
 /** A positioned run of text on a line. */
@@ -194,17 +198,13 @@ interface LaidLine {
 }
 
 /** Break styled pieces into lines no wider than `maxWidth`. */
-const breakLines = (
-  pieces: ReadonlyArray<Piece | null>,
-  size: number,
-  maxWidth: number,
-): LaidLine[] => {
+const breakLines = (pieces: Readonly<Pieces>, size: number, maxWidth: number): LaidLine[] => {
   // tokens: words and spaces, each in one style
-  type Tok = { text: string; style: Style; space: boolean } | null;
+  type Tok = { text: string; style: Style; space: boolean } | typeof HARD_BREAK;
   const toks: Tok[] = [];
   for (const p of pieces) {
-    if (p === null) {
-      toks.push(null);
+    if (p === HARD_BREAK) {
+      toks.push(HARD_BREAK);
       continue;
     }
     for (const part of p.text.replace(/[\r\n\t]+/g, " ").split(/( +)/)) {
@@ -242,7 +242,7 @@ const breakLines = (
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     if (t === undefined) continue;
-    if (t === null) {
+    if (t === HARD_BREAK) {
       flush();
       continue;
     }
@@ -253,13 +253,14 @@ const breakLines = (
     // a word together with any directly attached words in other styles
     let wordWidth = 0;
     let j = i;
-    while (j < toks.length && toks[j] !== null && !toks[j]!.space) {
-      wordWidth += measure(toks[j]!.text, fontOf(toks[j]!.style), size);
-      j++;
+    const word: Array<Exclude<Tok, typeof HARD_BREAK>> = [];
+    for (let next = toks[j]; next !== undefined && next !== HARD_BREAK && !next.space;) {
+      word.push(next);
+      wordWidth += measure(next.text, fontOf(next.style), size);
+      next = toks[++j];
     }
     if (x + wordWidth > maxWidth && segs.some((s) => s.text.trim() !== "")) flush();
-    for (let k = i; k < j; k++) {
-      const w = toks[k]!;
+    for (const w of word) {
       // a word longer than the line is broken by characters
       let rest = w.text;
       while (x + measure(rest, fontOf(w.style), size) > maxWidth && rest.length > 1) {
@@ -299,7 +300,7 @@ interface StructNode {
   /** The element's number, in the order elements were opened (the root is 0). */
   readonly id: number;
   readonly type: string;
-  readonly attributes: PdfDict | undefined;
+  readonly attributes: Option.Option<PdfDict>;
   readonly kids: Array<StructKid>;
 }
 
@@ -367,13 +368,13 @@ class Typesetter {
   /** The characters drawn as `?`, as WinAnsiEncoding lacks them, with how often. */
   readonly replaced = new Map<string, number>();
   /** The structure tree's root element. */
-  readonly root: StructNode = { id: 0, type: "Document", attributes: undefined, kids: [] };
+  readonly root: StructNode = { id: 0, type: "Document", attributes: Option.none(), kids: [] };
   /** How many structure elements there are, the root included. */
   elements = 1;
   /** The open structure elements, outermost first. */
   private readonly open: Array<StructNode> = [this.root];
   /** The marked-content sequence open on the page, and the element it belongs to. */
-  private marked: StructNode | undefined;
+  private marked: Option.Option<StructNode> = Option.none();
   private page!: PageOut;
   private y = 0;
   private readonly top: number;
@@ -409,7 +410,12 @@ class Typesetter {
   /** Open a structure element inside the current one; its content follows until {@link end}. */
   begin(type: string, attributes?: PdfDict): void {
     this.endMarked();
-    const node: StructNode = { id: this.elements++, type, attributes, kids: [] };
+    const node: StructNode = {
+      id: this.elements++,
+      type,
+      attributes: Option.fromUndefinedOr(attributes),
+      kids: [],
+    };
     this.current.kids.push({ _tag: "Node", node });
     this.open.push(node);
   }
@@ -423,20 +429,20 @@ class Typesetter {
   /** Make sure the content that follows is marked as the current element's, on this page. */
   private beginMarked(): void {
     const owner = this.current;
-    if (this.marked === owner) return;
+    if (Option.isSome(this.marked) && this.marked.value === owner) return;
     this.endMarked();
     const mcid = this.page.mcids.length;
     this.page.mcids.push(owner);
     owner.kids.push({ _tag: "Content", page: this.page.index, mcid });
     this.page.ops.push(`/${owner.type} <</MCID ${mcid}>> BDC`);
-    this.marked = owner;
+    this.marked = Option.some(owner);
   }
 
   /** End the open marked-content sequence, if any (at a page or element boundary). */
   endMarked(): void {
-    if (this.marked === undefined) return;
+    if (Option.isNone(this.marked)) return;
     this.page.ops.push("EMC");
-    this.marked = undefined;
+    this.marked = Option.none();
   }
 
   /** Drawing that is decoration, not content (a rule, an underline, a quote bar): an artifact. */
@@ -481,7 +487,7 @@ class Typesetter {
         marker.body.forEach((type) => this.begin(type));
       }
       for (const seg of line.segments) {
-        const link = seg.style.url !== undefined;
+        const link = Option.isSome(seg.style.url);
         if (link) this.begin("Link");
         this.text(seg.text, seg.style, size, this.margin + left + seg.x, baseline, seg.width);
         if (link) this.end();
@@ -504,17 +510,17 @@ class Typesetter {
     this.fonts.add(font);
     this.beginMarked();
     const ops = this.page.ops;
-    if (style.url !== undefined) ops.push("0 0 0.6 rg");
+    if (Option.isSome(style.url)) ops.push("0 0 0.6 rg");
     countReplaced(text, this.replaced);
     ops.push(`BT /${fontKey(font)} ${num(size)} Tf ${num(x)} ${num(y)} Td ${pdfText(text)} Tj ET`);
-    if (style.url !== undefined) ops.push("0 g");
+    if (Option.isSome(style.url)) ops.push("0 g");
     const w = width ?? measure(text, font, size);
-    if (style.url !== undefined) {
+    if (Option.isSome(style.url)) {
       const owner = this.current;
       owner.kids.push({ _tag: "Annot", page: this.page.index, link: this.page.links.length });
       this.page.links.push({
         rect: [x, y - size * 0.22, x + w, y + size * 0.8],
-        url: style.url,
+        url: style.url.value,
         owner,
       });
     }
@@ -700,9 +706,10 @@ const layoutBlock = (
 // File assembly
 // ============================================================================
 
-const metaString = (meta: Meta, key: string): PdfObject | undefined => {
-  const v = meta[key];
-  return Predicate.isString(v) && v !== "" ? pdfTextString(v) : undefined;
+/** The first of `keys` the metadata has text for. */
+const metaString = (meta: Meta, ...keys: ReadonlyArray<string>): PdfDictEntries[string] => {
+  const text = keys.map((key) => meta[key]).find((v) => Predicate.isString(v) && v !== "");
+  return Predicate.isString(text) ? pdfTextString(text) : undefined;
 };
 
 /** The metadata as JSON text, a stable input to the file identifier. */
@@ -742,7 +749,7 @@ const writeStructure = (
         P: parent,
         Pg: ownPage === undefined ? undefined : pages[ownPage],
         K: pdfArray(kids),
-        A: node.attributes,
+        A: Option.getOrUndefined(node.attributes),
       }),
     );
     node.kids.forEach((kid) => {
@@ -781,15 +788,15 @@ const descendants = (node: OutlineNode): number =>
 /**
  * Write the document outline (bookmarks) from the headings: one item
  * per heading, nested by level, each going to the top of its first line.
- * `undefined` when there are no headings.
+ * None when there are no headings.
  */
 const writeOutline = (
   pdf: PdfBuilder,
   headings: ReadonlyArray<OutlineEntry>,
   pages: ReadonlyArray<PdfRef>,
-): PdfRef | undefined => {
+): Option.Option<PdfRef> => {
   const roots = outlineTree(headings);
-  if (Arr.isReadonlyArrayEmpty(roots)) return undefined;
+  if (Arr.isReadonlyArrayEmpty(roots)) return Option.none();
   const root = pdf.alloc();
   const items = (nodes: ReadonlyArray<OutlineNode>, parent: PdfRef): readonly [PdfRef, PdfRef] => {
     const refs = nodes.map(() => pdf.alloc());
@@ -834,7 +841,7 @@ const writeOutline = (
       Count: roots.reduce((n, node) => n + 1 + descendants(node), 0),
     }),
   );
-  return root;
+  return Option.some(root);
 };
 
 /** A rendered PDF, and the characters its fonts could not show (see {@link Typesetter.replaced}). */
@@ -938,9 +945,9 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
       Type: pdfName("Catalog"),
       Pages: pagesRef,
       MarkInfo: pdfDict({ Marked: true }),
-      Outlines: writeOutline(pdf, ts.headings, kids),
+      Outlines: Option.getOrUndefined(writeOutline(pdf, ts.headings, kids)),
       StructTreeRoot: treeRef,
-      Lang: metaString(doc.meta, "lang") ?? metaString(doc.meta, "language"),
+      Lang: metaString(doc.meta, "lang", "language"),
     }),
   );
 

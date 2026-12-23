@@ -68,7 +68,7 @@ const BOLD_NAME = /bold|black|heavy|semibold|demi|extrabold|ultrabold|,bd/i;
 const ITALIC_NAME = /italic|oblique|slanted|,it\b|-it$|-ital/i;
 const MONO_NAME = /courier|mono|consol|menlo|inconsolata|lucidaconsole|code/i;
 
-const numbers = (file: PdfFile, o: PdfObject | undefined): number[] => {
+const numbers = (file: PdfFile, o?: PdfObject): number[] => {
   const a = file.resolve(o);
   return isArray(a)
     ? a.items.map((x) => file.resolve(x)).map((x) => (Predicate.isNumber(x) ? x : 0))
@@ -124,7 +124,7 @@ const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont 
   const baseFont = baseFontName(file, dict);
   const descriptor = file.lookupDict(dict, "FontDescriptor");
   const flags = numberOr(file, descriptor, "Flags", 0);
-  const standard = standardFont(baseFont);
+  const standard = Option.getOrUndefined(standardFont(baseFont));
 
   // the encoding: a base encoding, then /Differences
   let base: BaseEncodingName =
@@ -135,7 +135,7 @@ const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont 
         : subtype === "TrueType"
           ? "WinAnsiEncoding"
           : "StandardEncoding";
-  const names: Array<string | undefined> = [];
+  const names: Array<string> = [];
   const encoding = file.lookup(dict, "Encoding");
   let explicit = false;
   if (isName(encoding) && isBaseEncodingName(encoding.name)) {
@@ -314,7 +314,7 @@ const FALLBACK_FONT: PdfFont = {
 const fontCache = new WeakMap<PdfFile, Map<PdfObject | number, PdfFont>>();
 
 /** {@link loadFont}, loading each of a file's fonts once: most are shared by every page. */
-export const sharedFont = (file: PdfFile, font: PdfObject | undefined): PdfFont => {
+export const sharedFont = (file: PdfFile, font?: PdfObject): PdfFont => {
   if (font === undefined) return FALLBACK_FONT;
   const fonts = fontCache.get(file) ?? new Map<PdfObject | number, PdfFont>();
   fontCache.set(file, fonts);
@@ -325,7 +325,7 @@ export const sharedFont = (file: PdfFile, font: PdfObject | undefined): PdfFont 
 };
 
 /** Load a font dictionary for text extraction. */
-export const loadFont = (file: PdfFile, font: PdfObject | undefined): PdfFont => {
+export const loadFont = (file: PdfFile, font?: PdfObject): PdfFont => {
   const dict = file.resolve(font);
   if (!Predicate.isTagged(dict, "Dict")) return FALLBACK_FONT;
   return Result.getOrElse(

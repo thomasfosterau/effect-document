@@ -92,7 +92,7 @@ interface XrefSection {
 }
 
 /** Whether a byte is an ASCII digit. */
-const isDigit = (c: number | undefined): boolean => c !== undefined && c >= 0x30 && c <= 0x39;
+const isDigit = (c?: number): boolean => c !== undefined && c >= 0x30 && c <= 0x39;
 
 /** An indirect object definition (`12 0 obj`) at the start of a line, within the first KiB. */
 const OBJECT_START = /(?:^|[\r\n])\s*\d+\s+\d+\s+obj\b/;
@@ -247,7 +247,7 @@ export class PdfFile {
   }
 
   /** Follow references until a direct object; `null` when there is none, as the spec says. */
-  resolve(o: PdfObject | undefined): PdfObject {
+  resolve(o?: PdfObject): PdfObject {
     let x = o ?? null;
     for (let hops = 0; isRef(x) && hops < 32; hops++) x = this.get(x.num);
     return isRef(x) ? null : x;
@@ -297,10 +297,7 @@ export class PdfFile {
     return decodeFilters(stream.dict, stream.data, (o) => this.resolve(o), this.limits);
   }
 
-  private decodeWithin(
-    stream: PdfStream,
-    resolve: (o: PdfObject | undefined) => PdfObject,
-  ): Decoded {
+  private decodeWithin(stream: PdfStream, resolve: (o?: PdfObject) => PdfObject): Decoded {
     const { maxStreamSize, maxTotalSize, maxFilters } = this.limits;
     const decoded = decodeFilters(stream.dict, stream.data, resolve, {
       maxStreamSize: Math.min(maxStreamSize, maxTotalSize - this.decoded),
@@ -629,7 +626,7 @@ export class PdfFile {
     const out: PdfPage[] = [];
     const visited = new Set<PdfDict>();
     const walk = (
-      node: PdfObject | undefined,
+      node: PdfObject,
       inherited: {
         resources: Option.Option<PdfDict>;
         mediaBox: Option.Option<PdfObject>;
@@ -670,7 +667,7 @@ export class PdfFile {
       });
     };
     walk(
-      this.catalog.entries.get("Pages"),
+      this.catalog.entries.get("Pages") ?? null,
       { resources: Option.none(), mediaBox: Option.none(), rotate: Option.none() },
       0,
     );

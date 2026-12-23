@@ -34,7 +34,7 @@ export const readOutline = (file: PdfFile): ReadonlyArray<OutlineItem> => {
   if (Option.isNone(first)) return [];
   const seen = MutableHashSet.empty<string>();
   /** The item a `/First` or `/Next` points at, unless it was seen already. */
-  const item = (ref: PdfObject | undefined): Option.Option<PdfDict> => {
+  const item = (ref: PdfObject): Option.Option<PdfDict> => {
     if (isRef(ref)) {
       const key = `${ref.num} ${ref.gen}`;
       if (MutableHashSet.has(seen, key)) return Option.none();
@@ -44,7 +44,7 @@ export const readOutline = (file: PdfFile): ReadonlyArray<OutlineItem> => {
     return isDict(d) ? Option.some(d) : Option.none();
   };
   // the work list holds each next item to visit and its depth, in reverse document order
-  const work: Array<readonly [PdfObject | undefined, number]> = [[first.value, 1]];
+  const work: Array<readonly [PdfObject, number]> = [[first.value, 1]];
   return Arr.unfold(0, (count): Option.Option<readonly [ReadonlyArray<OutlineItem>, number]> => {
     const next = work.pop();
     if (next === undefined || count >= MAX_ITEMS) return Option.none();
@@ -53,7 +53,7 @@ export const readOutline = (file: PdfFile): ReadonlyArray<OutlineItem> => {
     if (Option.isNone(found)) return Option.some([[], count + 1] as const);
     const d = found.value;
     // the next sibling comes after this item's children
-    work.push([d.entries.get("Next"), depth], [d.entries.get("First"), depth + 1]);
+    work.push([d.entries.get("Next") ?? null, depth], [d.entries.get("First") ?? null, depth + 1]);
     const title = file.resolve(d.entries.get("Title"));
     return Option.some([
       isString(title) ? [{ title: outlineTitle(decodeTextString(title.bytes)), depth }] : [],

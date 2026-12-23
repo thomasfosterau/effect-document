@@ -23,7 +23,7 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { pipe } from "effect/Function";
-import { ParseError } from "../index.ts";
+import { ParseError, SourcePosition } from "../index.ts";
 import { optionOf, settingOr } from "../io/settings.ts";
 import { StandardDialect, type CsvDialect } from "./dialect.ts";
 import { fastPlan, fastPrefix, fastScan, type RecordPrefix } from "./fast.ts";
@@ -299,8 +299,10 @@ const fromSyntaxError = (e: SyntaxError.ParseError, firstRow: number): ParseErro
   return new ParseError({
     format: "csv",
     reason: e.description ?? `expected ${SyntaxError.formatExpected(e.expected)}`,
-    code: "MalformedText",
-    position: { row: firstRow + row, column },
+    code: Option.some("MalformedText"),
+    position: Option.some(
+      SourcePosition.make({ row: Option.some(firstRow + row), column: Option.some(column) }),
+    ),
     cause: e,
   });
 };
@@ -321,8 +323,8 @@ const columnCountError = (row: number, actual: number, expected: number): ParseE
   new ParseError({
     format: "csv",
     reason: `Row ${row} has ${actual} columns, expected ${expected}`,
-    code: "MalformedText",
-    position: { row },
+    code: Option.some("MalformedText"),
+    position: Option.some(SourcePosition.make({ row: Option.some(row) })),
   });
 
 /**
@@ -345,8 +347,8 @@ const headerError = (
       new ParseError({
         format: "csv",
         reason,
-        code: "MalformedText",
-        position: { row: Option.getOrUndefined(row), column },
+        code: Option.some("MalformedText"),
+        position: Option.some(SourcePosition.make({ row, column: Option.some(column) })),
       }),
   );
 
@@ -826,8 +828,8 @@ export const scanStreamWith = <E, R>(
           return new ParseError({
             format: "csv",
             reason: `a row starting on row ${nextRow} exceeds ${e.limit} characters`,
-            code: "LimitExceeded",
-            position: { row: nextRow },
+            code: Option.some("LimitExceeded"),
+            position: Option.some(SourcePosition.make({ row: Option.some(nextRow) })),
             cause: e,
           });
         }
