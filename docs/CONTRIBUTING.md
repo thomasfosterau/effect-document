@@ -19,6 +19,7 @@ The main branch is `trunk`. Branch off `trunk`, open a pull request into `trunk`
 | `vp run check` | The type gate (`src`, tests, examples, bench) |
 | `vp run -r test:unit` | Unit tests; `vp test run test/csv/csv.test.ts` runs one file from `packages/core` |
 | `vp run test:integration` | Cross-format suite (`test/integration`) |
+| `vp run test:coverage` | Both of those with coverage, failing below the thresholds in `vite.config.ts`; CI runs this |
 | `vp run corpora:fetch` | Fetch the public corpora pinned in `corpora.json` into `.corpora/` (network) |
 | `vp run test:corpus` | Every reader over every fetched corpus file |
 | `vp run test:validate` | Writer output against the ECMA-376 schemas (needs the corpora and `xmllint`) |
@@ -30,7 +31,7 @@ The main branch is `trunk`. Branch off `trunk`, open a pull request into `trunk`
 | `vp run bench` | Benchmarks against other libraries (`bench:<format>` for one) |
 | `vp run ci` | Everything CI runs, in the same order |
 
-[Fallow](https://docs.fallow.tools) checks dead code, module boundaries, complexity and duplication; use it to polish your work (`vp run fallow`), as guidance rather than dogma. The pre-commit hook runs `vp run fallow:audit`, which first refreshes the coverage map (`vp run test:coverage`) and fails only on findings the change introduces against `origin/trunk`; its zones enforce the format boundaries. Before deleting "unused" code, trace it: `vp exec fallow dead-code --trace <file>:<export>`.
+[Fallow](https://docs.fallow.tools) checks dead code, module boundaries, complexity and duplication; use it to polish your work (`vp run fallow`), as guidance rather than dogma. The pre-commit hook runs `vp run fallow:audit`, which first refreshes the coverage map (`vp run test:coverage`) and fails on coverage below the thresholds, or on findings the change introduces against `origin/trunk`; its zones enforce the format boundaries. Before deleting "unused" code, trace it: `vp exec fallow dead-code --trace <file>:<export>`.
 
 ## Coding guidelines
 
