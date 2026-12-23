@@ -79,7 +79,7 @@ export const readStructure = (
         () => t,
       ),
     );
-  const pageOf = (ref: PdfObject | undefined): Option.Option<number> =>
+  const pageOf = (ref?: PdfObject): Option.Option<number> =>
     isRef(ref)
       ? Arr.findFirstIndex(
           pages,
@@ -92,7 +92,7 @@ export const readStructure = (
   let broken = false;
 
   /** Whether `kid` is met for the first time; a reference met again is a cycle, which breaks the tree. */
-  const firstVisit = (kid: PdfObject | undefined): boolean => {
+  const firstVisit = (kid?: PdfObject): boolean => {
     if (!isRef(kid)) return true;
     const key = `${kid.num} ${kid.gen}`;
     if (MutableHashSet.has(seen, key)) {
@@ -114,7 +114,7 @@ export const readStructure = (
 
   /** One kid of an element on `ownPage`: content, a marked-content reference, or an element. */
   const kidOf = (
-    kid: PdfObject | undefined,
+    kid: PdfObject,
     ownPage: Option.Option<number>,
     depth: number,
   ): Array<StructElement | MarkedContent> => {
@@ -142,7 +142,7 @@ export const readStructure = (
     }
     const ownPage = Option.orElse(pageOf(elem.entries.get("Pg")), () => page);
     const k = file.resolve(elem.entries.get("K"));
-    const raw = isArray(k) ? k.items : k === null ? [] : [elem.entries.get("K")];
+    const raw = isArray(k) ? k.items : k === null ? [] : [elem.entries.get("K") ?? null];
     const kids = raw.flatMap((kid) => (broken ? [] : kidOf(kid, ownPage, depth)));
     const ownType = Option.getOrElse(file.lookupName(elem, "S"), () => "");
     return Option.some({

@@ -62,10 +62,10 @@ import { Pptx, type PptxFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
 
 interface Fmt {
-  b?: boolean | undefined;
-  i?: boolean | undefined;
-  u?: boolean | undefined;
-  strike?: boolean | undefined;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  strike?: boolean;
 }
 
 const aRun = (text: string, f: Fmt): string =>
@@ -110,7 +110,7 @@ const HANGING = 342900;
 const levelMargin = (lvl: number): number => HANGING * (lvl + 1);
 
 /** An item's first block, when it is a paragraph: its bulleted paragraph. */
-const isLead = (b: Block | undefined): b is Para | Plain | Header =>
+const isLead = (b?: Block): b is Para | Plain | Header =>
   b !== undefined &&
   (Predicate.isTagged(b, "Para") ||
     Predicate.isTagged(b, "Plain") ||
@@ -118,8 +118,8 @@ const isLead = (b: Block | undefined): b is Para | Plain | Header =>
 
 const BULLET = '<a:buChar char="&#8226;"/>';
 /** An auto-numbered paragraph; the first item of each list says where it starts. */
-const autoNum = (startAt: number | undefined): string =>
-  `<a:buAutoNum type="arabicPeriod"${startAt === undefined ? "" : ` startAt="${startAt}"`}/>`;
+const autoNum = (startAt: Option.Option<number>): string =>
+  `<a:buAutoNum type="arabicPeriod"${Option.match(startAt, { onNone: () => "", onSome: (n) => ` startAt="${n}"` })}/>`;
 /** DrawingML paragraph levels run 0-8. */
 const MAX_LVL = 8;
 
@@ -188,7 +188,7 @@ const pptxBlock = (b: BlockOf<PptxFeature>, lvl: number, inTitle: boolean): stri
     OrderedList: (l) =>
       listParas(
         l.items,
-        (i) => autoNum(i === 0 ? Option.getOrElse(l.start, () => 1) : undefined),
+        (i) => autoNum(i === 0 ? Option.orElseSome(l.start, () => 1) : Option.none()),
         lvl,
         inTitle,
       ),

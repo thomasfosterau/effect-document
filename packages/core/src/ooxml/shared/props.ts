@@ -214,7 +214,7 @@ const readPart = (
   if (Option.isNone(located.success)) return [{}, []];
   const target = located.success.value.target;
   const parsed = Result.try({
-    try: () => Option.fromNullishOr(pkg.xml(target)),
+    try: () => pkg.xml(target),
     catch: (cause) => unreadable(format, target, cause),
   });
   return Result.isFailure(parsed)

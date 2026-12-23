@@ -302,29 +302,30 @@ const linesToInlines = (
 // Lines -> blocks
 // ============================================================================
 
-const median = (xs: number[]): number | undefined => {
-  if (Arr.isReadonlyArrayEmpty(xs)) return undefined;
-  const s = Arr.sort(xs, Order.Number);
-  return s[Math.floor(s.length / 2)];
-};
+const median = (xs: number[]): Option.Option<number> =>
+  Arr.get(Arr.sort(xs, Order.Number), Math.floor(xs.length / 2));
 
 interface Marker {
   readonly ordered: boolean;
-  readonly start?: number | undefined;
+  /** Whether it can begin a list: a lone letter or roman numeral only counts in one already going. */
+  readonly begins: boolean;
+  /** An ordered marker's number (1 when it is a letter or roman numeral). */
+  readonly start: number;
   /** The marker's text length, to strip from the line. */
   readonly length: number;
 }
 
-const markerOf = (line: { readonly text: string }): Marker | undefined => {
+const markerOf = (line: { readonly text: string }): Option.Option<Marker> => {
   const b = BULLET_RE.exec(line.text);
-  if (b !== null) return { ordered: false, length: b[0].length };
+  if (b !== null)
+    return Option.some({ ordered: false, begins: true, start: 1, length: b[0].length });
   const o = ORDERED_RE.exec(line.text);
   if (o !== null && (o[1] === "" || o[3] === ")")) {
     const n = Number(o[2]);
-    // a lone letter or roman numeral only counts in a list that's already going
-    return { ordered: true, start: Number.isFinite(n) ? n : undefined, length: o[0].length };
+    const begins = Number.isFinite(n);
+    return Option.some({ ordered: true, begins, start: begins ? n : 1, length: o[0].length });
   }
-  return undefined;
+  return Option.none();
 };
 
 /** Remove the first `n` characters from a line's runs. */
@@ -380,7 +381,7 @@ const buildList = (items: ReadonlyArray<Item>, size: number): Block[] => {
     out.push(
       ordered
         ? new OrderedList({
-            start: Option.some(first.marker.start ?? 1),
+            start: Option.some(first.marker.start),
             numberStyle: Option.some("decimal"),
             numberDelim: Option.some("period"),
             items: entries,
@@ -397,12 +398,15 @@ const codeText = (group: ReadonlyArray<Line>): string => {
   if (first === undefined) return "";
   const left = group.reduce((m, l) => Math.min(m, l.x0), Number.POSITIVE_INFINITY);
   const step = Math.abs(
-    median(
-      group
-        .slice(1)
-        .map((l, k) => group[k]!.y - l.y)
-        .filter((d) => d > 0),
-    ) ?? first.size * 1.2,
+    Option.getOrElse(
+      median(
+        group
+          .slice(1)
+          .map((l, k) => group[k]!.y - l.y)
+          .filter((d) => d > 0),
+      ),
+      () => first.size * 1.2,
+    ),
   );
   const text: string[] = [];
   group.forEach((l, k) => {
@@ -502,7 +506,7 @@ export const layoutBlocks = (
     !b.mono &&
     isFull(a) &&
     !endsSentence(a) &&
-    markerOf(b) === undefined;
+    Option.isNone(markerOf(b));
 
   while (i < lines.length) {
     const line = lines[i]!;
@@ -543,18 +547,17 @@ export const layoutBlocks = (
       continue;
     }
 
-    const marker = markerOf(line);
-    if (marker !== undefined && (!marker.ordered || marker.start !== undefined)) {
+    if (Option.exists(markerOf(line), (m) => m.begins)) {
       const items: Item[] = [];
       while (i < lines.length) {
         const l = lines[i]!;
         const m = markerOf(l);
-        if (m === undefined || isHeading(l) || l.mono) break;
+        if (Option.isNone(m) || isHeading(l) || l.mono) break;
         if (Arr.isReadonlyArrayNonEmpty(items) && gapBefore(i) > breakGap * 1.25) break;
         const item: Item = {
           markerX: l.x0,
-          marker: m,
-          lines: [{ runs: dropChars(l.runs, m.length), text: l.text.slice(m.length) }],
+          marker: m.value,
+          lines: [{ runs: dropChars(l.runs, m.value.length), text: l.text.slice(m.value.length) }],
         };
         items.push(item);
         i++;
@@ -562,7 +565,7 @@ export const layoutBlocks = (
         while (i < lines.length) {
           const c = lines[i]!;
           if (
-            markerOf(c) !== undefined ||
+            Option.isSome(markerOf(c)) ||
             isHeading(c) ||
             c.mono ||
             gapBefore(i) > breakGap ||
@@ -583,8 +586,7 @@ export const layoutBlocks = (
       const l = lines[i]!;
       if (isHeading(l) || l.mono || gapBefore(i) > breakGap || Math.abs(l.size - line.size) > 0.75)
         break;
-      const m = markerOf(l);
-      if (m !== undefined && (!m.ordered || m.start !== undefined)) break;
+      if (Option.exists(markerOf(l), (m) => m.begins)) break;
       // a first-line indent starts a new paragraph
       if (l.x0 > group[group.length - 1]!.x0 + l.size * 1.5 && group.length > 1) break;
       group.push(l);
@@ -798,7 +800,7 @@ export const structureBlocks = (
       ? true
       : Option.exists(numbering, (n) => BULLET_NUMBERING.includes(n))
         ? false
-        : marker?.ordered === true;
+        : Option.exists(marker, (m) => m.ordered);
     if (!ordered) return [new BulletList({ items })];
     const start = /\d+/.exec(firstLabel);
     return [

@@ -50,9 +50,9 @@ describe("OpcReader", () => {
       zip({ "Word/Document.xml": "<a/>", "media/big.bin": new Uint8Array(1000) }),
     );
     expect(pkg.partNames).toContain("media/big.bin");
-    expect(pkg.text("word/document.xml")).toBe("<a/>");
-    expect(pkg.bytes("/WORD/document.XML")).not.toBeNull();
-    expect(pkg.bytes("missing.xml")).toBeNull();
+    expect(pkg.text("word/document.xml")).toEqual(Option.some("<a/>"));
+    expect(Option.isSome(pkg.bytes("/WORD/document.XML"))).toBe(true);
+    expect(pkg.bytes("missing.xml")).toEqual(Option.none());
   });
 
   test("enforces entry-count, per-part and total limits", () => {
@@ -66,7 +66,7 @@ describe("OpcReader", () => {
     const pkg = new OpcReader(data, { maxTotalSize: Option.some(150) });
     pkg.bytes("a.xml");
     expect(() => pkg.bytes("b.xml")).toThrow(/exceed the 150-byte total limit/);
-    expect(pkg.bytes("c.xml")).not.toBeNull();
+    expect(Option.isSome(pkg.bytes("c.xml"))).toBe(true);
   });
 
   test("a zip bomb part is refused before inflating", () => {
@@ -175,7 +175,9 @@ describe("readers", () => {
       maxEntrySize: 256 * 1024 * 1024,
       maxTotalSize: 512 * 1024 * 1024,
     });
-    expect(new OpcReader(data, { maxEntrySize: Option.none() }).text("a.xml")).toHaveLength(100);
+    expect(new OpcReader(data, { maxEntrySize: Option.none() }).text("a.xml")).toEqual(
+      Option.some("x".repeat(100)),
+    );
   });
 
   it.effect("malformed XML in a part carries its position", () =>

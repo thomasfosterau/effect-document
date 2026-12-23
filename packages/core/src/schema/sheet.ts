@@ -162,10 +162,7 @@ export const denseSize = (ws: Worksheet, options?: DenseRowsOptions): number => 
 };
 
 /** A row's cells from column 0 to `width`, each gap a fresh unstyled blank. */
-const denseCells = (
-  cells: ReadonlyArray<RowCell> | undefined,
-  width: number,
-): ReadonlyArray<SheetCell> =>
+const denseCells = (width: number, cells?: ReadonlyArray<RowCell>): ReadonlyArray<SheetCell> =>
   Array.from({ length: width }, (_, col) => cellNode(cells?.[col]) ?? new CellBlank());
 
 /**
@@ -196,7 +193,7 @@ export const denseRows = (
       const held = indexes[next] === index ? ws.rows[next] : undefined;
       if (held !== undefined) next += 1;
       const heldCells = held === undefined ? undefined : rowCellsOf(held);
-      return denseCells(heldCells, rectangular ? width : (heldCells?.length ?? 0));
+      return denseCells(rectangular ? width : (heldCells?.length ?? 0), heldCells);
     }),
   );
 };
@@ -205,8 +202,7 @@ export const denseRows = (
 const isPosition = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 
 /** Whether a height is absent or a number, as `SheetRow` accepts. */
-const isHeight = (height: number | undefined): boolean =>
-  height === undefined || Predicate.isNumber(height);
+const isHeight = (height?: number): boolean => height === undefined || Predicate.isNumber(height);
 
 /** Whether a value is a plain cell: a finite number, a string or a boolean. */
 const isPlainCell = (value: unknown): boolean =>

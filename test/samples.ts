@@ -290,11 +290,11 @@ const DECK: Partial<Record<Feature, Block[]>> = {
 export type Family = "prose" | "sheet" | "deck";
 
 /** The prose blocks sampling an inline or block feature, if it is one. */
-const proseSample = (feature: Feature): Block[] | undefined => {
+const proseSample = (feature: Feature): Option.Option<Block[]> => {
   const inline = INLINE[feature];
-  if (inline !== undefined) return [para([s("a "), inline, s(" b")])];
+  if (inline !== undefined) return Option.some([para([s("a "), inline, s(" b")])]);
   const block = BLOCK[feature];
-  return block === undefined ? undefined : [block];
+  return Option.map(Option.fromUndefinedOr(block), (b) => [b]);
 };
 
 /**
@@ -308,15 +308,14 @@ const wrapProse = (blocks: Block[], family: Family): Document => {
 
 /**
  * The sample document for `feature` in a format of the given family, or
- * `undefined` when the feature has no sample there (an attribute facet, or a
+ * none when the feature has no sample there (an attribute facet, or a
  * prose feature in a spreadsheet format).
  */
-export const sampleFor = (feature: Feature, family: Family): Document | undefined => {
+export const sampleFor = (feature: Feature, family: Family): Option.Option<Document> => {
   const own = family === "sheet" ? SHEET[feature] : family === "deck" ? DECK[feature] : undefined;
-  if (own !== undefined) return document(own);
-  if (family === "sheet") return undefined;
-  const prose = proseSample(feature);
-  return prose === undefined ? undefined : wrapProse(prose, family);
+  if (own !== undefined) return Option.some(document(own));
+  if (family === "sheet") return Option.none();
+  return Option.map(proseSample(feature), (prose) => wrapProse(prose, family));
 };
 
 /** What a suite needs of a writer, with its profile erased (writers are contravariant in it). */
@@ -341,8 +340,9 @@ export const writeSamples = (
     Effect.forEach(
       [...writer.profile.features],
       (feature) => {
-        const doc = sampleFor(feature, family);
-        if (doc === undefined) return Effect.succeed([]);
+        const sample = sampleFor(feature, family);
+        if (Option.isNone(sample)) return Effect.succeed([]);
+        const doc = sample.value;
         return Effect.map(writer.write(trustAs(doc)), (content) => [
           {
             feature,

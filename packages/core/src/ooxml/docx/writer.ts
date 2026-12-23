@@ -94,13 +94,13 @@ const pPrXml = (style: string, indent: number): string =>
 
 interface Fmt {
   /** Inside a hyperlink: the `Hyperlink` character style gives it its look. */
-  link?: boolean | undefined;
-  b?: boolean | undefined;
-  i?: boolean | undefined;
-  u?: boolean | undefined;
-  strike?: boolean | undefined;
-  vert?: "superscript" | "subscript" | undefined;
-  caps?: boolean | undefined;
+  link?: boolean;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  strike?: boolean;
+  vert?: "superscript" | "subscript";
+  caps?: boolean;
 }
 
 /** Collects hyperlink relationships and list numbering while rendering. */

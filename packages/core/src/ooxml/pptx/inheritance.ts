@@ -403,7 +403,7 @@ export class Inheritance {
       );
       return Option.none();
     }
-    const root = Option.fromNullishOr(parsed.success);
+    const root = parsed.success;
     if (Option.isNone(root))
       this.report(code, owner, `${part} is missing, so ${owner} inherits no list styles from it`);
     return root;

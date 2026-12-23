@@ -318,7 +318,7 @@ export type LengthResolver = (length: PdfObject) => Option.Option<number>;
 type Item = PdfObject | Keyword;
 
 /** Whether a parsed item is a bare keyword (`obj`, `R`, an operator) rather than an object. */
-export const isKeyword = (x: PdfObject | Keyword | undefined): x is Keyword =>
+export const isKeyword = (x?: PdfObject | Keyword): x is Keyword =>
   Predicate.isTagged(x, "Keyword");
 
 const ENDSTREAM = [0x65, 0x6e, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6d]; // "endstream"

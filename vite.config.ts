@@ -84,6 +84,7 @@ export default defineConfig({
       "effect/no-shape-in-symbol-names": "off",
       // Name-based; every `make*` here is a plain factory, not a service.
       "effect/no-service-constructor-imports": "off",
+      "effect/prefer-option-over-null": "error",
 
       // Allowances for code that predates the Effect preset: every site stays
       // reported, and a new one is a defect. Delete a line once its count is 0.
@@ -93,14 +94,35 @@ export default defineConfig({
       "effect/avoid-non-null-assertion": "warn",
       // Public `Map` / `Set` APIs (`PdfDict.entries`, `Profile.features`) and decoder caches.
       "effect/avoid-native-object-helpers": "warn",
-      // Also fires on `?: T | undefined`, the spelling `exactOptionalPropertyTypes` needs.
-      "effect/prefer-option-over-null": "warn",
       // `unknown` at decoder input boundaries.
       "effect/no-unknown-parameters": "warn",
       "effect/no-unsafe-dictionary-type": "warn",
       "vite-plus/prefer-vite-plus-imports": "error",
     },
     overrides: [
+      // Plain nullables that an `Option` can't replace, or would slow down.
+      {
+        files: [
+          // The JSON forms of the nodes, where an absent field is no key, and JSON's own `null`.
+          "**/src/schema/ast.ts",
+          "**/src/schema/attributes.ts",
+          // Decoders and encoders that run per cell, XML element, PDF token or glyph.
+          "**/src/schema/codec.ts",
+          "**/src/iwork/protobuf.ts",
+          "**/src/iwork/tables.ts",
+          "**/src/ooxml/shared/xml.ts",
+          "**/src/ooxml/xlsx/rows.ts",
+          "**/src/pdf/cos/file.ts",
+          "**/src/pdf/cos/filters.ts",
+          "**/src/pdf/cos/objects.ts",
+          "**/src/pdf/cos/parser.ts",
+          "**/src/pdf/text/cmap.ts",
+          "**/src/pdf/text/encodings.ts",
+          "**/src/pdf/text/font.ts",
+          "**/src/pdf/text/layout.ts",
+        ],
+        rules: { "effect/prefer-option-over-null": "off" },
+      },
       // Configs and scripts run in bare Node, outside any Effect runtime.
       {
         files: ["**/vite.config.ts", "**/vitest.config.ts", "vite.package.ts", "**/scripts/**"],

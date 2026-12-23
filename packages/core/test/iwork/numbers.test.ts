@@ -49,9 +49,12 @@ const stored = (type: number, flags: number, fields: ReadonlyArray<number> = [],
   ...fields,
 ];
 
+/** A position without a stored cell. */
+const GAP: ReadonlyArray<number> = [];
+
 interface TableSpec {
-  /** Each row's cells, undefined for a gap; a whole row undefined is not stored. */
-  readonly rows: ReadonlyArray<ReadonlyArray<ReadonlyArray<number> | undefined> | undefined>;
+  /** Each row's cells, {@link GAP} for one that holds nothing; an "absent" row is not stored. */
+  readonly rows: ReadonlyArray<ReadonlyArray<ReadonlyArray<number>> | "absent">;
   readonly name?: string;
   readonly wide?: boolean;
   readonly old?: boolean;
@@ -60,15 +63,11 @@ interface TableSpec {
 }
 
 /** A `TST.TileRowInfo` of these cells. */
-const tileRow = (
-  index: number,
-  cells: ReadonlyArray<ReadonlyArray<number> | undefined>,
-  wide: boolean,
-) => {
+const tileRow = (index: number, cells: ReadonlyArray<ReadonlyArray<number>>, wide: boolean) => {
   const buffer: number[] = [];
   const offsets = cells.flatMap((cell) => {
-    const at = cell === undefined ? -1 : buffer.length / (wide ? 4 : 1);
-    buffer.push(...(cell ?? []));
+    const at = cell === GAP ? -1 : buffer.length / (wide ? 4 : 1);
+    buffer.push(...cell);
     return le(2, (v) => v.setInt16(0, at, true));
   });
   return [
@@ -81,10 +80,10 @@ const tileRow = (
 
 /** The objects of one table, its `TST.TableInfoArchive` being object `id`. */
 const tableObjects = (id: number, spec: TableSpec): number[] => {
-  const columns = Math.max(0, ...spec.rows.map((r) => r?.length ?? 0));
+  const columns = Math.max(0, ...spec.rows.map((r) => (r === "absent" ? 0 : r.length)));
   const tile = [
     ...spec.rows.flatMap((cells, i) =>
-      cells === undefined ? [] : lenField(5, tileRow(i, cells, spec.wide === true)),
+      cells === "absent" ? [] : lenField(5, tileRow(i, cells, spec.wide === true)),
     ),
     ...varintField(7, spec.old === true ? 0 : 1),
   ];
@@ -142,14 +141,14 @@ const workbook = (tables: ReadonlyArray<TableSpec>, others: ReadonlyArray<number
 };
 
 /** A cell's value: an error's literal in brackets, a date as ISO text. */
-const plain = (cell: SheetCell): string | number | boolean | undefined =>
+const plain = (cell: SheetCell): string | number | boolean =>
   Predicate.isTagged(cell, "CellError")
     ? `<${cell.value}>`
     : Predicate.isTagged(cell, "CellDate")
       ? cell.value.toISOString()
       : "value" in cell
         ? cell.value
-        : undefined;
+        : "";
 
 /** Each worksheet's name, merges and `[row, column, value]` cells. */
 const sheetsOf = (doc: Doc<Numbers.NumbersFeature>) =>
@@ -201,8 +200,8 @@ describe("Numbers cells", () => {
             {
               rows: [
                 [stored(3, 0x8, u32(1)), stored(3, 0x8, u32(2)), stored(9, 0x10, u32(1))],
-                undefined,
-                [undefined, stored(6, 0x2, f64(1)), stored(6, 0x2, f64(0))],
+                "absent",
+                [GAP, stored(6, 0x2, f64(1)), stored(6, 0x2, f64(0))],
                 [stored(5, 0x4, f64(86_400.5)), stored(7, 0x2, f64(43_200)), stored(8, 0x800)],
                 // a formula and a comment, an empty cell, an unknown type and an unknown version
                 [
@@ -266,7 +265,7 @@ describe("Numbers cells", () => {
 
   it.effect("scales wide offsets, and names several tables after their sheet", () =>
     Effect.gen(function* () {
-      const rows = [[stored(3, 0x8, u32(1)), undefined, stored(3, 0x8, u32(2))]];
+      const rows = [[stored(3, 0x8, u32(1)), GAP, stored(3, 0x8, u32(2))]];
       const { sheets } = yield* read(
         workbook([
           { rows, wide: true, name: "A" },
@@ -334,7 +333,7 @@ describe("Numbers merges", () => {
       const { sheets } = yield* read(
         workbook([
           {
-            rows: [[one, undefined, undefined], undefined, [one]],
+            rows: [[one, GAP, GAP], "absent", [one]],
             model: lenField(47, lenField(2, formulas)),
           },
         ]),

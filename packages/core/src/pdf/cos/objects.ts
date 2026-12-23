@@ -102,10 +102,11 @@ export const pdfArray = (items: PdfObject[]): PdfArray => ({ _tag: "Array", item
 /** An indirect reference (`num gen R`) to object `num`, generation `gen` (default 0). */
 export const pdfRef = (num: number, gen = 0): PdfRef => ({ _tag: "Ref", num, gen });
 
+/** A dictionary's entries by name; one that is `undefined` is left out. */
+export type PdfDictEntries = Record<string, PdfObject | undefined>;
+
 /** A dictionary from a record; `undefined` values are left out. */
-export const pdfDict = (
-  entries: Record<string, PdfObject | undefined> | Map<string, PdfObject> = {},
-): PdfDict => {
+export const pdfDict = (entries: PdfDictEntries | Map<string, PdfObject> = {}): PdfDict => {
   if (Predicate.isMap(entries)) return { _tag: "Dict", entries };
   return {
     _tag: "Dict",
@@ -127,23 +128,21 @@ export const pdfStream = (dict: PdfDict, data: Uint8Array): PdfStream => ({
 // ============================================================================
 
 /** Whether an object is a PDF string. */
-export const isString = (o: PdfObject | undefined): o is PdfString =>
-  Predicate.isTagged(o, "String");
+export const isString = (o?: PdfObject): o is PdfString => Predicate.isTagged(o, "String");
 /** Whether an object is a PDF name, and (when given) that name. */
-export const isName = (o: PdfObject | undefined, name?: string): o is PdfName =>
+export const isName = (o?: PdfObject, name?: string): o is PdfName =>
   Predicate.isTagged(o, "Name") && (name === undefined || o.name === name);
 /** Whether an object is a PDF array. */
-export const isArray = (o: PdfObject | undefined): o is PdfArray => Predicate.isTagged(o, "Array");
+export const isArray = (o?: PdfObject): o is PdfArray => Predicate.isTagged(o, "Array");
 /** Whether an object is a PDF dictionary. */
-export const isDict = (o: PdfObject | undefined): o is PdfDict => Predicate.isTagged(o, "Dict");
+export const isDict = (o?: PdfObject): o is PdfDict => Predicate.isTagged(o, "Dict");
 /** Whether an object is a PDF stream. */
-export const isStream = (o: PdfObject | undefined): o is PdfStream =>
-  Predicate.isTagged(o, "Stream");
+export const isStream = (o?: PdfObject): o is PdfStream => Predicate.isTagged(o, "Stream");
 /** Whether an object is an indirect reference. */
-export const isRef = (o: PdfObject | undefined): o is PdfRef => Predicate.isTagged(o, "Ref");
+export const isRef = (o?: PdfObject): o is PdfRef => Predicate.isTagged(o, "Ref");
 
 /** The dictionary of a dictionary or a stream, if the object is one. */
-export const dictOf = (o: PdfObject | undefined): Option.Option<PdfDict> =>
+export const dictOf = (o?: PdfObject): Option.Option<PdfDict> =>
   isDict(o) ? Option.some(o) : isStream(o) ? Option.some(o.dict) : Option.none();
 
 const LATIN1_CHUNK = 0x2000;

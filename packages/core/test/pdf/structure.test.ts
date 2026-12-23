@@ -55,7 +55,7 @@ const write = (blocks: ReadonlyArray<Block>, meta: Meta = {}) =>
 
 /** Each page's marked content: its text by MCID, and the artifacts' operators. */
 /** The MCID a `BDC` operator's properties give, or `"other"` for a sequence without one. */
-const mcidOf = (props: PdfObject | undefined): number | "other" => {
+const mcidOf = (props?: PdfObject): number | "other" => {
   const mcid = isDict(props) ? props.entries.get("MCID") : undefined;
   return Predicate.isNumber(mcid) ? mcid : "other";
 };
@@ -65,13 +65,13 @@ const markedContent = (file: PdfFile) =>
     const contents = file.resolve(page.dict.entries.get("Contents"));
     assert(Predicate.isTagged(contents, "Stream"));
     // each MCID's text, by MCID
-    const texts: Array<string | undefined> = [];
+    const texts: Array<string> = [];
     const artifacts: Array<string> = [];
     const open: Array<number | "Artifact" | "other"> = [];
     // text shown outside any marked-content sequence
     let unmarked = 0;
     /** Record an operator shown inside the innermost open sequence. */
-    const shown = (op: string, operand: PdfObject | undefined): void => {
+    const shown = (op: string, operand?: PdfObject): void => {
       const inside = open[open.length - 1];
       if (inside === "Artifact") artifacts.push(op);
       if (op !== "Tj") return;
@@ -95,7 +95,7 @@ type Shape = { readonly S: string; readonly K: ReadonlyArray<Shape | string> };
 
 const structure = (file: PdfFile): Shape => {
   const pages = markedContent(file);
-  const pageOf = (ref: PdfObject | undefined): number =>
+  const pageOf = (ref?: PdfObject): number =>
     pages.findIndex((p) => isRef(ref) && Option.exists(p.ref, (own) => own.num === ref.num));
   const tree = dictAt(file, file.catalog, "StructTreeRoot");
   const shape = (elem: PdfDict): Shape => {
@@ -237,14 +237,14 @@ describe("the PDF writer's structure tree", () => {
       const nums = itemsAt(file, dictAt(file, tree, "ParentTree"), "Nums");
       // the number tree's `[key value key value …]` pairs
       const pairs = Arr.chunksOf(nums, 2);
-      const entry = (key: number): PdfObject | undefined => pairs.find(([k]) => k === key)?.[1];
+      const entry = (key: number) => pairs.find(([k]) => k === key)?.[1];
       /** Whether element `ref`'s kids include MCID `mcid` on page `page`. */
-      const owns = (ref: PdfObject | undefined, page: number, mcid: number): boolean => {
+      const owns = (ref: PdfObject, page: number, mcid: number): boolean => {
         const elem = file.resolve(ref);
         assert(isDict(elem));
         const ownPage = elem.entries.get("Pg");
         const kids = itemsAt(file, elem, "K");
-        const onPage = (pg: PdfObject | undefined): boolean =>
+        const onPage = (pg?: PdfObject): boolean =>
           isRef(pg) &&
           Option.exists(pages[page]?.ref ?? Option.none(), (own) => own.num === pg.num);
         return kids.some((kid) => {

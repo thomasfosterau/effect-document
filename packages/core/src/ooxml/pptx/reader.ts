@@ -51,6 +51,7 @@ import {
 } from "../../index.ts";
 import {
   OpcError,
+  requiredXml,
   type OpcLimits,
   OpcReader,
   readPackageMeta,
@@ -169,7 +170,7 @@ const itemOf = (
     // a start inherited from a list style only starts the list
     restart: ordered && Option.isSome(own) && Option.isSome(own.value.startAt),
     start: ordered ? Option.getOrElse(bu.value.startAt, ONE) : 1,
-    indent: Option.getOrUndefined(marL),
+    indent: marL,
     // an empty paragraph that only inherits its bullet shows none, so it is no item
     skip: Option.isNone(own) && empty,
   });
@@ -197,7 +198,7 @@ const txBodyToBlocks = (
     if (Option.isNone(item))
       // an unbulleted paragraph at an open list's margin continues its last item
       // (in a title placeholder, a paragraph outside the lists is a heading)
-      lists.place(Option.getOrUndefined(marL), (continued) => [
+      lists.place(marL, (continued) => [
         asHeaders && !continued
           ? new Header({ level: 1, content: inlines })
           : new Para({ content: inlines }),
@@ -239,10 +240,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
         const pkg = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
         const presPath = pkg.rootTarget("/officeDocument", "ppt/presentation.xml");
         pkg.expectMainPart(presPath, "pptx", MAIN_CONTENT_TYPES);
-        const presXml = pkg.text(presPath);
-        if (presXml === null)
-          throw new OpcError("MissingPart", `missing presentation part: ${presPath}`);
-        const pres = pkg.xml(presPath)!;
+        const pres = requiredXml(pkg, presPath, "presentation");
 
         const rels = new Map<string, string>();
         for (const r of pkg.rels(presPath)) rels.set(r.id, r.target);
@@ -266,9 +264,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           const target = rid === undefined ? undefined : rels.get(rid);
           if (target === undefined)
             throw new OpcError("MissingPart", `cannot resolve slide relationship "${rid}"`);
-          const slideXml = pkg.text(target);
-          if (slideXml === null) throw new OpcError("MissingPart", `missing slide part: ${target}`);
-          const slideRoot = pkg.xml(target)!;
+          const slideRoot = requiredXml(pkg, target, "slide");
           const cSld = findChild(slideRoot, "cSld");
           const spTree = cSld === undefined ? undefined : findChild(cSld, "spTree");
           const styles = inheritance.forSlide(target);

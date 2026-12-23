@@ -79,8 +79,9 @@ describe("write profiles round-trip", () => {
           (feature) =>
             Effect.gen(function* () {
               if (feature.startsWith("attr.")) return;
-              const doc = sampleFor(feature, family);
-              if (doc === undefined) return;
+              const sample = sampleFor(feature, family);
+              if (Option.isNone(sample)) return;
+              const doc = sample.value;
               const back = yield* Effect.flatMap(writer.write(trustAs(doc)), (c) => reader.read(c));
               const kept =
                 collectFeatures(back).has(feature) ||
@@ -136,15 +137,21 @@ describe("writers check their document against the profile", () => {
         expect(writer.profile).toBe(profile);
         // a sample no profile here holds beside one this profile does
         const inside = sampleFor(family === "sheet" ? "cell.text" : "inline.str", family);
-        assert(inside !== undefined);
+        assert(Option.isSome(inside));
         const outside =
           family === "deck"
             ? sampleFor("inline.quoted", family)
-            : document([...inside.blocks, para([quoted([str("q")])]), new HorizontalRule({})]);
-        assert(outside !== undefined);
-        const expected = narrow(outside, profile);
+            : Option.some(
+                document([
+                  ...inside.value.blocks,
+                  para([quoted([str("q")])]),
+                  new HorizontalRule({}),
+                ]),
+              );
+        assert(Option.isSome(outside));
+        const expected = narrow(outside.value, profile);
         expect(expected.loss.isLossless).toBe(false);
-        const [content, notes] = yield* collectDiagnostics(writer.write(trustAs(outside)));
+        const [content, notes] = yield* collectDiagnostics(writer.write(trustAs(outside.value)));
         expect(content).toEqual(yield* writer.write(expected.document));
         expect(notes.map((n) => [n.code, n.severity, n.path])).toEqual(
           expected.loss.summary.map((item) => [

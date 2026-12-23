@@ -101,11 +101,7 @@ interface Marking {
 const NOT_MARKED: Marking = { mcid: Option.none(), artifact: false };
 
 /** The marking inside a sequence tagged `tag` (with `mcid`, if it has one) opened within `outer`. */
-const enter = (
-  outer: Marking,
-  tag: PdfObject | undefined,
-  mcid: Option.Option<number>,
-): Marking => ({
+const enter = (outer: Marking, tag: PdfObject, mcid: Option.Option<number>): Marking => ({
   mcid: Option.isSome(mcid) ? mcid : outer.mcid,
   artifact: outer.artifact || isName(tag, "Artifact"),
 });
@@ -425,7 +421,7 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           marked.push({
             start: glyphs.length,
             actual: Option.none(),
-            marking: enter(marking(), operands[0], Option.none()),
+            marking: enter(marking(), operands[0] ?? null, Option.none()),
           });
         },
         BDC: (operands) => {
@@ -441,7 +437,7 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
             actual: Option.map(Option.filter(actual, isString), (s) => decodeTextString(s.bytes)),
             marking: enter(
               marking(),
-              tag,
+              tag ?? null,
               Option.flatMap(props, (d) => file.lookupNumber(d, "MCID")),
             ),
           });

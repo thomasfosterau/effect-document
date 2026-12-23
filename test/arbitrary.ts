@@ -394,39 +394,47 @@ const block = (ctx: Ctx, depth: number): Arbitrary.Arbitrary<Block> => {
 const ERRORS = ["#DIV/0!", "#N/A", "#NAME?", "#NULL!", "#NUM!", "#REF!", "#VALUE!"];
 
 /** A cell of a feature the profile allows (blank only when allowed). */
-const cellOf = (feature: Feature): Arbitrary.Arbitrary<SheetCell> | undefined =>
+const cellOf = (feature: Feature): Option.Option<Arbitrary.Arbitrary<SheetCell>> =>
   Match.value(feature).pipe(
     Match.when("cell.text", () =>
-      Arbitrary.map(phrase(2), (value): SheetCell => new CellText({ value })),
+      Option.some(Arbitrary.map(phrase(2), (value): SheetCell => new CellText({ value }))),
     ),
     Match.when("cell.number", () =>
-      Arbitrary.map(
-        Arbitrary.all([int(-100_000, 100_000), pick([1, 1, 2, 4, 100])]),
-        ([n, d]): SheetCell => new CellNumber({ value: n / d }),
+      Option.some(
+        Arbitrary.map(
+          Arbitrary.all([int(-100_000, 100_000), pick([1, 1, 2, 4, 100])]),
+          ([n, d]): SheetCell => new CellNumber({ value: n / d }),
+        ),
       ),
     ),
     Match.when("cell.boolean", () =>
-      Arbitrary.map(pick([true, false]), (value): SheetCell => new CellBoolean({ value })),
+      Option.some(
+        Arbitrary.map(pick([true, false]), (value): SheetCell => new CellBoolean({ value })),
+      ),
     ),
     Match.when("cell.error", () =>
-      Arbitrary.map(pick(ERRORS), (value): SheetCell => new CellError({ value })),
+      Option.some(Arbitrary.map(pick(ERRORS), (value): SheetCell => new CellError({ value }))),
     ),
-    Match.when("cell.blank", () => Arbitrary.Constant<SheetCell>(new CellBlank({}))),
+    Match.when("cell.blank", () => Option.some(Arbitrary.Constant<SheetCell>(new CellBlank({})))),
     Match.when("cell.formula", () =>
-      Arbitrary.map(
-        Arbitrary.all([int(0, 99), int(0, 99)]),
-        ([a, b]): SheetCell =>
-          new CellFormula({ formula: `${a}+${b}`, result: Option.some(`${a + b}`) }),
+      Option.some(
+        Arbitrary.map(
+          Arbitrary.all([int(0, 99), int(0, 99)]),
+          ([a, b]): SheetCell =>
+            new CellFormula({ formula: `${a}+${b}`, result: Option.some(`${a + b}`) }),
+        ),
       ),
     ),
     Match.when("cell.date", () =>
-      Arbitrary.map(
-        int(0, 20_000),
-        (days): SheetCell =>
-          new CellDate({ value: DateTime.toDateUtc(DateTime.add(EPOCH_1990, { days })) }),
+      Option.some(
+        Arbitrary.map(
+          int(0, 20_000),
+          (days): SheetCell =>
+            new CellDate({ value: DateTime.toDateUtc(DateTime.add(EPOCH_1990, { days })) }),
+        ),
       ),
     ),
-    Match.orElse(() => undefined),
+    Match.orElse(() => Option.none<Arbitrary.Arbitrary<SheetCell>>()),
   );
 
 /** The cell features of a profile, in a fixed order. */
@@ -452,23 +460,23 @@ export interface ShapeOptions {
    * What a list item holds: any blocks (`"blocks"`, the default), or one
    * paragraph followed by any nested lists (`"paragraph"`).
    */
-  readonly listItems?: "blocks" | "paragraph" | undefined;
+  readonly listItems?: "blocks" | "paragraph";
   /**
    * Put body paragraphs around the generated prose, for readers that infer
    * structure from layout relative to the body text (PDF headings).
    */
-  readonly bodyContext?: boolean | undefined;
+  readonly bodyContext?: boolean;
   /**
    * `false`: no word reads as an ordered-list marker (`a.`, `iv)`), which a
    * reader inferring lists from layout takes as one where it starts a line.
    */
-  readonly markerLikeWords?: boolean | undefined;
+  readonly markerLikeWords?: boolean;
   /**
    * Type each column with a single cell feature (plus blanks), for formats
    * that carry types per column rather than per cell (CSV infers each column's
    * type from all of its values).
    */
-  readonly columnTyped?: boolean | undefined;
+  readonly columnTyped?: boolean;
 }
 
 /** `value` when `set`, else none. */
@@ -574,16 +582,14 @@ const sheetOf = (name: string, ctx: Ctx): Arbitrary.Arbitrary<Worksheet> => {
     whole.includes("inline.link") && ctx.has("inline.link") ? oneOf([runs, linked]) : runs,
     (r): SheetCell => new CellRichText({ runs: r }),
   );
-  const arbitraryOf = (f: Feature): Arbitrary.Arbitrary<SheetCell> | undefined =>
-    f === "cell.richText" ? rich : cellOf(f);
-  const cells = kinds.flatMap((f) => {
-    const a = arbitraryOf(f);
-    return a === undefined ? [] : [a];
-  });
+  const arbitraryOf = (f: Feature): Option.Option<Arbitrary.Arbitrary<SheetCell>> =>
+    f === "cell.richText" ? Option.some(rich) : cellOf(f);
+  const cells = Arr.getSomes(kinds.map(arbitraryOf));
   const anyCell = oneOf(cells);
   const columnCell = (feature: Feature): Arbitrary.Arbitrary<SheetCell> => {
-    const own = arbitraryOf(feature)!;
-    return ctx.has("cell.blank") ? oneOf([own, own, own, cellOf("cell.blank")!]) : own;
+    const own = Option.toArray(arbitraryOf(feature));
+    const blank = ctx.has("cell.blank") ? Option.toArray(cellOf("cell.blank")) : [];
+    return oneOf([...own, ...own, ...own, ...blank]);
   };
   return Arbitrary.flatMap(Arbitrary.all([int(1, 4), int(1, 5)]), ([cols, rowCount]) =>
     Arbitrary.flatMap(

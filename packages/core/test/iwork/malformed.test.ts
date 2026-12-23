@@ -195,7 +195,7 @@ layer(NodeServices.layer)((it) => {
 
     test("a missing identifier, type or length is an error, not 0", () => {
       expect(
-        failure(() => decodeArchiveStream(new Uint8Array(record(undefined, [])))).message,
+        failure(() => decodeArchiveStream(new Uint8Array(record("none", [])))).message,
       ).toMatch(/no identifier/);
       const noLength = [...varintField(1, 7), ...lenField(2, varintField(1, 1))];
       expect(

@@ -78,8 +78,8 @@ export const IMAGE_FILTERS = new Set([
   "JBIG2Decode",
 ]);
 
-const num = (dict: PdfDict | undefined, key: string, fallback: number): number => {
-  const v = dict?.entries.get(key);
+const num = (dict: Option.Option<PdfDict>, key: string, fallback: number): number => {
+  const v = Option.isNone(dict) ? undefined : dict.value.entries.get(key);
   return Predicate.isNumber(v) ? v : fallback;
 };
 
@@ -168,7 +168,7 @@ const pngUnpredict = (data: Uint8Array, bpp: number, rowLength: number): Uint8Ar
   return out;
 };
 
-const unpredict = (data: Uint8Array, parms: PdfDict | undefined): Uint8Array => {
+const unpredict = (data: Uint8Array, parms: Option.Option<PdfDict>): Uint8Array => {
   const predictor = num(parms, "Predictor", 1);
   if (predictor <= 1) return data;
   const colors = num(parms, "Colors", 1);
@@ -315,7 +315,7 @@ const runLengthDecode = (data: Uint8Array, limit: number): Uint8Array => {
 export const applyFilter = (
   name: string,
   data: Uint8Array,
-  parms: PdfDict | undefined,
+  parms: Option.Option<PdfDict> = Option.none(),
   maxSize: number = DEFAULT_PDF_LIMITS.maxStreamSize,
 ): Uint8Array => {
   return Match.value(name).pipe(
@@ -351,7 +351,7 @@ export interface Decoded {
 export const decodeFilters = (
   dict: PdfDict,
   data: Uint8Array,
-  resolve: (o: PdfObject | undefined) => PdfObject = (o) => o ?? null,
+  resolve: (o?: PdfObject) => PdfObject = (o) => o ?? null,
   limits: ResolvedPdfLimits = DEFAULT_PDF_LIMITS,
 ): Decoded => {
   const filter = resolve(dict.entries.get("Filter") ?? dict.entries.get("F"));
@@ -376,12 +376,12 @@ export const decodeFilters = (
   for (let i = 0; i < names.length; i++) {
     const name = names[i]!;
     const p = parms[i];
-    const parm = isDict(p) ? p : undefined;
+    const parm = Option.liftPredicate(isDict)(p);
     if (IMAGE_FILTERS.has(name))
       return {
         data: out,
         imageFilter: Option.some(name),
-        imageParms: Option.fromUndefinedOr(parm),
+        imageParms: parm,
       };
     out = applyFilter(name, out, parm, limits.maxStreamSize);
   }

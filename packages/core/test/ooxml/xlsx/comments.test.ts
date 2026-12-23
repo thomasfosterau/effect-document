@@ -61,7 +61,7 @@ const note = (row: number, col: number, body: ReadonlyArray<Para>, author?: stri
   });
 
 /** A sheet's comments, empty when it has none. */
-const commentsOf = (ws: Worksheet | undefined): ReadonlyArray<CellComment> =>
+const commentsOf = (ws?: Worksheet): ReadonlyArray<CellComment> =>
   Option.getOrElse(
     Option.flatMap(Option.fromUndefinedOr(ws), (w) => w.comments),
     () => [],

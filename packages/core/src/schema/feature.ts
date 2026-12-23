@@ -267,7 +267,7 @@ export type IdNode = keyof typeof ID_FEATURE;
 
 /** A by-name view of {@link ID_FEATURE} for looking up arbitrary tags. */
 interface IdFeatureLookup {
-  readonly [tag: string]: IdFeature | undefined;
+  readonly [tag: string]: IdFeature;
 }
 
 const idFeatureLookup: IdFeatureLookup = ID_FEATURE;

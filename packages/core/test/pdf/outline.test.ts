@@ -22,7 +22,7 @@ import {
   PdfBuilder,
   PdfFile,
   type PdfDict,
-  type PdfObject,
+  type PdfDictEntries,
   type PdfRef,
   isRef,
   latin1ToBytes,
@@ -132,7 +132,7 @@ const text = (size: number, y: number, s: string): string =>
 const body = text(11, 640, "Body text that is set in the most common size of all, by far.");
 
 /** An outline item dictionary. */
-const outlineItem = (title: string, entries: Record<string, PdfObject | undefined>): PdfDict =>
+const outlineItem = (title: string, entries: PdfDictEntries): PdfDict =>
   pdfDict({ Title: pdfTextString(title), ...entries });
 
 describe("reading heading levels from the outline", () => {

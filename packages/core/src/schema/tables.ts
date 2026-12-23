@@ -89,7 +89,7 @@ interface Layout {
 
 /** The rows of a prose table laid out on a grid, merged cells placed and the covered positions left empty. */
 const layOut = (rows: ReadonlyArray<TableRow>): Layout => {
-  const grid: Array<Array<string | undefined>> = rows.map(() => []);
+  const grid: Array<Array<string>> = rows.map(() => []);
   const spans: Array<CellSpan> = [];
   rows.forEach((row, r) => {
     const line = grid[r] ?? [];

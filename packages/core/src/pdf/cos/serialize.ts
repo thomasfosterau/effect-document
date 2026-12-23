@@ -23,6 +23,7 @@ import {
   isStream,
   latin1ToBytes,
   pdfArray,
+  type PdfDictEntries,
   pdfDict,
   pdfName,
   pdfRef,
@@ -133,10 +134,7 @@ const concat = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
 };
 
 /** A stream whose data is Flate-compressed (unless compression would not help). */
-export const flateStream = (
-  data: Uint8Array,
-  entries: Record<string, PdfObject | undefined> = {},
-): PdfStream => {
+export const flateStream = (data: Uint8Array, entries: PdfDictEntries = {}): PdfStream => {
   const compressed = flateEncode(data);
   if (compressed.length >= data.length) return pdfStream(pdfDict(entries), data);
   return pdfStream(pdfDict({ ...entries, Filter: pdfName("FlateDecode") }), compressed);

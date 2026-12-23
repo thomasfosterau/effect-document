@@ -60,28 +60,26 @@ interface State extends Fmt {
   /** `\v` hidden text and `\deleted` revisions: present, but not shown. */
   hidden: boolean;
   deleted: boolean;
-  /** The active font (`\fN`); `undefined` means the default font (`\deffN`). */
-  font: number | undefined;
+  /** The active font (`\fN`); none means the default font (`\deffN`). */
+  font: Option.Option<number>;
   /** `\ucN`: how many fallback characters follow each `\uN`. */
   uc: number;
   /** Inside the font table, where `\fN` defines a font instead of selecting one. */
   fontTable: boolean;
   /** Inside the stylesheet: the paragraph style (`\sN`) being defined, if any. */
-  styleDef: number | undefined;
+  styleDef: Option.Option<number>;
 }
 
 /** A paragraph style, as far as headings need it. */
 interface Style {
   name: string;
-  outlineLevel: number | undefined;
+  outlineLevel: Option.Option<number>;
   bold: boolean;
 }
 
 /** A heading level (1-6) from an outline level (0-8; 9 is body text). */
-const headingLevel = (outlineLevel: number | undefined): number | undefined =>
-  outlineLevel === undefined || outlineLevel < 0 || outlineLevel > 8
-    ? undefined
-    : Math.min(6, outlineLevel + 1);
+const headingLevel = (outlineLevel: number): Option.Option<number> =>
+  outlineLevel < 0 || outlineLevel > 8 ? Option.none() : Option.some(Math.min(6, outlineLevel + 1));
 
 const plainFmt: Fmt = { bold: false, italic: false, underline: false, strike: false };
 
@@ -217,34 +215,34 @@ const CHARSET_CODE_PAGES = HashMap.make(
   [238, 1250],
 );
 
-/** A Windows code page's WHATWG encoding label, or `undefined` if unsupported. */
-const codePageLabel = (cp: number): string | undefined => {
+/** A Windows code page's WHATWG encoding label, or none if unsupported. */
+const codePageLabel = (cp: number): Option.Option<string> => {
   if (cp === 874) {
-    return "windows-874";
+    return Option.some("windows-874");
   } else if (cp === 932) {
-    return "shift_jis";
+    return Option.some("shift_jis");
   } else if (cp === 936) {
-    return "gbk";
+    return Option.some("gbk");
   } else if (cp === 949) {
-    return "euc-kr";
+    return Option.some("euc-kr");
   } else if (cp === 950) {
-    return "big5";
+    return Option.some("big5");
   } else if (cp === 10000) {
-    return "macintosh";
+    return Option.some("macintosh");
   } else if (cp === 10007) {
-    return "x-mac-cyrillic";
+    return Option.some("x-mac-cyrillic");
   } else if (cp === 20866) {
-    return "koi8-r";
+    return Option.some("koi8-r");
   } else if (cp === 21866) {
-    return "koi8-u";
+    return Option.some("koi8-u");
   } else if (cp === 54936) {
-    return "gb18030";
+    return Option.some("gb18030");
   } else if (cp === 65001) {
-    return "utf-8";
+    return Option.some("utf-8");
   }
-  if (cp >= 1250 && cp <= 1258) return `windows-${cp}`;
-  if (cp >= 28592 && cp <= 28606) return `iso-8859-${cp - 28590}`;
-  return undefined;
+  if (cp >= 1250 && cp <= 1258) return Option.some(`windows-${cp}`);
+  if (cp >= 28592 && cp <= 28606) return Option.some(`iso-8859-${cp - 28590}`);
+  return Option.none();
 };
 
 /** Decodes a run of bytes in one code page. */
@@ -276,9 +274,9 @@ const decoders = new Map<number, Decode>();
 const decoderFor = (cp: number): Decode => {
   let decoder = decoders.get(cp);
   if (decoder === undefined) {
-    const label = codePageLabel(cp);
+    const label = Option.getOrElse(codePageLabel(cp), () => "windows-1252");
     decoder =
-      label === undefined || label === "windows-1252"
+      label === "windows-1252"
         ? decodeCp1252
         : Result.getOrElse(
             Result.map(
@@ -369,12 +367,15 @@ const hexEscape = Parser.map(Parser.preceded(Token.literal("'"), hexByte), (hex)
 /** `\` followed by a single non-letter: `\\`, `\{`, `\~`, `\*`, ... */
 const controlSymbol = Parser.map(Token.any, (symbol): RtfToken => ({ _tag: "Symbol", symbol }));
 
-const rtfToken: Parser.Parser<RtfToken | null> = Parser.alt(
+/** A lone `\` at the end of the source: no text. */
+const NOTHING: RtfToken = { _tag: "Newline", text: "" };
+
+const rtfToken: Parser.Parser<RtfToken> = Parser.alt(
   Parser.as(Token.literal("{"), OPEN),
   Parser.as(Token.literal("}"), CLOSE),
   Parser.preceded(
     Token.literal("\\"),
-    Parser.alt(controlWordOrBin, hexEscape, controlSymbol, Parser.as(Parser.eof, null)),
+    Parser.alt(controlWordOrBin, hexEscape, controlSymbol, Parser.as(Parser.eof, NOTHING)),
   ),
   Parser.map(Token.takeWhile("\r\n", { min: 1 }), (text): RtfToken => ({ _tag: "Newline", text })),
   Parser.map(Token.takeTill("\\{}\r\n", { min: 1 }), (text): RtfToken => ({ _tag: "Text", text })),
@@ -409,8 +410,8 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
 
   // code pages: the document's (\ansicpg), and each font's (\fcharset, \cpg)
   let documentCodePage = 1252;
-  let defaultFont: number | undefined;
-  let fontDef: number | undefined;
+  let defaultFont = Option.none<number>();
+  let fontDef = Option.none<number>();
   const fontCodePages = new Map<number, { charset?: number; cpg?: number }>();
   // bytes waiting to be decoded together, so double-byte characters combine
   let bytes: number[] = [];
@@ -421,10 +422,10 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
       skip: false,
       hidden: false,
       deleted: false,
-      font: undefined,
+      font: Option.none(),
       uc: 1,
       fontTable: false,
-      styleDef: undefined,
+      styleDef: Option.none(),
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
@@ -433,25 +434,26 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
   // paragraph properties, kept until \pard: the style (\sN) and outline level
   const styles = new Map<number, Style>();
   let paraStyle = 0;
-  let paraOutline: number | undefined;
+  let paraOutline = Option.none<number>();
   const styleOf = (n: number): Style => {
     let style = styles.get(n);
     if (style === undefined)
-      styles.set(n, (style = { name: "", outlineLevel: undefined, bold: false }));
+      styles.set(n, (style = { name: "", outlineLevel: Option.none(), bold: false }));
     return style;
   };
   /** The heading level of the current paragraph: its own outline level, else its style's. */
-  const paraHeading = (): number | undefined => {
-    if (paraOutline !== undefined) return headingLevel(paraOutline);
+  const paraHeading = (): Option.Option<number> => {
+    if (Option.isSome(paraOutline)) return headingLevel(paraOutline.value);
     const style = styles.get(paraStyle);
-    if (style === undefined) return undefined;
+    if (style === undefined) return Option.none();
+    if (Option.isSome(style.outlineLevel)) return headingLevel(style.outlineLevel.value);
     const named = /^heading\s*([1-9])$/i.exec(style.name.replace(/;\s*$/, "").trim());
-    return headingLevel(style.outlineLevel ?? (named ? Number(named[1]) - 1 : undefined));
+    return named === null ? Option.none() : headingLevel(Number(named[1]) - 1);
   };
 
   const codePage = (): number => {
-    const font = top().font ?? defaultFont;
-    const entry = font === undefined ? undefined : fontCodePages.get(font);
+    const font = Option.orElse(top().font, () => defaultFont);
+    const entry = Option.isNone(font) ? undefined : fontCodePages.get(font.value);
     return entry?.cpg ?? entry?.charset ?? documentCodePage;
   };
 
@@ -466,16 +468,19 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
     flushText();
     pendingCells = 0;
     if (Arr.isReadonlyArrayNonEmpty(para)) {
-      const level = paraHeading();
+      const content = para;
       blocks.push(
-        level === undefined ? new Para({ content: para }) : new Header({ level, content: para }),
+        Option.match(paraHeading(), {
+          onNone: () => new Para({ content }),
+          onSome: (level) => new Header({ level, content }),
+        }),
       );
       para = [];
     }
   };
   const append = (s: string): void => {
     // a heading style's own bold (repeated inline for readers that ignore styles) isn't Strong
-    const styleBold = paraHeading() !== undefined && styles.get(paraStyle)?.bold === true;
+    const styleBold = Option.isSome(paraHeading()) && styles.get(paraStyle)?.bold === true;
     const state = top();
     const fmt: Fmt = {
       bold: state.bold && !styleBold,
@@ -521,32 +526,35 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
   };
 
   /** A control word inside the stylesheet: style numbers, outline levels and bold. */
-  const styleSheetWord = (state: State, word: string, n: number | undefined, on: boolean) => {
+  const styleSheetWord = (state: State, word: string, on: boolean, n?: number) => {
     if (word === "stylesheet") {
       state.skip = true;
-      state.styleDef = 0;
-    } else if (word === "s") state.styleDef = n ?? 0;
+      state.styleDef = Option.some(0);
+    } else if (word === "s") state.styleDef = Option.some(n ?? 0);
     // character, table and section styles are not paragraph styles
-    else if (word === "cs" || word === "ts" || word === "ds") state.styleDef = -1;
-    else if (word === "outlinelevel") styleOf(state.styleDef!).outlineLevel = n ?? 0;
-    else if (word === "b") styleOf(state.styleDef!).bold = on;
+    else if (word === "cs" || word === "ts" || word === "ds") state.styleDef = Option.some(-1);
+    else if (Option.isNone(state.styleDef)) return;
+    else if (word === "outlinelevel")
+      styleOf(state.styleDef.value).outlineLevel = Option.some(n ?? 0);
+    else if (word === "b") styleOf(state.styleDef.value).bold = on;
   };
 
   /** A control word inside the font table: each font's number and code page. */
-  const fontTableWord = (word: string, n: number | undefined) => {
-    if (word === "f") fontDef = n;
-    if ((word !== "fcharset" && word !== "cpg") || fontDef === undefined || n === undefined) return;
-    const entry = fontCodePages.get(fontDef) ?? {};
+  const fontTableWord = (word: string, n?: number) => {
+    if (word === "f") fontDef = Option.fromUndefinedOr(n);
+    if ((word !== "fcharset" && word !== "cpg") || Option.isNone(fontDef) || n === undefined)
+      return;
+    const entry = fontCodePages.get(fontDef.value) ?? {};
     if (word === "cpg") entry.cpg = n;
     else {
       const charset = HashMap.get(CHARSET_CODE_PAGES, n);
       if (Option.isSome(charset)) entry.charset = charset.value;
     }
-    fontCodePages.set(fontDef, entry);
+    fontCodePages.set(fontDef.value, entry);
   };
 
   /** `\uN`: a signed 16-bit UTF-16 code unit; returns the fallback characters to skip. */
-  const unicodeWord = (state: State, n: number | undefined, param: string): number => {
+  const unicodeWord = (state: State, param: string, n?: number): number => {
     // negative values are N + 65536; surrogate pairs (two `\u`s) combine in the string itself
     if (n === undefined) return 0;
     if (!Number.isInteger(n) || n < -32768 || n > 65535)
@@ -555,7 +563,7 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
     return state.uc;
   };
 
-  type WordHandler = (state: State, n: number | undefined, on: boolean) => void;
+  type WordHandler = (state: State, on: boolean, n?: number) => void;
   const breakPara: WordHandler = (state) => {
     if (!state.skip) flushPara();
   };
@@ -585,18 +593,18 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
       nestcell: cell,
       pard: () => {
         paraStyle = 0;
-        paraOutline = undefined; // char flags persist
+        paraOutline = Option.none(); // char flags persist
       },
       // no section properties are modelled
       sectd: () => {},
-      s: (_, n) => {
+      s: (_, __, n) => {
         paraStyle = n ?? 0;
       },
-      outlinelevel: (_, n) => {
-        paraOutline = n ?? 0;
+      outlinelevel: (_, __, n) => {
+        paraOutline = Option.some(n ?? 0);
       },
       plain: (state) => {
-        Object.assign(state, plainFmt, { hidden: false, deleted: false, font: undefined });
+        Object.assign(state, plainFmt, { hidden: false, deleted: false, font: Option.none() });
       },
       line: () => {
         if (!visible()) return;
@@ -606,41 +614,41 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
         para.push(new LineBreak());
       },
       tab: () => pushText("\t"),
-      b: (state, _, on) => {
+      b: (state, on) => {
         state.bold = on;
       },
-      i: (state, _, on) => {
+      i: (state, on) => {
         state.italic = on;
       },
-      ul: (state, _, on) => {
+      ul: (state, on) => {
         state.underline = on;
       },
       ulnone: (state) => {
         state.underline = false;
       },
-      strike: (state, _, on) => {
+      strike: (state, on) => {
         state.strike = on;
       },
-      v: (state, _, on) => {
+      v: (state, on) => {
         state.hidden = on;
       },
-      deleted: (state, _, on) => {
+      deleted: (state, on) => {
         state.deleted = on;
       },
-      f: (state, n) => {
-        state.font = n;
+      f: (state, _, n) => {
+        state.font = Option.fromUndefinedOr(n);
       },
-      deff: (_, n) => {
-        defaultFont = n;
+      deff: (_, __, n) => {
+        defaultFont = Option.fromUndefinedOr(n);
       },
       ansi: codePageWord(1252),
       mac: codePageWord(10000),
       pc: codePageWord(437),
       pca: codePageWord(850),
-      ansicpg: (_, n) => {
+      ansicpg: (_, __, n) => {
         if (n !== undefined) documentCodePage = n;
       },
-      uc: (state, n) => {
+      uc: (state, _, n) => {
         if (n !== undefined && n >= 0) state.uc = n;
       },
       fonttbl: (state) => {
@@ -655,8 +663,8 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
     const on = param !== "0";
     const n = param === "" ? undefined : Number(param);
     const state = top();
-    if (state.styleDef !== undefined || word === "stylesheet") {
-      styleSheetWord(state, word, n, on);
+    if (Option.isSome(state.styleDef) || word === "stylesheet") {
+      styleSheetWord(state, word, on, n);
       return 0;
     }
     if (state.fontTable) {
@@ -668,9 +676,9 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
       pushText(special.value);
       return 0;
     }
-    if (word === "u") return unicodeWord(state, n, param);
+    if (word === "u") return unicodeWord(state, param, n);
     const handler = HashMap.get(BODY_WORDS, word);
-    if (Option.isSome(handler)) handler.value(state, n, on);
+    if (Option.isSome(handler)) handler.value(state, on, n);
     else if (DESTINATIONS.has(word)) state.skip = true;
     return 0;
   };
@@ -680,8 +688,8 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
     let text = raw;
     // a style's name, inside the stylesheet
     const def = top().styleDef;
-    if (def !== undefined) {
-      styleOf(def).name += text;
+    if (Option.isSome(def)) {
+      styleOf(def.value).name += text;
       return;
     }
     // a double-byte character's trail byte may be written literally: `\'83e`
@@ -740,7 +748,6 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
   };
 
   for (const token of tokens) {
-    if (token === null) continue;
     if (Predicate.isTagged(token, "Text")) {
       const text = skipFallback(token.text);
       if (text !== "") textRun(text);

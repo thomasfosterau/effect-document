@@ -150,9 +150,9 @@ const parsePart = (
   Effect.try({
     try: () => {
       const root = pkg.xml(path, fastContentOf);
-      if (root === null)
+      if (Option.isNone(root))
         throw new OpcError("MissingPart", `Missing required package part: ${path}`);
-      return root;
+      return root.value;
     },
     catch: (cause) => ooxmlParseError("xlsx", cause),
   });
@@ -182,23 +182,22 @@ const readWorksheetRows = (
   Effect.flatMap(
     Effect.try({
       try: () => {
-        const text = pkg.text(target);
-        return text === null
-          ? Option.none()
-          : Option.map(
-              Option.filter(
-                parseWithScannedContent(text, "sheetData", (xml, from) =>
-                  scanSheetData(xml, from, sharedStrings, maxCells),
-                ),
-                // the rows the tree path reads: the root's first sheetData
-                ({ root, target: scanned }) => findChild(root, "sheetData") === scanned,
+        return Option.flatMap(pkg.text(target), (text) =>
+          Option.map(
+            Option.filter(
+              parseWithScannedContent(text, "sheetData", (xml, from) =>
+                scanSheetData(xml, from, sharedStrings, maxCells),
               ),
-              ({ value, root }) => ({
-                rows: value,
-                root,
-                props: value.rowProps === true ? textRowProps(text) : [],
-              }),
-            );
+              // the rows the tree path reads: the root's first sheetData
+              ({ root, target: scanned }) => findChild(root, "sheetData") === scanned,
+            ),
+            ({ value, root }) => ({
+              rows: value,
+              root,
+              props: value.rowProps === true ? textRowProps(text) : [],
+            }),
+          ),
+        );
       },
       catch: (cause) => ooxmlParseError("xlsx", cause),
     }),
@@ -274,8 +273,8 @@ const commentSources = (
       const hit = memo[0];
       if (hit !== undefined) return hit;
       const rel = workbookRels.find((r) => r.type === REL_PERSONS);
-      const root = rel === undefined ? null : pkg.xml(rel.target);
-      const people = root === null ? {} : readPersons(root);
+      const root = Option.flatMap(Option.fromUndefinedOr(rel), (r) => pkg.xml(r.target));
+      const people = Option.match(root, { onNone: () => ({}), onSome: readPersons });
       memo.push(people);
       return people;
     },
@@ -387,7 +386,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
       const { pkg, workbookPath, relationships } = yield* Effect.try({
         try: () => {
           const opened = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
-          if (opened.text("_rels/.rels") === null)
+          if (Option.isNone(opened.text("_rels/.rels")))
             throw new OpcError("MissingPart", "Missing required package part: _rels/.rels");
           const mainPath = opened.rootTarget(REL_OFFICE_DOCUMENT_SUFFIX, "xl/workbook.xml");
           opened.expectMainPart(mainPath, "xlsx", WORKBOOK_CONTENT_TYPES);

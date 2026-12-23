@@ -147,15 +147,11 @@ describe("content streams", () => {
 
 describe("filters", () => {
   test("ASCIIHex, ASCII85 and RunLength", () => {
-    expect(bytesToLatin1(applyFilter("ASCIIHexDecode", enc("48 69>"), undefined))).toBe("Hi");
-    expect(bytesToLatin1(applyFilter("ASCII85Decode", enc("<~9jqo^~>"), undefined))).toBe("Man ");
-    expect(bytesToLatin1(applyFilter("ASCII85Decode", enc("z9jqo~>"), undefined))).toBe(
-      "\0\0\0\0Man",
-    );
+    expect(bytesToLatin1(applyFilter("ASCIIHexDecode", enc("48 69>")))).toBe("Hi");
+    expect(bytesToLatin1(applyFilter("ASCII85Decode", enc("<~9jqo^~>")))).toBe("Man ");
+    expect(bytesToLatin1(applyFilter("ASCII85Decode", enc("z9jqo~>")))).toBe("\0\0\0\0Man");
     expect(
-      bytesToLatin1(
-        applyFilter("RunLengthDecode", Uint8Array.of(2, 65, 66, 67, 254, 68, 128), undefined),
-      ),
+      bytesToLatin1(applyFilter("RunLengthDecode", Uint8Array.of(2, 65, 66, 67, 254, 68, 128))),
     ).toBe("ABCDDD");
   });
 
@@ -205,7 +201,7 @@ describe("filters", () => {
     const out = applyFilter(
       "FlateDecode",
       flateEncode(Uint8Array.from(filtered.flat())),
-      pdfDict({ Predictor: 15, Columns: 3 }),
+      Option.some(pdfDict({ Predictor: 15, Columns: 3 })),
     );
     expect(Array.from(out)).toEqual(raw.flat());
   });
