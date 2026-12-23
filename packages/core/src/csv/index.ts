@@ -8,7 +8,7 @@
 
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { type Format, ParseError, WriteError } from "../index.ts";
+import { type Format, ParseError, makeWriter, WriteError } from "../index.ts";
 import { Csv } from "../profile/profiles.ts";
 import { makeCsvReader, type CsvFeature, type CsvReaderOptions } from "./reader.ts";
 import { makeCsvWriter, type CsvWriterOptions } from "./writer.ts";
@@ -76,13 +76,10 @@ export const tsvFormat: Format<CsvFeature> = {
       readStream: (input) => Stream.mapError(tsvStream(input), asTsvParseError),
     }),
   },
-  writer: {
-    format: "tsv",
-    profile: tsvWriter.profile,
-    write: (doc) =>
-      Effect.mapError(
-        tsvWriter.write(doc),
-        ({ reason, cause }) => new WriteError({ format: "tsv", reason, cause }),
-      ),
-  },
+  writer: makeWriter("tsv", Csv, (doc) =>
+    Effect.mapError(
+      tsvWriter.write(doc, { trusted: true }),
+      ({ reason, cause }) => new WriteError({ format: "tsv", reason, cause }),
+    ),
+  ),
 };

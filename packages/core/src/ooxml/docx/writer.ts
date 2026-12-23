@@ -29,6 +29,7 @@ import {
   type Link,
   type Para,
   type Plain,
+  makeWriter,
   makeWriterTag,
   type Quoted,
   type Table,
@@ -478,7 +479,7 @@ export const makeDocxWriter = (options?: DocxWriterOptions): Writer<DocxFeature>
           cause,
         }),
     }).pipe(Effect.tap(() => logDiagnostics(metadataDiagnostics("docx", doc.meta))));
-  return { format: "docx", profile: Docx, write };
+  return makeWriter("docx", Docx, write);
 };
 
 /** The Context tag for the DOCX writer, so a program can depend on a DOCX writer and have one provided. */

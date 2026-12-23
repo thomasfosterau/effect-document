@@ -92,7 +92,7 @@ describe("XLSX hyperlinks", () => {
   );
 
   it.effect(
-    "narrow widens a link over part of a cell over the whole of it; the writer refuses one unwidened",
+    "narrow widens a link over part of a cell over the whole of it; the writer does the same, or refuses one unchecked",
     () =>
       Effect.gen(function* () {
         const partial = new CellRichText({
@@ -120,8 +120,16 @@ describe("XLSX hyperlinks", () => {
         // the widened cell round-trips
         const [content] = yield* write([ws]);
         expect(rowCellsOf((yield* read(bytesOf(content)))[0].rows[0] ?? [])).toEqual([cell]);
-        // built past the profile with trustAs, the writer refuses it rather than widen it silently
-        const error = yield* Effect.flip(makeXlsxWriter().write(trustAs<XlsxFeature>(doc)));
+        // the writer widens one it is given, and says so
+        const [checked, notes] = yield* write([worksheet("S", [[partial]])]);
+        expect(checked).toEqual(content);
+        expect(notes).toEqual([
+          expect.objectContaining({ code: "xlsx.nonConforming", severity: "converted" }),
+        ]);
+        // unchecked, it refuses the link rather than widen it silently
+        const error = yield* Effect.flip(
+          makeXlsxWriter().write(trustAs<XlsxFeature>(doc), { trusted: true }),
+        );
         expect(error.reason).toContain("S!A1 link only part of their text");
       }),
   );

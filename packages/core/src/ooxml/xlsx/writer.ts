@@ -20,6 +20,7 @@ import {
   type Doc,
   isThreadComment,
   logDiagnostics,
+  makeWriter,
   makeWriterTag,
   rowCellsOf,
   rowEntries,
@@ -602,7 +603,7 @@ export const makeXlsxWriter = (options?: XlsxWriterOptions): Writer<XlsxFeature>
     );
   };
 
-  return { format: "xlsx", profile: Xlsx, write };
+  return makeWriter("xlsx", Xlsx, write);
 };
 
 /** Context tag for dependency-injection style usage. */

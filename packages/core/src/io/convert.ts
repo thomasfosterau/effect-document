@@ -140,7 +140,9 @@ export const convert = <A extends Feature, B extends Feature>({
     const document = narrowed.document;
     const beforeWrite = lossReport(narrowed.loss.entries, readNotes);
     yield* checkLoss(beforeWrite, from.id, to.id, onLoss);
-    const [content, writeNotes] = yield* collectDiagnostics(writer.write(document));
+    const [content, writeNotes] = yield* collectDiagnostics(
+      writer.write(document, { trusted: true }),
+    );
     if (Arr.isReadonlyArrayEmpty(writeNotes)) return { content, loss: beforeWrite };
     const loss = lossReport(narrowed.loss.entries, [...readNotes, ...writeNotes]);
     // the writer's diagnostics are known only once it has run, and were logged

@@ -19,6 +19,7 @@ import {
   type Inline,
   type InlineOf,
   isNodeIn,
+  makeWriter,
   makeWriterTag,
   text,
   type WriteError,
@@ -151,7 +152,7 @@ export const makeRtfWriter = (options: RtfWriterOptions = {}): Writer<RtfFeature
         .join("");
       return text(`${renderHeader(options, bodySize, eol)}${body}}`);
     });
-  return { format: "rtf", profile: Rtf, write };
+  return makeWriter("rtf", Rtf, write);
 };
 
 /** The Context tag for the RTF writer, so a program can depend on an RTF writer and have one provided. */

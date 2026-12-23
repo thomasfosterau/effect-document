@@ -22,6 +22,7 @@ import {
   type Inline,
   type InlineOf,
   isNodeIn,
+  makeWriter,
   makeWriterTag,
   type Para,
   type Plain,
@@ -306,7 +307,7 @@ export const makePptxWriter = (options?: PptxWriterOptions): Writer<PptxFeature>
           cause,
         }),
     }).pipe(Effect.tap(() => logDiagnostics(metadataDiagnostics("pptx", doc.meta))));
-  return { format: "pptx", profile: Pptx, write };
+  return makeWriter("pptx", Pptx, write);
 };
 
 /** The Context tag for the PPTX writer, so a program can depend on a PPTX writer and have one provided. */

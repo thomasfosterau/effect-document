@@ -35,6 +35,7 @@ import {
   type InlineOf,
   inlinesToText,
   isNodeIn,
+  makeWriter,
   makeWriterTag,
   WriteError,
   type Writer,
@@ -952,7 +953,7 @@ export const makePdfWriter = (options: PdfWriterOptions = {}): Writer<PdfFeature
           cause,
         }),
     });
-  return { format: "pdf", profile: Pdf, write };
+  return makeWriter("pdf", Pdf, write);
 };
 
 /** The Context tag for the PDF writer, so a program can depend on a PDF writer and have one provided. */
