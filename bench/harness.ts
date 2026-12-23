@@ -343,7 +343,15 @@ const printComparison = (group: Group, results: ReadonlyArray<Compared>): void =
     const after = head.map(median);
     const ratios = after.map((x, i) => x / before[i]!);
     const [low, high] = interval(ratios);
-    const verdict = high < 1 ? "faster" : low > 1 ? "slower" : "no clear change";
+    // fewer rounds than 6 agree by chance too often to call
+    const verdict =
+      ratios.length < 6
+        ? "too few rounds"
+        : high < 1
+          ? "faster"
+          : low > 1
+            ? "slower"
+            : "no clear change";
     console.log(
       `| ${name} | ${ms(before)} | ${ms(after)} | ${percent(median(ratios))} | ${range(ratios, percent)} | ${verdict} |`,
     );
