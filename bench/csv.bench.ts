@@ -15,6 +15,7 @@
  *
  * Run with `vp run bench:csv` (builds first).
  */
+import * as Option from "effect/Option";
 import {
   makeCsvReader,
   makeCsvWriter,
@@ -129,8 +130,11 @@ const runP = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromis
 const encoder = new TextEncoder();
 const bytes = (s: string) => encoder.encode(s).length;
 
-const reader = makeCsvReader({ treatFirstRowAsHeader: true });
-const lossyReader = makeCsvReader({ treatFirstRowAsHeader: true, exactNumbers: false });
+const reader = makeCsvReader({ treatFirstRowAsHeader: Option.some(true) });
+const lossyReader = makeCsvReader({
+  treatFirstRowAsHeader: Option.some(true),
+  exactNumbers: Option.some(false),
+});
 const writer = makeCsvWriter();
 
 const chunks = (s: string, size: number): Array<string> => {
@@ -145,7 +149,7 @@ const scanCases = (csv: string): Array<Case> => {
   return [
     {
       name: "effect-document scanCsv",
-      run: () => run(scanCsv(csv, undefined, { treatFirstRowAsHeader: true })),
+      run: () => run(scanCsv(csv, undefined, { treatFirstRowAsHeader: Option.some(true) })),
     },
     { name: "uDSV stringArrs", run: () => udsv.stringArrs(csv) },
     { name: "d3-dsv csvParseRows", run: () => csvParseRows(csv) },
@@ -162,17 +166,28 @@ const readCases = (csv: string): Array<Case> => {
     {
       name: "effect-document read (inferTypes off)",
       run: () =>
-        run(makeCsvReader({ treatFirstRowAsHeader: true, inferTypes: false }).read(text(csv))),
+        run(
+          makeCsvReader({
+            treatFirstRowAsHeader: Option.some(true),
+            inferTypes: Option.some(false),
+          }).read(text(csv)),
+        ),
     },
     // typed rows rather than a document: like with like against the libraries below
     {
       name: "effect-document readCsvRows",
-      run: () => run(readCsvRows(csv, { treatFirstRowAsHeader: true })),
+      run: () => run(readCsvRows(csv, { treatFirstRowAsHeader: Option.some(true) })),
     },
     // numbers as `Number` reads them, digits held or not: the libraries' rule
     {
       name: "effect-document readCsvRows (lossy)",
-      run: () => run(readCsvRows(csv, { treatFirstRowAsHeader: true, exactNumbers: false })),
+      run: () =>
+        run(
+          readCsvRows(csv, {
+            treatFirstRowAsHeader: Option.some(true),
+            exactNumbers: Option.some(false),
+          }),
+        ),
     },
     {
       name: "effect-document read (lossy)",
@@ -214,7 +229,9 @@ const streamCases = (csv: string): Array<Case> => {
       run: () =>
         runP(
           Stream.runCount(
-            scanCsvStream(Stream.fromIterable(parts), undefined, { treatFirstRowAsHeader: true }),
+            scanCsvStream(Stream.fromIterable(parts), undefined, {
+              treatFirstRowAsHeader: Option.some(true),
+            }),
           ),
         ),
     },
@@ -232,7 +249,10 @@ const streamCases = (csv: string): Array<Case> => {
 const writeCases = (csv: string): Array<Case> => {
   const rows = csvParseRows(csv);
   const doc = run(
-    makeCsvReader({ treatFirstRowAsHeader: true, inferTypes: false }).read(text(csv)),
+    makeCsvReader({
+      treatFirstRowAsHeader: Option.some(true),
+      inferTypes: Option.some(false),
+    }).read(text(csv)),
   );
   return [
     { name: "effect-document write (document)", run: () => run(writer.write(doc)) },

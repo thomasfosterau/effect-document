@@ -18,20 +18,20 @@ const program = Effect.gen(function* () {
 });
 ```
 
-By default the reader sniffs the header row: the first row is the header when every value in it is text and some column below it is all numbers or booleans. Pass `treatFirstRowAsHeader: true` or `false` to decide instead (an all-text file needs `true` for its first row to be a header). Each column is typed as a whole: a column is numeric only if every value in it is a number, so a code such as `007` keeps its whole column as written. Pass `inference: "cell"` to type each value on its own instead. Only plain decimals whose digits a double holds exactly become numbers, so 20-digit IDs stay text; pass `exactNumbers: false` to read every value the number grammar matches as `Number` of it instead, as d3-dsv and uDSV do (lossy past a double's digits).
+By default the reader sniffs the header row: the first row is the header when every value in it is text and some column below it is all numbers or booleans. Every option is an `Option`, and one left out means the same as `Option.none()`: the default. Pass `treatFirstRowAsHeader: Option.some(true)` or `Option.some(false)` to decide instead (an all-text file needs `Option.some(true)` for its first row to be a header). Each column is typed as a whole: a column is numeric only if every value in it is a number, so a code such as `007` keeps its whole column as written. Pass `inference: Option.some("cell")` to type each value on its own instead. Only plain decimals whose digits a double holds exactly become numbers, so 20-digit IDs stay text; pass `exactNumbers: Option.some(false)` to read every value the number grammar matches as `Number` of it instead, as d3-dsv and uDSV do (lossy past a double's digits).
 
-For rows rather than a document, `Csv.readCsvRows(text, options)` takes the same options and returns `{ headers, rows }`: the header (or `null`) and each row's values as plain strings, numbers, booleans and `null` (a null spelling), typed exactly as `read` types its cells. It is the like-for-like counterpart of d3-dsv's `autoType` and Papa Parse's `dynamicTyping`, and the cheaper choice when the table goes straight into code (see [performance](performance.md)).
+For rows rather than a document, `Csv.readCsvRows(text, options)` takes the same options and returns `{ headers, rows }`: the header (an `Option`) and each row's values as plain strings, numbers, booleans and `null` (a null spelling), typed exactly as `read` types its cells. It is the like-for-like counterpart of d3-dsv's `autoType` and Papa Parse's `dynamicTyping`, and the cheaper choice when the table goes straight into code (see [performance](performance.md)).
 
 ```ts
 const { headers, rows } = yield * Csv.readCsvRows("name,age\nalice,30\nbob,\n");
-// headers: ["name", "age"]; rows: [["alice", 30], ["bob", null]]
+// headers: Option.some(["name", "age"]); rows: [["alice", 30], ["bob", null]]
 ```
 
-`Csv.format` and `Csv.tsvFormat` are the bundles for `convert`; `Csv.makeFormat({ reader, writer })` builds one with options. Pass `inferTypes: false` to keep every value a text cell exactly as written, a `dialect` (`StandardDialect`, `TsvDialect` or your own `CsvDialect`) for other separators and quoting, and `skipRows`, `lineCommentMarker`, `trimWhitespace` or `filterEmpty` to clean messy input. A malformed file (an unterminated quote, a ragged row under a header) fails with a `ParseError` carrying its position in the source.
+`Csv.format` and `Csv.tsvFormat` are the bundles for `convert`; `Csv.makeFormat({ reader, writer })` builds one with options. Pass `inferTypes: Option.some(false)` to keep every value a text cell exactly as written, a `dialect` (`StandardDialect`, `TsvDialect` or your own `CsvDialect`) for other separators and quoting, and `skipRows`, `lineCommentMarker`, `trimWhitespace` or `filterEmpty` to clean messy input. A malformed file (an unterminated quote, a ragged row under a header) fails with a `ParseError` carrying its position in the source.
 
-The writer quotes only the fields that need it (`quoting: "minimal"`); `quoting` also takes `"all"`, `"nonNumeric"` and `"none"`, after Python's `csv.QUOTE_*`. It doubles a wrapper inside a quoted field, as RFC 4180 specifies, or escapes it with `escapeChar` (`"\\"`, say) instead; a field holding the escape character itself fails the write, and the reader has no escape-character option yet. Rows end with the dialect's `linebreak`: LF in `StandardDialect`, CRLF in `Rfc4180Dialect`. Set `bom: true` for Excel to detect UTF-8, `headers` to write a header row first, and `padRows` to pad short rows into a rectangle. Numbers are written as shortest round-trip decimals with no exponent form (`formatNumber` overrides it). `renderCsvStream` renders a `Stream` of rows one chunk per row. A worksheet is sparse, so the writer writes each gap between cells as an empty field and each row the sheet does not hold as an empty line; `maxFields` (default `DEFAULT_MAX_FIELDS`, five million) bounds how far those gaps may expand, and a write past it fails with a `WriteError`.
+The writer quotes only the fields that need it (`quoting: Option.some("minimal")`, the default); `quoting` also takes `"all"`, `"nonNumeric"` and `"none"`, after Python's `csv.QUOTE_*`. It doubles a wrapper inside a quoted field, as RFC 4180 specifies, or escapes it with `escapeChar` (`"\\"`, say) instead; a field holding the escape character itself fails the write, and the reader has no escape-character option yet. Rows end with the dialect's `linebreak`: LF in `StandardDialect`, CRLF in `Rfc4180Dialect`. Set `bom: Option.some(true)` for Excel to detect UTF-8, `headers` to write a header row first, and `padRows` to pad short rows into a rectangle. Numbers are written as shortest round-trip decimals with no exponent form (`formatNumber` overrides it). `renderCsvStream` renders a `Stream` of rows one chunk per row. A worksheet is sparse, so the writer writes each gap between cells as an empty field and each row the sheet does not hold as an empty line; `maxFields` (default `DEFAULT_MAX_FIELDS`, five million) bounds how far those gaps may expand, and a write past it fails with a `WriteError`.
 
-**Formula injection.** Spreadsheet apps run a cell that starts with `=`, `+`, `-` or `@` as a formula when the file is opened, so a value such as `=HYPERLINK(...)` from untrusted input can act on whoever opens the file. Set `escapeFormulae: true` when writing such data for people to open: it prefixes `'` to text fields that start with one of those characters, a tab or a CR, and quotes them. It changes the values, so leave it off for files that programs read.
+**Formula injection.** Spreadsheet apps run a cell that starts with `=`, `+`, `-` or `@` as a formula when the file is opened, so a value such as `=HYPERLINK(...)` from untrusted input can act on whoever opens the file. Set `escapeFormulae: Option.some(true)` when writing such data for people to open: it prefixes `'` to text fields that start with one of those characters, a tab or a CR, and quotes them. It changes the values, so leave it off for files that programs read.
 
 ## Streaming
 
@@ -39,21 +39,29 @@ The writer quotes only the fields that need it (`quoting: "minimal"`); `quoting`
 
 ```ts
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Csv from "@thomasfosterau/effect-document/csv";
 
 const chunks = Stream.make("id,na", "me\n1,a", "lice\n2,bob\n");
-const rows = Csv.scanCsvStream(chunks, Csv.StandardDialect, { treatFirstRowAsHeader: true });
+const rows = Csv.scanCsvStream(chunks, Csv.StandardDialect, {
+  treatFirstRowAsHeader: Option.some(true),
+});
 const all = Stream.runCollect(rows); // [["1", "alice"], ["2", "bob"]]
 ```
 
 ## Synthetic data
 
 ```ts
+import * as Option from "effect/Option";
 import * as Csv from "@thomasfosterau/effect-document/csv";
 
 // the same seed always gives the same table
-const doc = Csv.synthesizeDocument({ columns: ["id", "email"], quantity: 1_000, seed: 42 });
+const doc = Csv.synthesizeDocument({
+  columns: ["id", "email"],
+  quantity: 1_000,
+  seed: Option.some(42),
+});
 ```
 
 ## API reference
@@ -80,7 +88,7 @@ const doc = Csv.synthesizeDocument({ columns: ["id", "email"], quantity: 1_000, 
 | `CsvReaderOptions` | interface | Options for the CSV reader. |
 | `inferCell` | function | Infer a typed cell from a raw CSV string value, on its own. |
 | `CsvValue` | type | A typed CSV value, as `readCsvRows` returns it: `null` for a null spelling. |
-| `CsvRows` | interface | A CSV table of typed values: its header row (or `null`) and its data rows. |
+| `CsvRows` | interface | A CSV table of typed values: its header row (an `Option`) and its data rows. |
 | `readCsvRows` | function | Read CSV text into rows of typed values, typed as `read` types its cells. |
 | `makeCsvReader` | function | Create a CSV Reader with the given options baked in. |
 | `sniffCsv` / `sniffTsv` | const | The CSV and TSV sniffers for `detect`: text whose lines split into the same number of fields, on a 64 KiB sample. |

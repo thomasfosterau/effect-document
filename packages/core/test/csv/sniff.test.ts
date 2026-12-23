@@ -43,7 +43,11 @@ describe("sniffDialect", () => {
     Effect.gen(function* () {
       const found = yield* sniffed(table(dialect, 20));
       assert(Option.isSome(found), "expected a dialect");
-      expect(found.value.options).toEqual({ dialect, skipRows: 0, treatFirstRowAsHeader: true });
+      expect(found.value.options).toEqual({
+        dialect: Option.some(dialect),
+        skipRows: Option.some(0),
+        treatFirstRowAsHeader: Option.some(true),
+      });
       expect(found.value.confidence).toBeGreaterThan(0.9);
     }),
   );
@@ -55,7 +59,7 @@ describe("sniffDialect", () => {
         `Exported 2026-11-11\nby the report tool\n${table(dialect, 10)}`,
       );
       assert(Option.isSome(found), "expected a dialect");
-      expect(found.value.options.skipRows).toBe(2);
+      expect(found.value.options.skipRows).toEqual(Option.some(2));
       expect(found.value.evidence).toContain("2 preamble line(s)");
     }),
   );
@@ -64,7 +68,7 @@ describe("sniffDialect", () => {
     Effect.gen(function* () {
       const found = yield* sniffed("a,b\nc,d\ne,f\n");
       assert(Option.isSome(found), "expected a dialect");
-      expect(found.value.options.treatFirstRowAsHeader).toBe(false);
+      expect(found.value.options.treatFirstRowAsHeader).toEqual(Option.some(false));
     }),
   );
 
@@ -77,9 +81,9 @@ describe("sniffDialect", () => {
       assert(Option.isSome(found), "expected a dialect");
       const withSniffed = yield* readCsvRows(big, found.value.options);
       const withTruth = yield* readCsvRows(big, {
-        dialect,
-        skipRows: 0,
-        treatFirstRowAsHeader: true,
+        dialect: Option.some(dialect),
+        skipRows: Option.some(0),
+        treatFirstRowAsHeader: Option.some(true),
       });
       expect(withSniffed).toEqual(withTruth);
     }),

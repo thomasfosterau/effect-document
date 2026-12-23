@@ -142,8 +142,9 @@ const dialectAgreement = (text: string) =>
     const sniffed = yield* Csv.sniffDialect(text);
     if (Option.isNone(sniffed)) return Option.some("no dialect sniffed");
     const { options, confidence } = sniffed.value;
+    const dialect = yield* Effect.fromOption(options.dialect);
     const scanned = yield* Effect.option(
-      Csv.scanCsv(text, options.dialect, { skipRows: options.skipRows }),
+      Csv.scanCsv(text, dialect, { skipRows: options.skipRows }),
     );
     if (Option.isNone(scanned))
       return Option.some("the whole-file scan in the sniffed dialect failed");
@@ -153,7 +154,7 @@ const dialectAgreement = (text: string) =>
     return even + 1e-9 >= confidence
       ? Option.none()
       : Option.some(
-          `separator ${options.dialect.separator === "\t" ? "tab" : `"${options.dialect.separator}"`}: ${Math.round(even * 100)}% of the whole file's rows at one width, the sample ${Math.round(confidence * 100)}%`,
+          `separator ${dialect.separator === "\t" ? "tab" : `"${dialect.separator}"`}: ${Math.round(even * 100)}% of the whole file's rows at one width, the sample ${Math.round(confidence * 100)}%`,
         );
   });
 

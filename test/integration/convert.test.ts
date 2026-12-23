@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect } from "vite-plus/test";
@@ -107,7 +108,7 @@ describe("convert onLoss", () => {
     Effect.gen(function* () {
       const input = yield* twoSheets();
       const error = yield* Effect.flip(
-        convert({ from: Xlsx.format, to: Csv.format, input, onLoss: "fail" }),
+        convert({ from: Xlsx.format, to: Csv.format, input, onLoss: Option.some("fail") }),
       );
       assert(Predicate.isTagged(error, "ConversionError"), "expected a ConversionError");
       expect(error.reason).toContain("sheet.multiple");
@@ -123,7 +124,7 @@ describe("convert onLoss", () => {
         from: Csv.format,
         to: Xlsx.format,
         input: text("a,b\n1,2\n"),
-        onLoss: "fail",
+        onLoss: Option.some("fail"),
       });
       expect(loss.isLossless).toBe(true);
     }),
@@ -143,7 +144,7 @@ describe("convert onLoss", () => {
         from: Xlsx.format,
         to: Csv.format,
         input,
-        onLoss: "warn",
+        onLoss: Option.some("warn"),
       }).pipe(Effect.withLogger(capture));
       expect(contentToText(content)).toBe("a,1\n");
       expect(logged).toEqual([

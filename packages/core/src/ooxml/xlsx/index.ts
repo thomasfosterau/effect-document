@@ -9,6 +9,7 @@
  * as ISO-8601 strings), formula evaluation.
  */
 
+import * as Option from "effect/Option";
 import { type Format } from "../../index.ts";
 import { Xlsx, type XlsxFeature, XlsxRead, type XlsxReadFeature } from "./profile.ts";
 import { makeXlsxReader, sniffXlsx, type XlsxReaderOptions } from "./reader.ts";
@@ -33,13 +34,13 @@ export interface XlsxFormatOptions {
 /** Create an XLSX Format bundle with custom reader/writer options. */
 export const makeFormat = (options?: XlsxFormatOptions): Format<XlsxReadFeature, XlsxFeature> => ({
   id: "xlsx",
-  sniff: sniffXlsx,
+  sniff: Option.some(sniffXlsx),
   extensions: ["xlsx", "xlsm", "xltx", "xltm"],
   mimeTypes: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
   readProfile: XlsxRead,
   writeProfile: Xlsx,
-  reader: makeXlsxReader(options?.reader),
-  writer: makeXlsxWriter(options?.writer),
+  reader: Option.some(makeXlsxReader(options?.reader)),
+  writer: Option.some(makeXlsxWriter(options?.writer)),
 });
 
 /** The XLSX format bundle with default options, for use with `convert`. */

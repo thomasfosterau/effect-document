@@ -5,6 +5,7 @@
  * so it never passes for the whole file.
  */
 
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import type { Feature } from "../schema/feature.ts";
 import { Document } from "../schema/document.ts";
@@ -28,15 +29,15 @@ export const markTruncated = <F extends Feature>(doc: Doc<F>, truncation: Trunca
   );
 
 /** The truncation a preview read recorded on `doc`, if it left anything out. */
-export const truncationOf = (doc: Document): Truncation | undefined => {
+export const truncationOf = (doc: Document): Option.Option<Truncation> => {
   const value: unknown = doc.meta[TRUNCATED_META_KEY];
   return Predicate.hasProperty(value, "maxRows") &&
     Predicate.isNumber(value.maxRows) &&
     Predicate.hasProperty(value, "sheets") &&
     Array.isArray(value.sheets)
-    ? { maxRows: value.maxRows, sheets: value.sheets.filter(Predicate.isString) }
-    : undefined;
+    ? Option.some({ maxRows: value.maxRows, sheets: value.sheets.filter(Predicate.isString) })
+    : Option.none();
 };
 
 /** Whether `doc` is a truncated preview rather than the whole file. */
-export const isTruncated = (doc: Document): boolean => truncationOf(doc) !== undefined;
+export const isTruncated = (doc: Document): boolean => Option.isSome(truncationOf(doc));

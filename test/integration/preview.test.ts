@@ -4,6 +4,7 @@
  * whole file.
  */
 
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -31,19 +32,19 @@ const CSV = 'name,qty\n"multi\nline",1\nb,2\nc,3\nd,4\n';
 describe("CSV preview reads", () => {
   it.effect("reads the first maxRows records, a header counting as one, and says it was cut", () =>
     Effect.gen(function* () {
-      const doc = yield* Csv.makeCsvReader({ maxRows: 3 }).read(text(CSV));
+      const doc = yield* Csv.makeCsvReader({ maxRows: Option.some(3) }).read(text(CSV));
       const [ws] = sheets(doc);
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
       expect(ws.rows.map((r) => rowCellsOf(r).length)).toEqual([2, 2, 2]);
       expect(isTruncated(doc)).toBe(true);
-      expect(truncationOf(doc)).toEqual({ maxRows: 3, sheets: ["Sheet1"] });
+      expect(truncationOf(doc)).toEqual(Option.some({ maxRows: 3, sheets: ["Sheet1"] }));
     }),
   );
 
   it.effect("a limit the file fits in reads it whole, unmarked", () =>
     Effect.gen(function* () {
       const whole = yield* Csv.makeCsvReader().read(text(CSV));
-      const preview = yield* Csv.makeCsvReader({ maxRows: 100 }).read(text(CSV));
+      const preview = yield* Csv.makeCsvReader({ maxRows: Option.some(100) }).read(text(CSV));
       expect(isTruncated(preview)).toBe(false);
       expect(preview).toEqual(whole);
     }),
@@ -51,9 +52,10 @@ describe("CSV preview reads", () => {
 
   it.effect("skipRows lines come before the limit", () =>
     Effect.gen(function* () {
-      const doc = yield* Csv.makeCsvReader({ skipRows: 1, maxRows: 2 }).read(
-        text(`preamble\n${CSV}`),
-      );
+      const doc = yield* Csv.makeCsvReader({
+        skipRows: Option.some(1),
+        maxRows: Option.some(2),
+      }).read(text(`preamble\n${CSV}`));
       const [ws] = sheets(doc);
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
       expect(ws.rows).toHaveLength(2);
@@ -87,7 +89,7 @@ describe("XLSX preview reads", () => {
       expect(
         sheets(doc).map((ws) => (Predicate.isTagged(ws, "Worksheet") ? ws.rows.length : -1)),
       ).toEqual([2, 1]);
-      expect(truncationOf(doc)).toEqual({ maxRows: 2, sheets: ["Long"] });
+      expect(truncationOf(doc)).toEqual(Option.some({ maxRows: 2, sheets: ["Long"] }));
     }),
   );
 

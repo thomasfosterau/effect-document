@@ -7,8 +7,10 @@ import * as Random from "effect/Random";
 import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { cell, type Doc, document, type FeaturesOf, trustAs, worksheet } from "../index.ts";
 import { Csv } from "../profile/profiles.ts";
+import { optionOf, settingOr } from "../io/settings.ts";
 
 type CsvFeature = FeaturesOf<typeof Csv>;
 
@@ -16,8 +18,8 @@ type CsvFeature = FeaturesOf<typeof Csv>;
 export interface SynthesisSpec {
   readonly columns: ReadonlyArray<string> | number;
   readonly quantity: number;
-  readonly seed?: number | undefined;
-  readonly fieldLengthRange?: readonly [number, number] | undefined;
+  readonly seed?: Option.Option<number>;
+  readonly fieldLengthRange?: Option.Option<readonly [number, number]>;
 }
 
 /** The raw result of synthesis: headers plus rows of string fields. */
@@ -72,7 +74,7 @@ const generateRandomContent = (lengthRange: readonly [number, number], rng: Seed
 /** Generate a table of random string data according to the spec. */
 export const synthesizeTable = (spec: SynthesisSpec): Effect.Effect<SynthesizedTable> =>
   Effect.gen(function* () {
-    const rawLengthRange = spec.fieldLengthRange ?? [5, 20];
+    const rawLengthRange = settingOr<readonly [number, number]>(spec.fieldLengthRange, [5, 20]);
     const lower = Math.min(rawLengthRange[0], rawLengthRange[1]);
     const upper = Math.max(rawLengthRange[0], rawLengthRange[1]);
     const min = Math.max(0, lower);
@@ -80,7 +82,11 @@ export const synthesizeTable = (spec: SynthesisSpec): Effect.Effect<SynthesizedT
     const lengthRange: readonly [number, number] = [min, max];
     // Unseeded runs draw their seed from Effect's `Random` service (a valid
     // seed for the Lehmer generator is in [1, 2^31 - 2]).
-    const rng = new SeedableRng(spec.seed ?? (yield* Random.nextIntBetween(1, 2147483646)));
+    const seed = yield* Option.match(optionOf(spec.seed), {
+      onNone: () => Random.nextIntBetween(1, 2147483646),
+      onSome: Effect.succeed,
+    });
+    const rng = new SeedableRng(seed);
 
     const columns = Predicate.isNumber(spec.columns)
       ? Array.from({ length: spec.columns }, (_, i) => `col${i}`)

@@ -778,6 +778,7 @@ const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, ParseError> =>
 export const makeRtfReader = (): Reader<RtfFeature> => ({
   format: "rtf",
   profile: Rtf,
+  readStream: Option.none(),
   read: readRtf,
 });
 

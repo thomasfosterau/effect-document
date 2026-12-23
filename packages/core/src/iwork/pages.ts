@@ -164,7 +164,7 @@ export const makePagesReader = (options?: IworkReaderOptions): Reader<PagesFeatu
       yield* reportAttachments(storage.value);
       return trustAs<PagesFeature>(document(storageBlocks(storage.value)));
     });
-  return { format: "pages", profile: Pages, read };
+  return { format: "pages", profile: Pages, read, readStream: Option.none() };
 };
 
 /** The Pages profile (alias of {@link Pages}). */
@@ -173,12 +173,13 @@ export const profile = Pages;
 /** The Pages format bundle (read-only) for use with `convert`. */
 export const format: Format<PagesFeature> = {
   id: "pages",
-  sniff: sniffPages,
+  sniff: Option.some(sniffPages),
   extensions: ["pages"],
   mimeTypes: ["application/vnd.apple.pages"],
   readProfile: Pages,
   writeProfile: Pages,
-  reader: makePagesReader(),
+  reader: Option.some(makePagesReader()),
+  writer: Option.none(),
 };
 
 /** The Context tag for the Pages reader, so a program can depend on a Pages reader and have one provided. */

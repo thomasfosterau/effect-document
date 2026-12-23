@@ -4,6 +4,7 @@
  * itself, whole or streamed in chunks split anywhere.
  */
 
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";
@@ -45,7 +46,7 @@ const written = (
   quoting: CsvQuoting,
 ) =>
   Effect.map(
-    makeCsvWriter({ dialect, quoting }).write(
+    makeCsvWriter({ dialect: Option.some(dialect), quoting: Option.some(quoting) }).write(
       // a raw grid: each row a plain row of plain string cells
       trustAs(document([worksheetFromRows("Sheet1", grid)])),
     ),
@@ -65,7 +66,7 @@ const chunked = (csv: string, at: ReadonlyArray<number>): ReadonlyArray<string> 
 const sameGrid = Arr.makeEquivalence(Arr.makeEquivalence(Equivalence.String));
 
 /** Ragged grids are allowed, and nothing is filtered. */
-const SCAN = { allowVariableColumns: true } as const;
+const SCAN = { allowVariableColumns: Option.some(true) };
 
 const CASES: ReadonlyArray<readonly [string, CsvDialect, CsvQuoting]> = [
   ["CSV, minimal quoting", StandardDialect, "minimal"],

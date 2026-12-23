@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import { type Content, contentToBytes } from "./content.ts";
+import { optionOf, settingOr } from "./settings.ts";
 
 /** What a sniffer concluded: how sure it is (0 to 1), and why, in a few words a UI can show. */
 export interface Sniff {
@@ -32,17 +33,17 @@ export type Sniffer = (content: Content) => Option.Option<Sniff>;
 /** What a caller knows about the content besides its bytes: tie-breakers only, never the main signal. */
 export interface DetectHints {
   /** The file name, whose extension breaks ties between equally sure sniffers. */
-  readonly fileName?: string | undefined;
+  readonly fileName?: Option.Option<string>;
   /** The declared MIME type, which breaks ties as the extension does. */
-  readonly mimeType?: string | undefined;
+  readonly mimeType?: Option.Option<string>;
 }
 
-/** The formats {@link detect} chooses among: anything with an `id` and, to be a candidate, a `sniff`. */
+/** The formats {@link detect} chooses among: anything with an `id`, its extensions and MIME types and, to be a candidate, a `sniff`. */
 export interface Detectable {
   readonly id: string;
-  readonly sniff?: Sniffer | undefined;
-  readonly extensions?: ReadonlyArray<string> | undefined;
-  readonly mimeTypes?: ReadonlyArray<string> | undefined;
+  readonly sniff: Option.Option<Sniffer>;
+  readonly extensions: ReadonlyArray<string>;
+  readonly mimeTypes: ReadonlyArray<string>;
 }
 
 /** One format {@link detect} thinks the content may be. */
@@ -58,7 +59,7 @@ export interface Candidate<F extends Detectable> {
 /** Options for {@link detect}: the formats to choose among, and the hints. */
 export interface DetectOptions<F extends Detectable> {
   readonly formats: ReadonlyArray<F>;
-  readonly hints?: DetectHints | undefined;
+  readonly hints?: Option.Option<DetectHints>;
 }
 
 /**
@@ -69,11 +70,11 @@ export interface DetectOptions<F extends Detectable> {
 export const HINT_WEIGHT = 0.001;
 
 /** The lower-cased extension of a file name, without the dot, if it has one. */
-const extensionOf = (fileName: string): string | undefined => {
+const extensionOf = (fileName: string): Option.Option<string> => {
   const dot = fileName.lastIndexOf(".");
   return dot <= 0 || dot === fileName.length - 1
-    ? undefined
-    : fileName.slice(dot + 1).toLowerCase();
+    ? Option.none()
+    : Option.some(fileName.slice(dot + 1).toLowerCase());
 };
 
 /**
@@ -110,7 +111,7 @@ const byConfidence = Order.mapInput(
  * ```ts
  * const [best] = yield* detect(bytes(data), {
  *   formats: [Csv.format, Xlsx.format, Docx.format, Pdf.format],
- *   hints: { fileName: "report.xlsx" },
+ *   hints: Option.some({ fileName: Option.some("report.xlsx") }),
  * });
  * ```
  */
@@ -122,16 +123,20 @@ export const detect = <F extends Detectable>(
   const input: Content = Predicate.isTagged(content, "Text")
     ? content
     : { _tag: "Bytes", bytes: contentToBytes(content) };
-  const ext =
-    options.hints?.fileName === undefined ? undefined : extensionOf(options.hints.fileName);
-  const mime = options.hints?.mimeType?.toLowerCase();
+  const hints = settingOr<DetectHints>(options.hints, {});
+  const ext = Option.flatMap(optionOf(hints.fileName), extensionOf);
+  const mime = Option.map(optionOf(hints.mimeType), (m) => m.toLowerCase());
   const candidate = (format: F, s: Sniff): Candidate<F> => {
-    const byExtension = ext !== undefined && (format.extensions ?? []).includes(ext);
-    const byMime = mime !== undefined && (format.mimeTypes ?? []).includes(mime);
-    const notes = [
-      ...(byExtension ? [`extension .${ext}`] : []),
-      ...(byMime ? [`MIME type ${mime}`] : []),
-    ];
+    const notes = Arr.getSomes([
+      Option.map(
+        Option.filter(ext, (e) => format.extensions.includes(e)),
+        (e) => `extension .${e}`,
+      ),
+      Option.map(
+        Option.filter(mime, (m) => format.mimeTypes.includes(m)),
+        (m) => `MIME type ${m}`,
+      ),
+    ]);
     return {
       format,
       confidence: Math.min(1, s.confidence + HINT_WEIGHT * notes.length),
@@ -141,12 +146,14 @@ export const detect = <F extends Detectable>(
   return Effect.forEach(
     options.formats,
     (format) =>
-      format.sniff === undefined
-        ? Effect.succeed(Option.none<Candidate<F>>())
-        : Effect.map(
-            runSniffer(format.id, format.sniff, input),
+      Option.match(format.sniff, {
+        onNone: () => Effect.succeed(Option.none<Candidate<F>>()),
+        onSome: (sniff) =>
+          Effect.map(
+            runSniffer(format.id, sniff, input),
             Option.map((s) => candidate(format, s)),
           ),
+      }),
     { concurrency: 1 },
   ).pipe(Effect.map((verdicts) => Arr.sort(Arr.getSomes(verdicts), byConfidence)));
 };

@@ -255,7 +255,7 @@ export const makeNumbersReader = (options?: IworkReaderOptions): Reader<NumbersF
         ),
       );
     });
-  return { format: "numbers", profile: Numbers, read };
+  return { format: "numbers", profile: Numbers, read, readStream: Option.none() };
 };
 
 /** The Numbers profile (alias of {@link Numbers}). */
@@ -264,12 +264,13 @@ export const profile = Numbers;
 /** The Numbers format bundle (read-only) for use with `convert`. */
 export const format: Format<NumbersFeature> = {
   id: "numbers",
-  sniff: sniffNumbers,
+  sniff: Option.some(sniffNumbers),
   extensions: ["numbers"],
   mimeTypes: ["application/vnd.apple.numbers"],
   readProfile: Numbers,
   writeProfile: Numbers,
-  reader: makeNumbersReader(),
+  reader: Option.some(makeNumbersReader()),
+  writer: Option.none(),
 };
 
 /** The Context tag for the Numbers reader, so a program can depend on a Numbers reader and have one provided. */

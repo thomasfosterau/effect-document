@@ -501,7 +501,7 @@ export const makeXlsxReader = (options?: XlsxReaderOptions): Reader<XlsxReadFeat
         : doc;
     });
 
-  return { format: "xlsx", profile: XlsxRead, read };
+  return { format: "xlsx", profile: XlsxRead, read, readStream: Option.none() };
 };
 
 /** Context tag for dependency-injection style usage. */

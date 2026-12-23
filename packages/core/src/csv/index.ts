@@ -7,9 +7,11 @@
  */
 
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { type Format, ParseError, makeWriter, WriteError } from "../index.ts";
 import { Csv } from "../profile/profiles.ts";
+import { settingOr } from "../io/settings.ts";
 import { makeCsvReader, type CsvFeature, type CsvReaderOptions } from "./reader.ts";
 import { makeCsvWriter, type CsvWriterOptions } from "./writer.ts";
 import { TsvDialect } from "./dialect.ts";
@@ -27,20 +29,20 @@ export const profile = Csv;
 
 /** Options for the CSV format bundle: its reader's and writer's options. */
 export interface CsvFormatOptions {
-  readonly reader?: CsvReaderOptions | undefined;
-  readonly writer?: CsvWriterOptions | undefined;
+  readonly reader?: Option.Option<CsvReaderOptions>;
+  readonly writer?: Option.Option<CsvWriterOptions>;
 }
 
 /** Create a CSV Format bundle with custom reader/writer options. */
-export const makeFormat = (options?: CsvFormatOptions): Format<CsvFeature> => ({
+export const makeFormat = (options: CsvFormatOptions = {}): Format<CsvFeature> => ({
   id: "csv",
-  sniff: sniffCsv,
+  sniff: Option.some(sniffCsv),
   extensions: ["csv"],
   mimeTypes: ["text/csv", "application/csv"],
   readProfile: Csv,
   writeProfile: Csv,
-  reader: makeCsvReader(options?.reader),
-  writer: makeCsvWriter(options?.writer),
+  reader: Option.some(makeCsvReader(settingOr(options.reader, {}))),
+  writer: Option.some(makeCsvWriter(settingOr(options.writer, {}))),
 });
 
 /**
@@ -52,9 +54,8 @@ export const makeFormat = (options?: CsvFormatOptions): Format<CsvFeature> => ({
  */
 export const format: Format<CsvFeature> = makeFormat();
 
-const tsvReader = makeCsvReader({ dialect: TsvDialect });
-const tsvStream = tsvReader.readStream;
-const tsvWriter = makeCsvWriter({ dialect: TsvDialect });
+const tsvReader = makeCsvReader({ dialect: Option.some(TsvDialect) });
+const tsvWriter = makeCsvWriter({ dialect: Option.some(TsvDialect) });
 
 /** A CSV reader's failure on TSV input, naming the format the caller asked for. */
 const asTsvParseError = ({ reason, code, position, cause }: ParseError): ParseError =>
@@ -63,23 +64,26 @@ const asTsvParseError = ({ reason, code, position, cause }: ParseError): ParseEr
 /** The TSV (tab-separated values) format bundle. */
 export const tsvFormat: Format<CsvFeature> = {
   id: "tsv",
-  sniff: sniffTsv,
+  sniff: Option.some(sniffTsv),
   extensions: ["tsv", "tab"],
   mimeTypes: ["text/tab-separated-values"],
   readProfile: Csv,
   writeProfile: Csv,
-  reader: {
+  reader: Option.some({
     format: "tsv",
     profile: tsvReader.profile,
     read: (input) => Effect.mapError(tsvReader.read(input), asTsvParseError),
-    ...(tsvStream && {
-      readStream: (input) => Stream.mapError(tsvStream(input), asTsvParseError),
-    }),
-  },
-  writer: makeWriter("tsv", Csv, (doc) =>
-    Effect.mapError(
-      tsvWriter.write(doc, { trusted: true }),
-      ({ reason, cause }) => new WriteError({ format: "tsv", reason, cause }),
+    readStream: Option.map(
+      tsvReader.readStream,
+      (stream) => (input) => Stream.mapError(stream(input), asTsvParseError),
+    ),
+  }),
+  writer: Option.some(
+    makeWriter("tsv", Csv, (doc) =>
+      Effect.mapError(
+        tsvWriter.write(doc, { trusted: Option.some(true) }),
+        ({ reason, cause }) => new WriteError({ format: "tsv", reason, cause }),
+      ),
     ),
   ),
 };

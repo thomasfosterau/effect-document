@@ -17,12 +17,13 @@ export const SNIFF_SAMPLE_BYTES = 64 * 1024;
 /** How many lines of the sample they compare. */
 const SAMPLE_LINES = 50;
 
-/** The sample as text, or undefined when it holds a NUL byte (binary). */
-const sampleText = (content: Content): string | undefined => {
-  if (Predicate.isTagged(content, "Text")) return content.text.slice(0, SNIFF_SAMPLE_BYTES);
+/** The sample as text, or none when it holds a NUL byte (binary). */
+const sampleText = (content: Content): Option.Option<string> => {
+  if (Predicate.isTagged(content, "Text"))
+    return Option.some(content.text.slice(0, SNIFF_SAMPLE_BYTES));
   const bytes = content.bytes.subarray(0, SNIFF_SAMPLE_BYTES);
-  if (bytes.includes(0)) return undefined;
-  return new TextDecoder("utf-8").decode(bytes);
+  if (bytes.includes(0)) return Option.none();
+  return Option.some(new TextDecoder("utf-8").decode(bytes));
 };
 
 /** The fields each sampled line splits into by `separator`, outside double quotes. */
@@ -52,8 +53,8 @@ const delimited =
   (separator: string, name: string): Sniffer =>
   (content) => {
     const sample = sampleText(content);
-    if (sample === undefined) return Option.none();
-    const counts = fieldCounts(sample, separator);
+    if (Option.isNone(sample)) return Option.none();
+    const counts = fieldCounts(sample.value, separator);
     if (Arr.isReadonlyArrayEmpty(counts)) return Option.none();
     const widest = Math.max(...counts);
     if (widest < 2) {
@@ -88,9 +89,9 @@ export interface SniffedDialect {
    * is a header (the reader's own rule, applied to the sample).
    */
   readonly options: {
-    readonly dialect: CsvDialect;
-    readonly skipRows: number;
-    readonly treatFirstRowAsHeader: boolean;
+    readonly dialect: Option.Option<CsvDialect>;
+    readonly skipRows: Option.Option<number>;
+    readonly treatFirstRowAsHeader: Option.Option<boolean>;
   };
   /** How sure the sniff is, from 0 to 1: the share of sampled lines that agree on the field count. */
   readonly confidence: number;
@@ -138,7 +139,7 @@ const modeOf = (
  *
  * ```ts
  * const sniffed = yield* sniffDialect(text);
- * // Option.some({ options: { dialect: { separator: ";", … }, skipRows: 0, treatFirstRowAsHeader: true }, … })
+ * // Option.some({ options: { dialect: Option.some({ separator: ";", … }), skipRows: Option.some(0), … }, … })
  * ```
  */
 export const sniffDialect = (input: string): Effect.Effect<Option.Option<SniffedDialect>> =>
@@ -157,16 +158,12 @@ export const sniffDialect = (input: string): Effect.Effect<Option.Option<Sniffed
         : table.filter((c) => c === mode.value).length / table.length;
       return { separator, width: mode.value, skipRows, consistency, lines: table.length };
     }).filter((s) => s.width >= 2);
-    const best = scored.reduce<(typeof scored)[number] | undefined>(
-      (b, s) =>
-        b === undefined ||
-        s.consistency > b.consistency ||
-        (s.consistency === b.consistency && s.width > b.width)
-          ? s
-          : b,
-      undefined,
+    if (!Arr.isArrayNonEmpty(scored)) return Option.none();
+    const best = scored.reduce((b, s) =>
+      s.consistency > b.consistency || (s.consistency === b.consistency && s.width > b.width)
+        ? s
+        : b,
     );
-    if (best === undefined) return Option.none();
     const dialect: CsvDialect = {
       separator: best.separator,
       linebreak: lineBreakOf(sample),
@@ -174,11 +171,17 @@ export const sniffDialect = (input: string): Effect.Effect<Option.Option<Sniffed
       doubleWrapper: '""',
     };
     // the reader's own header rule, on the sample: what a full read would decide
-    const rows = yield* Effect.option(readCsvRows(sample, { dialect, skipRows: best.skipRows }));
-    const treatFirstRowAsHeader = Option.exists(rows, (r) => r.headers !== null);
+    const rows = yield* Effect.option(
+      readCsvRows(sample, { dialect: Option.some(dialect), skipRows: Option.some(best.skipRows) }),
+    );
+    const treatFirstRowAsHeader = Option.exists(rows, (r) => Option.isSome(r.headers));
     const name = best.separator === "\t" ? "tab" : `"${best.separator}"`;
     return Option.some({
-      options: { dialect, skipRows: best.skipRows, treatFirstRowAsHeader },
+      options: {
+        dialect: Option.some(dialect),
+        skipRows: Option.some(best.skipRows),
+        treatFirstRowAsHeader: Option.some(treatFirstRowAsHeader),
+      },
       confidence: Math.min(0.95, best.consistency),
       evidence:
         `${best.lines} line(s), ${Math.round(best.consistency * 100)}% with ${best.width} ${name}-separated fields` +

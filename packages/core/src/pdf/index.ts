@@ -6,6 +6,7 @@
  * files), stream filters, text extraction and layout analysis, and writing.
  */
 
+import * as Option from "effect/Option";
 import { type Format, makeWriter } from "../index.ts";
 import { Pdf, type PdfFeature, PdfWrite, type PdfWriteFeature } from "./profile.ts";
 import { makePdfReader } from "./reader.ts";
@@ -35,13 +36,17 @@ export const profile = Pdf;
 /** The PDF format bundle, for use with `convert`. */
 export const format: Format<PdfFeature, PdfWriteFeature> = {
   id: "pdf",
-  sniff: sniffPdf,
+  sniff: Option.some(sniffPdf),
   extensions: ["pdf"],
   mimeTypes: ["application/pdf"],
   readProfile: Pdf,
   writeProfile: PdfWrite,
-  reader: makePdfReader(),
+  reader: Option.some(makePdfReader()),
   // The writer renders the whole PDF profile; the format only promises what
   // reads back, so `convert` narrows to that.
-  writer: makeWriter("pdf", PdfWrite, (doc) => makePdfWriter().write(doc, { trusted: true })),
+  writer: Option.some(
+    makeWriter("pdf", PdfWrite, (doc) =>
+      makePdfWriter().write(doc, { trusted: Option.some(true) }),
+    ),
+  ),
 };

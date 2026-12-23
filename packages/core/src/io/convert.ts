@@ -12,6 +12,7 @@
 
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { type Feature } from "../schema/feature.ts";
 import { losesNothing, type LossReport, lossReport } from "../profile/loss.ts";
 import { narrow } from "../profile/narrow.ts";
@@ -19,6 +20,7 @@ import { ConversionError, type ParseError, type WriteError } from "./errors.ts";
 import type { Content } from "./content.ts";
 import { collectDiagnostics } from "./diagnostic.ts";
 import type { Format } from "./format.ts";
+import { settingOr } from "./settings.ts";
 
 /** Options for {@link convert}: the source and target formats, and the content to convert. */
 export interface ConvertOptions<A extends Feature, B extends Feature> {
@@ -39,7 +41,7 @@ export interface ConvertOptions<A extends Feature, B extends Feature> {
    * run, so on one of those `"fail"` still returns no content. A `repaired`
    * or `notice` diagnostic loses nothing and never fails.
    */
-  readonly onLoss?: "allow" | "warn" | "fail" | undefined;
+  readonly onLoss?: Option.Option<"allow" | "warn" | "fail">;
 }
 
 /** The rendered target content and what was lost getting there. */
@@ -101,6 +103,13 @@ const checkLoss = (
   );
 };
 
+/** A format's reader or writer, or a `ConversionError` for `reason` when it has none. */
+const supported = <A>(part: Option.Option<A>, reason: string): Effect.Effect<A, ConversionError> =>
+  Option.match(part, {
+    onNone: () => Effect.fail(new ConversionError({ reason })),
+    onSome: Effect.succeed,
+  });
+
 /** Every way `convert` can fail: reading the input, rendering the output, or a format with no reader/writer. */
 export type ConvertError = ParseError | WriteError | ConversionError;
 
@@ -119,21 +128,12 @@ export const convert = <A extends Feature, B extends Feature>({
   from,
   to,
   input,
-  onLoss = "allow",
+  onLoss: whenLost,
 }: ConvertOptions<A, B>): Effect.Effect<ConvertResult, ConvertError> =>
   Effect.gen(function* () {
-    const reader = from.reader;
-    if (reader === undefined) {
-      return yield* new ConversionError({
-        reason: `Format "${from.id}" does not support reading`,
-      });
-    }
-    const writer = to.writer;
-    if (writer === undefined) {
-      return yield* new ConversionError({
-        reason: `Format "${to.id}" does not support writing`,
-      });
-    }
+    const onLoss = settingOr(whenLost, "allow");
+    const reader = yield* supported(from.reader, `Format "${from.id}" does not support reading`);
+    const writer = yield* supported(to.writer, `Format "${to.id}" does not support writing`);
 
     const [source, readNotes] = yield* collectDiagnostics(reader.read(input));
     const narrowed = narrow(source, to.writeProfile);
@@ -141,7 +141,7 @@ export const convert = <A extends Feature, B extends Feature>({
     const beforeWrite = lossReport(narrowed.loss.entries, readNotes);
     yield* checkLoss(beforeWrite, from.id, to.id, onLoss);
     const [content, writeNotes] = yield* collectDiagnostics(
-      writer.write(document, { trusted: true }),
+      writer.write(document, { trusted: Option.some(true) }),
     );
     if (Arr.isReadonlyArrayEmpty(writeNotes)) return { content, loss: beforeWrite };
     const loss = lossReport(narrowed.loss.entries, [...readNotes, ...writeNotes]);

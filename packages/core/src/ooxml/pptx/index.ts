@@ -6,6 +6,7 @@
  * paragraphs, headings and lists with bold/italic/underline/strike runs.
  */
 
+import * as Option from "effect/Option";
 import { type Format } from "../../index.ts";
 import { Pptx, type PptxFeature, PptxRead, type PptxReadFeature } from "./profile.ts";
 import { makePptxReader, sniffPptx, type PptxReaderOptions } from "./reader.ts";
@@ -27,13 +28,13 @@ export interface PptxFormatOptions {
 /** Create a PPTX Format bundle with custom reader/writer options. */
 export const makeFormat = (options?: PptxFormatOptions): Format<PptxReadFeature, PptxFeature> => ({
   id: "pptx",
-  sniff: sniffPptx,
+  sniff: Option.some(sniffPptx),
   extensions: ["pptx", "pptm", "ppsx", "potx"],
   mimeTypes: ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
   readProfile: PptxRead,
   writeProfile: Pptx,
-  reader: makePptxReader(options?.reader),
-  writer: makePptxWriter(options?.writer),
+  reader: Option.some(makePptxReader(options?.reader)),
+  writer: Option.some(makePptxWriter(options?.writer)),
 });
 
 /** The PPTX format bundle with default options, for use with `convert`. */

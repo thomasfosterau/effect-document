@@ -265,7 +265,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `SourcePosition` | schema | Best-effort source position of a parse failure: `row`, `column`, `part`, `offset`, `component`, `object`, `sheet`, `cell`. |
 | `WriteError` | class | A writer failed to render a document into target content. |
 | `ProfileViolation` | class | A document used features outside a profile's allowed set. |
-| `ConversionError` | class | A conversion pipeline could not be assembled, a bridge step failed, or `onLoss: "fail"` refused a lossy conversion (its `loss` holds the report). |
+| `ConversionError` | class | A conversion pipeline could not be assembled, a bridge step failed, or `onLoss: Option.some("fail")` refused a lossy conversion (its `loss` holds the report). |
 | `Text` | interface | Textual content. |
 | `Bytes` | interface | Binary content. |
 | `Content` | type | Raw content accepted by readers and produced by writers. |
@@ -297,7 +297,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `Detectable` | interface | What `detect` needs of a format: its id, and its sniffer, extensions and MIME types. |
 | `HINT_WEIGHT` | const | How much a matching extension or MIME type adds to a candidate's confidence (0.001). |
 | `isTruncated` | function | Whether a document is a truncated preview read rather than the whole file. |
-| `truncationOf` | function | What a truncated preview read left out: its `maxRows` and the worksheets it cut. |
+| `truncationOf` | function | What a truncated preview read left out, if anything: an `Option` of its `maxRows` and the worksheets it cut. |
 | `markTruncated` | function | Mark a document as a truncated preview (in its metadata), keeping its profile: for readers. |
 | `Truncation` | interface | A preview read's limit and the worksheets it cut. |
 | `TRUNCATED_META_KEY` | const | The metadata key a truncated preview read sets (`"effect-document/truncated"`). |

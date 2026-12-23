@@ -6,6 +6,7 @@
  * directive and fail the build.
  */
 
+import * as Option from "effect/Option";
 import {
   type BlockOf,
   type CellOf,
@@ -40,8 +41,8 @@ export const widenToSpreadsheet: Doc<SpreadsheetF> = csvDoc;
 export const tooRich: Doc<CsvF> = fullDoc;
 
 // (3) A writer only accepts documents its format can represent.
-declare const xlsxWriter: NonNullable<typeof Xlsx.format.writer>;
-declare const csvWriter: NonNullable<typeof Csv.format.writer>;
+declare const xlsxWriter: Option.Option.Value<typeof Xlsx.format.writer>;
+declare const csvWriter: Option.Option.Value<typeof Csv.format.writer>;
 
 // A CSV document can be written by the (wider) XLSX writer - free widening.
 export const widenForWrite = xlsxWriter.write(csvDoc);
@@ -59,7 +60,7 @@ export const writeBare = csvWriter.write(bareDoc);
 // too rich for the PDF writer.
 declare const rtfDoc: Doc<FeaturesOf<typeof Rtf.profile>>;
 declare const docxDoc: Doc<FeaturesOf<typeof Docx.profile>>;
-declare const pdfWriter: NonNullable<typeof Pdf.format.writer>;
+declare const pdfWriter: Option.Option.Value<typeof Pdf.format.writer>;
 export const rtfIntoDocx: Doc<FeaturesOf<typeof Docx.profile>> = rtfDoc;
 // @ts-expect-error a DOCX document may hold tables, which the PDF writer can't represent
 export const docxIntoPdf = pdfWriter.write(docxDoc);

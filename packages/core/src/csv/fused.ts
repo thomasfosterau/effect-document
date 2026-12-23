@@ -81,6 +81,7 @@ export const asCells: Build<RowCell> = {
 };
 
 /** A typed CSV value: `null` for a null spelling. */
+// oxlint-disable-next-line effect/prefer-option-over-null -- one per cell of the file, and the plain value a caller asks for: an `Option` each would cost more than the read (bench/csv.bench.ts)
 export type FusedValue = string | number | boolean | null;
 
 /** Values built as plain values. */
@@ -341,9 +342,9 @@ class TypedReader<A> implements FieldReader<A> {
   }
 }
 
-/** A table of typed values: its header (or `null`) and its rows. */
+/** A table of typed values: its header, if any, and its rows. */
 export interface FusedTable {
-  readonly headers: ReadonlyArray<string> | null;
+  readonly headers: Option.Option<ReadonlyArray<string>>;
   readonly rows: ReadonlyArray<ReadonlyArray<FusedValue>>;
 }
 
@@ -370,16 +371,16 @@ export const fusedValues = (
     fields.map((raw, c) => typed(raw, c));
   return Option.flatMap(typedPass(text, plan, options, guess, reader), ({ first, rows }) =>
     Option.match(first, {
-      onNone: () => Option.some({ headers: null, rows }),
+      onNone: () => Option.some({ headers: Option.none(), rows }),
       onSome: () => {
         const strings = reader.held;
         const isHeader =
           options.header === "first" || sniffed(strings, rows.length, guess.kinds, typing);
-        if (isHeader) return Option.some({ headers: strings, rows });
+        if (isHeader) return Option.some({ headers: Option.some(strings), rows });
         const row = typeRow(strings);
         return guess.contradicted
           ? Option.none()
-          : Option.some({ headers: null, rows: withFirst(row, rows) });
+          : Option.some({ headers: Option.none(), rows: withFirst(row, rows) });
       },
     }),
   );

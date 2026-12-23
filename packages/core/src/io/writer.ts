@@ -5,6 +5,7 @@
  * format can represent" guarantee, enforced statically.
  */
 
+import * as Option from "effect/Option";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type { LossSummaryItem } from "../profile/loss.ts";
@@ -14,6 +15,7 @@ import type { Feature } from "../schema/feature.ts";
 import type { WriteError } from "./errors.ts";
 import type { Content } from "./content.ts";
 import { logDiagnostics } from "./diagnostic.ts";
+import { settingOr } from "./settings.ts";
 
 /** Options for one {@link Writer.write}. */
 export interface WriteOptions {
@@ -22,7 +24,7 @@ export interface WriteOptions {
    * `validate` just returned it), so skip the check. A document that does not
    * conform then loses what the format can't hold without a diagnostic.
    */
-  readonly trusted?: boolean | undefined;
+  readonly trusted?: Option.Option<boolean>;
 }
 
 /** Renders a document of its format's profile into `Content`, failing with a `WriteError`. */
@@ -75,7 +77,7 @@ export const makeWriter = <F extends Feature>(
   profile,
   write: (doc, options) =>
     Effect.suspend(() => {
-      if (options?.trusted === true || profile.is(doc)) return render(doc);
+      if (settingOr(options?.trusted, false) || profile.is(doc)) return render(doc);
       const { document, loss } = narrow(doc, profile);
       return Effect.andThen(
         logDiagnostics(loss.summary.map((item) => nonConforming(format, profile.id, item))),

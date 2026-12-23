@@ -181,21 +181,23 @@ const program = Effect.gen(function* () {
 });
 ```
 
-The type `Doc<F>` can't express a profile's structural rules, and `trustAs` brands a document unchecked, so each package writer also checks its input. A document that doesn't conform is narrowed as `convert` would narrow it, and each kind of change is logged as a `<format>.nonConforming` diagnostic (gather them with `collectDiagnostics`). Pass `{ trusted: true }` as the second argument of `write` to skip the check for a document `narrow` or `validate` just returned.
+The type `Doc<F>` can't express a profile's structural rules, and `trustAs` brands a document unchecked, so each package writer also checks its input. A document that doesn't conform is narrowed as `convert` would narrow it, and each kind of change is logged as a `<format>.nonConforming` diagnostic (gather them with `collectDiagnostics`). Pass `{ trusted: Option.some(true) }` as the second argument of `write` to skip the check for a document `narrow` or `validate` just returned.
 
-Converting to CSV writes text as it is, so a value starting with `=`, `+`, `-` or `@` runs as a formula when someone opens the file in Excel or Sheets. When the input is untrusted and people will open the output, convert to `Csv.makeFormat({ writer: { escapeFormulae: true } })` instead of `Csv.format` (see [Formula injection](csv.md)).
+Converting to CSV writes text as it is, so a value starting with `=`, `+`, `-` or `@` runs as a formula when someone opens the file in Excel or Sheets. When the input is untrusted and people will open the output, convert to `Csv.makeFormat({ writer: Option.some({ escapeFormulae: Option.some(true) }) })` instead of `Csv.format` (see [Formula injection](csv.md)).
 
 Each loss entry says where it was (`path`: block indexes from the document's top, then a list item, slide, shape or table row index, a part such as `"notes"`, or a worksheet cell's A1 address) and how bad it is (`severity`: `dropped-content`, `dropped-formatting` or `converted`); `summary` groups the entries by feature, so 10,000 date cells are one item with a count. `LossReport` is a `Schema`, so a report encodes to JSON for logs and CLI output. `convert` takes `onLoss`: `"allow"` (the default), `"warn"` (logs a warning per summary item with `Effect.logWarning`, annotated with the formats, feature and count) or `"fail"` (writes nothing and fails with a `ConversionError` whose `loss` is the report).
 
-Readers and writers report what they meet along the way as **diagnostics**: a `Diagnostic` has the `format`, the `stage` (`read` or `write`), a stable `code` (`xlsx.nonFiniteNumber` for a `NaN` written as `#NUM!`, `xlsx.sheetRenamed` for a sheet name Excel refuses, `iwork.componentSkipped` for a component a lenient iWork read skipped, `iwork.unknownFormatVersion` for an iWork document from a version the reader has not been checked against), a `severity` (a loss severity; or, when nothing was lost, `repaired` for malformed input read anyway, or `notice` for something worth knowing), a `path` and a `detail`. Each is a warning log record annotated with the diagnostic (`logDiagnostic`, under `DIAGNOSTIC_ANNOTATION`), so no signature changes: `convert` gathers them into `loss.diagnostics`, and any diagnostic but a `repaired` or `notice` one (`losesNothing`) makes the report lossy and fails `onLoss: "fail"` (one from the writer is known only once it has run, but no content is returned). A direct `reader.read` or `writer.write` call shows them through the app's loggers; `collectDiagnostics(effect)` returns them beside the result. A `MinimumLogLevel` above `Warn` filters them out before any logger, `convert`'s included.
+Readers and writers report what they meet along the way as **diagnostics**: a `Diagnostic` has the `format`, the `stage` (`read` or `write`), a stable `code` (`xlsx.nonFiniteNumber` for a `NaN` written as `#NUM!`, `xlsx.sheetRenamed` for a sheet name Excel refuses, `iwork.componentSkipped` for a component a lenient iWork read skipped, `iwork.unknownFormatVersion` for an iWork document from a version the reader has not been checked against), a `severity` (a loss severity; or, when nothing was lost, `repaired` for malformed input read anyway, or `notice` for something worth knowing), a `path` and a `detail`. Each is a warning log record annotated with the diagnostic (`logDiagnostic`, under `DIAGNOSTIC_ANNOTATION`), so no signature changes: `convert` gathers them into `loss.diagnostics`, and any diagnostic but a `repaired` or `notice` one (`losesNothing`) makes the report lossy and fails `onLoss: Option.some("fail")` (one from the writer is known only once it has run, but no content is returned). A direct `reader.read` or `writer.write` call shows them through the app's loggers; `collectDiagnostics(effect)` returns them beside the result. A `MinimumLogLevel` above `Warn` filters them out before any logger, `convert`'s included.
 
-Failures are tagged errors in the error channel: `ParseError` (with the format, a `code` saying what kind of failure it is, and where known a source position), `WriteError`, `ProfileViolation` and `ConversionError` (a format with no reader or writer, or a loss under `onLoss: "fail"`). Every reader and writer is also available as a Context tag with a default `Layer` (`CsvReaderTag` / `CsvReaderLive`, …) for programs that inject them. A `ParseError`'s `code` is the same across readers: `InvalidContainer` (not a zip), `WrongFormat` (another format's file), `MissingPart`, `Encrypted`, `MalformedXml`, `MalformedBinary`, `MalformedText`, `LimitExceeded` (a configured limit, not malformed input) or `Unsupported`; its `position` can name a package `part`, a byte `offset`, an iWork `component` and `object`, or a `sheet` and `cell`, besides `row` and `column`.
+Failures are tagged errors in the error channel: `ParseError` (with the format, a `code` saying what kind of failure it is, and where known a source position), `WriteError`, `ProfileViolation` and `ConversionError` (a format with no reader or writer, or a loss under `onLoss: Option.some("fail")`). Every reader and writer is also available as a Context tag with a default `Layer` (`CsvReaderTag` / `CsvReaderLive`, …) for programs that inject them. A `ParseError`'s `code` is the same across readers: `InvalidContainer` (not a zip), `WrongFormat` (another format's file), `MissingPart`, `Encrypted`, `MalformedXml`, `MalformedBinary`, `MalformedText`, `LimitExceeded` (a configured limit, not malformed input) or `Unsupported`; its `position` can name a package `part`, a byte `offset`, an iWork `component` and `object`, or a `sheet` and `cell`, besides `row` and `column`.
 
 ## Detecting a format and finding its tables
 
 For a file of unknown type, `detect` asks each format you pass which of them the content is, and ranks the answers. Each format's own sniffer looks at the bytes, never the name. A file name or MIME type in `hints` only breaks ties, so a `.csv` that is really a workbook comes back as XLSX. Each candidate carries a `confidence` (0 to 1) and an `evidence` string a UI can show. A sniffer stays within its reader's zip limits, and `detect` never fails.
 
 ```ts
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { bytes, candidateTables, detect } from "@thomasfosterau/effect-document";
 import * as Csv from "@thomasfosterau/effect-document/csv";
 import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
@@ -204,10 +206,12 @@ import * as Pdf from "@thomasfosterau/effect-document/pdf";
 const program = Effect.gen(function* () {
   const [best] = yield* detect(bytes(data), {
     formats: [Csv.format, Csv.tsvFormat, Xlsx.format, Docx.format, Pptx.format, Pdf.format],
-    hints: { fileName: "upload.xlsx" },
+    hints: Option.some({ fileName: Option.some("upload.xlsx") }),
   });
   // best?.format.id === "xlsx", best?.evidence: "ZIP with xl/workbook.xml (SpreadsheetML main part); extension .xlsx"
-  const doc = yield* best!.format.reader!.read(bytes(data));
+  const doc = yield* Effect.flatMap(Effect.fromOption(best!.format.reader), (r) =>
+    r.read(bytes(data)),
+  );
   return candidateTables(doc); // every worksheet and prose table, with a locator, its size and a header guess
 });
 ```
@@ -230,4 +234,4 @@ const program = Effect.gen(function* () {
 });
 ```
 
-For a preview of a large file, pass `maxRows`: the CSV reader then reads at most that many records after `skipRows` (a header row counts as one) and never looks at the rest of the input. The XLSX reader keeps at most that many rows of each sheet. A document cut short says so in its metadata (under `TRUNCATED_META_KEY`): `isTruncated(doc)` and `truncationOf(doc)` (`{ maxRows, sheets }`) read it, so a preview never passes for the whole file.
+For a preview of a large file, pass `maxRows` (an `Option` for CSV, still a plain number for XLSX): the CSV reader then reads at most that many records after `skipRows` (a header row counts as one) and never looks at the rest of the input. The XLSX reader keeps at most that many rows of each sheet. A document cut short says so in its metadata (under `TRUNCATED_META_KEY`): `isTruncated(doc)` and `truncationOf(doc)` (an `Option` of `{ maxRows, sheets }`) read it, so a preview never passes for the whole file.

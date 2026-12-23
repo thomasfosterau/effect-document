@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -209,7 +210,9 @@ describe("XLSX legacy comments", () => {
   it.effect("a line break inside a paragraph is read back as a new paragraph", () =>
     Effect.gen(function* () {
       const wrapped = sheet("S", [note(0, 0, [para(str("a"), softBreak(), str("b"))])]);
-      const [[back]] = yield* read(bytesOf((yield* write([wrapped], { trusted: true }))[0]));
+      const [[back]] = yield* read(
+        bytesOf((yield* write([wrapped], { trusted: Option.some(true) }))[0]),
+      );
       expect(back?.comments?.[0]?.comment.content).toEqual([para(str("a")), para(str("b"))]);
     }),
   );

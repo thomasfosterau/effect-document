@@ -5,6 +5,7 @@
  * and headings with bold / italic / underline / strikeout runs.
  */
 
+import * as Option from "effect/Option";
 import { type Format } from "../index.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import { makeRtfReader } from "./reader.ts";
@@ -22,11 +23,11 @@ export const profile = Rtf;
 /** The RTF format bundle, for use with `convert`. */
 export const format: Format<RtfFeature> = {
   id: "rtf",
-  sniff: sniffRtf,
+  sniff: Option.some(sniffRtf),
   extensions: ["rtf"],
   mimeTypes: ["application/rtf", "text/rtf"],
   readProfile: Rtf,
   writeProfile: Rtf,
-  reader: makeRtfReader(),
-  writer: makeRtfWriter(),
+  reader: Option.some(makeRtfReader()),
+  writer: Option.some(makeRtfWriter()),
 };

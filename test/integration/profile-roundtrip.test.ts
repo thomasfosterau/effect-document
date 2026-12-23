@@ -5,6 +5,7 @@
  * (or, for the few purely textual normalisations, the text must match).
  */
 
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
@@ -70,6 +71,8 @@ describe("write profiles round-trip", () => {
     ({ format, family }) =>
       Effect.gen(function* () {
         const profile = format.writeProfile;
+        const reader = yield* Effect.fromOption(format.reader);
+        const writer = yield* Effect.fromOption(format.writer);
         const lost: string[] = [];
         yield* Effect.forEach(
           profile.features,
@@ -78,9 +81,7 @@ describe("write profiles round-trip", () => {
               if (feature.startsWith("attr.")) return;
               const doc = sampleFor(feature, family);
               if (doc === undefined) return;
-              const back = yield* Effect.flatMap(format.writer!.write(trustAs(doc)), (c) =>
-                format.reader!.read(c),
-              );
+              const back = yield* Effect.flatMap(writer.write(trustAs(doc)), (c) => reader.read(c));
               const kept =
                 collectFeatures(back).has(feature) ||
                 (TEXTUAL.has(feature) &&
@@ -131,8 +132,7 @@ describe("writers check their document against the profile", () => {
     ({ format, family }) =>
       Effect.gen(function* () {
         const profile = format.writeProfile;
-        const writer = format.writer;
-        assert(writer !== undefined);
+        const writer = yield* Effect.fromOption(format.writer);
         expect(writer.profile).toBe(profile);
         // a sample no profile here holds beside one this profile does
         const inside = sampleFor(family === "sheet" ? "cell.text" : "inline.str", family);
@@ -156,18 +156,18 @@ describe("writers check their document against the profile", () => {
       }),
   );
 
-  it.effect.each([Rtf.format, Pdf.format].map((format) => ({ id: format.id, format })))(
+  const PROSE: ReadonlyArray<Format<any, any>> = [Rtf.format, Pdf.format];
+  it.effect.each(PROSE.map((format) => ({ id: format.id, format })))(
     "$id: bold in a heading, which the type allows, is reported",
     ({ format }) =>
       Effect.gen(function* () {
-        const write = format.writer?.write;
-        assert(write !== undefined);
+        const { write } = yield* Effect.fromOption(format.writer);
         const [, notes] = yield* collectDiagnostics(write(trustAs(boldHeading)));
         expect(notes).toMatchObject([
           { code: `${format.id}.nonConforming`, severity: "converted", path: [0, 1] },
         ]);
         const [, unchecked] = yield* collectDiagnostics(
-          write(trustAs(boldHeading), { trusted: true }),
+          write(trustAs(boldHeading), { trusted: Option.some(true) }),
         );
         expect(unchecked).toEqual([]);
       }),

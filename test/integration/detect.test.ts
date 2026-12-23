@@ -19,6 +19,7 @@ import {
   type Content,
   detect,
   type DetectHints,
+  type Sniffer,
   type Doc,
   document,
   header,
@@ -55,26 +56,21 @@ const FORMATS = [
 ];
 
 /** The id of the format `detect` ranks first, or "nothing". */
-const best = (content: Content, hints?: DetectHints) =>
+const best = (content: Content, hints: DetectHints = {}) =>
   Effect.map(
-    detect(content, { formats: FORMATS, hints }),
+    detect(content, { formats: FORMATS, hints: Option.some(hints) }),
     ([first]) => first?.format.id ?? "nothing",
   );
 
 /** What `format`'s writer makes of `doc`. */
 const writeWith = (
   format: {
-    readonly writer?:
-      | { readonly write: (d: Doc<never>) => Effect.Effect<Content, WriteError> }
-      | undefined;
+    readonly writer: Option.Option<{
+      readonly write: (d: Doc<never>) => Effect.Effect<Content, WriteError>;
+    }>;
   },
   doc: Doc<never>,
-) =>
-  Effect.gen(function* () {
-    const writer = format.writer;
-    assert(writer !== undefined, "the format writes");
-    return yield* writer.write(doc);
-  });
+) => Effect.flatMap(Effect.fromOption(format.writer), (writer) => writer.write(doc));
 const prose = trustAs<never>(document([header(1, [str("Title")]), para([str("Body text.")])]));
 const sheet = trustAs<never>(
   document([
@@ -109,14 +105,18 @@ const fixture = (path: string) =>
 /** A format whose sniffer throws, which `detect` treats as a no. */
 const throwing = {
   id: "boom",
-  sniff: () => {
+  extensions: [],
+  mimeTypes: [],
+  sniff: Option.some<Sniffer>(() => {
     throw new Boom();
-  },
+  }),
 };
 /** A format that always matches, with middling confidence. */
 const kept = {
   id: "kept",
-  sniff: () => Option.some({ confidence: 0.5, evidence: "always" }),
+  extensions: [],
+  mimeTypes: [],
+  sniff: Option.some<Sniffer>(() => Option.some({ confidence: 0.5, evidence: "always" })),
 };
 
 layer(NodeServices.layer)((it) => {
@@ -154,17 +154,22 @@ layer(NodeServices.layer)((it) => {
     it.effect("a misleading file name never outranks the content", () =>
       Effect.gen(function* () {
         const xlsx = yield* writeWith(Xlsx.format, sheet);
-        expect(yield* best(xlsx, { fileName: "export.csv", mimeType: "text/csv" })).toBe("xlsx");
+        expect(
+          yield* best(xlsx, {
+            fileName: Option.some("export.csv"),
+            mimeType: Option.some("text/csv"),
+          }),
+        ).toBe("xlsx");
         const docx = yield* writeWith(Docx.format, prose);
-        expect(yield* best(docx, { fileName: "notes.xlsx" })).toBe("docx");
+        expect(yield* best(docx, { fileName: Option.some("notes.xlsx") })).toBe("docx");
       }),
     );
 
     it.effect("a file name breaks a tie between equally sure sniffers", () =>
       Effect.gen(function* () {
         // one column of text: CSV and TSV are equally (un)sure
-        expect(yield* best(text("a\nb\nc\n"), { fileName: "list.tsv" })).toBe("tsv");
-        expect(yield* best(text("a\nb\nc\n"), { fileName: "list.csv" })).toBe("csv");
+        expect(yield* best(text("a\nb\nc\n"), { fileName: Option.some("list.tsv") })).toBe("tsv");
+        expect(yield* best(text("a\nb\nc\n"), { fileName: Option.some("list.csv") })).toBe("csv");
       }),
     );
 
@@ -172,7 +177,7 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         const candidates = yield* detect(yield* writeWith(Xlsx.format, sheet), {
           formats: FORMATS,
-          hints: { fileName: "book.xlsx" },
+          hints: Option.some({ fileName: Option.some("book.xlsx") }),
         });
         expect(candidates.map((c) => c.format.id)).toEqual(["xlsx"]);
         expect(candidates[0]?.evidence).toContain("xl/workbook.xml");

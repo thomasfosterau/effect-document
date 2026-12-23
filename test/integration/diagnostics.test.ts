@@ -4,6 +4,7 @@
  * `convert` collects them into its report.
  */
 
+import * as Option from "effect/Option";
 import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -117,11 +118,16 @@ layer(NodeServices.layer)((it) => {
     id: "awkward",
     readProfile: Xlsx.profile,
     writeProfile: Xlsx.profile,
-    reader: {
+    reader: Option.some({
       format: "awkward",
       profile: Xlsx.profile,
       read: () => Effect.succeed(trustAs(AWKWARD)),
-    },
+      readStream: Option.none(),
+    }),
+    writer: Option.none(),
+    sniff: Option.none(),
+    extensions: [],
+    mimeTypes: [],
   };
 
   describe("convert collects diagnostics", () => {
@@ -150,7 +156,7 @@ layer(NodeServices.layer)((it) => {
             from: awkwardSource,
             to: Xlsx.format,
             input: bytes(new Uint8Array()),
-            onLoss: "fail",
+            onLoss: Option.some("fail"),
           }),
         );
         assert(Predicate.isTagged(error, "ConversionError"), "expected a ConversionError");

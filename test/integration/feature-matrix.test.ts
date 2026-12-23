@@ -39,8 +39,8 @@ const columnOf = <R extends Feature, W extends Feature>(
   format: Format<R, W>,
 ): Column => ({
   name,
-  read: format.reader === undefined ? Option.none() : Option.some(format.readProfile.features),
-  write: format.writer === undefined ? Option.none() : Option.some(format.writeProfile.features),
+  read: Option.as(format.reader, format.readProfile.features),
+  write: Option.as(format.writer, format.writeProfile.features),
 });
 
 /** The formats, in the order the table lists them. */
