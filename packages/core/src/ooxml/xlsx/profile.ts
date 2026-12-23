@@ -16,6 +16,7 @@
  * and colours, and dates (written as ISO text).
  */
 
+import * as Option from "effect/Option";
 import { defineProfile, type FeaturesOf, type ProfileOptions } from "../../index.ts";
 
 /** The features the XLSX profile allows, as a list. */
@@ -70,7 +71,7 @@ const threadPlainFeatures = [
  * (`<hyperlink ref>`), a `Link` in a rich cell is its only run.
  */
 const xlsxRules: ProfileOptions = {
-  notWithin: [
+  notWithin: Option.some([
     {
       feature: "inline.link",
       within: "review.comments",
@@ -88,21 +89,21 @@ const xlsxRules: ProfileOptions = {
       within: "review.threads" as const,
       reason: "a threaded comment is plain text",
     })),
-  ],
-  onlyWithin: [
+  ]),
+  onlyWithin: Option.some([
     {
       feature: "block.para",
       within: "review.comments",
       reason: "a workbook holds paragraphs only in a cell comment",
     },
-  ],
-  whole: [
+  ]),
+  whole: Option.some([
     {
       feature: "inline.link",
       within: "cell.richText",
       reason: "SpreadsheetML links a whole cell, not part of its text",
     },
-  ],
+  ]),
 };
 
 /** What the XLSX writer preserves. */

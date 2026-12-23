@@ -42,6 +42,8 @@ import {
   Worksheet,
 } from "./ast.ts";
 import { type Resource, Resources, addResource, resourceIdOf, resourceUrl } from "./resource.ts";
+import { optionOf } from "../io/settings.ts";
+import { optionField } from "./attributes.ts";
 import { rowEntries, sheetRow } from "./sheet.ts";
 import {
   trustedBlank,
@@ -63,13 +65,13 @@ export type Meta = Schema.Schema.Type<typeof Meta>;
 /**
  * A complete document: metadata, a sequence of blocks and, when it embeds
  * any, its media bag (`resources`): the binary resources its nodes
- * refer to by `resource:<id>` URLs. A document without one has no
- * `resources` key, and a document using one has the `doc.resources` feature.
+ * refer to by `resource:<id>` URLs. A document without one has
+ * none as its `resources`, and a document using one has the `doc.resources` feature.
  */
 export class Document extends Schema.Class<Document>("Document")({
   meta: Meta,
   blocks: Schema.Array(Block),
-  resources: Schema.optional(Resources),
+  resources: optionField(Resources),
 }) {}
 
 /** The plain-JSON encoded form of a `Document`. */
@@ -90,7 +92,7 @@ export const emph = (content: ReadonlyArray<Inline>): Emph => new Emph({ content
 export const strong = (content: ReadonlyArray<Inline>): Strong => new Strong({ content });
 /** A `Link` to `url` (with an optional `title`) around `content`. */
 export const link = (content: ReadonlyArray<Inline>, url: string, title?: string): Link =>
-  new Link({ content, target: { url, title } });
+  new Link({ content, target: { url, title: Option.fromUndefinedOr(title) } });
 
 // ============================================================================
 // Constructors - block
@@ -107,7 +109,7 @@ export const header = (level: number, content: ReadonlyArray<Inline>): Header =>
   new Header({ level, content });
 /** A `CodeBlock` of verbatim `text`, optionally tagged with its `language`. */
 export const codeBlock = (text: string, language?: string): CodeBlock =>
-  new CodeBlock({ text, language });
+  new CodeBlock({ text, language: Option.fromUndefinedOr(language) });
 /** A `BulletList`; each item is a sequence of blocks. */
 export const bulletList = (items: ReadonlyArray<ReadonlyArray<Block>>): BulletList =>
   new BulletList({ items });
@@ -117,29 +119,25 @@ export const orderedList = (items: ReadonlyArray<ReadonlyArray<Block>>): Ordered
 
 /** A prose table from header strings and a grid of block-cell content. */
 export const table = (options: {
-  readonly caption?: ReadonlyArray<Inline> | undefined;
-  readonly headers?: ReadonlyArray<string> | undefined;
+  readonly caption?: Option.Option<ReadonlyArray<Inline>>;
+  readonly headers?: Option.Option<ReadonlyArray<string>>;
   readonly rows: ReadonlyArray<ReadonlyArray<ReadonlyArray<Block>>>;
 }): Table => {
+  const headers = optionOf(options.headers);
   // a fold, not `Math.max(...widths)`: a spread of every row overflows the
   // stack on a large table
   const colCount = options.rows.reduce(
     (w, r) => Math.max(w, r.length),
-    options.headers?.length ?? 0,
+    Option.match(headers, { onNone: () => 0, onSome: (hs) => hs.length }),
   );
-  const head =
-    options.headers === undefined
-      ? []
-      : [
-          new TableRow({
-            cells: options.headers.map((h) => new TableCell({ content: [plainText(h)] })),
-          }),
-        ];
+  const head = Option.toArray(headers).map(
+    (hs) => new TableRow({ cells: hs.map((h) => new TableCell({ content: [plainText(h)] })) }),
+  );
   const body = options.rows.map(
     (row) => new TableRow({ cells: row.map((blocks) => new TableCell({ content: blocks })) }),
   );
   return new Table({
-    caption: options.caption,
+    caption: optionOf(options.caption),
     colSpecs: Array.from({ length: colCount }, () => new ColSpec({})),
     head,
     body,
@@ -167,7 +165,8 @@ export const cell = {
   date: (value: Date): CellDate => new CellDate({ value }),
   error: (value: string): CellError => new CellError({ value }),
   blank: (): CellBlank => trustedBlank(),
-  formula: (formula: string, result?: string): CellFormula => new CellFormula({ formula, result }),
+  formula: (formula: string, result?: string): CellFormula =>
+    new CellFormula({ formula, result: Option.fromUndefinedOr(result) }),
   richText: (runs: ReadonlyArray<Inline>): CellRichText => new CellRichText({ runs }),
 } as const;
 
@@ -198,7 +197,7 @@ export const worksheet = (
 export const textBox = (content: ReadonlyArray<Block>): TextBox => new TextBox({ content });
 /** A `Slide` of `shapes`, with optional speaker `notes`. */
 export const slide = (shapes: ReadonlyArray<Shape>, notes?: ReadonlyArray<Block>): Slide =>
-  new Slide({ shapes, notes });
+  new Slide({ shapes, notes: Option.fromUndefinedOr(notes) });
 /** A `SlideShow` block: the presentation as a sequence of slides. */
 export const slideShow = (slides: ReadonlyArray<Slide>): SlideShow => new SlideShow({ slides });
 
@@ -208,20 +207,24 @@ export const slideShow = (slides: ReadonlyArray<Slide>): SlideShow => new SlideS
 
 /**
  * Construct a document from blocks, with optional metadata and media bag.
- * An empty or absent bag leaves the document without a `resources` key.
+ * An empty bag is the same as none.
  */
 export const document = (
   blocks: ReadonlyArray<Block>,
   meta: Meta = {},
   resources?: Resources,
 ): Document =>
-  resources === undefined || Rec.isEmptyRecord(resources)
-    ? new Document({ meta, blocks })
-    : new Document({ meta, blocks, resources });
+  new Document({
+    meta,
+    blocks,
+    resources: Option.filter(Option.fromUndefinedOr(resources), (bag) => !Rec.isEmptyRecord(bag)),
+  });
 
 /** The resource a `resource:` URL in `doc` refers to; `None` for another URL or an id the bag lacks. */
 export const resourceOf = (doc: Document, url: string): Option.Option<Resource> =>
-  Option.flatMap(resourceIdOf(url), (id) => Option.fromUndefinedOr(doc.resources?.[id]));
+  Option.flatMap(resourceIdOf(url), (id) =>
+    Option.flatMap(doc.resources, (bag) => Rec.get(bag, id)),
+  );
 
 /** A document with a resource added to its media bag, and the URL to refer to it by. */
 export interface WithResource {
@@ -237,7 +240,10 @@ export interface WithResource {
  * `Image` or `Picture` to refer to it by.
  */
 export const withResource = (doc: Document, resource: Resource): WithResource => {
-  const added = addResource(doc.resources ?? {}, resource);
+  const added = addResource(
+    Option.getOrElse(doc.resources, () => ({})),
+    resource,
+  );
   return {
     document: document(doc.blocks, doc.meta, added.resources),
     url: resourceUrl(added.id),
@@ -332,14 +338,14 @@ const expandCell = (c: SheetCell): TextPart[] => {
     CellBoolean: (n) => [n.value ? "true" : "false"],
     CellDate: (n) => [n.value.toISOString()],
     CellBlank: () => [""],
-    CellFormula: (n) => [n.result ?? ""],
+    CellFormula: (n) => [Option.getOrElse(n.result, () => "")],
     CellRichText: (n) => inlineParts(n.runs),
   });
 };
 
 const expandShape = (shape: Shape): TextPart[] => {
   return Match.valueTags(shape, {
-    Picture: (n) => [n.alt ?? ""],
+    Picture: (n) => [Option.getOrElse(n.alt, () => "")],
     TableShape: (n) => [{ b: n.table }],
     TextBox: proseParts,
     Placeholder: proseParts,
@@ -440,7 +446,7 @@ export const cellToText = (c: SheetCell): string => {
   if (Predicate.isTagged(c, "CellNumber")) return String(c.value);
   if (Predicate.isTagged(c, "CellBoolean")) return c.value ? "true" : "false";
   if (Predicate.isTagged(c, "CellBlank")) return "";
-  if (Predicate.isTagged(c, "CellFormula")) return c.result ?? "";
+  if (Predicate.isTagged(c, "CellFormula")) return Option.getOrElse(c.result, () => "");
   if (Predicate.isTagged(c, "CellDate")) return c.value.toISOString();
   return collapse([{ c }]);
 };

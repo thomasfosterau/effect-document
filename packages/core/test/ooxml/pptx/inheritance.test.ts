@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 /**
  * PPTX style inheritance: bullets, margins and run marks a shape takes
  * from its layout, its master and the presentation instead of its paragraphs.
@@ -107,7 +108,9 @@ const show = (b: Block): string => {
   if (Predicate.isTagged(b, "Para")) return `P:${blocksToText([b]).trim()}`;
   if (Predicate.isTagged(b, "Header")) return `H:${blocksToText([b]).trim()}`;
   if (Predicate.isTagged(b, "BulletList") || Predicate.isTagged(b, "OrderedList")) {
-    const head = Predicate.isTagged(b, "BulletList") ? "UL" : `OL${b.start ?? ""}`;
+    const head = Predicate.isTagged(b, "BulletList")
+      ? "UL"
+      : `OL${Option.getOrElse(b.start, () => "")}`;
     return `${head}[${b.items.map((item) => item.map((x) => (Predicate.isTagged(x, "Plain") ? blocksToText([x]).trim() : `(${show(x)})`)).join("")).join("|")}]`;
   }
   return b._tag;
@@ -371,7 +374,7 @@ describe("PPTX inheritance", () => {
       const { layout: name } = yield* read(
         yield* deckOf({ slide: tree(sp(para("a"))), layout: layout("Title and Content") }),
       );
-      expect(name).toBe("Title and Content");
+      expect(name).toEqual(Option.some("Title and Content"));
     }),
   );
 
@@ -386,7 +389,7 @@ describe("PPTX inheritance", () => {
         },
       });
       const [result, diagnostics] = yield* collectDiagnostics(read(content));
-      expect(result.layout).toBeUndefined();
+      expect(result.layout).toEqual(Option.none());
       expect(showAll(result.shapes[0] ?? [])).toEqual(["P:a"]);
       expect(diagnostics.map((d) => [d.code, d.path])).toEqual([
         ["pptx.layoutMissing", ["ppt/slides/slide1.xml"]],
@@ -406,7 +409,7 @@ describe("PPTX inheritance", () => {
         },
       });
       const [result, diagnostics] = yield* collectDiagnostics(read(content));
-      expect(result.layout).toBe("L");
+      expect(result.layout).toEqual(Option.some("L"));
       expect(showAll(result.shapes[0] ?? [])).toEqual(["UL[a]"]);
       expect(diagnostics.map((d) => d.code)).toEqual(["pptx.masterMissing"]);
     }),

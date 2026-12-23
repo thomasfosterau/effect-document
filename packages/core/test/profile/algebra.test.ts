@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { describe, expect, test } from "vite-plus/test";
@@ -24,7 +25,9 @@ import {
 
 const Prose = defineProfile("prose", ["block.para", "inline.str", "inline.strong"]);
 const Headed = defineProfile("headed", ["block.para", "block.header", "inline.str"], {
-  notWithin: [{ feature: "inline.strong", within: "block.header", reason: "bold headings" }],
+  notWithin: Option.some([
+    { feature: "inline.strong", within: "block.header", reason: "bold headings" },
+  ]),
 });
 
 describe("profile algebra", () => {
@@ -105,7 +108,7 @@ describe("profile algebra", () => {
 const TITLES = {
   feature: "block.header",
   within: "shape.placeholder",
-  where: { field: "kind", oneOf: ["title", "ctrTitle"] },
+  where: Option.some({ field: "kind", oneOf: ["title", "ctrTitle"] }),
   reason: "titles only",
 } as const;
 const UNSCOPED = {
@@ -123,14 +126,14 @@ const Deck = defineProfile(
   "deck",
   ["deck.slideShow", "shape.placeholder", "block.header", "inline.str"],
   {
-    onlyWithin: [TITLES],
-    fieldValues: [LEVELS],
+    onlyWithin: Option.some([TITLES]),
+    fieldValues: Option.some([LEVELS]),
   },
 );
 const LooseDeck = defineProfile(
   "loose-deck",
   ["deck.slideShow", "shape.placeholder", "block.header", "inline.str"],
-  { onlyWithin: [UNSCOPED] },
+  { onlyWithin: Option.some([UNSCOPED]) },
 );
 
 describe("profile algebra over onlyWithin and fieldValues rules", () => {
@@ -161,7 +164,9 @@ describe("whole rules", () => {
     "cells",
     ["sheet.worksheet", "cell.richText", "inline.str", "inline.link"] as const,
     {
-      whole: [{ feature: "inline.link", within: "cell.richText", reason: "whole cells only" }],
+      whole: Option.some([
+        { feature: "inline.link", within: "cell.richText", reason: "whole cells only" },
+      ]),
     },
   );
   const partly = document([

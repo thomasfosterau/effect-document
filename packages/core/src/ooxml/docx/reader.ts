@@ -22,6 +22,7 @@ import * as HashSet from "effect/HashSet";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import {
+  Attributes,
   type Block,
   CodeBlock,
   type Content,
@@ -242,7 +243,7 @@ class InlineCollector {
       bookmark.at,
       content.length,
       new Span({
-        attr: { id: bookmark.name },
+        attr: Option.some(Attributes.make({ id: Option.some(bookmark.name) })),
         content: content.filter((x): x is Inline => x !== PAGE_BREAK),
       }),
     );
@@ -510,7 +511,7 @@ const keptBookmark =
 
 /** A paragraph's id, and which of its bookmarks become spans. */
 interface ParagraphBookmarks {
-  readonly attr: { readonly id: string } | undefined;
+  readonly attr: Option.Option<Attributes>;
   readonly spans: BookmarkFilter;
 }
 
@@ -522,7 +523,9 @@ const paragraphBookmarks = (p: XmlElement, ctx: Ctx, heading: boolean): Paragrap
   const id = heading ? bookmarkId(p, ctx) : undefined;
   const kept = keptBookmark(ctx);
   return {
-    attr: id === undefined ? undefined : { id },
+    attr: Option.map(Option.fromUndefinedOr(id), (name) =>
+      Attributes.make({ id: Option.some(name) }),
+    ),
     spans: (name) => kept(name) && name !== id,
   };
 };

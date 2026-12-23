@@ -603,7 +603,7 @@ const layoutList = (
     pdfDict({ O: pdfName("List"), ListNumbering: pdfName(ordered ? "Decimal" : "Disc") }),
   );
   b.items.forEach((item, k) => {
-    const marker = ordered ? `${(b.start ?? 1) + k}.` : "•";
+    const marker = ordered ? `${Option.getOrElse(b.start, () => 1) + k}.` : "•";
     ts.begin("LI");
     item.forEach((child, c) => {
       if (c === 0 && (Predicate.isTagged(child, "Plain") || Predicate.isTagged(child, "Para"))) {

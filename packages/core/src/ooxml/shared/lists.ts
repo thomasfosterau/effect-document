@@ -5,6 +5,7 @@
  * indented to the item's level.
  */
 
+import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import { type Block, BulletList, OrderedList } from "../../index.ts";
@@ -45,7 +46,7 @@ const itemBlocks = (item: Block[]): Block[] => {
 const listBlock = (l: OpenList): Block => {
   const items = l.items.map(itemBlocks);
   return l.kind === "ordered"
-    ? new OrderedList({ start: l.start === 1 ? undefined : l.start, items })
+    ? new OrderedList({ start: l.start === 1 ? Option.none() : Option.some(l.start), items })
     : new BulletList({ items });
 };
 

@@ -380,9 +380,9 @@ const buildList = (items: ReadonlyArray<Item>, size: number): Block[] => {
     out.push(
       ordered
         ? new OrderedList({
-            start: first.marker.start ?? 1,
-            numberStyle: "decimal",
-            numberDelim: "period",
+            start: Option.some(first.marker.start ?? 1),
+            numberStyle: Option.some("decimal"),
+            numberDelim: Option.some("period"),
             items: entries,
           })
         : new BulletList({ items: entries }),
@@ -803,9 +803,9 @@ export const structureBlocks = (
     const start = /\d+/.exec(firstLabel);
     return [
       new OrderedList({
-        start: start === null ? 1 : Number(start[0]),
-        numberStyle: "decimal",
-        numberDelim: "period",
+        start: Option.some(start === null ? 1 : Number(start[0])),
+        numberStyle: Option.some("decimal"),
+        numberDelim: Option.some("period"),
         items,
       }),
     ];

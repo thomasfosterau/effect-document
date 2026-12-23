@@ -351,8 +351,8 @@ const ABSENT: unique symbol = Symbol("absent");
 /**
  * Where a recursive field's nodes go: the index of each node in the walk
  * (shaped like the field: one, an array or an array of arrays; {@link GAP} for
- * a gap in a row's cells), {@link ABSENT}, or `undefined` for an optional
- * field present as `undefined`.
+ * a gap in a row's cells), {@link ABSENT}, or `undefined` once the walk has
+ * failed.
  */
 type Template =
   | number
@@ -392,6 +392,8 @@ interface Direction {
   readonly gapIn: null | undefined;
   /** A gap as this direction writes it. */
   readonly gapOut: null | undefined;
+  /** An optional field's value, none when it is absent (an `Option` in a node, a key that may be missing in JSON). */
+  readonly optionalIn: (value: unknown) => Option.Option<unknown>;
   /** The kind of a value in a `ref` position, or the issue when it isn't one. */
   readonly kindOf: (value: unknown, ref: Ref) => Kind | SchemaIssue.Issue;
   /** The node's own fields, encoded or decoded. */
@@ -464,10 +466,17 @@ const walk = (
   /** Queue one recursive field's nodes, returning its template. */
   const field = (node: Own, child: Child, path: Path): Template => {
     const fieldPath = down(path, child.key);
-    if (!(child.key in node))
-      return child.optional ? ABSENT : fail(at(fieldPath, new SchemaIssue.MissingKey(undefined)));
-    const value = node[child.key];
-    if (value === undefined && child.optional) return undefined;
+    if (child.optional) {
+      const held = direction.optionalIn(node[child.key]);
+      return Option.isNone(held) ? ABSENT : required(held.value, child, fieldPath);
+    }
+    return child.key in node
+      ? required(node[child.key], child, fieldPath)
+      : fail(at(fieldPath, new SchemaIssue.MissingKey(undefined)));
+  };
+
+  /** The template of a recursive field's value. */
+  const required = (value: unknown, child: Child, fieldPath: Path): Template => {
     if (child.depth === 0) return queue(value, child.ref, fieldPath);
     const outer = array(value, child.ref, fieldPath);
     if (outer === undefined) return undefined;
@@ -551,6 +560,7 @@ const constructorIssue = (e: unknown): SchemaIssue.Issue =>
 const decoding: Direction = {
   gapIn: null,
   gapOut: undefined,
+  optionalIn: Option.fromUndefinedOr,
   kindOf: (value, ref) => {
     if (!Predicate.isString(ref)) return ref;
     const k = Predicate.isObject(value) ? memberOf(ref, value["_tag"]) : undefined;
@@ -563,7 +573,8 @@ const decoding: Direction = {
       ...Rec.fromEntries(
         k.children.flatMap((child, j) => {
           const value = children[j];
-          return value === ABSENT ? [] : [[child.key, value] as const];
+          if (!child.optional) return [[child.key, value] as const];
+          return [[child.key, value === ABSENT ? Option.none() : Option.some(value)] as const];
         }),
       ),
     };
@@ -581,6 +592,7 @@ const decoding: Direction = {
 const encoding: Direction = {
   gapIn: undefined,
   gapOut: null,
+  optionalIn: (value) => (Option.isOption(value) ? value : Option.none()),
   kindOf: (value, ref) => {
     // as Schema's encode does: the value must be an instance of its position's class
     const k = Predicate.isString(ref)

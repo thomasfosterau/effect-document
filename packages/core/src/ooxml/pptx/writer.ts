@@ -186,7 +186,12 @@ const pptxBlock = (b: BlockOf<PptxFeature>, lvl: number, inTitle: boolean): stri
     // The first item's `startAt` starts a new list, so adjacent ordered lists
     // stay separate, and carries the list's start.
     OrderedList: (l) =>
-      listParas(l.items, (i) => autoNum(i === 0 ? (l.start ?? 1) : undefined), lvl, inTitle),
+      listParas(
+        l.items,
+        (i) => autoNum(i === 0 ? Option.getOrElse(l.start, () => 1) : undefined),
+        lvl,
+        inTitle,
+      ),
     // a slide show isn't prose: its slides are written as slides
     SlideShow: () => "",
   });
@@ -208,7 +213,7 @@ const shapeXml = (shape: Shape, idx: number): string => {
   const y = 457200 + idx * 1100000;
   const isPlaceholder = Predicate.isTagged(shape, "Placeholder");
   const ph = isPlaceholder
-    ? `<p:ph type="${escapeAttr(shape.placeholderType)}"${shape.idx !== undefined ? ` idx="${shape.idx}"` : ""}/>`
+    ? `<p:ph type="${escapeAttr(shape.placeholderType)}"${Option.match(shape.idx, { onNone: () => "", onSome: (i) => ` idx="${i}"` })}/>`
     : "";
   const txBox = Predicate.isTagged(shape, "TextBox") ? ' txBox="1"' : "";
   const content = shapeContent(shape);

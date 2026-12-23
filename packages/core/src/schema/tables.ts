@@ -6,11 +6,13 @@
  */
 
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import type { Block, Shape, Table, TableRow, Worksheet } from "./ast.ts";
 import type { Document } from "./document.ts";
 import { blocksToText, inlinesToText } from "./document.ts";
-import { cellOf, rowCellsOf, sheetExtent } from "./sheet.ts";
+import { rowCellsOf, sheetExtent } from "./sheet.ts";
+import { cellNode } from "./trusted.ts";
 
 /**
  * Where a region is in its document, as a loss entry's path is:
@@ -52,7 +54,7 @@ export interface ProseTableRegion {
   readonly _tag: "ProseTableRegion";
   readonly locator: TableLocator;
   /** The caption's text, if it has one. */
-  readonly caption: string | undefined;
+  readonly caption: Option.Option<string>;
   readonly rows: number;
   readonly columns: number;
   /** How many of the first rows are the table's head (`Table.head`), the header a table declares. */
@@ -72,8 +74,11 @@ export interface ProseTableRegion {
 export type TableRegion = WorksheetRegion | ProseTableRegion;
 
 /** A cell's span along one axis: a positive whole number, 1 when absent or invalid. */
-const spanOf = (n: number | undefined): number =>
-  n !== undefined && Number.isInteger(n) && n > 1 ? n : 1;
+const spanOf = (span: Option.Option<number>): number =>
+  Option.getOrElse(
+    Option.filter(span, (n) => Number.isInteger(n) && n > 1),
+    () => 1,
+  );
 
 /** A prose table's rows on a grid: its text by position, its merged cells and its width. */
 interface Layout {
@@ -119,7 +124,7 @@ const tableRegion = (table: Table, locator: TableLocator): ProseTableRegion => {
   return {
     _tag: "ProseTableRegion",
     locator,
-    caption: table.caption === undefined ? undefined : inlinesToText(table.caption),
+    caption: Option.map(table.caption, inlinesToText),
     rows: rows.length,
     columns: Math.max(columns, table.colSpecs.length),
     headerRows: table.head.length,
@@ -133,11 +138,11 @@ const tableRegion = (table: Table, locator: TableLocator): ProseTableRegion => {
 const hasHeaderRow = (ws: Worksheet): boolean => {
   const [first, ...rest] = ws.rows;
   if (first === undefined || Arr.isReadonlyArrayEmpty(rest)) return false;
-  const head = rowCellsOf(first).map(cellOf);
+  const head = rowCellsOf(first).map(cellNode);
   if (head.some((c) => c === undefined || !Predicate.isTagged(c, "CellText"))) return false;
   return rest.some((row) =>
     rowCellsOf(row).some((position) => {
-      const c = cellOf(position);
+      const c = cellNode(position);
       return (
         c !== undefined &&
         (Predicate.isTagged(c, "CellNumber") ||
@@ -191,7 +196,7 @@ const childBlocks = (
  *
  * ```ts
  * const regions = candidateTables(doc);
- * regions.map((r) => (r._tag === "WorksheetRegion" ? r.name : r.caption));
+ * regions.map((r) => (r._tag === "WorksheetRegion" ? r.name : Option.getOrElse(r.caption, () => "")));
  * ```
  */
 export const candidateTables = (doc: Document): ReadonlyArray<TableRegion> => {

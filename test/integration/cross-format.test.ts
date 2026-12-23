@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import { assert, describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -43,7 +44,7 @@ const richDocx = trustAs<FeaturesOf<typeof Docx.profile>>(
     ]),
     bulletList([[plainText("first")], [plainText("second")]]),
     orderedList([[plainText("one")], [plainText("two")]]),
-    table({ headers: ["A", "B"], rows: [[[plainText("1")], [plainText("2")]]] }),
+    table({ headers: Option.some(["A", "B"]), rows: [[[plainText("1")], [plainText("2")]]] }),
   ]),
 );
 const docxBytes = () =>

@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -48,20 +49,21 @@ const write = (blocks: ReadonlyArray<Worksheet>) =>
   Effect.map(makeXlsxWriter().write(trustAs<XlsxFeature>(document(blocks))), bytesOf);
 
 /** Each row's index and whether it is hidden. */
-const hiddenRows = (ws: Worksheet) => rowsOf(ws).map((r) => [r.index, r.hidden === true]);
+const hiddenRows = (ws: Worksheet) =>
+  rowsOf(ws).map((r) => [r.index, Option.contains(r.hidden, true)]);
 
 /** A sheet with a hidden row holding a cell, a hidden row with none, and two hidden columns. */
 const HIDDEN = withSheetLayout(
   worksheetFromRows("S", [
     ["shown"],
-    new SheetRow({ index: 1, cells: ["hidden"], hidden: true }),
-    new SheetRow({ index: 3, cells: [], height: 20, hidden: true }),
+    new SheetRow({ index: 1, cells: ["hidden"], hidden: Option.some(true) }),
+    new SheetRow({ index: 3, cells: [], height: Option.some(20), hidden: Option.some(true) }),
     ["after"],
   ]),
   [
-    new SheetColumn({ width: 12 }),
-    new SheetColumn({ hidden: true }),
-    new SheetColumn({ width: 8, hidden: true }),
+    new SheetColumn({ width: Option.some(12) }),
+    new SheetColumn({ hidden: Option.some(true) }),
+    new SheetColumn({ width: Option.some(8), hidden: Option.some(true) }),
   ],
   [],
 );
@@ -79,7 +81,7 @@ describe("XLSX hidden rows and columns", () => {
       const [back] = yield* sheetsOf(written);
       assert(back !== undefined);
       expect(hiddenRows(back)).toEqual(hiddenRows(HIDDEN));
-      expect(rowsOf(back)[2]?.height).toBe(20);
+      expect(rowsOf(back)[2]?.height).toEqual(Option.some(20));
       expect(back.columns).toEqual(HIDDEN.columns);
       // the row after a hidden one still follows on, so it stays plain
       expect(Array.isArray(back.rows.at(-1))).toBe(true);
@@ -118,8 +120,8 @@ describe("XLSX hidden rows and columns", () => {
       ]);
       expect(back.columns).toEqual([
         new SheetColumn({}),
-        new SheetColumn({ hidden: true }),
-        new SheetColumn({ hidden: true }),
+        new SheetColumn({ hidden: Option.some(true) }),
+        new SheetColumn({ hidden: Option.some(true) }),
       ]);
     }),
   );
@@ -130,12 +132,12 @@ it.effect("a hidden row keeps its hidden mark when the reader links one of its c
     const linkedCell = new CellRichText({ runs: [link([str("site")], "https://example.com")] });
     const sheet = worksheetFromRows("S", [
       ["shown"],
-      new SheetRow({ index: 1, cells: [linkedCell], hidden: true }),
+      new SheetRow({ index: 1, cells: [linkedCell], hidden: Option.some(true) }),
     ]);
     const [back] = yield* sheetsOf(yield* write([sheet]));
     assert(back !== undefined);
     const row = rowsOf(back)[1];
-    expect(row?.hidden).toBe(true);
+    expect(row?.hidden).toEqual(Option.some(true));
     expect(row?.cells).toEqual([linkedCell]);
   }),
 );
@@ -155,9 +157,9 @@ describe("XLSX hidden worksheets", () => {
       expect(workbook).toContain('<bookViews><workbookView activeTab="1"/></bookViews><sheets>');
       const back = yield* sheetsOf(written);
       expect(back.map((ws) => [ws.name, ws.visibility])).toEqual([
-        ["Hidden", "hidden"],
-        ["Shown", undefined],
-        ["Very", "veryHidden"],
+        ["Hidden", Option.some("hidden")],
+        ["Shown", Option.none()],
+        ["Very", Option.some("veryHidden")],
       ]);
     }),
   );
@@ -179,8 +181,12 @@ describe("XLSX hidden worksheets", () => {
   );
 
   test("withSheetLayout keeps a sheet's visibility unless given another", () => {
-    expect(withSheetLayout(hidden, [new SheetColumn({ width: 9 })], []).visibility).toBe("hidden");
-    expect(withSheetLayout(hidden, [], [], "veryHidden").visibility).toBe("veryHidden");
-    expect(withSheetLayout(shown, [], []).visibility).toBeUndefined();
+    expect(
+      withSheetLayout(hidden, [new SheetColumn({ width: Option.some(9) })], []).visibility,
+    ).toEqual(Option.some("hidden"));
+    expect(withSheetLayout(hidden, [], [], "veryHidden").visibility).toEqual(
+      Option.some("veryHidden"),
+    );
+    expect(withSheetLayout(shown, [], []).visibility).toEqual(Option.none());
   });
 });

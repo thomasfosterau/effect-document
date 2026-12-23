@@ -13,6 +13,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import {
+  type SheetRow,
+  type CellComment,
   breaksWhole,
   bytes,
   type Content,
@@ -391,10 +393,7 @@ const worksheetXml = (
         const typeAttr = Option.isNone(type) ? "" : ` t="${type.value}"`;
         return [`<c r="${toA1(col, index)}"${typeAttr}>${inner}</c>`];
       });
-      const height = isPlainRow(row) ? undefined : row.height;
-      const ht = height === undefined ? "" : ` ht="${height}" customHeight="1"`;
-      const hidden = !isPlainRow(row) && row.hidden === true ? ' hidden="1"' : "";
-      return `<row r="${index + 1}"${ht}${hidden}>${cells.join("")}</row>`;
+      return `<row r="${index + 1}"${isPlainRow(row) ? "" : rowProps(row)}>${cells.join("")}</row>`;
     })
     .join("");
   const hyperlinks = hyperlinksXml(links, escapeAttr);
@@ -422,9 +421,19 @@ const worksheetXml = (
   };
 };
 
+/** A `<row>`'s attributes for its height (a custom one) and whether it is hidden. */
+const rowProps = (row: SheetRow): string => {
+  const ht = Option.isSome(row.height) ? ` ht="${row.height.value}" customHeight="1"` : "";
+  return Option.contains(row.hidden, true) ? `${ht} hidden="1"` : ht;
+};
+
 /** Whether a row's height can be written: none, or a finite, non-negative number of points. */
-const isRowHeight = (height: number | undefined): boolean =>
-  height === undefined || (Number.isFinite(height) && height >= 0);
+const isRowHeight = (height: Option.Option<number>): boolean =>
+  Option.isNone(height) || (Number.isFinite(height.value) && height.value >= 0);
+
+/** A worksheet's comments, empty when it has none. */
+const commentsOf = (ws: Worksheet): ReadonlyArray<CellComment> =>
+  Option.getOrElse(ws.comments, () => []);
 
 // ============================================================================
 // Writer
@@ -456,7 +465,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
           reason: `worksheet "${badHeight.name}" has a row height that is not a finite, non-negative number of points`,
         }),
       );
-    if (worksheets.every((ws) => ws.visibility !== undefined))
+    if (worksheets.every((ws) => Option.isSome(ws.visibility)))
       return Effect.fail(
         new WriteError({
           format: "xlsx",
@@ -467,24 +476,24 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
     if (Result.isFailure(merges))
       return Effect.fail(new WriteError({ format: "xlsx", reason: merges.failure }));
     // each sheet with comments, numbered from 1 as Excel numbers their parts
-    const withComments = worksheets.map((ws) => Arr.isReadonlyArrayNonEmpty(ws.comments ?? []));
+    const withComments = worksheets.map((ws) => Arr.isReadonlyArrayNonEmpty(commentsOf(ws)));
     const commentPart = withComments.map((has, i) =>
       has ? withComments.slice(0, i + 1).filter(Boolean).length : 0,
     );
     // each sheet with a thread has a threaded comments part too, numbered likewise,
     // and the workbook lists the people who write them
     const withThreads = worksheets.map((ws) =>
-      (ws.comments ?? []).some((c) => isThreadComment(c.comment)),
+      commentsOf(ws).some((c) => isThreadComment(c.comment)),
     );
     const threadedPart = withThreads.map((has, i) =>
       has ? withThreads.slice(0, i + 1).filter(Boolean).length : 0,
     );
-    const people = commentPeople(worksheets.map((ws) => ws.comments ?? []));
+    const people = commentPeople(worksheets.map(commentsOf));
     const comments = Result.all(
       worksheets.map((ws, i): Result.Result<Option.Option<CommentsXml>, string> =>
         commentPart[i] === 0
           ? Result.succeed(Option.none())
-          : Result.mapBoth(commentsXml(ws.comments ?? [], commentPart[i] ?? 0, i + 1, people), {
+          : Result.mapBoth(commentsXml(commentsOf(ws), commentPart[i] ?? 0, i + 1, people), {
               onSuccess: Option.some,
               onFailure: (reason) => `worksheet "${ws.name}": ${reason}`,
             }),
@@ -520,7 +529,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
         const recalculate = worksheets.some((ws) =>
           ws.rows.some((row) =>
             rowCellsOf(row).some(
-              (cell) => Predicate.isTagged(cell, "CellFormula") && cell.result === undefined,
+              (cell) => Predicate.isTagged(cell, "CellFormula") && Option.isNone(cell.result),
             ),
           ),
         );
@@ -534,9 +543,9 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
           "_rels/.rels": rootRelsXml(),
           ...propsParts(doc.meta),
           "xl/workbook.xml": workbookXml(
-            sheetNames.map((name, i) => ({
-              name,
-              visibility: Option.fromUndefinedOr(worksheets[i]?.visibility),
+            worksheets.map((ws, i) => ({
+              name: sheetNames[i] ?? ws.name,
+              visibility: ws.visibility,
             })),
             recalculate,
           ),

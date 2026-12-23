@@ -8,7 +8,9 @@
  * rules about them.
  */
 
+import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
+import { optionOf } from "../io/settings.ts";
 import type { Document } from "../schema/document.ts";
 import type { Feature, WithIdFeatures } from "../schema/feature.ts";
 import { collectFeatures } from "./collect.ts";
@@ -25,7 +27,10 @@ export type IsSubProfile<A extends Profile<Feature>, B extends Profile<Feature>>
 /** A rule's identity: what it restricts, without its reason. */
 const notWithinKey = (r: NotWithin): string => `${r.feature}\u0000${r.within}`;
 const onlyWithinKey = (r: OnlyWithin): string =>
-  `${r.feature}\u0000${r.within}\u0000${r.where?.field ?? ""}\u0000${(r.where?.oneOf ?? []).join("\u0001")}`;
+  `${r.feature}\u0000${r.within}\u0000${Option.match(optionOf(r.where), {
+    onNone: () => "\u0000",
+    onSome: ({ field, oneOf }) => `${field}\u0000${oneOf.join("\u0001")}`,
+  })}`;
 const fieldValuesKey = (r: FieldValues): string =>
   `${r.feature}\u0000${r.field}\u0000${r.oneOf.join("\u0001")}`;
 const wholeKey = (r: Whole): string => `${r.feature}\u0000${r.within}`;
@@ -49,10 +54,10 @@ const merged = <R>(
 
 /** The rules of a profile, as `defineProfile` options. */
 const rulesOf = (p: Profile<Feature>): ProfileOptions => ({
-  notWithin: p.notWithin,
-  onlyWithin: p.onlyWithin,
-  fieldValues: p.fieldValues,
-  whole: p.whole,
+  notWithin: Option.some(p.notWithin),
+  onlyWithin: Option.some(p.onlyWithin),
+  fieldValues: Option.some(p.fieldValues),
+  whole: Option.some(p.whole),
 });
 
 /** A profile's features, as a list typed by its phantom: `has` is the check that makes each one an `F`. */
@@ -70,10 +75,10 @@ export const unionProfiles = <A extends Feature, B extends Feature>(
   b: Profile<B>,
 ): Profile<WithIdFeatures<A | B>> =>
   defineProfile(id, Arr.dedupe([...listOf(a), ...listOf(b)]), {
-    notWithin: shared(a.notWithin, b.notWithin, notWithinKey),
-    onlyWithin: shared(a.onlyWithin, b.onlyWithin, onlyWithinKey),
-    fieldValues: shared(a.fieldValues, b.fieldValues, fieldValuesKey),
-    whole: shared(a.whole, b.whole, wholeKey),
+    notWithin: Option.some(shared(a.notWithin, b.notWithin, notWithinKey)),
+    onlyWithin: Option.some(shared(a.onlyWithin, b.onlyWithin, onlyWithinKey)),
+    fieldValues: Option.some(shared(a.fieldValues, b.fieldValues, fieldValuesKey)),
+    whole: Option.some(shared(a.whole, b.whole, wholeKey)),
   });
 
 /**
@@ -89,10 +94,10 @@ export const intersectProfiles = <A extends Feature, B extends Feature>(
     id,
     listOf(a).filter((f): f is Extract<A, B> => b.features.has(f)),
     {
-      notWithin: merged(a.notWithin, b.notWithin, notWithinKey),
-      onlyWithin: merged(a.onlyWithin, b.onlyWithin, onlyWithinKey),
-      fieldValues: merged(a.fieldValues, b.fieldValues, fieldValuesKey),
-      whole: merged(a.whole, b.whole, wholeKey),
+      notWithin: Option.some(merged(a.notWithin, b.notWithin, notWithinKey)),
+      onlyWithin: Option.some(merged(a.onlyWithin, b.onlyWithin, onlyWithinKey)),
+      fieldValues: Option.some(merged(a.fieldValues, b.fieldValues, fieldValuesKey)),
+      whole: Option.some(merged(a.whole, b.whole, wholeKey)),
     },
   );
 
@@ -118,10 +123,10 @@ export const withoutFeatures = <F extends Feature, const R extends ReadonlyArray
     id,
     listOf(p).filter((f): f is Exclude<F, R[number]> => !removed.includes(f)),
     {
-      notWithin: p.notWithin.filter(keeps),
-      onlyWithin: p.onlyWithin.filter(keeps),
-      fieldValues: p.fieldValues.filter(keeps),
-      whole: p.whole.filter(keeps),
+      notWithin: Option.some(p.notWithin.filter(keeps)),
+      onlyWithin: Option.some(p.onlyWithin.filter(keeps)),
+      fieldValues: Option.some(p.fieldValues.filter(keeps)),
+      whole: Option.some(p.whole.filter(keeps)),
     },
   );
 };

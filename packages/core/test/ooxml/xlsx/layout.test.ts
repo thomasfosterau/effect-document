@@ -7,6 +7,7 @@ import * as Result from "effect/Result";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import {
+  Attributes,
   bytes,
   cell,
   type Content,
@@ -59,10 +60,10 @@ const firstSheet = (data: Uint8Array) =>
 
 describe("withSheetLayout", () => {
   test("is the worksheet new Worksheet builds: Equal, with the same keys in the same order", () => {
-    const columns = [new SheetColumn({ width: 20 })];
+    const columns = [new SheetColumn({ width: Option.some(20) })];
     const merges = [merge(0, 0, 0, 1)];
     const attributed = new Worksheet({
-      attr: { data: { kind: "x" } },
+      attr: Option.some(Attributes.make({ data: Option.some({ kind: "x" }) })),
       name: "S",
       columns: [],
       rows: SHEET.rows,
@@ -70,10 +71,13 @@ describe("withSheetLayout", () => {
     });
     [SHEET, attributed].forEach((ws) => {
       const fast = withSheetLayout(ws, columns, merges);
-      const slow =
-        ws.attr === undefined
-          ? new Worksheet({ name: ws.name, columns, rows: ws.rows, merges })
-          : new Worksheet({ attr: ws.attr, name: ws.name, columns, rows: ws.rows, merges });
+      const slow = new Worksheet({
+        attr: ws.attr,
+        name: ws.name,
+        columns,
+        rows: ws.rows,
+        merges,
+      });
       expect(fast).toBeInstanceOf(Worksheet);
       expect(Equal.equals(fast, slow)).toBe(true);
       expect(Object.keys(fast)).toEqual(Object.keys(slow));
@@ -97,10 +101,10 @@ describe("XLSX column widths and merged ranges", () => {
   it.effect("round-trip, consecutive columns of one width as one <col>", () =>
     Effect.gen(function* () {
       const columns = [
-        new SheetColumn({ width: 20 }),
+        new SheetColumn({ width: Option.some(20) }),
         new SheetColumn({}),
-        new SheetColumn({ width: 8.5 }),
-        new SheetColumn({ width: 8.5 }),
+        new SheetColumn({ width: Option.some(8.5) }),
+        new SheetColumn({ width: Option.some(8.5) }),
       ];
       const merges = [merge(0, 0, 0, 1), merge(0, 2, 1, 3)];
       const written = bytesOf(
@@ -144,8 +148,8 @@ describe("XLSX column widths and merged ranges", () => {
         const back = yield* firstSheet(edited);
         expect(back.columns).toHaveLength(MAX_COLUMNS);
         expect(back.columns[0]).toEqual(new SheetColumn({}));
-        expect(back.columns[1]).toEqual(new SheetColumn({ width: 9 }));
-        expect(back.columns.at(-1)).toEqual(new SheetColumn({ width: 9 }));
+        expect(back.columns[1]).toEqual(new SheetColumn({ width: Option.some(9) }));
+        expect(back.columns.at(-1)).toEqual(new SheetColumn({ width: Option.some(9) }));
       }),
   );
 
@@ -276,8 +280,8 @@ describe("XLSX custom row heights", () => {
       );
       const back = yield* firstSheet(edited);
       expect(shape(back)).toEqual([
-        [0, undefined, 4],
-        [1, 20, 4],
+        [0, Option.none(), 4],
+        [1, Option.some(20), 4],
       ]);
     }),
   );

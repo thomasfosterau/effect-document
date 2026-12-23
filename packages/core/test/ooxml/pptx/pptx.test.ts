@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
@@ -155,7 +156,7 @@ describe("PPTX round-trip", () => {
     Effect.gen(function* () {
       const blocks = [
         orderedList([[plainText("a")], [plainText("b")]]),
-        new OrderedList({ start: 4, items: [[plainText("c")]] }),
+        new OrderedList({ start: Option.some(4), items: [[plainText("c")]] }),
       ];
       expect(yield* shapeBack(blocks)).toEqual(blocks);
     }),
@@ -217,7 +218,11 @@ describe("PPTX reader fixes", () => {
   it.effect("a placeholder without a type defaults to obj", () =>
     Effect.gen(function* () {
       const [shape] = yield* shapesOf(yield* deckWith(sp(para1("x"), `<p:ph idx="1"/>`)));
-      expect(shape).toMatchObject({ _tag: "Placeholder", placeholderType: "obj", idx: 1 });
+      expect(shape).toMatchObject({
+        _tag: "Placeholder",
+        placeholderType: "obj",
+        idx: Option.some(1),
+      });
     }),
   );
 

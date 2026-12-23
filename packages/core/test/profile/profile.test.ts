@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
@@ -104,7 +105,11 @@ describe("structural rules (notWithin)", () => {
   const BoldHeadings = defineProfile(
     "bold-headings",
     ["block.para", "block.header", "inline.str", "inline.strong"],
-    { notWithin: [{ feature: "inline.strong", within: "block.header", reason: "bold" }] },
+    {
+      notWithin: Option.some([
+        { feature: "inline.strong", within: "block.header", reason: "bold" },
+      ]),
+    },
   );
 
   it.effect("a document that breaks a rule doesn't conform, and validate names the feature", () =>

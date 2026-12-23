@@ -227,8 +227,7 @@ const shapeOf = (sp: XmlElement, styles: SlideStyles): Shape => {
         );
   return Option.match(type, {
     onNone: () => new TextBox({ content }),
-    onSome: (placeholderType) =>
-      new Placeholder({ placeholderType, idx: Option.getOrUndefined(idx), content }),
+    onSome: (placeholderType) => new Placeholder({ placeholderType, idx, content }),
   });
 };
 
@@ -275,7 +274,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           const styles = inheritance.forSlide(target);
           const shapes =
             spTree === undefined ? [] : shapeElements(spTree).map((sp) => shapeOf(sp, styles));
-          slides.push(new Slide({ shapes, layout: Option.getOrUndefined(styles.layoutName) }));
+          slides.push(new Slide({ shapes, layout: styles.layoutName }));
         }
 
         const { meta, diagnostics } = readPackageMeta(pkg, "pptx");

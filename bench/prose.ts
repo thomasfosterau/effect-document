@@ -3,6 +3,7 @@
  * PDF): sections of a heading, paragraphs mixing plain, bold and italic
  * runs, a bullet list and a small table, repeated to the size asked for.
  */
+import * as Option from "effect/Option";
 import {
   bulletList,
   document,
@@ -47,7 +48,7 @@ export const proseDocument = (sections: number): Document => {
       ),
       bulletList(Array.from({ length: 3 }, () => [plainText(sentence(6))])),
       table({
-        headers: ["Name", "Value", "Note"],
+        headers: Option.some(["Name", "Value", "Note"]),
         rows: Array.from({ length: 4 }, (_, r) => [
           [plainText(word())],
           [plainText(String(r * s))],

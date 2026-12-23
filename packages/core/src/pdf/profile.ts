@@ -9,6 +9,7 @@
  * drawn lines and come back as plain text (or not at all).
  */
 
+import * as Option from "effect/Option";
 import { defineProfile, type FeaturesOf } from "../index.ts";
 
 /** The features the PDF profile allows, as a list. */
@@ -66,13 +67,13 @@ export const PdfWrite = defineProfile(
   {
     // Headings are set in bold, so the reader takes bold in a heading as the
     // heading's own look.
-    notWithin: [
+    notWithin: Option.some([
       {
         feature: "inline.strong",
         within: "block.header",
         reason: "headings are bold in PDF, so bold inside one reads back as the heading's own look",
       },
-    ],
+    ]),
   },
 );
 

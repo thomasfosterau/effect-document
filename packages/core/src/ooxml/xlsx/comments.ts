@@ -18,7 +18,6 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
-import type * as Types from "effect/Types";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import {
@@ -78,23 +77,21 @@ interface Found {
   readonly comment: Comment;
 }
 
-/** `props` of a comment with the keys it has: an absent value is no key. */
+/** A comment of a part, its lines as the paragraphs of its body. */
 const commentOf = (fields: {
   readonly author: Option.Option<string>;
   readonly date: Option.Option<Date>;
   readonly resolved: Option.Option<boolean>;
   readonly lines: ReadonlyArray<ReadonlyArray<Inline>>;
   readonly replies: ReadonlyArray<Comment>;
-}): Comment => {
-  const props: Types.Mutable<ConstructorParameters<typeof Comment>[0]> = {
+}): Comment =>
+  new Comment({
+    author: fields.author,
+    date: fields.date,
+    resolved: fields.resolved,
     content: bodyOf(fields.lines),
     replies: fields.replies,
-  };
-  if (Option.isSome(fields.author)) props.author = fields.author.value;
-  if (Option.isSome(fields.date)) props.date = fields.date.value;
-  if (Option.isSome(fields.resolved)) props.resolved = fields.resolved.value;
-  return new Comment(props);
-};
+  });
 
 /**
  * A body from its lines: a paragraph each, and none for a text that is a
@@ -408,6 +405,9 @@ const threadMembers = (root: Comment): ReadonlyArray<Comment> => [
   ...root.replies.flatMap(threadMembers),
 ];
 
+/** The name a comment is written under: its author's, empty for none. */
+const authorName = (c: Comment): string => Option.getOrElse(c.author, () => "");
+
 /** The names of the people who write the threads of `sheets`, in order of first use (a comment without an author is the empty name). */
 export const commentPeople = (
   sheets: ReadonlyArray<ReadonlyArray<CellComment>>,
@@ -415,7 +415,7 @@ export const commentPeople = (
   Arr.dedupe(
     sheets.flatMap((comments) =>
       sortedComments(comments).flatMap((c) =>
-        isThreadComment(c.comment) ? threadMembers(c.comment).map((m) => m.author ?? "") : [],
+        isThreadComment(c.comment) ? threadMembers(c.comment).map(authorName) : [],
       ),
     ),
   );
@@ -494,13 +494,16 @@ const threadXml = (
 ): string =>
   members
     .map((m, n) => {
-      const person = Math.max(people.indexOf(m.author ?? ""), 0);
-      const dT = Option.match(timeOfDate(Option.fromUndefinedOr(m.date)), {
+      const person = Math.max(people.indexOf(authorName(m)), 0);
+      const dT = Option.match(timeOfDate(m.date), {
         onNone: () => "",
         onSome: (t) => ` dT="${t}"`,
       });
       const parent = n === 0 ? "" : ` parentId="${ids[0]}"`;
-      const done = m.resolved === undefined ? "" : ` done="${m.resolved ? 1 : 0}"`;
+      const done = Option.match(m.resolved, {
+        onNone: () => "",
+        onSome: (resolved) => ` done="${resolved ? 1 : 0}"`,
+      });
       return (
         `<threadedComment ref="${ref}"${dT} personId="${personId(person)}" id="${ids[n]}"${parent}${done}>` +
         `<text xml:space="preserve">${escapeXstring(plainText(m.content))}</text></threadedComment>`
@@ -509,8 +512,7 @@ const threadXml = (
     .join("");
 
 /** A comment's time as the reader sorts replies by it: its `dT`, the empty string for none. */
-const timeKey = (m: Comment): string =>
-  Option.getOrElse(timeOfDate(Option.fromUndefinedOr(m.date)), () => "");
+const timeKey = (m: Comment): string => Option.getOrElse(timeOfDate(m.date), () => "");
 
 /** Whether a thread's members are as the reader finds them: in time order (undated first), with no reply to a reply. */
 const keepsShape = (root: Comment): boolean => {
@@ -560,7 +562,7 @@ export const commentsXml = (
   });
   const authorOf = (c: CellComment, i: number): string =>
     Option.match(threads[i] ?? Option.none(), {
-      onNone: () => c.comment.author ?? "",
+      onNone: () => authorName(c.comment),
       onSome: ({ ids }) => `tc=${ids[0]}`,
     });
   const authors = Arr.dedupe(sorted.map(authorOf));
@@ -592,8 +594,8 @@ export const commentsXml = (
     unkept: sorted
       .filter((c, i) =>
         Option.isSome(threads[i] ?? Option.none())
-          ? threadMembers(c.comment).some((m) => m.initials !== undefined)
-          : c.comment.date !== undefined || c.comment.initials !== undefined,
+          ? threadMembers(c.comment).some((m) => Option.isSome(m.initials))
+          : Option.isSome(c.comment.date) || Option.isSome(c.comment.initials),
       )
       .map((c) => toA1(c.col, c.row)),
     reshaped: sorted

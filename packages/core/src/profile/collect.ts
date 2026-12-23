@@ -6,6 +6,7 @@
 
 import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import { type Attributes, usedAttrFeatures } from "../schema/attributes.ts";
 import {
@@ -20,28 +21,30 @@ import {
   type SlideShow,
 } from "../schema/ast.ts";
 import { Document } from "../schema/document.ts";
-import { cellOf, rowCellsOf } from "../schema/sheet.ts";
+import { rowCellsOf } from "../schema/sheet.ts";
+import { cellNode } from "../schema/trusted.ts";
 import { type Feature, featureOfTag, idFeatureOf } from "../schema/feature.ts";
 import { dispatchTag, type TagHandlers } from "./dispatch.ts";
 import {
   breaksWhole,
   type FieldValues,
   fieldMatches,
+  isContainer,
   type OnlyWithin,
   type Whole,
 } from "./rules.ts";
 
-/** A node's attributes: every node that has them declares `attr` as `Attributes | undefined`. */
-const attrOf = (n: Inline | Block | Shape): Attributes | undefined =>
-  "attr" in n ? n.attr : undefined;
+/** A node's attributes, none for a kind of node that has no `attr`. */
+const attrOf = (n: Inline | Block | Shape): Option.Option<Attributes> =>
+  "attr" in n ? n.attr : Option.none();
 
 const addTag = (tag: string, acc: Set<Feature>): void => {
   const f = featureOfTag(tag);
-  if (f !== undefined) acc.add(f);
+  if (Option.isSome(f)) acc.add(f.value);
 };
 
 /** A node's attribute facets, its id as the id facet of `node` (its tag). */
-const addAttr = (attr: Attributes | undefined, node: string, acc: Set<Feature>): void => {
+const addAttr = (attr: Option.Option<Attributes>, node: string, acc: Set<Feature>): void => {
   usedAttrFeatures(attr).forEach((f) => acc.add(f === "attr.id" ? idFeatureOf(node) : f));
 };
 
@@ -110,35 +113,38 @@ const walkInline = (n: Inline, acc: Set<Feature>, stack: Stack): void => {
 };
 
 const walkTable = (t: Table, acc: Set<Feature>, stack: Stack): void => {
-  if (t.caption !== undefined) pushInlines(t.caption, stack);
+  if (Option.isSome(t.caption)) pushInlines(t.caption.value, stack);
   const rows = [...t.head, ...t.body, ...t.foot];
   rows.forEach((row) =>
-    row.cells.forEach((cellNode) => {
-      addAttr(cellNode.attr, "TableCell", acc);
-      pushBlocks(cellNode.content, stack);
+    row.cells.forEach((c) => {
+      addAttr(c.attr, "TableCell", acc);
+      pushBlocks(c.content, stack);
     }),
   );
 };
 
 const walkCell = (c: SheetCell, acc: Set<Feature>, stack: Stack): void => {
   addTag(c._tag, acc);
-  if (c.style !== undefined) acc.add("cell.style");
+  if (Option.isSome(c.style)) acc.add("cell.style");
   if (Predicate.isTagged(c, "CellRichText")) pushInlines(c.runs, stack);
 };
 
+/** Whether an optional flag of a node is there and true. */
+export const isSet = (flag: Option.Option<boolean>): boolean => Option.isSome(flag) && flag.value;
+
 /** Whether a worksheet hides anything: itself, a column or a row (`sheet.hidden`). */
 const hidesAnything = (w: Worksheet): boolean =>
-  w.visibility !== undefined ||
-  w.columns.some((col) => col.hidden === true) ||
-  w.rows.some((row) => !isPlainRow(row) && row.hidden === true);
+  Option.isSome(w.visibility) ||
+  w.columns.some((col) => isSet(col.hidden)) ||
+  w.rows.some((row) => !isPlainRow(row) && isSet(row.hidden));
 
 /**
  * The feature a walked node stands for: its tag's, or `review.comments` for a
  * comment (which has no tag), so a structural rule can name "inside a
  * comment" as it names "inside a heading".
  */
-const workFeature = (work: Work): Feature | undefined =>
-  work.k === "comment" ? "review.comments" : featureOfTag(work.n._tag);
+const workFeature = (work: Work): Option.Option<Feature> =>
+  work.k === "comment" ? Option.some("review.comments") : featureOfTag(work.n._tag);
 
 /**
  * Whether `c` uses thread features: it has replies or a resolved mark.
@@ -146,7 +152,7 @@ const workFeature = (work: Work): Feature | undefined =>
  * comment as one by this test.
  */
 export const isThreadComment = (c: Comment): boolean =>
-  Arr.isReadonlyArrayNonEmpty(c.replies) || c.resolved !== undefined;
+  Arr.isReadonlyArrayNonEmpty(c.replies) || Option.isSome(c.resolved);
 
 /**
  * The features a walked node is inside of, for a structural rule's `within`:
@@ -159,7 +165,7 @@ const workContainers = (work: Work): ReadonlyArray<Feature> =>
     ? work.thread
       ? ["review.comments", "review.threads"]
       : ["review.comments"]
-    : Arr.fromNullishOr(featureOfTag(work.n._tag));
+    : Option.toArray(featureOfTag(work.n._tag));
 
 /** A comment's body goes on the stack, and so do its replies, which are always of a thread. */
 const walkComment = (c: Comment, acc: Set<Feature>, stack: Stack): void => {
@@ -169,15 +175,15 @@ const walkComment = (c: Comment, acc: Set<Feature>, stack: Stack): void => {
 };
 
 const walkWorksheet = (w: Worksheet, acc: Set<Feature>, stack: Stack): void => {
-  if (w.comments !== undefined && Arr.isReadonlyArrayNonEmpty(w.comments)) {
+  if (Option.isSome(w.comments) && Arr.isReadonlyArrayNonEmpty(w.comments.value)) {
     acc.add("review.comments");
-    w.comments.forEach(({ comment }) =>
+    w.comments.value.forEach(({ comment }) =>
       stack.push({ k: "comment", n: comment, thread: isThreadComment(comment) }),
     );
   }
   if (Arr.isReadonlyArrayNonEmpty(w.merges)) acc.add("sheet.merges");
   if (Arr.isReadonlyArrayNonEmpty(w.columns)) acc.add("sheet.columns");
-  if (w.columns.some((col) => col.style !== undefined)) acc.add("cell.style");
+  if (w.columns.some((col) => Option.isSome(col.style))) acc.add("cell.style");
   if (hidesAnything(w)) acc.add("sheet.hidden");
   w.rows.forEach((row) =>
     rowCellsOf(row).forEach((position) => {
@@ -206,10 +212,10 @@ const walkShape = (s: Shape, acc: Set<Feature>, stack: Stack): void => {
 const walkSlideShow = (d: SlideShow, acc: Set<Feature>, stack: Stack): void => {
   d.slides.forEach((sl) => {
     addAttr(sl.attr, "Slide", acc);
-    if (sl.layout !== undefined) acc.add("deck.layout");
-    if (sl.notes !== undefined) {
+    if (Option.isSome(sl.layout)) acc.add("deck.layout");
+    if (Option.isSome(sl.notes)) {
       acc.add("deck.notes");
-      pushBlocks(sl.notes, stack);
+      pushBlocks(sl.notes.value, stack);
     }
     sl.shapes.forEach((sh) => stack.push({ k: "shape", n: sh }));
   });
@@ -291,7 +297,7 @@ export const collectFeatures = (doc: Document): Set<Feature> => {
   let worksheetCount = 0;
   for (const b of doc.blocks) if (Predicate.isTagged(b, "Worksheet")) worksheetCount += 1;
   if (worksheetCount > 1) acc.add("sheet.multiple");
-  if (doc.resources !== undefined && !Rec.isEmptyRecord(doc.resources)) acc.add("doc.resources");
+  if (Option.exists(doc.resources, (bag) => !Rec.isEmptyRecord(bag))) acc.add("doc.resources");
 
   const stack: Stack = [];
   pushBlocks(doc.blocks, stack);
@@ -331,7 +337,7 @@ const wholeViolations = (ws: Worksheet, whole: ReadonlyArray<Whole>): ReadonlyAr
     .filter((rule) =>
       ws.rows.some((row) =>
         rowCellsOf(row).some((position) => {
-          const c = cellOf(position);
+          const c = cellNode(position);
           return Predicate.isTagged(c, "CellRichText") && breaksWhole(c.runs, rule);
         }),
       ),
@@ -371,16 +377,15 @@ export const placementViolations = (
     const containers = workContainers(work);
     if (Predicate.isTagged(work.n, "Worksheet")) out.push(...wholeViolations(work.n, whole));
     fieldValues.forEach((rule) => {
-      if (rule.feature === feature && !fieldMatches(work.n, rule)) out.push(rule.feature);
+      if (Option.contains(feature, rule.feature) && !fieldMatches(work.n, rule))
+        out.push(rule.feature);
     });
     onlyWithin.forEach((rule, i) => {
-      if (rule.feature === feature && inside[i] !== true) out.push(rule.feature);
+      if (Option.contains(feature, rule.feature) && inside[i] !== true) out.push(rule.feature);
     });
     const childInside = onlyWithin.map(
       (rule, i) =>
-        inside[i] === true ||
-        (containers.includes(rule.within) &&
-          (rule.where === undefined || fieldMatches(work.n, rule.where))),
+        inside[i] === true || (containers.includes(rule.within) && isContainer(work.n, rule)),
     );
     const children: Stack = [];
     walk(work, scratch, children);

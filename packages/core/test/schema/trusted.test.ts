@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { describe, expect, test } from "vite-plus/test";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
@@ -56,9 +57,9 @@ describe("constructors without the schema pass", () => {
     expect(pairs.map(([trusted]) => trusted)).toStrictEqual(pairs.map(([, built]) => built));
   });
 
-  test("sheetRow is `new SheetRow` of its cells, gaps and height key included", () => {
+  test("sheetRow is `new SheetRow` of its cells, gaps included", () => {
     const cells: Array<SheetCell | undefined> = [cell.text("a"), undefined, cell.number(2)];
-    const built = new SheetRow({ index: 3, cells, height: undefined });
+    const built = new SheetRow({ index: 3, cells });
     const trusted = sheetRow(3, cells);
     expect(shape(trusted, built)).toEqual(SAME);
     expect(trusted).toStrictEqual(built);
@@ -69,7 +70,7 @@ describe("constructors without the schema pass", () => {
 
   test("sheetRowOf is `new SheetRow`, keeping the array it is given", () => {
     const cells = [cell.text("a"), undefined, cell.number(1)];
-    const built = new SheetRow({ index: 4, cells, height: undefined });
+    const built = new SheetRow({ index: 4, cells });
     expect(shape(sheetRowOf(4, cells), built)).toEqual(SAME);
     expect(sheetRowOf(4, cells)).toStrictEqual(built);
     expect(sheetRowOf(4, cells).cells).toBe(cells);
@@ -79,7 +80,7 @@ describe("constructors without the schema pass", () => {
   test("sheetRowOfNumbers is sheetRowOf, for rows of numbers and anything else", () => {
     // an array of doubles, as a reader of a table of numbers builds
     const numbers = [1.5, 2, -3.25];
-    const built = new SheetRow({ index: 2, cells: numbers, height: undefined });
+    const built = new SheetRow({ index: 2, cells: numbers });
     expect(shape(sheetRowOfNumbers(2, numbers), built)).toEqual(SAME);
     expect(sheetRowOfNumbers(2, numbers)).toStrictEqual(built);
     expect(sheetRowOfNumbers(2, numbers).cells).toBe(numbers);
@@ -100,17 +101,16 @@ describe("constructors without the schema pass", () => {
     expect(() => sheetRowFrom(-1, values, toCell)).toThrow(INVALID);
   });
 
-  test("sparseRow is `new SheetRow`, with no height key unless one is given", () => {
+  test("sparseRow is `new SheetRow`", () => {
     const entries: Array<readonly [number, SheetCell]> = [
       [0, cell.text("a")],
       [4, cell.number(5)],
     ];
     const cells = [cell.text("a"), undefined, undefined, undefined, cell.number(5)];
     expect(shape(sparseRow(0, entries), new SheetRow({ index: 0, cells }))).toEqual(SAME);
-    expect(shape(sparseRow(0, entries, 12), new SheetRow({ index: 0, cells, height: 12 }))).toEqual(
-      SAME,
-    );
-    expect(Object.hasOwn(sparseRow(0, entries), "height")).toBe(false);
+    expect(
+      shape(sparseRow(0, entries, 12), new SheetRow({ index: 0, cells, height: Option.some(12) })),
+    ).toEqual(SAME);
   });
 
   test("sparseRow fails on out-of-order columns or a bad position, with a SchemaError", () => {

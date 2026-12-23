@@ -7,6 +7,7 @@
  * are just the common ones.
  */
 
+import * as Option from "effect/Option";
 import {
   ALL_ATTR_FEATURES,
   ALL_BLOCK_FEATURES,
@@ -48,11 +49,13 @@ export const Spreadsheet = defineProfile(
     ...ALL_ATTR_FEATURES,
   ],
   {
-    onlyWithin: ALL_BLOCK_FEATURES.map((feature) => ({
-      feature,
-      within: "review.comments",
-      reason: "a spreadsheet holds prose blocks only in a comment",
-    })),
+    onlyWithin: Option.some(
+      ALL_BLOCK_FEATURES.map((feature) => ({
+        feature,
+        within: "review.comments",
+        reason: "a spreadsheet holds prose blocks only in a comment",
+      })),
+    ),
   },
 );
 

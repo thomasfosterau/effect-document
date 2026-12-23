@@ -268,7 +268,7 @@ layer(NodeServices.layer)((it) => {
         expect(ul.items.length).toBe(3);
         expect(ul.items[1]!.map((b) => b._tag)).toEqual(["Plain", "BulletList"]);
         const ol = back.blocks[1]!;
-        expect(Predicate.isTagged(ol, "OrderedList") && ol.start).toBe(1);
+        expect(Predicate.isTagged(ol, "OrderedList") && ol.start).toEqual(Option.some(1));
         expect(blocksToText(back.blocks)).toContain("inner");
       }),
     );

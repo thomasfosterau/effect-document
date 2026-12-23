@@ -124,7 +124,7 @@ export const cellToSpreadsheetMl = (
       rendered(
         "str",
         `<f>${escapeXstring(n.formula.replace(/^=/, ""))}</f>` +
-          `<v>${escapeXstring(n.result ?? "")}</v>`,
+          `<v>${escapeXstring(Option.getOrElse(n.result, () => ""))}</v>`,
       ),
     CellText: (n) => shared(n.value),
     CellDate: (n) => shared(n.value.toISOString()),

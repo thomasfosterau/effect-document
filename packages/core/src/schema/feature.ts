@@ -11,6 +11,8 @@
  * layers import it, so it must not import either.
  */
 
+import * as Option from "effect/Option";
+
 import * as Rec from "effect/Record";
 
 // ============================================================================
@@ -224,15 +226,14 @@ export type TagsOf<F extends Feature> = {
 /** Any document node whose tag {@link TAG_FEATURE} maps to a feature. */
 export type TaggedNode = { readonly _tag: keyof typeof TAG_FEATURE };
 
-/** A by-name view of {@link TAG_FEATURE} for looking up arbitrary tags. */
-interface TagFeatureLookup {
-  readonly [tag: string]: Feature | undefined;
-}
-
-const tagFeatureLookup: TagFeatureLookup = TAG_FEATURE;
+/** {@link TAG_FEATURE} by tag, each feature in an `Option` made once: it is looked up per node. */
+const tagFeatures: ReadonlyMap<string, Option.Option<Feature>> = /*#__PURE__*/ new Map(
+  /*#__PURE__*/ Object.entries(TAG_FEATURE).map(([tag, f]) => [tag, Option.some<Feature>(f)]),
+);
 
 /** The feature represented by a node's tag, if the tag is mapped. */
-export const featureOfTag = (tag: string): Feature | undefined => tagFeatureLookup[tag];
+export const featureOfTag = (tag: string): Option.Option<Feature> =>
+  tagFeatures.get(tag) ?? Option.none();
 
 /**
  * The id facet of each node that carries attributes, keyed by its tag (a table

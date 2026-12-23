@@ -14,7 +14,9 @@
 
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { settingOr } from "../io/settings.ts";
 import { type AttrPolicy } from "../schema/attributes.ts";
 import { Document, type DocumentEncoded } from "../schema/document.ts";
 import type { Block, Inline, SheetCell, Shape } from "../schema/ast.ts";
@@ -93,8 +95,7 @@ export const isNodeIn = <F extends Feature, N extends { readonly _tag: string }>
   profile: Profile<F>,
   node: N,
 ): node is Extract<N, { readonly _tag: TagsOf<F> }> => {
-  const feature = featureOfTag(node._tag);
-  return feature !== undefined && profile.features.has(feature);
+  return Option.exists(featureOfTag(node._tag), (feature) => profile.features.has(feature));
 };
 
 // ============================================================================
@@ -121,13 +122,13 @@ export interface NotWithin {
 /** Options for {@link defineProfile}: structural rules beyond the feature set. */
 export interface ProfileOptions {
   /** Features the profile allows, but not inside certain nodes (see {@link NotWithin}). */
-  readonly notWithin?: ReadonlyArray<NotWithin> | undefined;
+  readonly notWithin?: Option.Option<ReadonlyArray<NotWithin>>;
   /** Features the profile allows only inside certain nodes (see {@link OnlyWithin}). */
-  readonly onlyWithin?: ReadonlyArray<OnlyWithin> | undefined;
+  readonly onlyWithin?: Option.Option<ReadonlyArray<OnlyWithin>>;
   /** Restrictions on the fields of nodes the profile allows (see {@link FieldValues}). */
-  readonly fieldValues?: ReadonlyArray<FieldValues> | undefined;
+  readonly fieldValues?: Option.Option<ReadonlyArray<FieldValues>>;
   /** Features that must be the whole of a container's content (see {@link Whole}). */
-  readonly whole?: ReadonlyArray<Whole> | undefined;
+  readonly whole?: Option.Option<ReadonlyArray<Whole>>;
 }
 
 /** A named subset of the schema: the features it allows, its attribute policy, and the checks and schema derived from them. */
@@ -190,10 +191,10 @@ export const defineProfile = <const FS extends ReadonlyArray<Feature>>(
 ): Profile<WithIdFeatures<FS[number]>> => {
   type F = WithIdFeatures<FS[number]>;
   const set: ReadonlySet<Feature> = new Set(withIdFeatures(features));
-  const notWithin = options?.notWithin ?? [];
-  const onlyWithin = options?.onlyWithin ?? [];
-  const fieldValues = options?.fieldValues ?? [];
-  const whole = options?.whole ?? [];
+  const notWithin = settingOr(options?.notWithin, []);
+  const onlyWithin = settingOr(options?.onlyWithin, []);
+  const fieldValues = settingOr(options?.fieldValues, []);
+  const whole = settingOr(options?.whole, []);
   /** The features a document uses outside the profile, or where a structural rule keeps them out. */
   const violations = (doc: Document): Feature[] => {
     const used = collectFeatures(doc);

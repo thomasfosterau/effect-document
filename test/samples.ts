@@ -5,10 +5,14 @@
  * (`validate/`).
  */
 
+import * as Option from "effect/Option";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import {
+  Attributes,
+  FontProps,
+  Style,
   type Block,
   BlockQuote,
   CellComment,
@@ -101,7 +105,10 @@ const INLINE: Partial<Record<Feature, Inline>> = {
   "inline.image": new Image({ alt: [s("x")], target: { url: "x.png" } }),
   "inline.note": new Note({ content: [para([s("x")])] }),
   // a span says something through its id
-  "inline.span": new Span({ attr: { id: "x" }, content: [s("x")] }),
+  "inline.span": new Span({
+    attr: Option.some(Attributes.make({ id: Option.some("x") })),
+    content: [s("x")],
+  }),
 };
 
 /** A block sample for each block feature. */
@@ -147,7 +154,7 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
   "sheet.columns": [
     new Worksheet({
       name: "S",
-      columns: [new SheetColumn({ width: 20 })],
+      columns: [new SheetColumn({ width: Option.some(20) })],
       rows: sheet("S", [[cell.text("x")]]).rows,
       merges: [],
     }),
@@ -155,10 +162,13 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
   "sheet.hidden": [
     new Worksheet({
       name: "S",
-      columns: [new SheetColumn({ width: 20 }), new SheetColumn({ hidden: true })],
+      columns: [
+        new SheetColumn({ width: Option.some(20) }),
+        new SheetColumn({ hidden: Option.some(true) }),
+      ],
       rows: [
         ...sheet("S", [[cell.text("x"), cell.text("y")]]).rows,
-        new SheetRow({ index: 2, cells: [cell.text("z")], hidden: true }),
+        new SheetRow({ index: 2, cells: [cell.text("z")], hidden: Option.some(true) }),
       ],
       merges: [],
     }),
@@ -167,7 +177,7 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
       columns: [],
       rows: sheet("H", [[cell.text("x")]]).rows,
       merges: [],
-      visibility: "hidden",
+      visibility: Option.some("hidden"),
     }),
   ],
   "cell.text": [sheet("S", [[cell.text("x")]])],
@@ -180,14 +190,25 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
   "cell.blank": [sheet("S", [[cell.text("x"), cell.blank(), cell.text("y")]])],
   "cell.formula": [sheet("S", [[cell.formula("1+1", "2")]])],
   "cell.richText": [sheet("S", [[new CellRichText({ runs: [strong([s("x")])] })]])],
-  "cell.style": [sheet("S", [[new CellText({ value: "x", style: { font: { bold: true } } })]])],
+  "cell.style": [
+    sheet("S", [
+      [
+        new CellText({
+          value: "x",
+          style: Option.some(
+            Style.make({ font: Option.some(FontProps.make({ bold: Option.some(true) })) }),
+          ),
+        }),
+      ],
+    ]),
+  ],
   "review.comments": [
     withSheetComments(sheet("S", [[cell.text("x"), cell.text("y")]]), [
       new CellComment({
         row: 1,
         col: 0,
         comment: new Comment({
-          author: "Ann",
+          author: Option.some("Ann"),
           content: [para([strong([s("Ann:")])]), para([s("first line")])],
           replies: [],
         }),
@@ -205,14 +226,14 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
         row: 0,
         col: 1,
         comment: new Comment({
-          author: "Ann",
-          date: DateTime.toDateUtc(DateTime.makeUnsafe("2024-01-02T03:04:05.678Z")),
-          resolved: true,
+          author: Option.some("Ann"),
+          date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe("2024-01-02T03:04:05.678Z"))),
+          resolved: Option.some(true),
           content: [para([s("Is this right?")]), para([s("Check the total.")])],
           replies: [
             new Comment({
-              author: "Bo",
-              date: DateTime.toDateUtc(DateTime.makeUnsafe("2024-01-02T04:00:00Z")),
+              author: Option.some("Bo"),
+              date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe("2024-01-02T04:00:00Z"))),
               content: [para([s("Yes.")])],
               replies: [],
             }),
@@ -228,7 +249,7 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
           runs: [
             new Link({
               content: [s("site")],
-              target: { url: "https://example.com/a?b=1&c=2", title: "tip" },
+              target: { url: "https://example.com/a?b=1&c=2", title: Option.some("tip") },
             }),
           ],
         }),
@@ -245,10 +266,12 @@ const DECK: Partial<Record<Feature, Block[]>> = {
   "deck.slideShow": [slideShow([slide([textBox([para([s("x")])])])])],
   "deck.notes": [slideShow([slide([textBox([para([s("x")])])], [para([s("n")])])])],
   "deck.layout": [
-    slideShow([new Slide({ layout: "Title Slide", shapes: [textBox([para([s("x")])])] })]),
+    slideShow([
+      new Slide({ layout: Option.some("Title Slide"), shapes: [textBox([para([s("x")])])] }),
+    ]),
   ],
   "shape.textBox": [slideShow([slide([textBox([para([s("x")])])])])],
-  "shape.picture": [slideShow([slide([new Picture({ src: "x.png", alt: "x" })])])],
+  "shape.picture": [slideShow([slide([new Picture({ src: "x.png", alt: Option.some("x") })])])],
   "shape.table": [
     slideShow([slide([new TableShape({ table: table({ rows: [[[para([s("x")])]]] }) })])]),
   ],

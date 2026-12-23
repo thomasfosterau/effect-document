@@ -510,7 +510,7 @@ const renderSheet = (
     const { dialect, headers, maxFields: max, padRows } = options;
     const fields = Option.match(ws, {
       onNone: () => 0,
-      onSome: (sheet) => denseSize(sheet, { rectangular: padRows }),
+      onSome: (sheet) => denseSize(sheet, { rectangular: Option.some(padRows) }),
     });
     if (fields > max) return Effect.fail(tooManyFields(fields, max));
     return Effect.flatMap(checkOptions(options), () => {

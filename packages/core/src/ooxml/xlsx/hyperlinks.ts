@@ -86,7 +86,7 @@ export const readHyperlinks = (
         fromCol: Math.min(start.col, end.col),
         toRow: Math.max(start.row, end.row),
         toCol: Math.max(start.col, end.col),
-        target: tooltip === undefined ? { url: url.value } : { url: url.value, title: tooltip },
+        target: { url: url.value, title: Option.fromUndefinedOr(tooltip) },
       },
     ];
   });
@@ -152,10 +152,11 @@ export const withHyperlinks = (
     previous = index;
     const cells = rowCellsOf(row);
     const linked = cells.map((position, col): RowCell => {
-      const cell = cellOf(position);
       const target = linkAt(links, index, col);
-      if (cell === undefined || Option.isNone(target)) return position;
-      return Option.getOrElse(linkedCell(cell, target.value), () => {
+      if (Option.isNone(target)) return position;
+      const cell = cellOf(position);
+      if (Option.isNone(cell)) return position;
+      return Option.getOrElse(linkedCell(cell.value, target.value), () => {
         unlinked.push(toA1(col, index));
         return position;
       });
@@ -223,7 +224,10 @@ export const hyperlinksXml = (
 ): HyperlinksXml => {
   const rels: Array<{ id: string; url: string }> = [];
   const items = links.map(({ ref, target }) => {
-    const tooltip = target.title === undefined ? "" : ` tooltip="${escape(target.title)}"`;
+    const tooltip = Option.match(target.title, {
+      onNone: () => "",
+      onSome: (title) => ` tooltip="${escape(title)}"`,
+    });
     if (target.url.startsWith("#"))
       return `<hyperlink ref="${ref}" location="${escape(target.url.slice(1))}"${tooltip}/>`;
     const id = `rId${rels.length + 1}`;
