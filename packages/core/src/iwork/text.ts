@@ -5,7 +5,7 @@
  * newlines within a single string. We split on newlines (and on the control
  * characters that mark section, page and column breaks), drop the object-
  * replacement character (U+FFFC, an inline-attachment placeholder), and skip
- * speaker-note storages by default. Character/paragraph styling is not yet read.
+ * speaker-note storages by default. `body.ts` reads a storage with its styling.
  */
 
 import * as Option from "effect/Option";
@@ -18,18 +18,11 @@ const OBJECT_REPLACEMENT = /\uFFFC/g;
 
 /** A paragraph end, or a section, page or column break (U+0004 to U+0006). */
 // oxlint-disable-next-line no-control-regex -- the breaks are control characters
-const PARAGRAPH_BREAK = /[\n\u0004-\u0006]/;
+export const PARAGRAPH_BREAK = /[\n\u0004-\u0006]/;
 
 /** The storage's `KindType`, if it says (it defaults to a text box). */
 export const storageKind = (payload: Uint8Array): Option.Option<number> =>
   getVarint(parseMessage(payload), STORAGE_KIND_FIELD);
-
-/** How many inline objects (tables, images, shapes) the storage's text holds the place of. */
-export const attachmentCount = (payload: Uint8Array): number =>
-  getAllBytes(parseMessage(payload), STORAGE_TEXT_FIELD).reduce(
-    (n, chunk) => n + (decodeUtf8(chunk).match(OBJECT_REPLACEMENT)?.length ?? 0),
-    0,
-  );
 
 /** A storage's whole text, its line breaks kept and inline objects dropped. */
 export const storageText = (payload: Uint8Array): string =>

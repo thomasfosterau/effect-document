@@ -1,10 +1,10 @@
 # Apple iWork (`/iwork`)
 
-Read-only Apple iWork readers: Keynote (`.key`, slide text), Pages (`.pages`, body text) and Numbers (`.numbers`, table cells), plus the container codec they are built on.
+Read-only Apple iWork readers: Keynote (`.key`, slide text), Pages (`.pages`, the body's text, structure and images) and Numbers (`.numbers`, table cells), plus the container codec they are built on.
 
-> **Experimental.** iWork files are reverse-engineered binary bundles, so these readers are best-effort and read content, not styling: Keynote yields each slide's text in the show's order (its slide tree, nested slides after their parent), Pages the paragraphs of its body text, Numbers the cells of its tables. Writing needs Apple's proprietary object-graph schemas and is not supported. Password-protected documents are detected and refused.
+> **Experimental.** iWork files are reverse-engineered binary bundles, so these readers are best-effort: Keynote yields each slide's text in the show's order (its slide tree, nested slides after their parent), Pages its body with headings, lists, tables, images, links and character styling, Numbers the cells of its tables. Writing needs Apple's proprietary object-graph schemas and is not supported. Password-protected documents are detected and refused.
 >
-> Known limits: the Pages reader leaves out headers, footers, footnotes and text boxes without reporting them, and has not been tried on a real Pages file; tables, images and shapes placed in the text are left out with a `pages.attachmentsSkipped` diagnostic; a page-layout document, which has no body, is read as the text of its text boxes, template text included, with a `pages.noBody` diagnostic.
+> Known limits: the Pages reader leaves out headers, footers, comments and objects that don't move with the text without reporting them; charts, shapes without text, movies, groups and equations placed in the text are left out with a `pages.attachmentsSkipped` diagnostic; a page-layout document, which has no body, is read as the text of its text boxes, template text included, with a `pages.noBody` diagnostic.
 
 ## Usage
 
@@ -56,9 +56,22 @@ Every reader takes `IworkReaderOptions`, each member an `Option`:
 
 A document whose `fileFormatVersion` (from `Index/Metadata.iwa`) has a major version outside the range its reader is known to read is still read, with an `iwork.unknownFormatVersion` `notice` diagnostic. The ranges are provisional, the majors of the documents the readers have been run on: Numbers 11 to 26 (its version follows the app's), Keynote 3. Pages has no range yet, so it is not checked.
 
+## Pages documents
+
+The body is read in order, each paragraph by its styles:
+
+- **Headings** are the paragraphs in the built-in Title and Heading styles, or in styles edited from them; Title and Heading are both level 1. The built-in styles are recognised in every language. A numbered heading is read as a heading, not a list item. A heading's own bold or italic look is not kept, only what its text changes.
+- **Lists** nest by level, with their numbering and the number they start at. Labels in scripts the model has no name for (Hiragana, Hebrew) are read as an ordered list without a `numberStyle`.
+- **Characters** keep bold, italic, underline, strikethrough, superscript, subscript, small capitals and links, whether from the text or its paragraph's style; a link's underline is not kept. Bold that is only in a font's name, fonts, sizes and colours are not read.
+- **Tables** are prose tables: cells as text (numbers, dates and durations without their format), styled text kept, merged cells as spans, header and footer rows, and the name as the caption when it is shown.
+- **Images** are held in `resources`, with their description as `alt`. **Text boxes** placed in the text are read after the paragraph they are in.
+- **Footnotes and endnotes** are read as `Note`s. This has not been checked against a real document.
+
+What a table loses has the codes above with `pages.` for `numbers.`.
+
 ## Documents saved as a directory
 
-A `.key`, `.pages` or `.numbers` can be saved as a folder (a package directory) rather than a single zipped file. The readers take only `Content` bytes, so read a folder bundle in two steps: open it with the codec's `openBundleDirectory`, which reads just the `Index/*.iwa` components (or an inner `Index.zip`) through Effect's `FileSystem` service, under the same `limits` and with the same password-protection check as the readers; then pack those components into an in-memory zip and hand it to the reader. The readers use nothing but the components, so the repackaged zip reads exactly as the original document would.
+A `.key`, `.pages` or `.numbers` can be saved as a folder (a package directory) rather than a single zipped file. The readers take only `Content` bytes, so read a folder bundle in two steps: open it with the codec's `openBundleDirectory`, which reads just the `Index/*.iwa` components (or an inner `Index.zip`) through Effect's `FileSystem` service, under the same `limits` and with the same password-protection check as the readers; then pack those components into an in-memory zip and hand it to the reader. The readers use nothing but the components, except for Pages' images, which are in `Data/`: without them the text reads the same, and the images are reported as left out.
 
 ```ts
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";

@@ -1,6 +1,6 @@
 # Provenance of the iWork protobuf snapshot
 
-The `.proto` files and registries here are the input of `scripts/generate-iwork-schema.ts`, which writes `src/iwork/schema.generated.ts` (the type ids, field numbers and enum values the iWork readers use). They are vendored unmodified, but for the two excerpts named below, and are not published (the package's `files` are `dist`, the README, the changelog and the licence).
+The `.proto` files and registries here are the input of `scripts/generate-iwork-schema.ts`, which writes `src/iwork/schema.generated.ts` (the type ids, field numbers and enum values the iWork readers use). They are vendored unmodified, but for the excerpts named below, and are not published (the package's `files` are `dist`, the README, the changelog and the licence).
 
 The definitions are reverse-engineered by the projects below from Apple's iWork app binaries; Apple publishes no schema. They can differ between iWork versions.
 
@@ -10,6 +10,7 @@ The definitions are reverse-engineered by the projects below from Apple's iWork 
 - Commit: `56a4d3b0d38c999f4273d084acd45415665e2030` (2026-08-08)
 - Licence: MIT, declared in the repository's `pyproject.toml` (`license = { text = "MIT License" }`). The repository has no LICENSE file.
 - Files, from `protos/versions/14.5/` upstream: `TSPMessages.proto`, `TSPArchiveMessages.proto`, `KNArchives.proto`, `TSWPArchives.proto`, and `registry.json` (the type id to message name map for that iWork version).
+- Excerpts: `TSSArchives.proto` and `TSDArchives.proto` hold only the style and drawable messages the Pages reader uses. They were printed from the compiled descriptors (`keynote_parser/versions/v14_5/generated/TSSArchives_pb2.py` and `TSDArchives_pb2.py`) of the keynote-parser 1.14.5.0 package on PyPI, under the same licence, field for field.
 
 ## numbers-parser (`numbers-parser/`)
 

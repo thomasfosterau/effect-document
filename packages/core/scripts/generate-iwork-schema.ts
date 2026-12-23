@@ -48,6 +48,7 @@ export const WANTED_TYPE_IDS: ReadonlyArray<string> = [
   "TN.DocumentArchive",
   "TN.SheetArchive",
   "TSCE.FormulaOwnerDependenciesArchive",
+  "TSD.ImageArchive",
   "TSP.PackageMetadata",
   "TST.MergeRegionMapArchive",
   "TST.RichTextPayloadArchive",
@@ -56,6 +57,12 @@ export const WANTED_TYPE_IDS: ReadonlyArray<string> = [
   "TST.TableInfoArchive",
   "TST.TableModelArchive",
   "TST.Tile",
+  "TSWP.CharacterStyleArchive",
+  "TSWP.DrawableAttachmentArchive",
+  "TSWP.FootnoteReferenceAttachmentArchive",
+  "TSWP.HyperlinkFieldArchive",
+  "TSWP.ListStyleArchive",
+  "TSWP.ParagraphStyleArchive",
   "TSWP.ShapeInfoArchive",
   "TSWP.StorageArchive",
 ];
@@ -106,12 +113,32 @@ export const WANTED_FIELDS: ReadonlyArray<string> = [
   "TSP.MessageInfo",
   "TSP.PackageMetadata",
   "TSP.Reference",
+  "TSD.DrawableArchive",
+  "TSD.ImageArchive",
+  "TSP.DataReference",
+  "TSS.StyleArchive",
+  "TSWP.CharacterStyleArchive",
+  "TSWP.CharacterStylePropertiesArchive",
+  "TSWP.DrawableAttachmentArchive",
+  "TSWP.FootnoteReferenceAttachmentArchive",
+  "TSWP.HyperlinkFieldArchive",
+  "TSWP.ListStyleArchive",
+  "TSWP.ObjectAttributeTable",
+  "TSWP.ObjectAttributeTable.ObjectAttribute",
+  "TSWP.ParaDataAttributeTable",
+  "TSWP.ParaDataAttributeTable.ParaDataAttribute",
+  "TSWP.ParagraphStyleArchive",
+  "TSWP.ShapeInfoArchive",
   "TSWP.StorageArchive",
 ];
 
 /** The enums whose values the readers use, by full name. */
 export const WANTED_ENUMS: ReadonlyArray<string> = [
   "TSCE.ASTNodeArrayArchive.ASTNodeType",
+  "TSWP.CharacterStylePropertiesArchive.CapitalizationType",
+  "TSWP.CharacterStylePropertiesArchive.SuperscriptType",
+  "TSWP.ListStyleArchive.LabelType",
+  "TSWP.ListStyleArchive.NumberType",
   "TSWP.StorageArchive.KindType",
 ];
 
