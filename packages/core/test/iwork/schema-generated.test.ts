@@ -31,6 +31,8 @@ const snapshotFiles = [
   "keynote-parser-14.5/TSPMessages.proto",
   "keynote-parser-14.5/TSPArchiveMessages.proto",
   "keynote-parser-14.5/KNArchives.proto",
+  "keynote-parser-14.5/TSSArchives.proto",
+  "keynote-parser-14.5/TSDArchives.proto",
   "keynote-parser-14.5/TSWPArchives.proto",
   KEYNOTE_REGISTRY,
   "numbers-parser/TNArchives.proto",

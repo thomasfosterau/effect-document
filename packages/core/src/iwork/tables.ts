@@ -5,15 +5,24 @@
  */
 
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { cell, MergeRange, type SheetRow, sparseRow } from "../index.ts";
-import type { IworkObject } from "./archive.ts";
+import * as Struct from "effect/Struct";
+import {
+  cell,
+  logDiagnostic,
+  type LossSeverity,
+  MergeRange,
+  type SheetRow,
+  sparseRow,
+} from "../index.ts";
+import type { IworkApp } from "./app.ts";
 import { codecError } from "./errors.ts";
+import { embedded, embeddedAll, type Objects, payloadOf, referenced } from "./objects.ts";
 import {
   decodeUtf8,
   type Field,
-  getAllBytes,
   getBigInt,
   getBytes,
   getVarint,
@@ -47,9 +56,6 @@ const DATA_LIST_SEGMENT: ReadonlySet<number> = new Set(TYPE_IDS["TST.TableDataLi
 const RICH_TEXT: ReadonlySet<number> = new Set(TYPE_IDS["TST.RichTextPayloadArchive"]);
 const DEPENDENCIES: ReadonlySet<number> = new Set(TYPE_IDS["TSCE.FormulaOwnerDependenciesArchive"]);
 const MERGE_MAP: ReadonlySet<number> = new Set(TYPE_IDS["TST.MergeRegionMapArchive"]);
-
-/** The archived objects a table is read from, by identifier. */
-export type Objects = ReadonlyMap<bigint, IworkObject>;
 
 /** The message types {@link makeTableReader} looks up. */
 export const TABLE_TYPES: ReadonlySet<number> = new Set([
@@ -93,43 +99,29 @@ export const noLosses = (): TableLosses => ({
 /** A table's name and contents. */
 export interface NumbersTable {
   readonly name: string;
+  /** Whether the table shows its name above it. */
+  readonly named: boolean;
   readonly rows: ReadonlyArray<SheetRow>;
   readonly merges: ReadonlyArray<MergeRange>;
+  /** The text storages of its rich text cells, by `row:column`. */
+  readonly richText: ReadonlyMap<string, bigint>;
+  /** Its size, empty rows and columns included, and how many of the first and last rows are headers and footers. */
+  readonly size: { readonly rows: number; readonly columns: number };
+  readonly headerRows: number;
+  readonly footerRows: number;
 }
 
-/** The payload of an object's first message of one of `types`. */
-const payloadOf = (
-  objects: Objects,
-  id: Option.Option<bigint>,
-  types: ReadonlySet<number>,
-): Option.Option<Uint8Array> =>
-  Option.flatMap(id, (key) =>
-    Option.map(
-      Arr.findFirst(objects.get(key)?.messages ?? [], (m) => types.has(m.type)),
-      (m) => m.payload,
-    ),
-  );
-
-/** The fields of the object of `types` that `fields`' reference `n` points to, or none. */
-const referenced = (
-  objects: Objects,
-  fields: ReadonlyArray<Field>,
-  n: number,
-  types: ReadonlySet<number>,
-): ReadonlyArray<Field> =>
-  Option.match(payloadOf(objects, referenceAt(fields, n), types), {
-    onNone: () => [],
-    onSome: parseMessage,
-  });
-
-/** An embedded message's fields, or none. */
-const embedded = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<Field> => {
-  return Option.match(getBytes(fields, n), { onNone: () => [], onSome: parseMessage });
+/** A table without cells: what stands in for one that can't be read. */
+export const EMPTY_TABLE: NumbersTable = {
+  name: "",
+  named: false,
+  rows: [],
+  merges: [],
+  richText: new Map(),
+  size: { rows: 0, columns: 0 },
+  headerRows: 0,
+  footerRows: 0,
 };
-
-/** Every repeated embedded message's fields. */
-const embeddedAll = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<Field[]> =>
-  getAllBytes(fields, n).map((bytes) => parseMessage(bytes));
 
 /** A data list's entries by key, those of its segments included. */
 const dataList = <A>(
@@ -154,21 +146,27 @@ const dataList = <A>(
   return out;
 };
 
-/** The text of a rich-text entry: its payload's storage. */
+/** A rich text: its storage, and that storage's text. */
+interface RichText {
+  readonly storage: Option.Option<bigint>;
+  readonly text: string;
+}
+
 const richText =
   (objects: Objects) =>
-  (entry: ReadonlyArray<Field>): string =>
-    Option.match(
-      payloadOf(
-        objects,
-        referenceAt(
-          referenced(objects, entry, ENTRY.rich_text_payload, RICH_TEXT),
-          FIELDS["TST.RichTextPayloadArchive"].storage,
-        ),
-        TSWP_STORAGE_ARCHIVE,
-      ),
-      { onNone: () => "", onSome: storageText },
+  (entry: ReadonlyArray<Field>): RichText => {
+    const storage = referenceAt(
+      referenced(objects, entry, ENTRY.rich_text_payload, RICH_TEXT),
+      FIELDS["TST.RichTextPayloadArchive"].storage,
     );
+    return {
+      storage,
+      text: Option.match(payloadOf(objects, storage, TSWP_STORAGE_ARCHIVE), {
+        onNone: () => "",
+        onSome: storageText,
+      }),
+    };
+  };
 
 // ---------------------------------------------------------------------------
 // Cells
@@ -233,7 +231,7 @@ const readDecimal = (view: DataView, at: number): number => {
 /** What a cell holds by reference: its table's strings and rich texts. */
 interface Lists {
   readonly strings: ReadonlyMap<number, string>;
-  readonly richTexts: ReadonlyMap<number, string>;
+  readonly richTexts: ReadonlyMap<number, RichText>;
 }
 
 type CellValue = Parameters<typeof sparseRow>[1][number][1];
@@ -278,6 +276,10 @@ const doubleAt = (view: DataView, at: number): number => (at < 0 ? 0 : view.getF
 const listed = (view: DataView, at: number, list: ReadonlyMap<number, string>): string =>
   (at < 0 ? undefined : list.get(view.getUint32(at, true))) ?? "";
 
+/** The rich text a cell names by its key; undefined when there is none. */
+const richTextAt = (view: DataView, at: number, lists: Lists): RichText | undefined =>
+  at < 0 ? undefined : lists.richTexts.get(view.getUint32(at, true));
+
 /** A stored date's cell; undefined when it is outside what a `Date` holds. */
 const dateCell = (seconds: number): CellValue | undefined => {
   const time = Math.round(EPOCH + seconds * 1000);
@@ -308,7 +310,7 @@ const cellValue = (
     case TYPE_ERROR:
       return cell.error(ERROR_LITERAL);
     case TYPE_RICH_TEXT:
-      return listed(view, at.richText, lists.richTexts);
+      return richTextAt(view, at.richText, lists)?.text ?? "";
     default:
       return undefined;
   }
@@ -347,12 +349,30 @@ const viewOf = (bytes: Uint8Array): DataView =>
 /** A row's cells with their columns. */
 type RowCells = ReadonlyArray<readonly [number, CellValue]>;
 
+/** Where a table's rich text cells keep their text: the storage of each, by `row:column`. */
+type RichCells = Map<string, bigint>;
+
+/** Note the storage of the rich text cell at `at`. */
+const noteRichText = (
+  view: DataView,
+  at: number,
+  lists: Lists,
+  position: string,
+  rich: RichCells,
+): void => {
+  const { richText: key } = fieldOffsets(view, at, view.getUint32(at + 8, true));
+  const storage = richTextAt(view, key, lists)?.storage ?? Option.none();
+  if (Option.isSome(storage)) rich.set(position, storage.value);
+};
+
 /** A tile row's cells, in column order: `cell_offsets` holds a signed 16-bit offset per column, -1 for none. */
 const readRow = (
   row: ReadonlyArray<Field>,
+  index: number,
   columns: number,
   lists: Lists,
   losses: TableLosses,
+  rich: RichCells,
 ): RowCells => {
   const buffer = getBytes(row, ROW.cell_storage_buffer);
   const offsets = getBytes(row, ROW.cell_offsets);
@@ -366,7 +386,10 @@ const readRow = (
     const start = starts.getInt16(col * 2, true);
     if (start < 0) continue;
     const value = readCell(cells, start * unit, lists, losses);
-    if (value !== undefined) entries.push([col, value]);
+    if (value === undefined) continue;
+    entries.push([col, value]);
+    if (cells.getUint8(start * unit + 1) === TYPE_RICH_TEXT)
+      noteRichText(cells, start * unit, lists, `${index}:${col}`, rich);
   }
   return entries;
 };
@@ -383,6 +406,7 @@ const readTiles = (
   model: ReadonlyArray<Field>,
   store: ReadonlyArray<Field>,
   losses: TableLosses,
+  rich: RichCells,
 ): ReadonlyMap<number, RowCells> => {
   const rowCount = varintOr0(model, MODEL.number_of_rows);
   const columns = varintOr0(model, MODEL.number_of_columns);
@@ -405,7 +429,7 @@ const readTiles = (
   for (const { first, tile } of tiles) {
     for (const row of isOld(tile) ? [] : embeddedAll(tile, TILE.rowInfos)) {
       const index = first + varintOr0(row, ROW.tile_row_index);
-      if (index < rowCount) rows.set(index, readRow(row, columns, lists, losses));
+      if (index < rowCount) rows.set(index, readRow(row, index, columns, lists, losses, rich));
     }
   }
   return rows;
@@ -601,13 +625,57 @@ export const makeTableReader = (
     Option.map(payloadOf(objects, Option.some(id), TABLE_INFO), (info) => {
       const model = referenced(objects, parseMessage(info), INFO.tableModel, TABLE_MODEL);
       const store = embedded(model, MODEL.base_data_store);
+      const rich: RichCells = new Map();
       return {
         name: Option.match(getBytes(model, MODEL.table_name), {
           onNone: () => "",
           onSome: decodeUtf8,
         }),
-        rows: readRows(objects, model, store, losses),
+        named: isVarint(model, MODEL.table_name_enabled, 1),
+        rows: readRows(objects, model, store, losses, rich),
+        richText: rich,
         merges: mergesOf(model, store),
+        size: {
+          rows: varintOr0(model, MODEL.number_of_rows),
+          columns: varintOr0(model, MODEL.number_of_columns),
+        },
+        headerRows: varintOr0(model, MODEL.number_of_header_rows),
+        footerRows: varintOr0(model, MODEL.number_of_footer_rows),
       };
     });
 };
+
+/** How each loss count is reported: its code after the format's name, its severity and its detail. */
+const LOSSES = {
+  formulas: ["formulasFlattened", "converted", "formula(s) read as their last result"],
+  durations: ["durationsConverted", "converted", "duration(s) read as a number of days"],
+  richText: ["richTextFlattened", "dropped-formatting", "rich text cell(s) read as plain text"],
+  comments: ["commentsSkipped", "dropped-content", "cell comment(s) not read"],
+  unknownCells: ["cellsSkipped", "dropped-content", "cell(s) of an unknown kind left empty"],
+  oldTables: [
+    "tablesSkipped",
+    "dropped-content",
+    "table(s) saved by Numbers before version 5 left empty",
+  ],
+} as const satisfies Record<
+  keyof TableLosses,
+  readonly [code: string, severity: LossSeverity, detail: string]
+>;
+
+/** Report what tables were read without, a diagnostic for each kind. */
+export const reportTableLosses = (format: IworkApp, losses: TableLosses): Effect.Effect<void> =>
+  Effect.forEach(
+    Struct.keys(LOSSES).filter((kind) => losses[kind] > 0),
+    (kind) => {
+      const [code, severity, detail] = LOSSES[kind];
+      return logDiagnostic({
+        format,
+        stage: "read",
+        code: `${format}.${code}`,
+        severity,
+        path: [],
+        detail: `${losses[kind]} ${detail}`,
+      });
+    },
+    { concurrency: 1, discard: true },
+  );

@@ -1,6 +1,6 @@
 /**
- * Grouping list paragraphs into nested lists, shared by the DOCX and PPTX
- * readers: both formats store a list as a run of paragraphs, each with a
+ * Grouping list paragraphs into nested lists, shared by the DOCX, PPTX
+ * and Pages readers: each format stores a list as a run of paragraphs, each with a
  * level, and an item's later blocks as unnumbered paragraphs (or tables)
  * indented to the item's level.
  */
@@ -8,7 +8,14 @@
 import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
-import { type Block, BulletList, OrderedList } from "../../index.ts";
+import { optionOf } from "./settings.ts";
+import {
+  type Block,
+  BulletList,
+  type ListNumberDelim,
+  type ListNumberStyle,
+  OrderedList,
+} from "../schema/ast.ts";
 
 /** An item paragraph's place in the lists: its kind, level and where its list starts. */
 export interface ListEntry {
@@ -23,6 +30,9 @@ export interface ListEntry {
   readonly start: number;
   /** The left indent of the item's level, if known: a block indented to it continues the item. */
   readonly indent: Option.Option<number>;
+  /** How the list is numbered, where the format says. */
+  readonly numberStyle?: Option.Option<ListNumberStyle>;
+  readonly numberDelim?: Option.Option<ListNumberDelim>;
 }
 
 interface OpenList extends ListEntry {
@@ -46,7 +56,12 @@ const itemBlocks = (item: Block[]): Block[] => {
 const listBlock = (l: OpenList): Block => {
   const items = l.items.map(itemBlocks);
   return l.kind === "ordered"
-    ? new OrderedList({ start: l.start === 1 ? Option.none() : Option.some(l.start), items })
+    ? new OrderedList({
+        start: l.start === 1 ? Option.none() : Option.some(l.start),
+        numberStyle: optionOf(l.numberStyle),
+        numberDelim: optionOf(l.numberDelim),
+        items,
+      })
     : new BulletList({ items });
 };
 

@@ -247,7 +247,7 @@ describe("Pages body text", () => {
       expect(diagnostics.map((d) => [d.code, d.detail])).toEqual([
         [
           "pages.attachmentsSkipped",
-          "2 object(s) placed in the text (tables, images, shapes) are not read",
+          "2 object(s) placed in the text (charts, shapes, movies, missing images) are not read",
         ],
       ]);
     }),

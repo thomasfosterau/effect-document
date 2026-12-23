@@ -222,12 +222,13 @@ export default defineConfig({
       // The API reference the Pages workflow publishes. Examples are
       // rendered but not compiled (`tscExecutable: "true"` in docgen.json).
       docgen: { command: "vp run --filter ./packages/core docgen", cache: false },
-      // The whole CI gate, in order, failing fast. `test:interop` skips a
+      // The whole CI gate, in order, failing fast. `test:coverage` runs the unit
+      // and integration suites, with coverage thresholds. `test:interop` skips a
       // missing tool unless INTEROP=1; `test:validate` fails without xmllint
       // under CI.
       ci: {
         command:
-          "vp check && vp run --concurrency-limit 2 check && vp run -r test:unit && vp run test:integration && vp run corpora:fetch && vp run test:validate && vp run test:corpus && vp run test:interop && vp run -r build && vp run check:dist && vp run examples && vp run check:pack && pnpm audit --audit-level high",
+          "vp check && vp run --concurrency-limit 2 check && vp run test:coverage && vp run corpora:fetch && vp run test:validate && vp run test:corpus && vp run test:interop && vp run -r build && vp run check:dist && vp run examples && vp run check:pack && pnpm audit --audit-level high",
         cache: false,
       },
       // The `latest` CI leg: only what runs on Node, so the Node-independent
@@ -360,7 +361,8 @@ export default defineConfig({
         cache: false,
       },
       // One Istanbul map over the unit and integration suites, which `fallow
-      // audit` reads for its per-function CRAP scores.
+      // audit` reads for its per-function CRAP scores. Fails below the
+      // `coverage.thresholds`.
       "test:coverage": {
         command:
           "vp test run --coverage --project '!corpus' --project '!validate' --project '!interop'",
@@ -423,6 +425,9 @@ export default defineConfig({
       reportsDirectory: "./coverage",
       include: ["packages/*/src/**/*.ts"],
       exclude: ["**/*.d.ts"],
+      // A little below what the suites cover, so only a real drop fails.
+      // Raise them as coverage grows.
+      thresholds: { statements: 94, branches: 86, functions: 93, lines: 95 },
     },
   },
 });

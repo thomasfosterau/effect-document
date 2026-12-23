@@ -18,7 +18,13 @@ import {
 } from "../index.ts";
 import { appOf, type IworkApp } from "./app.ts";
 import type { IworkObject } from "./archive.ts";
-import { type BundleLimits, decodeComponent, type IworkBundle, openBundle } from "./bundle.ts";
+import {
+  type BundleLimits,
+  componentPaths,
+  decodeComponent,
+  type IworkBundle,
+  openBundle,
+} from "./bundle.ts";
 import {
   codecError,
   type IworkError,
@@ -27,6 +33,7 @@ import {
   withLocation,
 } from "./errors.ts";
 import { readPackageMetadata } from "./metadata.ts";
+import type { Objects } from "./objects.ts";
 import { settingOr } from "../io/settings.ts";
 
 /** Options shared by the Pages, Numbers and Keynote readers. */
@@ -131,8 +138,8 @@ interface VersionRange {
  * they are the majors of the documents it has been run on, the vendored fixtures and the corpora
  * (`corpora.json`), and widen as more are. Numbers' version follows the app's
  * (11.0.3 to 26.4.0 across numbers-parser's test files, all read); Keynote's
- * fixture is 3.2.13. Pages has no document to check against yet, so it has no
- * range and is not checked.
+ * fixture is 3.2.13. Pages has been run on too few documents for a range, so it
+ * is not checked.
  */
 const KNOWN_FORMAT_VERSIONS = {
   keynote: Option.some({ min: 3, max: 3 }),
@@ -213,6 +220,25 @@ export const eachComponent = <A>(
     { concurrency: 1 },
   ).pipe(Effect.map(Arr.flatten));
 
+/** Every object of the bundle with a message of one of `types`, by identifier. */
+export const loadObjects = (
+  format: string,
+  bundle: IworkBundle,
+  options: IworkReaderOptions,
+  types: ReadonlySet<number>,
+): Effect.Effect<Objects, ParseError> =>
+  Effect.map(
+    eachComponent(
+      format,
+      bundle,
+      componentPaths(bundle, () => true),
+      options,
+      (obj) => (obj.messages.some((m) => types.has(m.type)) ? [obj] : []),
+    ),
+    (decoded) =>
+      new Map(decoded.flatMap(({ items }) => items.map((o) => [o.identifier, o] as const))),
+  );
+
 /** One component's visited items, from {@link eachComponent}. */
 export interface ComponentItems<A> {
   readonly name: string;
@@ -242,4 +268,12 @@ const visitComponent = <A>(
     for (const item of visited.success) items.push(item);
   }
   return Result.succeed(items);
+};
+
+/** Run synchronous codec work, its `IworkError` a failure; anything else it throws is a bug (a defect). */
+export const attempt = <A>(work: () => A): Result.Result<A, IworkError> => {
+  const result = Result.try({ try: work, catch: (e) => e });
+  if (Result.isSuccess(result)) return Result.succeed(result.success);
+  if (!isIworkError(result.failure)) throw result.failure;
+  return Result.fail(result.failure);
 };

@@ -1,0 +1,48 @@
+// An excerpt: the messages the Pages reader uses, printed from the compiled
+// descriptors of keynote-parser 1.14.5.0 (see PROVENANCE.md).
+
+syntax = "proto2";
+
+package TSD;
+
+message DrawableArchive {
+  optional .TSD.GeometryArchive geometry = 1;
+  optional .TSP.Reference parent = 2;
+  optional .TSD.ExteriorTextWrapArchive exterior_text_wrap = 3;
+  optional string hyperlink_url = 4;
+  optional bool locked = 5;
+  optional .TSP.Reference comment = 6;
+  optional bool aspect_ratio_locked = 7;
+  optional string accessibility_description = 8;
+  repeated .TSP.Reference pencil_annotations = 9;
+  optional .TSP.Reference title = 10;
+  optional .TSP.Reference caption = 11;
+  optional bool title_hidden = 12;
+  optional bool caption_hidden = 13;
+}
+
+message ImageArchive {
+  required .TSD.DrawableArchive super = 1;
+  optional .TSP.DataReference data = 11;
+  optional .TSP.Reference style = 3;
+  optional .TSP.Size originalSize = 4;
+  optional .TSP.Reference mask = 5;
+  optional .TSP.DataReference thumbnailData = 12;
+  optional uint32 flags = 7;
+  optional .TSP.DataReference originalData = 13;
+  optional .TSP.DataReference originalSVGData = 23;
+  optional .TSP.Size naturalSize = 9;
+  optional .TSP.Path instantAlphaPath = 10;
+  optional .TSD.ImageAdjustmentsArchive imageAdjustments = 14;
+  optional .TSP.DataReference enhancedImageData = 17;
+  optional .TSP.DataReference adjustedImageData = 15;
+  optional .TSP.DataReference thumbnailAdjustedImageData = 16;
+  optional bool interpretsUntaggedImageDataAsGeneric = 18;
+  optional .TSP.Reference database_data = 2;
+  optional .TSP.Reference database_thumbnailData = 6;
+  optional .TSP.Reference database_originalData = 8;
+  optional .TSP.Path traced_path = 19;
+  optional .TSD.Attribution attribution = 20;
+  optional bool should_trace_pdf_content = 21;
+  optional bool background_removed = 22;
+}

@@ -12,7 +12,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
-import * as Struct from "effect/Struct";
 import {
   type Content,
   defineProfile,
@@ -21,18 +20,18 @@ import {
   type FeaturesOf,
   type Format,
   logDiagnostic,
-  type LossSeverity,
   makeReaderTag,
   type ParseError,
   type Reader,
   trustAs,
   Worksheet,
 } from "../index.ts";
-import { isIworkError, withLocation } from "./errors.ts";
+import { withLocation } from "./errors.ts";
 import { decodeUtf8, getBytes, parseMessage } from "./protobuf.ts";
 import {
-  eachComponent,
+  attempt,
   type IworkReaderOptions,
+  loadObjects,
   openInput,
   reportFormatVersion,
   toParseError,
@@ -48,13 +47,13 @@ import {
   TN_SHEET_NAME_FIELD,
 } from "./registry.ts";
 import { referencesAt } from "./resolver.ts";
+import type { Objects } from "./objects.ts";
 import {
+  EMPTY_TABLE,
   makeTableReader,
   noLosses,
-  type NumbersTable,
-  type Objects,
+  reportTableLosses,
   TABLE_TYPES,
-  type TableLosses,
 } from "./tables.ts";
 import { settingOr } from "../io/settings.ts";
 
@@ -122,54 +121,6 @@ const sheetsOf = (objects: Objects): ReadonlyArray<Sheet> => {
   ).map(({ sheet }) => sheet);
 };
 
-/** How a loss count is reported. */
-const LOSSES = {
-  formulas: ["numbers.formulasFlattened", "converted", "formula(s) read as their last result"],
-  durations: ["numbers.durationsConverted", "converted", "duration(s) read as a number of days"],
-  richText: [
-    "numbers.richTextFlattened",
-    "dropped-formatting",
-    "rich text cell(s) read as plain text",
-  ],
-  comments: ["numbers.commentsSkipped", "dropped-content", "cell comment(s) not read"],
-  unknownCells: [
-    "numbers.cellsSkipped",
-    "dropped-content",
-    "cell(s) of an unknown kind left empty",
-  ],
-  oldTables: [
-    "numbers.tablesSkipped",
-    "dropped-content",
-    "table(s) saved by Numbers before version 5 left empty",
-  ],
-  drawables: [
-    "numbers.drawablesSkipped",
-    "dropped-content",
-    "chart(s), image(s), shape(s) or text box(es) not read",
-  ],
-} as const satisfies Record<
-  keyof TableLosses | "drawables",
-  readonly [code: string, severity: LossSeverity, detail: string]
->;
-
-/** Report what was read but left out, a diagnostic for each kind. */
-const reportLosses = (losses: TableLosses & { readonly drawables: number }) =>
-  Effect.forEach(
-    Struct.keys(LOSSES).filter((kind) => losses[kind] > 0),
-    (kind) => {
-      const [code, severity, detail] = LOSSES[kind];
-      return logDiagnostic({
-        format: "numbers",
-        stage: "read",
-        code,
-        severity,
-        path: [],
-        detail: `${losses[kind]} ${detail}`,
-      });
-    },
-    { concurrency: 1, discard: true },
-  );
-
 /**
  * Create a Numbers Reader. Each table is a worksheet, named after its sheet,
  * or `Sheet::Table` when the sheet holds several; a sheet without tables is an
@@ -179,10 +130,8 @@ const reportLosses = (losses: TableLosses & { readonly drawables: number }) =>
 export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<NumbersFeature> => {
   /** Table `id`, or none when it isn't a table (or is malformed, and `lenient`). */
   const tableAt = (readTable: ReturnType<typeof makeTableReader>, id: bigint) => {
-    const table = Result.try({ try: () => readTable(id), catch: (e) => e });
+    const table = attempt(() => readTable(id));
     if (Result.isSuccess(table)) return Effect.succeed(table.success);
-    // only codec failures are expected here; anything else is a bug (a defect)
-    if (!isIworkError(table.failure)) throw table.failure;
     const failure = withLocation(table.failure, { objectId: Option.some(id) });
     return settingOr(options.lenient, false)
       ? Effect.as(
@@ -194,7 +143,7 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
             path: [],
             detail: `leaving out a table, which failed to decode: ${failure.message}`,
           }),
-          Option.some<NumbersTable>({ name: "", rows: [], merges: [] }),
+          Option.some(EMPTY_TABLE),
         )
       : Effect.fail(toParseError("numbers", failure));
   };
@@ -203,16 +152,7 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
     Effect.gen(function* () {
       const bundle = yield* openInput("numbers", input, options);
       yield* reportFormatVersion("numbers", bundle);
-      const decoded = yield* eachComponent(
-        "numbers",
-        bundle,
-        Object.keys(bundle.components),
-        options,
-        (obj) => (obj.messages.some((m) => WANTED.has(m.type)) ? [obj] : []),
-      );
-      const objects: Objects = new Map(
-        decoded.flatMap(({ items }) => items.map((o) => [o.identifier, o] as const)),
-      );
+      const objects = yield* loadObjects("numbers", bundle, options, WANTED);
       const losses = noLosses();
       const readTable = makeTableReader(objects, losses);
       const sheets = sheetsOf(objects);
@@ -224,9 +164,7 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
               concurrency: 1,
             })).flatMap(Option.toArray);
             const name = Option.getOrElse(sheet.name, () => `Sheet${i + 1}`);
-            const found = Arr.isReadonlyArrayEmpty(tables)
-              ? [{ name: "", rows: [], merges: [] }]
-              : tables;
+            const found = Arr.isReadonlyArrayEmpty(tables) ? [EMPTY_TABLE] : tables;
             return {
               drawables: sheet.drawables.length - tables.length,
               worksheets: found.map(
@@ -242,10 +180,17 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
           }),
         { concurrency: 1 },
       );
-      yield* reportLosses({
-        ...losses,
-        drawables: worksheets.reduce((n, sheet) => n + sheet.drawables, 0),
-      });
+      yield* reportTableLosses("numbers", losses);
+      const skipped = worksheets.reduce((n, sheet) => n + sheet.drawables, 0);
+      if (skipped > 0)
+        yield* logDiagnostic({
+          format: "numbers",
+          stage: "read",
+          code: "numbers.drawablesSkipped",
+          severity: "dropped-content",
+          path: [],
+          detail: `${skipped} chart(s), image(s), shape(s) or text box(es) not read`,
+        });
       const blocks = worksheets.flatMap((sheet) => sheet.worksheets);
       return trustAs<NumbersFeature>(
         document(
