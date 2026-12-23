@@ -24,6 +24,7 @@ import {
   denseSize,
   type Doc,
   type FeaturesOf,
+  makeWriter,
   makeWriterTag,
   type SheetRow,
   rowCellsOf,
@@ -603,7 +604,7 @@ export const makeCsvWriter = (options?: CsvWriterOptions): Writer<CsvFeature> =>
       return Effect.map(renderSheet(Option.fromNullishOr(ws), opts), text);
     });
 
-  return { format: "csv", profile: Csv, write };
+  return makeWriter("csv", Csv, write);
 };
 
 /** Context tag for dependency-injection style usage. */

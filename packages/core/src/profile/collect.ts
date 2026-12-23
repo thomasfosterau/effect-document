@@ -181,8 +181,11 @@ const walkWorksheet = (w: Worksheet, acc: Set<Feature>, stack: Stack): void => {
   if (hidesAnything(w)) acc.add("sheet.hidden");
   w.rows.forEach((row) =>
     rowCellsOf(row).forEach((position) => {
-      const c = cellOf(position);
-      if (c !== undefined) walkCell(c, acc, stack);
+      // a bare scalar has only its tag's feature: no cell node is built to learn it
+      if (Predicate.isString(position)) acc.add("cell.text");
+      else if (Predicate.isNumber(position)) acc.add("cell.number");
+      else if (Predicate.isBoolean(position)) acc.add("cell.boolean");
+      else if (position !== undefined) walkCell(position, acc, stack);
     }),
   );
 };

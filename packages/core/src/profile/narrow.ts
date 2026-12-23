@@ -393,11 +393,13 @@ const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
     "SmallCaps unwrapped to its text",
     (_, content) => new SmallCaps({ content }),
   ),
-  Quoted: wrapper(
-    "inline.quoted",
-    "Quoted unwrapped to its text",
-    (n, content) => new Quoted({ quoteType: n.quoteType, content }),
-  ),
+  Quoted: (n, ctx) => {
+    const content = narrowInlines(n.content, ctx);
+    if (ctx.allowed.has("inline.quoted")) return [new Quoted({ quoteType: n.quoteType, content })];
+    ctx.rec.convert("inline.quoted", "Quoted reduced to its text in quotation marks");
+    const [open, close] = n.quoteType === "single" ? ["\u2018", "\u2019"] : ["\u201C", "\u201D"];
+    return [new Str({ text: open }), ...content, new Str({ text: close })];
+  },
   Span: wrapper(
     "inline.span",
     "Span unwrapped to its content",

@@ -181,6 +181,8 @@ const program = Effect.gen(function* () {
 });
 ```
 
+The type `Doc<F>` can't express a profile's structural rules, and `trustAs` brands a document unchecked, so each package writer also checks its input. A document that doesn't conform is narrowed as `convert` would narrow it, and each kind of change is logged as a `<format>.nonConforming` diagnostic (gather them with `collectDiagnostics`). Pass `{ trusted: true }` as the second argument of `write` to skip the check for a document `narrow` or `validate` just returned.
+
 Converting to CSV writes text as it is, so a value starting with `=`, `+`, `-` or `@` runs as a formula when someone opens the file in Excel or Sheets. When the input is untrusted and people will open the output, convert to `Csv.makeFormat({ writer: { escapeFormulae: true } })` instead of `Csv.format` (see [Formula injection](csv.md)).
 
 Each loss entry says where it was (`path`: block indexes from the document's top, then a list item, slide, shape or table row index, a part such as `"notes"`, or a worksheet cell's A1 address) and how bad it is (`severity`: `dropped-content`, `dropped-formatting` or `converted`); `summary` groups the entries by feature, so 10,000 date cells are one item with a count. `LossReport` is a `Schema`, so a report encodes to JSON for logs and CLI output. `convert` takes `onLoss`: `"allow"` (the default), `"warn"` (logs a warning per summary item with `Effect.logWarning`, annotated with the formats, feature and count) or `"fail"` (writes nothing and fails with a `ConversionError` whose `loss` is the report).

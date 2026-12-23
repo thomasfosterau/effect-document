@@ -21,6 +21,7 @@ import {
   str,
   trustAs,
   type Worksheet,
+  type WriteOptions,
   withSheetComments,
   worksheet,
   softBreak,
@@ -61,8 +62,8 @@ const note = (row: number, col: number, body: ReadonlyArray<Para>, author?: stri
 const sheet = (name: string, comments: ReadonlyArray<CellComment>): Worksheet =>
   withSheetComments(worksheet(name, [["a", "b"], ["c"]]), comments);
 
-const write = (sheets: ReadonlyArray<Worksheet>) =>
-  collectDiagnostics(makeXlsxWriter().write(trustAs<XlsxFeature>(document(sheets))));
+const write = (sheets: ReadonlyArray<Worksheet>, options?: WriteOptions) =>
+  collectDiagnostics(makeXlsxWriter().write(trustAs<XlsxFeature>(document(sheets)), options));
 
 /** The sheets `data` reads as, with the diagnostics the read reported. */
 const read = (data: Uint8Array) =>
@@ -204,10 +205,11 @@ describe("XLSX legacy comments", () => {
       }),
   );
 
+  // the profile keeps a line break out of a comment, so only an unchecked write meets one
   it.effect("a line break inside a paragraph is read back as a new paragraph", () =>
     Effect.gen(function* () {
       const wrapped = sheet("S", [note(0, 0, [para(str("a"), softBreak(), str("b"))])]);
-      const [[back]] = yield* read(bytesOf((yield* write([wrapped]))[0]));
+      const [[back]] = yield* read(bytesOf((yield* write([wrapped], { trusted: true }))[0]));
       expect(back?.comments?.[0]?.comment.content).toEqual([para(str("a")), para(str("b"))]);
     }),
   );

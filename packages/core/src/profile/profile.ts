@@ -26,7 +26,7 @@ import {
   withIdFeatures,
 } from "../schema/feature.ts";
 import { ProfileViolation } from "../io/errors.ts";
-import { collectFeaturesWithin, placementViolations, unsupportedFeatures } from "./collect.ts";
+import { collectFeatures, collectFeaturesWithin, placementViolations } from "./collect.ts";
 import type { FieldValues, OnlyWithin, Whole } from "./rules.ts";
 
 export type {
@@ -139,7 +139,7 @@ export interface Profile<F extends Feature> {
   /**
    * Structural rules: features the profile allows on their own but not inside
    * certain nodes. The phantom `F` can't express them, so a `Doc<F>`
-   * built in code may break one; `validate` and `narrow` check them.
+   * built in code may break one; `validate`, `narrow` and the format writers check them.
    */
   readonly notWithin: ReadonlyArray<NotWithin>;
   /** Structural rules: features the profile allows only inside certain nodes; checked as `notWithin` is. */
@@ -195,14 +195,28 @@ export const defineProfile = <const FS extends ReadonlyArray<Feature>>(
   const fieldValues = options?.fieldValues ?? [];
   const whole = options?.whole ?? [];
   /** The features a document uses outside the profile, or where a structural rule keeps them out. */
-  const violations = (doc: Document): Feature[] =>
-    Arr.dedupe([
-      ...unsupportedFeatures(doc, set),
+  const violations = (doc: Document): Feature[] => {
+    const used = collectFeatures(doc);
+    // each rule costs a walk, and one about a feature the document lacks can't be broken
+    const applies = (rule: { readonly feature: Feature }): boolean => used.has(rule.feature);
+    return Arr.dedupe([
+      ...[...used].filter((f) => !set.has(f)),
       ...notWithin
-        .filter((rule) => collectFeaturesWithin(doc, rule.within).has(rule.feature))
+        .filter(
+          (rule) =>
+            applies(rule) &&
+            used.has(rule.within) &&
+            collectFeaturesWithin(doc, rule.within).has(rule.feature),
+        )
         .map((rule) => rule.feature),
-      ...placementViolations(doc, onlyWithin, fieldValues, whole),
+      ...placementViolations(
+        doc,
+        onlyWithin.filter(applies),
+        fieldValues.filter(applies),
+        whole.filter(applies),
+      ),
     ]);
+  };
   const conforms = (doc: Document): boolean => Arr.isReadonlyArrayEmpty(violations(doc));
   const is = (doc: Document): doc is Doc<F> => conforms(doc);
   const validate = (doc: Document): Effect.Effect<Doc<F>, ProfileViolation> =>

@@ -6,7 +6,7 @@
  * files), stream filters, text extraction and layout analysis, and writing.
  */
 
-import { type Format } from "../index.ts";
+import { type Format, makeWriter } from "../index.ts";
 import { Pdf, type PdfFeature, PdfWrite, type PdfWriteFeature } from "./profile.ts";
 import { makePdfReader } from "./reader.ts";
 import { makePdfWriter } from "./writer.ts";
@@ -43,5 +43,5 @@ export const format: Format<PdfFeature, PdfWriteFeature> = {
   reader: makePdfReader(),
   // The writer renders the whole PDF profile; the format only promises what
   // reads back, so `convert` narrows to that.
-  writer: { format: "pdf", profile: PdfWrite, write: makePdfWriter().write },
+  writer: makeWriter("pdf", PdfWrite, (doc) => makePdfWriter().write(doc, { trusted: true })),
 };

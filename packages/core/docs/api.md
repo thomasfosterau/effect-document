@@ -278,6 +278,8 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `makeReaderTag` | function | Create a Context tag for a format's Reader service. |
 | `limitNestingDepth` | function | Fail with a `"LimitExceeded"` ParseError when a document nests deeper than `maxDepth` (default `DEFAULT_MAX_NESTING_DEPTH`); otherwise succeed with it unchanged. |
 | `Writer` | interface | Renders a document of its format's profile into `Content`, failing with a `WriteError`. |
+| `WriteOptions` | interface | Options for one `Writer.write`: `trusted` skips the profile check. |
+| `makeWriter` | function | A `Writer` that narrows a document breaking its profile, and reports it, before rendering. |
 | `AnyWriter` | type | A `Writer` for some (existentially-quantified) profile. |
 | `makeWriterTag` | function | Create a Context tag for a format's Writer service. |
 | `Format` | interface | A format bundle for `convert`, with an optional `sniff`, `extensions` and `mimeTypes` for `detect`. |

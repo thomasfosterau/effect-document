@@ -9,7 +9,16 @@ import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as Effect from "effect/Effect";
-import { convert, narrow } from "@thomasfosterau/effect-document";
+import {
+  collectDiagnostics,
+  convert,
+  header,
+  narrow,
+  para,
+  quoted,
+  str,
+  strong,
+} from "@thomasfosterau/effect-document";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Format,
@@ -112,4 +121,55 @@ describe("convert reports what a writer can't preserve", () => {
     const { loss } = narrow(document([new HorizontalRule()]), Docx.format.writeProfile);
     expect(loss.entries.map((e) => e.feature)).toContain("block.horizontalRule");
   });
+});
+
+describe("writers check their document against the profile", () => {
+  const boldHeading = document([header(1, [str("a "), strong([str("b")])])]);
+
+  it.effect.each(FORMATS.map(([format, family]) => ({ id: format.id, format, family })))(
+    "$id: a document outside the profile is written as narrow leaves it, and reported",
+    ({ format, family }) =>
+      Effect.gen(function* () {
+        const profile = format.writeProfile;
+        const writer = format.writer;
+        assert(writer !== undefined);
+        expect(writer.profile).toBe(profile);
+        // a sample no profile here holds beside one this profile does
+        const inside = sampleFor(family === "sheet" ? "cell.text" : "inline.str", family);
+        assert(inside !== undefined);
+        const outside =
+          family === "deck"
+            ? sampleFor("inline.quoted", family)
+            : document([...inside.blocks, para([quoted([str("q")])]), new HorizontalRule({})]);
+        assert(outside !== undefined);
+        const expected = narrow(outside, profile);
+        expect(expected.loss.isLossless).toBe(false);
+        const [content, notes] = yield* collectDiagnostics(writer.write(trustAs(outside)));
+        expect(content).toEqual(yield* writer.write(expected.document));
+        expect(notes.map((n) => [n.code, n.severity, n.path])).toEqual(
+          expected.loss.summary.map((item) => [
+            `${format.id}.nonConforming`,
+            item.severity,
+            item.paths[0],
+          ]),
+        );
+      }),
+  );
+
+  it.effect.each([Rtf.format, Pdf.format].map((format) => ({ id: format.id, format })))(
+    "$id: bold in a heading, which the type allows, is reported",
+    ({ format }) =>
+      Effect.gen(function* () {
+        const write = format.writer?.write;
+        assert(write !== undefined);
+        const [, notes] = yield* collectDiagnostics(write(trustAs(boldHeading)));
+        expect(notes).toMatchObject([
+          { code: `${format.id}.nonConforming`, severity: "converted", path: [0, 1] },
+        ]);
+        const [, unchecked] = yield* collectDiagnostics(
+          write(trustAs(boldHeading), { trusted: true }),
+        );
+        expect(unchecked).toEqual([]);
+      }),
+  );
 });
