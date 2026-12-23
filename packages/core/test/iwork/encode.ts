@@ -1,6 +1,6 @@
 /** Protobuf and archive-stream encoders for building test input. */
 
-export const varint = (v: number | bigint): number[] => {
+export const encodeVarint = (v: number | bigint): number[] => {
   let x = BigInt(v);
   const out: number[] = [];
   do {
@@ -12,16 +12,16 @@ export const varint = (v: number | bigint): number[] => {
   return out;
 };
 export const varintField = (field: number, v: number | bigint): number[] => [
-  ...varint(field * 8),
-  ...varint(v),
+  ...encodeVarint(field * 8),
+  ...encodeVarint(v),
 ];
 export const lenField = (field: number, body: ReadonlyArray<number>): number[] => [
-  ...varint(field * 8 + 2),
-  ...varint(body.length),
+  ...encodeVarint(field * 8 + 2),
+  ...encodeVarint(body.length),
   ...body,
 ];
 export const fixedField = (field: number, wire: 1 | 5, raw: ArrayBuffer): number[] => [
-  ...varint(field * 8 + wire),
+  ...encodeVarint(field * 8 + wire),
   ...new Uint8Array(raw),
 ];
 export const f64 = (n: number): ArrayBuffer => {
@@ -51,5 +51,5 @@ export const record = (
       lenField(2, [...varintField(1, m.type), ...varintField(3, m.payload.length)]),
     ),
   ];
-  return [...varint(info.length), ...info, ...messages.flatMap((m) => m.payload)];
+  return [...encodeVarint(info.length), ...info, ...messages.flatMap((m) => m.payload)];
 };

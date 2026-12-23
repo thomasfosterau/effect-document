@@ -30,7 +30,16 @@ import {
 } from "../../src/iwork/protobuf.ts";
 import { compressBlock, decompressBlock } from "../../src/iwork/snappy.ts";
 import * as Keynote from "../../src/iwork/keynote.ts";
-import { f32, f64, fixedField, i64, lenField, record, varint, varintField } from "./encode.ts";
+import {
+  f32,
+  f64,
+  fixedField,
+  i64,
+  lenField,
+  record,
+  encodeVarint,
+  varintField,
+} from "./encode.ts";
 import { fixture, statFixture } from "./fixture.ts";
 
 /** The `IworkError` a codec call throws (anything else, or no failure, fails the test). */
@@ -188,7 +197,7 @@ layer(NodeServices.layer)((it) => {
       const noLength = [...varintField(1, 7), ...lenField(2, varintField(1, 1))];
       expect(
         failure(() =>
-          decodeArchiveStream(new Uint8Array([...varint(noLength.length), ...noLength])),
+          decodeArchiveStream(new Uint8Array([...encodeVarint(noLength.length), ...noLength])),
         ).message,
       ).toMatch(/MessageInfo has no length/);
     });
@@ -242,11 +251,11 @@ layer(NodeServices.layer)((it) => {
       const doubles = [...new Uint8Array(f64(1.5)), ...new Uint8Array(f64(-2))];
       const fields = parseMessage(
         new Uint8Array([
-          ...lenField(1, [...varint(1), ...varint(300), ...varint(5)]),
+          ...lenField(1, [...encodeVarint(1), ...encodeVarint(300), ...encodeVarint(5)]),
           ...varintField(1, 7),
           ...lenField(2, doubles),
           ...fixedField(2, 1, f64(3)),
-          ...lenField(3, [...varint(3), ...varint(4)]),
+          ...lenField(3, [...encodeVarint(3), ...encodeVarint(4)]),
         ]),
       );
       expect(getPacked(fields, 1, "varint")).toEqual([1, 300, 5, 7]);

@@ -1,13 +1,21 @@
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
-import { assert, describe, expect, test } from "vite-plus/test";
+import { assert, describe, expect, test, vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import { blocksToText, bytes, document, para, str, trustAs } from "@thomasfosterau/effect-document";
-import { type PdfFeature, makePdfReader, makePdfWriter } from "../../src/pdf/index.ts";
+import {
+  type PdfFeature,
+  extractPageText,
+  makePdfReader,
+  makePdfWriter,
+} from "../../src/pdf/index.ts";
 import {
   PdfBuilder,
   PdfFile,
+  type PdfLimits,
   type PdfObject,
   applyFilter,
   bytesToLatin1,
@@ -461,6 +469,191 @@ describe("nesting limit", () => {
     const result = Result.try(() => parseContentStream(enc("[".repeat(20_000) + " TJ")));
     assert(Result.isFailure(result));
     expect(result.failure).toMatchObject(limitExceeded);
+  });
+});
+
+/** A one-page file: its content stream, and the page's resources and other objects by number. */
+const onePage = (
+  content: PdfObject,
+  resources: PdfObject = pdfDict(),
+  others: ReadonlyArray<readonly [number, PdfObject]> = [],
+) =>
+  concat([
+    "%PDF-1.7\n",
+    ...[
+      [1, pdfDict({ Type: pdfName("Catalog"), Pages: pdfRef(2) })] as const,
+      [2, pdfDict({ Type: pdfName("Pages"), Kids: pdfArray([pdfRef(3)]), Count: 1 })] as const,
+      [
+        3,
+        pdfDict({
+          Type: pdfName("Page"),
+          Parent: pdfRef(2),
+          Contents: pdfRef(4),
+          Resources: resources,
+        }),
+      ] as const,
+      [4, content] as const,
+      ...others,
+    ].flatMap(([num, object]) => [`${num} 0 obj\n`, serializeObject(object), "\nendobj\n"]),
+    "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
+  ]);
+
+const refused = (data: Uint8Array, given: PdfLimits) =>
+  Effect.map(Effect.flip(makePdfReader({ limits: given }).read(bytes(data))), (e) => e.code);
+
+const inflated = (d: Uint8Array, max: number) => applyFilter("FlateDecode", d, undefined, max);
+
+describe("decompression limits", () => {
+  const MiB = 1024 * 1024;
+  const zeros = new Uint8Array(2 * MiB);
+  const flate = pdfName("FlateDecode");
+  const bomb = (dict: Record<string, PdfObject> = {}) =>
+    pdfStream(
+      pdfDict({ ...dict, Filter: pdfArray([flate, flate]) }),
+      flateEncode(flateEncode(zeros)),
+    );
+  const limits = { maxStreamSize: MiB };
+
+  it.effect("a stream past the limit fails the read, wherever the file needs it", () =>
+    Effect.gen(function* () {
+      const type0 = pdfDict({
+        Type: pdfName("Font"),
+        Subtype: pdfName("Type0"),
+        ToUnicode: pdfRef(5),
+      });
+      const paints = pdfStream(pdfDict(), enc("BT /F 12 Tf (a) Tj ET /X Do"));
+      const xrefStream = bytesToLatin1(xrefStreamPdf()).replace(
+        /7 0 obj[^]*endobj\n/,
+        `7 0 obj\n${bytesToLatin1(serializeObject(bomb({ Type: pdfName("XRef"), W: pdfArray([1, 4, 2]), Size: 8 })))}\nendobj\n`,
+      );
+      const files = {
+        content: onePage(bomb()),
+        toUnicode: onePage(paints, pdfDict({ Font: pdfDict({ F: type0 }) }), [[5, bomb()]]),
+        form: onePage(paints, pdfDict({ XObject: pdfDict({ X: pdfRef(5) }) }), [
+          [5, bomb({ Subtype: pdfName("Form") })],
+        ]),
+        objectStream: onePage(paints, pdfDict(), [
+          [5, bomb({ Type: pdfName("ObjStm"), N: 1, First: 4 })],
+        ]),
+        xrefStream: enc(xrefStream),
+      };
+      const codes = yield* Effect.all(
+        Rec.map(files, (data) => refused(data, limits)),
+        {
+          concurrency: 1,
+        },
+      );
+      expect(codes).toEqual(Rec.map(files, () => "LimitExceeded"));
+    }),
+  );
+
+  it.effect("counts every stream towards the total, and the filters of each", () =>
+    Effect.gen(function* () {
+      const half = pdfStream(pdfDict({ Filter: flate }), flateEncode(zeros.subarray(0, MiB / 2)));
+      const twice = onePage(pdfArray([pdfRef(5), pdfRef(6)]), pdfDict(), [
+        [5, half],
+        [6, half],
+      ]);
+      expect(yield* refused(twice, { maxTotalSize: MiB - 1 })).toBe("LimitExceeded");
+      yield* makePdfReader({ limits: { maxTotalSize: MiB } }).read(bytes(twice));
+      expect(yield* refused(onePage(bomb()), { maxFilters: 1 })).toBe("LimitExceeded");
+    }),
+  );
+
+  // incompressible, compressible and mixed data, across the inflater's steps
+  test("data inflated a step at a time is the data inflated whole", () => {
+    let seed = 7;
+    const noise = Uint8Array.from({ length: 100_000 }, () => (seed = (seed * 48271) % 2147483647));
+    [noise, zeros, concat([noise, zeros, noise])].forEach((data) => {
+      const packed = flateEncode(data);
+      expect(Equal.equals(inflated(packed, data.length), data)).toBe(true);
+      // a damaged zlib header falls back to the raw data, as it does unlimited
+      const headless = packed.slice();
+      headless[0] = 0;
+      expect(Equal.equals(inflated(headless, data.length), data)).toBe(true);
+      expect(() => inflated(packed, data.length - 1)).toThrow(/bytes allowed/);
+    });
+  });
+
+  test.each([
+    ["LZWDecode", Uint8Array.of(0x80, 0x0b, 0x60, 0x50, 0x22, 0x0c, 0x0c, 0x85, 0x01), 10],
+    ["RunLengthDecode", Uint8Array.of(129, 65, 2, 1, 2, 3, 128), 131],
+    ["ASCII85Decode", enc("zz~>"), 8],
+    ["ASCIIHexDecode", enc("0102>"), 2],
+  ])("%s stops at the limit too", (name, data, size) => {
+    expect(applyFilter(name, data, undefined, size)).toHaveLength(size);
+    expect(() => applyFilter(name, data, undefined, size - 1)).toThrow(/bytes allowed/);
+  });
+
+  test("an xref stream whose rows have no width is refused, not read forever", () => {
+    const dict = { Type: pdfName("XRef"), W: pdfArray([0, 0, 0]), Index: pdfArray([0, 1e15]) };
+    const xref = serializeObject(pdfStream(pdfDict(dict), enc("x")));
+    const base = onePage(pdfStream(pdfDict(), enc("")));
+    const data = concat([base, "9 0 obj\n", xref, `\nendobj\nstartxref\n${base.length}\n%%EOF\n`]);
+    expect(PdfFile.open(data).repaired).toBe(true);
+  });
+});
+
+test("a font and a form shared by the pages are decoded once", () => {
+  const shared = pdfDict({
+    Font: pdfDict({ F: pdfRef(5) }),
+    XObject: pdfDict({ X: pdfRef(6) }),
+    ExtGState: pdfDict({ G: pdfDict({ Font: pdfArray([pdfRef(5), 12]) }) }),
+  });
+  const content = pdfStream(pdfDict(), enc("BT /F 12 Tf (a) Tj /G gs (a) Tj ET /X Do /X Do"));
+  const cmap = enc(
+    "1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <61> <0062> endbfchar",
+  );
+  const file = PdfFile.open(
+    onePage(content, shared, [
+      [5, pdfDict({ Type: pdfName("Font"), Subtype: pdfName("Type1"), ToUnicode: pdfRef(7) })],
+      [6, pdfStream(pdfDict({ Subtype: pdfName("Form") }), enc("BT /F 12 Tf (a) Tj ET"))],
+      [7, pdfStream(pdfDict(), cmap)],
+    ]),
+  );
+  const decode = vi.spyOn(file, "decode");
+  const [page] = file.pages();
+  const texts = [page!, page!].map((p) =>
+    extractPageText(file, p)
+      .glyphs.map((g) => g.text)
+      .join(""),
+  );
+  expect(texts).toEqual(["bbbb", "bbbb"]);
+  // the page's content twice, then the form and the CMap once each
+  expect(decode).toHaveBeenCalledTimes(4);
+});
+
+const plain = (num: number, body: string) => `${num} 0 obj\n${body}\nendobj\n`;
+
+describe("repair after incremental updates", () => {
+  const catalog = "<< /Type /Catalog /Pages 2 0 R >>";
+  const packed = (num: number, member: number, body: string) =>
+    plain(
+      num,
+      `<< /Type /ObjStm /N 1 /First ${`${member} 0 `.length} /Length ${`${member} 0 ${body}`.length} >>\nstream\n${member} 0 ${body}\nendstream`,
+    );
+  const base = `%PDF-1.7\n${plain(1, catalog)}${plain(2, "<< /Type /Pages /Kids [] /Count 0 >>")}`;
+  const title = (updates: string) => {
+    const file = PdfFile.open(
+      enc(`${base}${updates}trailer\n<< /Root 1 0 R /Info 3 0 R >>\n%%EOF\n`),
+    );
+    expect(file.repaired).toBe(true);
+    const value = file.lookup(file.info, "Title");
+    return value === undefined ? undefined : text(value);
+  };
+
+  test.each([
+    [
+      "moved into an object stream",
+      plain(3, "<</Title (old)>>") + packed(4, 3, "<</Title (new)>>"),
+    ],
+    ["moved out of one", packed(4, 3, "<</Title (old)>>") + plain(3, "<</Title (new)>>")],
+    [
+      "rewritten in a later one",
+      packed(5, 3, "<</Title (old)>>") + packed(4, 3, "<</Title (new)>>"),
+    ],
+  ])("the last definition of an object wins: %s", (_, updates) => {
+    expect(title(updates)).toBe("new");
   });
 });
 

@@ -296,9 +296,9 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `HINT_WEIGHT` | const | How much a matching extension or MIME type adds to a candidate's confidence (0.001). |
 | `isTruncated` | function | Whether a document is a truncated preview read rather than the whole file. |
 | `truncationOf` | function | What a truncated preview read left out: its `maxRows` and the worksheets it cut. |
-| `markTruncated` | function | Mark a document as a truncated preview (`meta.truncated`), keeping its profile: for readers. |
+| `markTruncated` | function | Mark a document as a truncated preview (in its metadata), keeping its profile: for readers. |
 | `Truncation` | interface | A preview read's limit and the worksheets it cut. |
-| `TRUNCATED_META_KEY` | const | The metadata key a truncated preview read sets (`"truncated"`). |
+| `TRUNCATED_META_KEY` | const | The metadata key a truncated preview read sets (`"effect-document/truncated"`). |
 
 Every node class also has a `*Encoded` interface: its JSON form (`ParaEncoded`, `WorksheetEncoded`, …), which is what `Schema.encode` produces.
 

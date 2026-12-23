@@ -173,7 +173,7 @@ const parametersOf = (parms: PdfDict | undefined) =>
 const globalsOf = (file: PdfFile, parms: PdfDict | undefined): Option.Option<Uint8Array> => {
   const globals = file.lookup(parms, "JBIG2Globals");
   if (!isStream(globals)) return Option.none();
-  return Result.getSuccess(Result.try(() => file.decode(globals).data));
+  return Result.getSuccess(Result.try(() => file.decodeImage(globals).data));
 };
 
 const SAMPLE_BITS = new Set([1, 2, 4, 8, 16]);
@@ -228,7 +228,7 @@ export const toOcrImage = (file: PdfFile, stream: PdfStream): Option.Option<OcrI
   return Option.gen(function* () {
     const width = yield* dimension(file, dict, "Width", "W");
     const height = yield* dimension(file, dict, "Height", "H");
-    const decoded = yield* Result.getSuccess(Result.try(() => file.decode(stream)));
+    const decoded = yield* Result.getSuccess(Result.try(() => file.decodeImage(stream)));
     const codec = Option.flatMap(Option.fromNullishOr(decoded.imageFilter), codecOf);
     if (Option.isNone(codec)) return yield* sampled(file, dict, decoded.data, width, height);
     const image: OcrEncodedImage = {

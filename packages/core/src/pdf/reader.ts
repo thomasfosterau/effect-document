@@ -37,7 +37,7 @@ import {
 import { describeCause } from "./describe.ts";
 import { PdfFile } from "./cos/file.ts";
 import { PdfSyntaxError } from "./cos/parser.ts";
-import { PdfFilterError } from "./cos/filters.ts";
+import { attemptRepairable, PdfFilterError, type PdfLimits } from "./cos/limits.ts";
 import { PdfEncryptedError } from "./cos/serialize.ts";
 import { isString, latin1ToBytes } from "./cos/objects.ts";
 import { decodeTextString } from "./text/encodings.ts";
@@ -75,22 +75,26 @@ export const readMeta = (file: PdfFile): Meta => {
 
 /**
  * A PDF failure's `ParseError` code: `LimitExceeded` when the parser
- * refused input nested too deeply, `MalformedBinary` for any other syntax or
+ * refused input nested too deeply or a stream decoded past the
+ * {@link PdfLimits}, `MalformedBinary` for any other syntax or
  * filter failure, `Encrypted` for an encrypted file.
  */
 const pdfCode = (cause: unknown): ParseErrorCode | undefined =>
   cause instanceof PdfSyntaxError
     ? (cause.code ?? "MalformedBinary")
     : cause instanceof PdfFilterError
-      ? "MalformedBinary"
+      ? (cause.code ?? "MalformedBinary")
       : cause instanceof PdfEncryptedError
         ? "Encrypted"
         : undefined;
 
-/** Open a PDF, failing with a `ParseError` if it can't be read or is encrypted. */
-export const openPdf = (input: Content): Effect.Effect<PdfFile, ParseError> =>
+/**
+ * Open a PDF, failing with a `ParseError` if it can't be read or is encrypted,
+ * or if its streams decode past `limits`.
+ */
+export const openPdf = (input: Content, limits?: PdfLimits): Effect.Effect<PdfFile, ParseError> =>
   Effect.try({
-    try: () => PdfFile.open(pdfBytes(input)),
+    try: () => PdfFile.open(pdfBytes(input), limits),
     catch: (cause) =>
       new ParseError({
         format: "pdf",
@@ -165,8 +169,10 @@ const recognizePage = (
   ).pipe(Effect.map((glyphs) => ({ ...page, glyphs: glyphs.flat() })));
 };
 
-/** Options for the PDF reader: the nesting-depth limit and the OCR engine. */
+/** Options for the PDF reader: the decompression and nesting-depth limits, and the OCR engine. */
 export interface PdfReaderOptions {
+  /** Decompression-bomb limits (stream size, total size, filters); see `PdfLimits`. */
+  readonly limits?: PdfLimits | undefined;
   /**
    * The deepest nesting (e.g. lists inside lists) the reader accepts before
    * failing with a `"LimitExceeded"` ParseError. Defaults to
@@ -189,7 +195,7 @@ export const makePdfReader = (options?: PdfReaderOptions): Reader<PdfFeature> =>
   const ocr = options?.ocr;
   const read = (input: Content): Effect.Effect<Doc<PdfFeature>, ParseError> =>
     Effect.gen(function* () {
-      const file = yield* openPdf(input);
+      const file = yield* openPdf(input, options?.limits);
       const extracted = yield* attempt(() => readPages(file));
       const pages =
         ocr === undefined
@@ -216,7 +222,7 @@ export const makePdfReader = (options?: PdfReaderOptions): Reader<PdfFeature> =>
 export const readBlocks = (file: PdfFile, pages: ReadonlyArray<PageText>): Block[] =>
   // a tree the reader trips over is no worse than no tree: the layout still reads
   Result.getOrUndefined(
-    Result.try(() => {
+    attemptRepairable(() => {
       const tree = readStructure(
         file,
         file.pages().map((page) => page.ref),
@@ -227,7 +233,7 @@ export const readBlocks = (file: PdfFile, pages: ReadonlyArray<PageText>): Block
   layoutBlocks(
     pages,
     Result.getOrElse(
-      Result.try(() => readOutline(file)),
+      attemptRepairable(() => readOutline(file)),
       () => [],
     ),
   );

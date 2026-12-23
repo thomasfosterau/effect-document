@@ -559,6 +559,35 @@ export const fastScan = (
   return end === "done" ? Option.some({ first, rows }) : Option.none();
 };
 
+/** Where a text's first records end, and whether another record follows them. */
+export interface RecordPrefix {
+  /** The index past the last record's line break. */
+  readonly end: number;
+  readonly more: boolean;
+}
+
+/**
+ * The end of the first `records` records of `text` under `plan`, found
+ * without reading past the start of the next one; none if one of them holds
+ * a quoted field that is never closed.
+ */
+export const fastPrefix = (
+  text: string,
+  plan: FastPlan,
+  records: number,
+): Option.Option<RecordPrefix> => {
+  const scan = newScan("");
+  let seen = 0;
+  let end = 0;
+  const scanned = eachLine(text, plan, (p) => {
+    if (seen >= records) return STOPPED;
+    seen++;
+    end = readRecord(text, p, plan, scan, STRINGS, () => true);
+    return end;
+  });
+  return scanned === "unclosed" ? Option.none() : Option.some({ end, more: scanned === "stopped" });
+};
+
 /** {@link fastScan}'s records: the first held apart (when asked and there is one), then the rest. */
 export interface FastTable {
   readonly first: Option.Option<ReadonlyArray<string>>;

@@ -26,13 +26,13 @@ import {
   isArray,
   isDict,
   isName,
-  isRef,
   isStream,
   isString,
 } from "../cos/objects.ts";
+import { attemptRepairable } from "../cos/limits.ts";
 import { type Operation, parseContentStream } from "../cos/parser.ts";
 import { decodeTextString } from "./encodings.ts";
-import { type PdfFont, loadFont } from "./font.ts";
+import { type PdfFont, sharedFont } from "./font.ts";
 
 /** A shown glyph, positioned on the page (origin bottom-left, y up). */
 export interface TextGlyph {
@@ -183,18 +183,10 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
   const { matrix: base, width, height } = pageMatrix(page);
   const glyphs: TextGlyph[] = [];
   const images: PageImage[] = [];
-  const fonts = new Map<PdfObject | number, PdfFont>();
 
   const fontFor = (resources: PdfDict | undefined, name: string): PdfFont | undefined => {
     const ref = file.lookupDict(resources, "Font")?.entries.get(name);
-    if (ref === undefined) return undefined;
-    const key = isRef(ref) ? ref.num : ref; // shared fonts are loaded once
-    let f = fonts.get(key);
-    if (f === undefined) {
-      f = loadFont(file, ref);
-      fonts.set(key, f);
-    }
-    return f;
+    return ref === undefined ? undefined : sharedFont(file, ref);
   };
 
   const run = (
@@ -375,7 +367,7 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           const f = file.lookupArray(ext, "Font");
           if (f !== undefined) {
             const size = file.resolve(f.items[1]);
-            gs.text.font = loadFont(file, f.items[0]);
+            gs.text.font = sharedFont(file, f.items[0]);
             if (Predicate.isNumber(size)) gs.text.size = size;
           }
         },
@@ -387,7 +379,7 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           const subtype = file.lookupName(xobj.dict, "Subtype");
           if (subtype === "Image") images.push({ matrix: gs.ctm, stream: xobj });
           if (subtype !== "Form" || forms.has(xobj)) return;
-          const parsed = Result.try(() => parseContentStream(file.decode(xobj).data));
+          const parsed = attemptRepairable(() => formContent(file, xobj));
           if (Result.isFailure(parsed)) return;
           const contents = parsed.success;
           const m =
@@ -449,6 +441,16 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
   return { width, height, glyphs, links: linksOf(file, page, base), images };
 };
 
+/** Form XObjects' operations: a form such as a page header is painted on every page. */
+const formCache = new WeakMap<PdfStream, ReadonlyArray<Operation>>();
+
+/** A Form XObject's content operations, decoded and parsed once. */
+const formContent = (file: PdfFile, form: PdfStream): ReadonlyArray<Operation> => {
+  const operations = formCache.get(form) ?? parseContentStream(file.decode(form).data);
+  formCache.set(form, operations);
+  return operations;
+};
+
 /** A page's content operations (its `/Contents` streams, concatenated). */
 const contentOf = (file: PdfFile, page: PdfPage): Operation[] => {
   const contents = file.lookup(page.dict, "Contents");
@@ -457,7 +459,7 @@ const contentOf = (file: PdfFile, page: PdfPage): Operation[] => {
   for (const s of streams) {
     if (!isStream(s)) continue;
     // skip an undecodable content stream
-    Result.try(() => {
+    attemptRepairable(() => {
       parts.push(file.decode(s).data, Uint8Array.of(0x0a));
     });
   }

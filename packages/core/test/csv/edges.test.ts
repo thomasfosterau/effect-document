@@ -82,6 +82,7 @@ describe("CSV edge cases", () => {
       assert(reader !== undefined && writer !== undefined);
       const doc = yield* reader.read(text(tsv));
       expect(yield* writer.write(doc)).toEqual(text(tsv));
+      expect(yield* Effect.flip(reader.read(text('"open')))).toMatchObject({ format: "tsv" });
     }),
   );
 });

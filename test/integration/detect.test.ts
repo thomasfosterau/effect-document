@@ -8,6 +8,7 @@ import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 import * as Predicate from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -183,8 +184,13 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         expect(yield* best(bytes(new Uint8Array([0, 1, 2, 0xff, 0, 7])))).toBe("nothing");
         expect(yield* best(bytes(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0])))).toBe("nothing");
-        const ranked = yield* detect(text("x"), { formats: [throwing, kept] });
+        const logged: Array<unknown> = [];
+        const logger = Logger.make(({ message }) => void logged.push(message));
+        const ranked = yield* detect(text("x"), { formats: [throwing, kept] }).pipe(
+          Effect.provideService(Logger.CurrentLoggers, new Set([logger])),
+        );
         expect(ranked.map((c) => c.format.id)).toEqual(["kept"]);
+        expect(logged).toEqual([["a format's sniffer threw", new Boom()]]);
       }),
     );
   });

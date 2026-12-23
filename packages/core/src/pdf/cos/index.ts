@@ -9,5 +9,11 @@
 export * from "./objects.ts";
 export * from "./parser.ts";
 export * from "./filters.ts";
+export {
+  DEFAULT_PDF_LIMITS,
+  PdfFilterError,
+  type PdfLimits,
+  type ResolvedPdfLimits,
+} from "./limits.ts";
 export * from "./file.ts";
 export * from "./serialize.ts";
