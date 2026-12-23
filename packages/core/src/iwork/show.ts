@@ -14,6 +14,7 @@ import { decodeComponent, type IworkBundle } from "./bundle.ts";
 import type { IworkError } from "./errors.ts";
 import { type Field, getAllBytes, getBigInt, getBytes, parseMessage } from "./protobuf.ts";
 import {
+  DOCUMENT_COMPONENT,
   DOCUMENT_SHOW_FIELD,
   KN_DOCUMENT_ARCHIVE,
   KN_SHOW_ARCHIVE,
@@ -26,9 +27,6 @@ import {
   SLIDE_TREE_SLIDES_FIELD,
 } from "./registry.ts";
 import { makeObjectResolver, type ObjectResolver, referenceAt } from "./resolver.ts";
-
-/** The component holding a Keynote document's root. */
-const DOCUMENT_COMPONENT = "Index/Document.iwa";
 
 /** How deep slide nodes may nest: Keynote nests slides a few levels; anything deeper is a malformed tree. */
 const MAX_SLIDE_DEPTH = 64;

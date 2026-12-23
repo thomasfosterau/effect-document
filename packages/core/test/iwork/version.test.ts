@@ -95,7 +95,12 @@ layer(NodeServices.layer)((it) => {
     it.effect("Pages has no known range yet, so is not checked", () =>
       Effect.gen(function* () {
         const pages = zipSync({
-          "Index/Document.iwa": chunk(new Uint8Array(record(1, [{ type: 1, payload: [] }]))),
+          "Index/Document.iwa": chunk(
+            new Uint8Array([
+              ...record(1, [{ type: 10000, payload: lenField(4, varintField(1, 5)) }]),
+              ...record(5, [{ type: 2001, payload: lenField(3, [65]) }]),
+            ]),
+          ),
           "Index/Metadata.iwa": metadataIwa([99]),
         });
         expect(yield* diagnosticsOf(Pages.makePagesReader().read(bytes(pages)))).toEqual([]);
