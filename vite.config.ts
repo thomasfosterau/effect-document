@@ -306,6 +306,13 @@ export default defineConfig({
         dependsOn: ["@thomasfosterau/effect-document#build"],
         cache: false,
       },
+      // Interleaves this build with another ref's:
+      // `vp run bench:ab csv --base origin/trunk` (the default base).
+      "bench:ab": {
+        command: "node scripts/bench-ab.mjs",
+        dependsOn: ["@thomasfosterau/effect-document#build"],
+        cache: false,
+      },
       "bench:csv": {
         command: "node --expose-gc bench/csv.bench.ts",
         dependsOn: ["@thomasfosterau/effect-document#build"],

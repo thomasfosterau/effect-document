@@ -227,9 +227,14 @@ interface CaseResult {
   readonly heap: number;
 }
 
-/** Run case `index` of a group in a process of its own, sampled for its share of the group's time. */
-const runIsolated = (groupIndex: number, index: number, cases: number): CaseResult => {
-  const result = spawnSync(process.execPath, [...process.execArgv, process.argv[1] ?? ""], {
+/** Run case `index` of a group of `script` in a process of its own, sampled for its share of the group's time. */
+const runIsolated = (
+  groupIndex: number,
+  index: number,
+  cases: number,
+  script = process.argv[1] ?? "",
+): CaseResult => {
+  const result = spawnSync(process.execPath, [...process.execArgv, script], {
     env: { ...process.env, BENCH_CHILD: `${groupIndex}:${index}`, BENCH_SHARE: String(cases) },
     encoding: "utf8",
     maxBuffer: 1 << 26,
@@ -237,7 +242,7 @@ const runIsolated = (groupIndex: number, index: number, cases: number): CaseResu
   const line = result.stdout.split("\n").find((l) => l.startsWith(RESULT));
   if (line === undefined)
     // oxlint-disable-next-line effect/avoid-untagged-errors -- a failed benchmark run ends the script: plain Node, no Effect runtime here
-    throw new Error(`benchmark case ${groupIndex}:${index} failed:\n${result.stderr}`);
+    throw new Error(`benchmark case ${groupIndex}:${index} of ${script} failed:\n${result.stderr}`);
   // oxlint-disable-next-line effect/avoid-direct-json, typescript/no-unsafe-type-assertion, effect/casting-awareness, effect/require-safety-comment-for-type-assertion -- SAFETY: the line is the child's own `JSON.stringify` of a CaseResult, below
   return JSON.parse(line.slice(RESULT.length)) as CaseResult;
 };
@@ -266,6 +271,86 @@ const isolatedRounds = (groupIndex: number, cases: number): ReadonlyArray<CaseRe
   return pooled;
 };
 
+/**
+ * The `bench/` directory beside the build to compare this one with
+ * (`BENCH_BASE`, which `vp run bench:ab` sets): it holds a copy of these
+ * benchmark files, so each case runs the same code against either build.
+ */
+const baseBench = process.env["BENCH_BASE"];
+
+/** One case's samples from the two builds, a list for each process, in the order they ran. */
+interface Compared {
+  readonly name: string;
+  readonly base: Array<ReadonlyArray<number>>;
+  readonly head: Array<ReadonlyArray<number>>;
+}
+
+/** This package's cases of a group, run against both builds: one process of each in turn, the first alternating. */
+const compareBuilds = (group: Group, groupIndex: number, base: string): ReadonlyArray<Compared> => {
+  const script = process.argv[1] ?? "";
+  const baseScript = `${base}/${script.split(/[\\/]/).at(-1)}`;
+  const ours = group.cases.flatMap(({ name }, index) => {
+    const result: Compared = { name, base: [], head: [] };
+    return name.startsWith("effect-document") ? [{ index, result }] : [];
+  });
+  for (let round = 0; round < processes; round++)
+    for (const { index, result } of ours) {
+      const sides = [
+        { script: baseScript, into: result.base },
+        { script, into: result.head },
+      ];
+      for (const side of round % 2 === 0 ? sides : sides.toReversed())
+        side.into.push(
+          runIsolated(groupIndex, index, ours.length * 2 * processes, side.script).samples,
+        );
+    }
+  return ours.map(({ result }) => result);
+};
+
+const percent = (ratio: number): string =>
+  `${ratio < 1 ? "−" : "+"}${Math.abs((ratio - 1) * 100).toFixed(1)}%`;
+
+/**
+ * An interval for the median of the rounds: the lowest and highest of them,
+ * less one at each end from 9 rounds up. It misses the true median about one
+ * time in 25 at 9 rounds and one in 50 at 10.
+ */
+const interval = (xs: ReadonlyArray<number>): readonly [low: number, high: number] => {
+  const sorted = Arr.sort(xs, Order.Number);
+  const trim = sorted.length >= 9 ? 1 : 0;
+  return [sorted[trim]!, sorted[sorted.length - 1 - trim]!];
+};
+
+/** An {@link interval} as text, each end as `show` puts it. */
+const range = (xs: ReadonlyArray<number>, show: (x: number) => string): string =>
+  interval(xs).map(show).join(" to ");
+
+/** The median and {@link interval} of `xs`, in milliseconds. */
+const ms = (xs: ReadonlyArray<number>): string =>
+  `${median(xs).toFixed(2)} (${range(xs, (x) => x.toFixed(2))})`;
+
+/**
+ * Both builds' times as a Markdown table. The change is the median over the
+ * rounds of head's median over base's, the two having run one after the
+ * other; it is called only when its whole interval is on one side of none.
+ */
+const printComparison = (group: Group, results: ReadonlyArray<Compared>): void => {
+  console.log(`## ${group.name} (${(group.bytes / 1e6).toFixed(2)} MB, ${processes} rounds)\n`);
+  console.log("| case | base ms (range) | head ms (range) | change in time | change (range) | |");
+  console.log("| --- | ---: | ---: | ---: | ---: | --- |");
+  for (const { name, base, head } of results) {
+    const before = base.map(median);
+    const after = head.map(median);
+    const ratios = after.map((x, i) => x / before[i]!);
+    const [low, high] = interval(ratios);
+    const verdict = high < 1 ? "faster" : low > 1 ? "slower" : "no clear change";
+    console.log(
+      `| ${name} | ${ms(before)} | ${ms(after)} | ${percent(median(ratios))} | ${range(ratios, percent)} | ${verdict} |`,
+    );
+  }
+  console.log("");
+};
+
 /** In a child process: run its one case and report it on stdout. */
 const runChild = async (groups: ReadonlyArray<GroupSource>, which: string): Promise<void> => {
   const [g, c] = which.split(":").map(Number);
@@ -291,7 +376,9 @@ export const runGroups = async (
   console.log(`\n# ${title}\n`);
   for (const [groupIndex, source] of chosen.entries()) {
     const group = build(source);
-    if (isolate) {
+    if (baseBench !== undefined) {
+      printComparison(group, compareBuilds(group, groupIndex, baseBench));
+    } else if (isolate) {
       const results = isolatedRounds(groupIndex, group.cases.length);
       printTable(
         group,
