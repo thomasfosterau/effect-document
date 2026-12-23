@@ -1,0 +1,606 @@
+/**
+ * Numbers tables: `TST.TableModelArchive` → its data store's tiles → each
+ * row's packed cell buffer. The layout is reverse-engineered, following
+ * numbers-parser (MIT). Plain loops where the code runs per cell.
+ */
+
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import { cell, MergeRange, type SheetRow, sparseRow } from "../index.ts";
+import type { IworkObject } from "./archive.ts";
+import { codecError } from "./errors.ts";
+import {
+  decodeUtf8,
+  type Field,
+  getAllBytes,
+  getBigInt,
+  getBytes,
+  getVarint,
+  parseMessage,
+} from "./protobuf.ts";
+import { TSWP_STORAGE_ARCHIVE } from "./registry.ts";
+import { referenceAt, referencesAt } from "./resolver.ts";
+import { ENUMS, FIELDS, TYPE_IDS } from "./schema.generated.ts";
+import { storageText } from "./text.ts";
+
+const INFO = FIELDS["TST.TableInfoArchive"];
+const MODEL = FIELDS["TST.TableModelArchive"];
+const STORE = FIELDS["TST.DataStore"];
+const TILES = FIELDS["TST.TileStorage"];
+const TILE_REF = FIELDS["TST.TileStorage.Tile"];
+const TILE = FIELDS["TST.Tile"];
+const ROW = FIELDS["TST.TileRowInfo"];
+const LIST = FIELDS["TST.TableDataList"];
+const ENTRY = FIELDS["TST.TableDataList.ListEntry"];
+const RANGE =
+  FIELDS["TSCE.ASTNodeArrayArchive.ASTColonTractArchive.ASTColonTractAbsoluteRangeArchive"];
+const TRACT = FIELDS["TSCE.ASTNodeArrayArchive.ASTColonTractArchive"];
+const NODE = FIELDS["TSCE.ASTNodeArrayArchive.ASTNodeArchive"];
+
+const TABLE_INFO: ReadonlySet<number> = new Set(TYPE_IDS["TST.TableInfoArchive"]);
+const TABLE_MODEL: ReadonlySet<number> = new Set(TYPE_IDS["TST.TableModelArchive"]);
+const TILE_TYPE: ReadonlySet<number> = new Set(TYPE_IDS["TST.Tile"]);
+const DATA_LIST: ReadonlySet<number> = new Set(TYPE_IDS["TST.TableDataList"]);
+const DATA_LIST_SEGMENT: ReadonlySet<number> = new Set(TYPE_IDS["TST.TableDataListSegment"]);
+const RICH_TEXT: ReadonlySet<number> = new Set(TYPE_IDS["TST.RichTextPayloadArchive"]);
+const DEPENDENCIES: ReadonlySet<number> = new Set(TYPE_IDS["TSCE.FormulaOwnerDependenciesArchive"]);
+const MERGE_MAP: ReadonlySet<number> = new Set(TYPE_IDS["TST.MergeRegionMapArchive"]);
+
+/** The archived objects a table is read from, by identifier. */
+export type Objects = ReadonlyMap<bigint, IworkObject>;
+
+/** The message types {@link makeTableReader} looks up. */
+export const TABLE_TYPES: ReadonlySet<number> = new Set([
+  ...TABLE_INFO,
+  ...TABLE_MODEL,
+  ...TILE_TYPE,
+  ...DATA_LIST,
+  ...DATA_LIST_SEGMENT,
+  ...RICH_TEXT,
+  ...MERGE_MAP,
+  ...DEPENDENCIES,
+  ...TSWP_STORAGE_ARCHIVE,
+]);
+
+/** What a table holds that its cells can't say: counts, for the reader's diagnostics. */
+export interface TableLosses {
+  /** Formulas, read as their last result. */
+  formulas: number;
+  /** Durations, read as a number of days. */
+  durations: number;
+  /** Rich text, read as plain text. */
+  richText: number;
+  /** Cells with a comment, which is not read. */
+  comments: number;
+  /** Cells of an unknown layout or type, left empty. */
+  unknownCells: number;
+  /** Tables stored in the layout of Numbers before version 5, left empty. */
+  oldTables: number;
+}
+
+/** No losses yet: what {@link makeTableReader} counts into. */
+export const noLosses = (): TableLosses => ({
+  formulas: 0,
+  durations: 0,
+  richText: 0,
+  comments: 0,
+  unknownCells: 0,
+  oldTables: 0,
+});
+
+/** A table's name and contents. */
+export interface NumbersTable {
+  readonly name: string;
+  readonly rows: ReadonlyArray<SheetRow>;
+  readonly merges: ReadonlyArray<MergeRange>;
+}
+
+/** The payload of an object's first message of one of `types`. */
+const payloadOf = (
+  objects: Objects,
+  id: Option.Option<bigint>,
+  types: ReadonlySet<number>,
+): Option.Option<Uint8Array> =>
+  Option.flatMap(id, (key) =>
+    Option.map(
+      Arr.findFirst(objects.get(key)?.messages ?? [], (m) => types.has(m.type)),
+      (m) => m.payload,
+    ),
+  );
+
+/** The fields of the object of `types` that `fields`' reference `n` points to, or none. */
+const referenced = (
+  objects: Objects,
+  fields: ReadonlyArray<Field>,
+  n: number,
+  types: ReadonlySet<number>,
+): ReadonlyArray<Field> =>
+  Option.match(payloadOf(objects, referenceAt(fields, n), types), {
+    onNone: () => [],
+    onSome: parseMessage,
+  });
+
+/** An embedded message's fields, or none. */
+const embedded = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<Field> => {
+  const bytes = getBytes(fields, n);
+  return bytes === undefined ? [] : parseMessage(bytes);
+};
+
+/** Every repeated embedded message's fields. */
+const embeddedAll = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<Field[]> =>
+  getAllBytes(fields, n).map((bytes) => parseMessage(bytes));
+
+/** A data list's entries by key, those of its segments included. */
+const dataList = <A>(
+  objects: Objects,
+  store: ReadonlyArray<Field>,
+  n: number,
+  read: (entry: ReadonlyArray<Field>) => A,
+): ReadonlyMap<number, A> => {
+  const list = referenced(objects, store, n, DATA_LIST);
+  const segments = referencesAt(list, LIST.segments).flatMap((id) =>
+    Arr.fromOption(
+      Option.map(payloadOf(objects, Option.some(id), DATA_LIST_SEGMENT), (p) => parseMessage(p)),
+    ),
+  );
+  const out = new Map<number, A>();
+  for (const holder of [list, ...segments]) {
+    for (const entry of embeddedAll(holder, LIST.entries)) {
+      const key = getVarint(entry, ENTRY.key);
+      if (key !== undefined) out.set(key, read(entry));
+    }
+  }
+  return out;
+};
+
+/** The text of a rich-text entry: its payload's storage. */
+const richText =
+  (objects: Objects) =>
+  (entry: ReadonlyArray<Field>): string =>
+    Option.match(
+      payloadOf(
+        objects,
+        referenceAt(
+          referenced(objects, entry, ENTRY.rich_text_payload, RICH_TEXT),
+          FIELDS["TST.RichTextPayloadArchive"].storage,
+        ),
+        TSWP_STORAGE_ARCHIVE,
+      ),
+      { onNone: () => "", onSome: storageText },
+    );
+
+// ---------------------------------------------------------------------------
+// Cells
+// ---------------------------------------------------------------------------
+
+/** The cell layout version since Numbers 5, the only one read. */
+const CELL_VERSION = 5;
+/** Version, type, and at byte 8 the flags saying which optional fields follow. */
+const CELL_HEADER = 12;
+
+// The optional fields read, in the order they are stored.
+const HAS_DECIMAL = 0x1;
+const HAS_DOUBLE = 0x2;
+const HAS_SECONDS = 0x4;
+const HAS_STRING = 0x8;
+const HAS_RICH_TEXT = 0x10;
+// Fields after those, whose presence is all that is used.
+const HAS_FORMULA = 0x200;
+const HAS_COMMENT = 0x80000;
+
+const TYPE_EMPTY = 0;
+const TYPE_NUMBER = 2;
+const TYPE_TEXT = 3;
+const TYPE_DATE = 5;
+const TYPE_BOOLEAN = 6;
+const TYPE_DURATION = 7;
+const TYPE_ERROR = 8;
+const TYPE_RICH_TEXT = 9;
+const TYPE_CURRENCY = 10;
+
+/** 2001-01-01 as a Unix time in milliseconds, which dates count seconds from; they have no time zone, so are read as UTC. */
+const EPOCH = 978_307_200_000;
+const MAX_TIME = 8.64e15;
+const SECONDS_PER_DAY = 86_400;
+
+/** Numbers keeps no error literal; this is Excel's most general one. */
+const ERROR_LITERAL = "#VALUE!";
+
+const DECIMAL_BIAS = 0x1820;
+
+/** A little-endian decimal128 (a 113-bit integer coefficient and an exponent), as the nearest double. */
+const readDecimal = (view: DataView, at: number): number => {
+  const w0 = view.getUint32(at, true);
+  const w1 = view.getUint32(at + 4, true);
+  const w2 = view.getUint32(at + 8, true);
+  const w3 = view.getUint32(at + 12, true);
+  const exponent = ((w3 >>> 17) & 0x3fff) - DECIMAL_BIAS;
+  const high = w3 & 0x1ffff;
+  const negative = w3 >>> 31 === 1;
+  let magnitude: number;
+  if (high === 0 && w2 === 0 && w1 < 0x200000 && exponent <= 0 && exponent >= -22) {
+    // an exact coefficient over an exact power of ten: one correctly rounded division
+    magnitude = (w1 * 0x1_0000_0000 + w0) / 10 ** -exponent;
+  } else {
+    const coefficient =
+      (((((BigInt(high) << 32n) | BigInt(w2)) << 32n) | BigInt(w1)) << 32n) | BigInt(w0);
+    magnitude = Number(`${coefficient}e${exponent}`);
+  }
+  return negative && magnitude !== 0 ? -magnitude : magnitude;
+};
+
+/** What a cell holds by reference: its table's strings and rich texts. */
+interface Lists {
+  readonly strings: ReadonlyMap<number, string>;
+  readonly richTexts: ReadonlyMap<number, string>;
+}
+
+type CellValue = Parameters<typeof sparseRow>[1][number][1];
+
+/** Where a cell's optional fields are in its row's buffer: -1 for one it doesn't have. */
+interface FieldOffsets {
+  readonly decimal: number;
+  readonly double: number;
+  readonly seconds: number;
+  readonly string: number;
+  readonly richText: number;
+}
+
+/** Locate the optional fields `flags` announces, checking that they are all inside the buffer. */
+const fieldOffsets = (view: DataView, at: number, flags: number): FieldOffsets => {
+  let pos = at + CELL_HEADER;
+  const take = (flag: number, size: number): number => {
+    if ((flags & flag) === 0) return -1;
+    const start = pos;
+    pos += size;
+    return start;
+  };
+  const offsets = {
+    decimal: take(HAS_DECIMAL, 16),
+    double: take(HAS_DOUBLE, 8),
+    seconds: take(HAS_SECONDS, 8),
+    string: take(HAS_STRING, 4),
+    richText: take(HAS_RICH_TEXT, 4),
+  };
+  checkInside(view, at, pos);
+  return offsets;
+};
+
+const checkInside = (view: DataView, at: number, end: number): void => {
+  if (end > view.byteLength)
+    throw codecError("Truncated", `cell at ${at} runs past its row's ${view.byteLength} bytes`);
+};
+
+const doubleAt = (view: DataView, at: number): number => (at < 0 ? 0 : view.getFloat64(at, true));
+
+/** The text a cell names by its key in one of the table's lists. */
+const listed = (view: DataView, at: number, list: ReadonlyMap<number, string>): string =>
+  (at < 0 ? undefined : list.get(view.getUint32(at, true))) ?? "";
+
+/** A stored date's cell; undefined when it is outside what a `Date` holds. */
+const dateCell = (seconds: number): CellValue | undefined => {
+  const time = Math.round(EPOCH + seconds * 1000);
+  // oxlint-disable-next-line effect/use-clock-service -- a stored time, not the current one
+  return Math.abs(time) <= MAX_TIME ? cell.date(new Date(time)) : undefined;
+};
+
+/** A cell's value by its type; undefined when the type is unknown or the value isn't representable. */
+const cellValue = (
+  view: DataView,
+  type: number,
+  at: FieldOffsets,
+  lists: Lists,
+): CellValue | undefined => {
+  // oxlint-disable-next-line effect/prefer-match-over-switch -- runs once per cell of a table
+  switch (type) {
+    case TYPE_NUMBER:
+    case TYPE_CURRENCY:
+      return at.decimal < 0 ? doubleAt(view, at.double) : readDecimal(view, at.decimal);
+    case TYPE_TEXT:
+      return listed(view, at.string, lists.strings);
+    case TYPE_DATE:
+      return dateCell(doubleAt(view, at.seconds));
+    case TYPE_BOOLEAN:
+      return doubleAt(view, at.double) > 0;
+    case TYPE_DURATION:
+      return doubleAt(view, at.double) / SECONDS_PER_DAY;
+    case TYPE_ERROR:
+      return cell.error(ERROR_LITERAL);
+    case TYPE_RICH_TEXT:
+      return listed(view, at.richText, lists.richTexts);
+    default:
+      return undefined;
+  }
+};
+
+/** The cell stored at `at` of a row's buffer; undefined when it is empty or not readable. */
+const readCell = (
+  view: DataView,
+  at: number,
+  lists: Lists,
+  losses: TableLosses,
+): CellValue | undefined => {
+  checkInside(view, at, at + CELL_HEADER);
+  if (view.getUint8(at) !== CELL_VERSION) {
+    losses.unknownCells++;
+    return undefined;
+  }
+  const type = view.getUint8(at + 1);
+  const flags = view.getUint32(at + 8, true);
+  if ((flags & HAS_COMMENT) !== 0) losses.comments++;
+  if (type === TYPE_EMPTY) return undefined;
+  const value = cellValue(view, type, fieldOffsets(view, at, flags), lists);
+  if (value === undefined || (Predicate.isNumber(value) && !Number.isFinite(value))) {
+    losses.unknownCells++;
+    return undefined;
+  }
+  if ((flags & HAS_FORMULA) !== 0) losses.formulas++;
+  if (type === TYPE_DURATION) losses.durations++;
+  if (type === TYPE_RICH_TEXT) losses.richText++;
+  return value;
+};
+
+const viewOf = (bytes: Uint8Array): DataView =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+/** A row's cells with their columns. */
+type RowCells = ReadonlyArray<readonly [number, CellValue]>;
+
+/** A tile row's cells, in column order: `cell_offsets` holds a signed 16-bit offset per column, -1 for none. */
+const readRow = (
+  row: ReadonlyArray<Field>,
+  columns: number,
+  lists: Lists,
+  losses: TableLosses,
+): RowCells => {
+  const buffer = getBytes(row, ROW.cell_storage_buffer);
+  const offsets = getBytes(row, ROW.cell_offsets);
+  if (buffer === undefined || offsets === undefined) return [];
+  const cells = viewOf(buffer);
+  const starts = viewOf(offsets);
+  const unit = getVarint(row, ROW.has_wide_offsets) === 1 ? 4 : 1;
+  const count = Math.min(columns, starts.byteLength >> 1);
+  const entries: Array<readonly [number, CellValue]> = [];
+  for (let col = 0; col < count; col++) {
+    const start = starts.getInt16(col * 2, true);
+    if (start < 0) continue;
+    const value = readCell(cells, start * unit, lists, losses);
+    if (value !== undefined) entries.push([col, value]);
+  }
+  return entries;
+};
+
+/** Rows per tile when the storage doesn't say. */
+const DEFAULT_TILE_SIZE = 256;
+
+/** Whether a tile was last saved before Numbers 5, whose cell layout is not read. */
+const isOld = (tile: ReadonlyArray<Field>): boolean =>
+  getVarint(tile, TILE.last_saved_in_BNC) !== 1;
+
+/** The rows of the table's tiles that have cells, by index. */
+const readTiles = (
+  objects: Objects,
+  model: ReadonlyArray<Field>,
+  store: ReadonlyArray<Field>,
+  losses: TableLosses,
+): ReadonlyMap<number, RowCells> => {
+  const rowCount = getVarint(model, MODEL.number_of_rows) ?? 0;
+  const columns = getVarint(model, MODEL.number_of_columns) ?? 0;
+  const lists: Lists = {
+    strings: dataList(objects, store, STORE.stringTable, (entry) => {
+      const text = getBytes(entry, ENTRY.string);
+      return text === undefined ? "" : decodeUtf8(text);
+    }),
+    richTexts: dataList(objects, store, STORE.rich_text_table, richText(objects)),
+  };
+  const storage = embedded(store, STORE.tiles);
+  const tileSize = getVarint(storage, TILES.tile_size) || DEFAULT_TILE_SIZE;
+  const tiles = embeddedAll(storage, TILES.tiles)
+    .map((ref) => ({
+      first: (getVarint(ref, TILE_REF.tileid) ?? 0) * tileSize,
+      tile: referenced(objects, ref, TILE_REF.tile, TILE_TYPE),
+    }))
+    .filter(({ tile }) => Arr.isReadonlyArrayNonEmpty(tile));
+  if (tiles.some(({ tile }) => isOld(tile))) losses.oldTables++;
+  const rows = new Map<number, RowCells>();
+  for (const { first, tile } of tiles) {
+    for (const row of isOld(tile) ? [] : embeddedAll(tile, TILE.rowInfos)) {
+      const index = first + (getVarint(row, ROW.tile_row_index) ?? 0);
+      if (index < rowCount) rows.set(index, readRow(row, columns, lists, losses));
+    }
+  }
+  return rows;
+};
+
+/** The table's rows that have cells, in order. */
+const readRows = (...args: Parameters<typeof readTiles>): ReadonlyArray<SheetRow> =>
+  Array.from(readTiles(...args))
+    .filter(([, entries]) => Arr.isReadonlyArrayNonEmpty(entries))
+    .toSorted(([a], [b]) => a - b)
+    .map(([index, entries]) => sparseRow(index, entries));
+
+// ---------------------------------------------------------------------------
+// Merges
+// ---------------------------------------------------------------------------
+
+/** A merge, unless it is one cell or runs outside the table. */
+const mergeOf = (
+  model: ReadonlyArray<Field>,
+  [fromRow, toRow]: readonly [number, number],
+  [fromCol, toCol]: readonly [number, number],
+): ReadonlyArray<MergeRange> =>
+  fromRow <= toRow &&
+  fromCol <= toCol &&
+  (fromRow < toRow || fromCol < toCol) &&
+  toRow < (getVarint(model, MODEL.number_of_rows) ?? 0) &&
+  toCol < (getVarint(model, MODEL.number_of_columns) ?? 0)
+    ? [new MergeRange({ fromRow, fromCol, toRow, toCol })]
+    : [];
+
+/** The merges kept as formulas, each a range reference (current versions). */
+const formulaMerges = (model: ReadonlyArray<Field>): ReadonlyArray<MergeRange> => {
+  const store = embedded(
+    embedded(model, MODEL.merge_owner),
+    FIELDS["TST.MergeOwnerArchive"].formula_store,
+  );
+  return embeddedAll(store, FIELDS["TST.FormulaStoreArchive"].formulas).flatMap((pair) => {
+    const formula = embedded(pair, FIELDS["TST.FormulaStoreArchive.FormulaStorePair"].formula);
+    const node = embedded(
+      embedded(formula, FIELDS["TSCE.FormulaArchive"].AST_node_array),
+      FIELDS["TSCE.ASTNodeArrayArchive"].AST_node,
+    );
+    if (
+      getVarint(node, NODE.AST_node_type) !==
+      ENUMS["TSCE.ASTNodeArrayArchive.ASTNodeType"].COLON_TRACT_NODE
+    )
+      return [];
+    const tract = embedded(node, NODE.AST_colon_tract);
+    /** The first and last index of a range; one index alone is both. */
+    const span = (n: number): readonly [number, number] => {
+      const range = embedded(tract, n);
+      const begin = getVarint(range, RANGE.range_begin) ?? 0;
+      return [begin, getVarint(range, RANGE.range_end) ?? begin];
+    };
+    return mergeOf(model, span(TRACT.absolute_row), span(TRACT.absolute_column));
+  });
+};
+
+const DEPENDENCY = FIELDS["TSCE.FormulaOwnerDependenciesArchive"];
+/** `owner_kind` of a table's merges, and of the archive tying a table to its base owner. */
+const OWNER_MERGES = 5;
+const OWNER_HAUNTED = 35;
+
+/** An embedded `TSP.UUID` as a comparable string. */
+const uuidAt = (fields: ReadonlyArray<Field>, n: number): string | undefined => {
+  const uuid = embedded(fields, n);
+  const lower = getBigInt(uuid, FIELDS["TSP.UUID"].lower);
+  const upper = getBigInt(uuid, FIELDS["TSP.UUID"].upper);
+  return lower === undefined || upper === undefined ? undefined : `${upper}:${lower}`;
+};
+
+/**
+ * The calculation engine's part in merges (the versions between the other two
+ * layouts): the range dependencies filed under each base owner, and the base
+ * owner of each table's "haunted" owner.
+ */
+interface EngineMerges {
+  readonly baseOf: ReadonlyMap<string, string>;
+  readonly dependencies: ReadonlyMap<string, ReadonlyArray<ReadonlyArray<Field>>>;
+}
+
+const engineMerges = (objects: Objects): EngineMerges => {
+  const archives = Array.from(objects.values())
+    .flatMap((o) => o.messages.filter((m) => DEPENDENCIES.has(m.type)))
+    .map((m) => parseMessage(m.payload));
+  /** The archives of one kind of owner, with their base owner. */
+  const ofKind = (kind: number) =>
+    archives
+      .filter((archive) => getVarint(archive, DEPENDENCY.owner_kind) === kind)
+      .flatMap((archive) => {
+        const base = uuidAt(archive, DEPENDENCY.base_owner_uid);
+        return base === undefined ? [] : [{ archive, base }];
+      });
+  const baseOf = new Map<string, string>();
+  for (const { archive, base } of ofKind(OWNER_HAUNTED)) {
+    const owner = uuidAt(archive, DEPENDENCY.formula_owner_uid);
+    if (owner !== undefined) baseOf.set(owner, base);
+  }
+  const dependencies = new Map<string, ReadonlyArray<ReadonlyArray<Field>>>();
+  for (const { archive, base } of ofKind(OWNER_MERGES)) {
+    const found = embeddedAll(
+      embedded(archive, DEPENDENCY.range_dependencies),
+      FIELDS["TSCE.RangeDependenciesArchive"].back_dependency,
+    );
+    dependencies.set(base, [...(dependencies.get(base) ?? []), ...found]);
+  }
+  return { baseOf, dependencies };
+};
+
+/** The merges the calculation engine keeps for a table. */
+const dependencyMerges = (
+  engine: EngineMerges,
+  model: ReadonlyArray<Field>,
+): ReadonlyArray<MergeRange> => {
+  const owner = uuidAt(
+    embedded(model, MODEL.haunted_owner),
+    FIELDS["TSCE.HauntedOwnerArchive"].owner_uid,
+  );
+  const base = owner === undefined ? undefined : engine.baseOf.get(owner);
+  if (base === undefined) return [];
+  const CORNER = FIELDS["TSCE.RangeCoordinateArchive"];
+  return (engine.dependencies.get(base) ?? []).flatMap((dependency) => {
+    const reference = embedded(
+      dependency,
+      FIELDS["TSCE.RangeBackDependencyArchive"].internal_range_reference,
+    );
+    const range = embedded(reference, FIELDS["TSCE.InternalRangeReferenceArchive"].range);
+    const at = (n: number): number => getVarint(range, n) ?? 0;
+    return mergeOf(
+      model,
+      [at(CORNER.top_left_row), at(CORNER.bottom_right_row)],
+      [at(CORNER.top_left_column), at(CORNER.bottom_right_column)],
+    );
+  });
+};
+
+/** The merges of the data store's region map (older versions): each column above, row below, 16 bits. */
+const regionMerges = (
+  objects: Objects,
+  model: ReadonlyArray<Field>,
+  store: ReadonlyArray<Field>,
+): ReadonlyArray<MergeRange> =>
+  embeddedAll(
+    referenced(objects, store, STORE.merge_region_map, MERGE_MAP),
+    FIELDS["TST.MergeRegionMapArchive"].cell_range,
+  ).flatMap((range) => {
+    const origin = getVarint(
+      embedded(range, FIELDS["TST.CellRange"].origin),
+      FIELDS["TST.CellID"].packedData,
+    );
+    const size = getVarint(
+      embedded(range, FIELDS["TST.CellRange"].size),
+      FIELDS["TST.TableSize"].packedData,
+    );
+    if (origin === undefined || size === undefined) return [];
+    const row = origin & 0xffff;
+    const col = origin >>> 16;
+    return mergeOf(model, [row, row + (size & 0xffff) - 1], [col, col + (size >>> 16) - 1]);
+  });
+
+/**
+ * A reader of the tables in `objects`: given the identifier of a
+ * `TST.TableInfoArchive`, the table, counting what it leaves out into
+ * `losses`; `None` when that object is not a table. Throws a positioned
+ * `IworkError` when the table is malformed.
+ */
+export const makeTableReader = (
+  objects: Objects,
+  losses: TableLosses,
+): ((id: bigint) => Option.Option<NumbersTable>) => {
+  // built for the first table that keeps no merges as formulas, and shared by the rest
+  let engine: EngineMerges | undefined;
+  const mergesOf = (
+    model: ReadonlyArray<Field>,
+    store: ReadonlyArray<Field>,
+  ): ReadonlyArray<MergeRange> => {
+    const formulas = formulaMerges(model);
+    if (Arr.isReadonlyArrayNonEmpty(formulas)) return formulas;
+    engine ??= engineMerges(objects);
+    const dependencies = dependencyMerges(engine, model);
+    return Arr.isReadonlyArrayNonEmpty(dependencies)
+      ? dependencies
+      : regionMerges(objects, model, store);
+  };
+  return (id) =>
+    Option.map(payloadOf(objects, Option.some(id), TABLE_INFO), (info) => {
+      const model = referenced(objects, parseMessage(info), INFO.tableModel, TABLE_MODEL);
+      const store = embedded(model, MODEL.base_data_store);
+      const name = getBytes(model, MODEL.table_name);
+      return {
+        name: name === undefined ? "" : decodeUtf8(name),
+        rows: readRows(objects, model, store, losses),
+        merges: mergesOf(model, store),
+      };
+    });
+};

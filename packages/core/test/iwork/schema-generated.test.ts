@@ -34,6 +34,8 @@ const snapshotFiles = [
   "keynote-parser-14.5/TSWPArchives.proto",
   KEYNOTE_REGISTRY,
   "numbers-parser/TNArchives.proto",
+  "numbers-parser/TSCEArchives.proto",
+  "numbers-parser/TSTArchives.proto",
   NUMBERS_MAPPING,
 ];
 

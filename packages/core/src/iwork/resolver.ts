@@ -24,7 +24,7 @@ import { componentPaths, decodeComponent, type IworkBundle } from "./bundle.ts";
 import type { IworkError } from "./errors.ts";
 import type { DechunkOptions } from "./iwa.ts";
 import { type PackageMetadata, readPackageMetadata } from "./metadata.ts";
-import { type Field, getBigInt, getBytes, parseMessage } from "./protobuf.ts";
+import { type Field, getAllBytes, getBigInt, getBytes, parseMessage } from "./protobuf.ts";
 import { REFERENCE_IDENTIFIER_FIELD } from "./registry.ts";
 
 /** Finds archived objects by identifier across a bundle's components. */
@@ -118,4 +118,12 @@ export const referenceAt = (
 ): Option.Option<bigint> =>
   Option.flatMap(Option.fromUndefinedOr(getBytes(fields, fieldNumber)), (ref) =>
     Option.fromUndefinedOr(getBigInt(parseMessage(ref), REFERENCE_IDENTIFIER_FIELD)),
+  );
+
+/** The identifiers every `TSP.Reference` of a repeated field names. */
+export const referencesAt = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<bigint> =>
+  getAllBytes(fields, n).flatMap((ref) =>
+    Option.toArray(
+      Option.fromUndefinedOr(getBigInt(parseMessage(ref), REFERENCE_IDENTIFIER_FIELD)),
+    ),
   );

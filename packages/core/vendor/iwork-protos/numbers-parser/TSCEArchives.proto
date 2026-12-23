@@ -1,0 +1,269 @@
+// An excerpt: the messages the Numbers reader uses, printed from the compiled
+// descriptors of numbers-parser 4.23.2 (see PROVENANCE.md).
+
+syntax = "proto2";
+
+package TSCE;
+
+message InternalRangeReferenceArchive {
+  required uint32 owner_id = 1;
+  required .TSCE.RangeCoordinateArchive range = 2;
+}
+
+message RangeBackDependencyArchive {
+  required uint32 cell_coord_row = 1;
+  required uint32 cell_coord_column = 2;
+  optional .TSCE.RangeReferenceArchive range_reference = 3;
+  optional .TSCE.InternalRangeReferenceArchive internal_range_reference = 4;
+}
+
+message RangeDependenciesArchive {
+  repeated .TSCE.RangeBackDependencyArchive back_dependency = 2;
+}
+
+message FormulaOwnerDependenciesArchive {
+  required .TSP.UUID formula_owner_uid = 1;
+  required uint32 internal_formula_owner_id = 2;
+  optional uint32 owner_kind = 3;
+  optional .TSCE.CellDependenciesExpandedArchive cell_dependencies = 4;
+  optional .TSCE.RangeDependenciesArchive range_dependencies = 5;
+  optional .TSCE.VolatileDependenciesExpandedArchive volatile_dependencies = 6;
+  optional .TSCE.SpanningDependenciesExpandedArchive spanning_column_dependencies = 7;
+  optional .TSCE.SpanningDependenciesExpandedArchive spanning_row_dependencies = 8;
+  optional .TSCE.WholeOwnerDependenciesExpandedArchive whole_owner_dependencies = 9;
+  optional .TSCE.CellErrorsArchive cell_errors = 10;
+  optional .TSP.Reference formula_owner = 11;
+  optional .TSP.UUID base_owner_uid = 12;
+  optional .TSCE.CellDependenciesTiledArchive tiled_cell_dependencies = 13;
+  optional .TSCE.UuidReferencesArchive uuid_references = 14;
+  optional .TSCE.RangeDependenciesTiledArchive tiled_range_dependencies = 15;
+  optional .TSCE.CellSpillSizesArchive spill_range_sizes = 16;
+}
+
+message ASTNodeArrayArchive {
+  enum ASTNodeType {
+    ADDITION_NODE = 1;
+    SUBTRACTION_NODE = 2;
+    MULTIPLICATION_NODE = 3;
+    DIVISION_NODE = 4;
+    POWER_NODE = 5;
+    CONCATENATION_NODE = 6;
+    GREATER_THAN_NODE = 7;
+    GREATER_THAN_OR_EQUAL_TO_NODE = 8;
+    LESS_THAN_NODE = 9;
+    LESS_THAN_OR_EQUAL_TO_NODE = 10;
+    EQUAL_TO_NODE = 11;
+    NOT_EQUAL_TO_NODE = 12;
+    NEGATION_NODE = 13;
+    PLUS_SIGN_NODE = 14;
+    PERCENT_NODE = 15;
+    FUNCTION_NODE = 16;
+    NUMBER_NODE = 17;
+    BOOLEAN_NODE = 18;
+    STRING_NODE = 19;
+    DATE_NODE = 20;
+    DURATION_NODE = 21;
+    EMPTY_ARGUMENT_NODE = 22;
+    TOKEN_NODE = 23;
+    ARRAY_NODE = 24;
+    LIST_NODE = 25;
+    THUNK_NODE = 26;
+    LOCAL_CELL_REFERENCE_NODE = 27;
+    CROSS_TABLE_CELL_REFERENCE_NODE = 28;
+    COLON_NODE = 29;
+    REFERENCE_ERROR_NODE = 30;
+    UNKNOWN_FUNCTION_NODE = 31;
+    APPEND_WHITESPACE_NODE = 32;
+    PREPEND_WHITESPACE_NODE = 33;
+    BEGIN_THUNK_NODE = 34;
+    END_THUNK_NODE = 35;
+    CELL_REFERENCE_NODE = 36;
+    COLON_NODE_WITH_UIDS = 45;
+    REFERENCE_ERROR_WITH_UIDS = 46;
+    UID_REFERENCE_NODE = 48;
+    LET_BIND_NODE = 52;
+    VAR_NODE = 53;
+    END_SCOPE_NODE = 54;
+    LAMBDA_NODE = 55;
+    BEGIN_LAMBDA_THUNK_NODE = 56;
+    END_LAMBDA_THUNK_NODE = 57;
+    LINKED_CELL_REF_NODE = 63;
+    LINKED_COLUMN_REF_NODE = 64;
+    LINKED_ROW_REF_NODE = 65;
+    CATEGORY_REF_NODE = 66;
+    COLON_TRACT_NODE = 67;
+    VIEW_TRACT_REF_NODE = 68;
+    INTERSECTION_NODE = 69;
+    SPILL_RANGE_NODE = 70;
+  }
+  enum ASTUidTractPurpose {
+    UIDS_INCLUDED = 0;
+    UIDS_PREMERGE = 1;
+    UIDS_PREMOVEREGION = 2;
+    UIDS_EXCLUDED = 3;
+    UIDS_ACTIVE = 4;
+    UIDS_PREMERGE_TOPLEFT = 5;
+    UIDS_REMOVED_BY_MOVE = 6;
+    FULLTUPLE_ROW_COLUMN_HEADER = 7;
+    FULLTUPLE_AGGREGATE_RULE_UID = 8;
+    FULLTUPLE_ROW_COLUMN_RULE_VALUE_PAIRS = 9;
+  }
+  message ASTLocalCellReferenceNodeArchive {
+    required uint32 row_handle = 1;
+    required uint32 column_handle = 2;
+    required uint32 row_is_sticky = 3;
+    required uint32 column_is_sticky = 4;
+  }
+  message ASTCrossTableCellReferenceNodeArchive {
+    required uint32 row_handle = 1;
+    required uint32 column_handle = 2;
+    required uint32 row_is_sticky = 3;
+    required uint32 column_is_sticky = 4;
+    required .TSP.CFUUIDArchive table_id = 5;
+    optional string AST_reference_whitespace_after_sheet_name = 6;
+    optional string AST_reference_whitespace_before_table_name = 7;
+    optional string AST_reference_whitespace_after_table_name = 8;
+    optional string AST_reference_whitespace_before_cell_address = 9;
+  }
+  message ASTColumnCoordinateArchive {
+    required sint32 column = 1;
+    optional bool absolute = 2;
+  }
+  message ASTRowCoordinateArchive {
+    required sint32 row = 1;
+    optional bool absolute = 2;
+  }
+  message ASTUidList {
+    repeated .TSP.UUID uid = 1;
+  }
+  message ASTUidTract {
+    required .TSCE.ASTNodeArrayArchive.ASTUidList columnUids = 1;
+    required .TSCE.ASTNodeArrayArchive.ASTUidList rowUids = 2;
+    optional bool is_range_ref = 3;
+    optional .TSCE.ASTNodeArrayArchive.ASTUidTractPurpose purpose = 4;
+    optional bool preserve_rectangular = 5;
+  }
+  message ASTStickyBits {
+    required bool begin_row_is_absolute = 1;
+    required bool begin_column_is_absolute = 2;
+    required bool end_row_is_absolute = 3;
+    required bool end_column_is_absolute = 4;
+  }
+  message ASTUidTractList {
+    repeated .TSCE.ASTNodeArrayArchive.ASTUidTract tract = 1;
+    required .TSCE.ASTNodeArrayArchive.ASTStickyBits sticky_bits = 2;
+  }
+  message ASTUidCoordinateArchive {
+    required .TSP.UUID column_uid = 1;
+    required .TSP.UUID row_uid = 2;
+    required bool column_absolute = 3;
+    required bool row_absolute = 4;
+  }
+  message ASTCategoryLevels {
+    required uint32 AST_column_group_level = 1;
+    required uint32 AST_row_group_level = 2;
+    optional uint32 AST_agg_index_level = 3;
+  }
+  message ASTCategoryReferenceArchive {
+    required .TSCE.CategoryReferenceArchive category_ref = 1;
+  }
+  message ASTColonTractArchive {
+    message ASTColonTractRelativeRangeArchive {
+      required int32 range_begin = 1;
+      optional int32 range_end = 2;
+    }
+    message ASTColonTractAbsoluteRangeArchive {
+      required uint32 range_begin = 1;
+      optional uint32 range_end = 2;
+    }
+    repeated .TSCE.ASTNodeArrayArchive.ASTColonTractArchive.ASTColonTractRelativeRangeArchive relative_column = 1;
+    repeated .TSCE.ASTNodeArrayArchive.ASTColonTractArchive.ASTColonTractRelativeRangeArchive relative_row = 2;
+    repeated .TSCE.ASTNodeArrayArchive.ASTColonTractArchive.ASTColonTractAbsoluteRangeArchive absolute_column = 3;
+    repeated .TSCE.ASTNodeArrayArchive.ASTColonTractArchive.ASTColonTractAbsoluteRangeArchive absolute_row = 4;
+    optional bool preserve_rectangular = 5;
+  }
+  message ASTCrossTableReferenceExtraInfoArchive {
+    required .TSP.CFUUIDArchive table_id = 1;
+    optional string AST_reference_whitespace_after_sheet_name = 2;
+    optional string AST_reference_whitespace_before_table_name = 3;
+    optional string AST_reference_whitespace_after_table_name = 4;
+    optional string AST_reference_whitespace_before_cell_address = 5;
+  }
+  message ASTLambdaIdentsListArchive {
+    repeated string AST_identifier_string = 1;
+    optional uint32 AST_first_symbol = 2;
+    optional string AST_whitespace_before_idents = 3;
+    optional string AST_whitespace_after_idents = 4;
+  }
+  message ASTNodeArchive {
+    required .TSCE.ASTNodeArrayArchive.ASTNodeType AST_node_type = 1;
+    optional uint32 AST_function_node_index = 2;
+    optional uint32 AST_function_node_numArgs = 3;
+    optional double AST_number_node_number = 4;
+    optional bool AST_boolean_node_boolean = 5;
+    optional string AST_string_node_string = 6;
+    optional double AST_date_node_dateNum = 7;
+    optional bool AST_date_node_suppress_date_format = 19;
+    optional bool AST_date_node_suppress_time_format = 20;
+    optional string AST_date_node_date_time_format = 21;
+    optional double AST_duration_node_unitNum = 8;
+    optional int32 AST_duration_node_unit = 9;
+    optional uint32 AST_duration_node_style = 22;
+    optional uint32 AST_duration_node_duration_unit_largest = 23;
+    optional uint32 AST_duration_node_duration_unit_smallest = 24;
+    optional bool AST_duration_node_use_automatic_units = 29;
+    optional bool AST_token_node_boolean = 10;
+    optional uint32 AST_array_node_numCol = 11;
+    optional uint32 AST_array_node_numRow = 12;
+    optional uint32 AST_list_node_numArgs = 13;
+    optional .TSCE.ASTNodeArrayArchive AST_thunk_node_array = 14;
+    optional .TSCE.ASTNodeArrayArchive.ASTLocalCellReferenceNodeArchive AST_local_cell_reference_node_reference = 15;
+    optional .TSCE.ASTNodeArrayArchive.ASTCrossTableCellReferenceNodeArchive AST_cross_table_cell_reference_node_reference = 16;
+    optional string AST_unknown_function_node_string = 17;
+    optional uint32 AST_unknown_function_node_numArgs = 18;
+    optional string AST_whitespace = 25;
+    optional .TSCE.ASTNodeArrayArchive.ASTColumnCoordinateArchive AST_column = 26;
+    optional .TSCE.ASTNodeArrayArchive.ASTRowCoordinateArchive AST_row = 27;
+    optional .TSCE.ASTNodeArrayArchive.ASTCrossTableReferenceExtraInfoArchive AST_cross_table_reference_extra_info = 28;
+    optional .TSCE.ASTNodeArrayArchive.ASTUidCoordinateArchive AST_uid_coordinate = 30;
+    optional .TSCE.ASTNodeArrayArchive.ASTStickyBits AST_sticky_bits = 33;
+    optional .TSCE.ASTNodeArrayArchive.ASTStickyBits AST_frozen_sticky_bits = 41;
+    optional string AST_let_identifier = 34;
+    optional string AST_let_whitespace = 35;
+    optional bool AST_let_is_continuation = 36;
+    optional uint32 AST_symbol = 37;
+    optional .TSCE.ASTNodeArrayArchive.ASTUidTractList AST_tract_list = 38;
+    optional .TSCE.ASTNodeArrayArchive.ASTCategoryReferenceArchive AST_category_ref = 39;
+    optional .TSCE.ASTNodeArrayArchive.ASTColonTractArchive AST_colon_tract = 40;
+    optional uint64 AST_number_node_decimal_low = 42;
+    optional uint64 AST_number_node_decimal_high = 43;
+    optional .TSCE.ASTNodeArrayArchive.ASTCategoryLevels AST_category_levels = 44;
+    optional .TSCE.ASTNodeArrayArchive.ASTLambdaIdentsListArchive AST_lambda_idents = 45;
+    optional uint32 AST_range_context = 46;
+    optional .TSCE.ASTNodeArrayArchive.ASTNodeType upgrade_node_type = 47;
+  }
+  repeated .TSCE.ASTNodeArrayArchive.ASTNodeArchive AST_node = 1;
+}
+
+message FormulaArchive {
+  required .TSCE.ASTNodeArrayArchive AST_node_array = 1;
+  optional uint32 host_column = 2;
+  optional uint32 host_row = 3;
+  optional bool host_column_is_negative = 4;
+  optional bool host_row_is_negative = 5;
+  optional .TSCE.FormulaTranslationFlagsArchive translation_flags = 6;
+  optional .TSP.UUID host_table_uid = 7;
+  optional .TSP.UUID host_column_uid = 8;
+  optional .TSP.UUID host_row_uid = 9;
+}
+
+message RangeCoordinateArchive {
+  required uint32 top_left_column = 1;
+  required uint32 top_left_row = 2;
+  required uint32 bottom_right_column = 3;
+  required uint32 bottom_right_row = 4;
+}
+
+message HauntedOwnerArchive {
+  required .TSP.UUID owner_uid = 1;
+}

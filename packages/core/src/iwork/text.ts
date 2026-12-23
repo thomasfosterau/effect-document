@@ -28,6 +28,13 @@ export const attachmentCount = (payload: Uint8Array): number =>
     0,
   );
 
+/** A storage's whole text, its line breaks kept and inline objects dropped. */
+export const storageText = (payload: Uint8Array): string =>
+  getAllBytes(parseMessage(payload), STORAGE_TEXT_FIELD)
+    .map(decodeUtf8)
+    .join("")
+    .replace(OBJECT_REPLACEMENT, "");
+
 /** Split a `StorageArchive` payload into its text paragraphs (non-empty lines). */
 export const storageParagraphs = (
   payload: Uint8Array,

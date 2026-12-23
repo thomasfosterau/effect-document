@@ -68,6 +68,8 @@ export const TN_SHEET_ARCHIVE = TYPE_IDS["TN.SheetArchive"][0];
 /** `TN.DocumentArchive.sheets` (repeated `TSP.Reference`) and `TN.SheetArchive.name`. */
 export const TN_DOCUMENT_SHEETS_FIELD = FIELDS["TN.DocumentArchive"].sheets;
 export const TN_SHEET_NAME_FIELD = FIELDS["TN.SheetArchive"].name;
+/** `TN.SheetArchive.drawable_infos` (repeated `TSP.Reference`): the tables, charts, images and shapes on a sheet. */
+export const TN_SHEET_DRAWABLES_FIELD = FIELDS["TN.SheetArchive"].drawable_infos;
 
 /**
  * `TSP.PackageMetadata` - the package's component and data-file lists, in

@@ -47,13 +47,51 @@ export const WANTED_TYPE_IDS: ReadonlyArray<string> = [
   "KN.SlideNodeArchive",
   "TN.DocumentArchive",
   "TN.SheetArchive",
+  "TSCE.FormulaOwnerDependenciesArchive",
   "TSP.PackageMetadata",
+  "TST.MergeRegionMapArchive",
+  "TST.RichTextPayloadArchive",
+  "TST.TableDataList",
+  "TST.TableDataListSegment",
+  "TST.TableInfoArchive",
+  "TST.TableModelArchive",
+  "TST.Tile",
   "TSWP.ShapeInfoArchive",
   "TSWP.StorageArchive",
 ];
 
 /** The messages whose field numbers the readers use (nested messages by full name). */
 export const WANTED_FIELDS: ReadonlyArray<string> = [
+  "TSCE.ASTNodeArrayArchive",
+  "TSCE.ASTNodeArrayArchive.ASTColonTractArchive",
+  "TSCE.ASTNodeArrayArchive.ASTColonTractArchive.ASTColonTractAbsoluteRangeArchive",
+  "TSCE.ASTNodeArrayArchive.ASTNodeArchive",
+  "TSCE.FormulaArchive",
+  "TSCE.FormulaOwnerDependenciesArchive",
+  "TSCE.InternalRangeReferenceArchive",
+  "TSCE.RangeBackDependencyArchive",
+  "TSCE.RangeCoordinateArchive",
+  "TSCE.RangeDependenciesArchive",
+  "TSP.UUID",
+  "TST.CellID",
+  "TST.CellRange",
+  "TST.DataStore",
+  "TST.FormulaStoreArchive",
+  "TST.FormulaStoreArchive.FormulaStorePair",
+  "TSCE.HauntedOwnerArchive",
+  "TST.MergeOwnerArchive",
+  "TST.MergeRegionMapArchive",
+  "TST.RichTextPayloadArchive",
+  "TST.TableDataList",
+  "TST.TableDataList.ListEntry",
+  "TST.TableDataListSegment",
+  "TST.TableInfoArchive",
+  "TST.TableModelArchive",
+  "TST.TableSize",
+  "TST.Tile",
+  "TST.TileRowInfo",
+  "TST.TileStorage",
+  "TST.TileStorage.Tile",
   "KN.DocumentArchive",
   "KN.ShowArchive",
   "KN.SlideNodeArchive",
@@ -72,7 +110,10 @@ export const WANTED_FIELDS: ReadonlyArray<string> = [
 ];
 
 /** The enums whose values the readers use, by full name. */
-export const WANTED_ENUMS: ReadonlyArray<string> = ["TSWP.StorageArchive.KindType"];
+export const WANTED_ENUMS: ReadonlyArray<string> = [
+  "TSCE.ASTNodeArrayArchive.ASTNodeType",
+  "TSWP.StorageArchive.KindType",
+];
 
 /** A field of a message: its name and number. */
 interface FieldDecl {
