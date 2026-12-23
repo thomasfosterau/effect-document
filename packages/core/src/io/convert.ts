@@ -81,7 +81,7 @@ const checkLoss = (
     return Effect.fail(
       new ConversionError({
         reason: `Converting "${from}" to "${to}" would lose ${describe(loss)}`,
-        loss,
+        loss: Option.some(loss),
       }),
     );
   return Effect.forEach(

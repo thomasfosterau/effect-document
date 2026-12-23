@@ -13,8 +13,8 @@ import {
   contentToBytes,
   logDiagnostic,
   ParseError,
+  SourcePosition,
   type ParseErrorCode,
-  type SourcePosition,
 } from "../index.ts";
 import { appOf, type IworkApp } from "./app.ts";
 import type { IworkObject } from "./archive.ts";
@@ -51,30 +51,32 @@ const IWORK_CODE = {
   LimitExceeded: "LimitExceeded",
   Truncated: "MalformedBinary",
   Malformed: "MalformedBinary",
-  Io: undefined,
-} as const satisfies Record<IworkErrorReason, ParseErrorCode | undefined>;
+} as const satisfies Record<Exclude<IworkErrorReason, "Io">, ParseErrorCode>;
 
-/** Where a codec failure happened, as a `ParseError` position (undefined when unknown). */
-const iworkPosition = (e: IworkError): SourcePosition | undefined =>
-  e.component === undefined && e.objectId === undefined && e.offset === undefined
-    ? undefined
-    : {
-        component: e.component,
-        object: e.objectId === undefined ? undefined : String(e.objectId),
-        offset: e.offset,
-      };
+const iworkCode = (reason: IworkErrorReason): Option.Option<ParseErrorCode> =>
+  reason === "Io" ? Option.none() : Option.some(IWORK_CODE[reason]);
+
+/** Where a codec failure happened, as a `ParseError` position (none when unknown). */
+const iworkPosition = (e: IworkError): Option.Option<SourcePosition> =>
+  Option.isNone(e.component) && Option.isNone(e.objectId) && Option.isNone(e.offset)
+    ? Option.none()
+    : Option.some(
+        SourcePosition.make({
+          component: e.component,
+          object: Option.map(e.objectId, String),
+          offset: e.offset,
+        }),
+      );
 
 /**
- * An `IworkError` as a reader's `ParseError`; the message names the component,
- * object and offset. A `LimitExceeded` error (a zip or Snappy bomb) keeps its
- * class in `code`, as the OOXML readers' limit failures do.
+ * An `IworkError` as the `ParseError` a reader fails with, its cause kept; the
+ * message names the component, object and offset.
  */
-/** An `IworkError` as the `ParseError` a reader fails with, its cause kept. */
 export const toParseError = (format: string, e: IworkError): ParseError =>
   new ParseError({
     format,
     reason: `Failed to read ${format}: ${e.reason}: ${e.message}`,
-    code: IWORK_CODE[e.reason],
+    code: iworkCode(e.reason),
     position: iworkPosition(e),
     cause: e,
   });

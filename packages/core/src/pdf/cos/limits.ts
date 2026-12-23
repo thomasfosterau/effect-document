@@ -7,13 +7,14 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { settingOr } from "../../io/settings.ts";
+import { optionField } from "../../schema/attributes.ts";
 
 /** A stream could not be decoded: the filter that failed and why. */
 export class PdfFilterError extends Schema.TaggedError<PdfFilterError>()("PdfFilterError", {
   filter: Schema.String,
   reason: Schema.String,
   /** A machine-readable failure class. `"LimitExceeded"`: the data decodes past one of the {@link PdfLimits}. */
-  code: Schema.optional(Schema.Literal("LimitExceeded")),
+  code: optionField(Schema.Literal("LimitExceeded")),
 }) {
   override get message(): string {
     return `${this.filter}: ${this.reason}`;
@@ -63,12 +64,12 @@ export const tooLarge = (filter: string, limit: number): PdfFilterError =>
   new PdfFilterError({
     filter,
     reason: `the data decodes to more than the ${limit} bytes allowed`,
-    code: "LimitExceeded",
+    code: Option.some("LimitExceeded"),
   });
 
 /** Whether a failure is a broken {@link PdfLimits}. */
 export const isLimitError = (cause: unknown): boolean =>
-  cause instanceof PdfFilterError && cause.code === "LimitExceeded";
+  cause instanceof PdfFilterError && Option.isSome(cause.code);
 
 /**
  * `Result.try` for a step a damaged file may fail and be read without. A

@@ -1,7 +1,8 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vite-plus/test";
-import { bytes, text } from "@thomasfosterau/effect-document";
+import { bytes, SourcePosition, text } from "@thomasfosterau/effect-document";
 import {
   decodeText,
   detectEncoding,
@@ -114,8 +115,8 @@ describe("decodeText", () => {
         const error = yield* Effect.flip(decodeText(bytes(CP1252), { encoding: "UTF-8" }));
         expect(error).toMatchObject({
           format: "text",
-          code: "MalformedText",
-          position: { offset: 4 },
+          code: Option.some("MalformedText"),
+          position: Option.some(SourcePosition.make({ offset: Option.some(4) })),
         });
       }),
   );

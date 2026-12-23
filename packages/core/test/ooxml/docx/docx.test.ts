@@ -247,7 +247,11 @@ describe("DOCX nesting limit", () => {
       const error = yield* Effect.flip(
         makeDocxReader({ maxDepth: Option.some(10) }).read(yield* nestedDocx(10)),
       );
-      expect(error).toMatchObject({ _tag: "ParseError", format: "docx", code: "LimitExceeded" });
+      expect(error).toMatchObject({
+        _tag: "ParseError",
+        format: "docx",
+        code: Option.some("LimitExceeded"),
+      });
     }),
   );
 
@@ -261,7 +265,7 @@ describe("DOCX nesting limit", () => {
   it.effect("the default limit refuses very deep nesting", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(makeDocxReader().read(deepTables(1500)));
-      expect(error).toMatchObject({ code: "LimitExceeded" });
+      expect(error).toMatchObject({ code: Option.some("LimitExceeded") });
     }),
   );
 

@@ -35,6 +35,7 @@ import {
   logDiagnostics,
   makeReaderTag,
   ParseError,
+  SourcePosition,
   type Reader,
   worksheetFromRows,
   withSheetComments,
@@ -223,8 +224,10 @@ const tooLarge = (name: string, target: string, remaining: number, maxCells: num
     reason:
       `Worksheet "${name}" holds more than the ${remaining} cells left of the ` +
       `workbook's ${maxCells}-cell limit (maxCells; a row with only a height or a hidden mark counts as a cell)`,
-    code: "LimitExceeded",
-    position: { sheet: name, part: target },
+    code: Option.some("LimitExceeded"),
+    position: Option.some(
+      SourcePosition.make({ sheet: Option.some(name), part: Option.some(target) }),
+    ),
   });
 
 /**
@@ -324,7 +327,12 @@ const inSheet = (error: ParseError, sheet: string): ParseError =>
     format: error.format,
     reason: error.reason,
     code: error.code,
-    position: { ...error.position, sheet },
+    position: Option.some(
+      SourcePosition.make({
+        ...Option.getOrElse(error.position, () => SourcePosition.make({})),
+        sheet: Option.some(sheet),
+      }),
+    ),
     cause: error.cause,
   });
 
@@ -409,7 +417,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
         return yield* new ParseError({
           format: "xlsx",
           reason: "Workbook contains no sheets",
-          code: "MissingPart",
+          code: Option.some("MissingPart"),
         });
       }
 
@@ -449,8 +457,8 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
               return yield* new ParseError({
                 format: "xlsx",
                 reason: `Cannot resolve worksheet part for sheet "${name}" (relationship "${relId}")`,
-                code: "MissingPart",
-                position: { sheet: name },
+                code: Option.some("MissingPart"),
+                position: Option.some(SourcePosition.make({ sheet: Option.some(name) })),
               });
             }
 
@@ -476,8 +484,10 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
               return yield* new ParseError({
                 format: "xlsx",
                 reason: `Worksheet "${name}" has ${laidOut.failure}`,
-                code: "MalformedXml",
-                position: { sheet: name, part: target },
+                code: Option.some("MalformedXml"),
+                position: Option.some(
+                  SourcePosition.make({ sheet: Option.some(name), part: Option.some(target) }),
+                ),
               });
             return yield* sheetWithComments(
               sources,

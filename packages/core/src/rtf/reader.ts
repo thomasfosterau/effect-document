@@ -388,7 +388,7 @@ const rtfTokens = Compiler.jit(Parser.repeat(rtfToken));
 // ============================================================================
 
 const fail = (reason: string, code: ParseErrorCode = "MalformedText"): never => {
-  throw new ParseError({ format: "rtf", reason, code });
+  throw new ParseError({ format: "rtf", reason, code: Option.some(code) });
 };
 
 /**

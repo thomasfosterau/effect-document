@@ -369,7 +369,7 @@ export const decodeFilters = (
     throw new PdfFilterError({
       filter: names[maxFilters]!,
       reason: `the stream has ${names.length} filters, more than the ${maxFilters} allowed`,
-      code: "LimitExceeded",
+      code: Option.some("LimitExceeded"),
     });
   const parms = isArray(parmsObj) ? parmsObj.items.map((p) => resolve(p)) : [parmsObj];
   let out = data;

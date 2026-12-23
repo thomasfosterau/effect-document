@@ -112,9 +112,11 @@ describe("convert onLoss", () => {
       );
       assert(Predicate.isTagged(error, "ConversionError"), "expected a ConversionError");
       expect(error.reason).toContain("sheet.multiple");
-      expect(error.loss?.summary).toEqual([
-        expect.objectContaining({ feature: "sheet.multiple", action: "dropped", count: 1 }),
-      ]);
+      expect(Option.map(error.loss, (l) => l.summary)).toEqual(
+        Option.some([
+          expect.objectContaining({ feature: "sheet.multiple", action: "dropped", count: 1 }),
+        ]),
+      );
     }),
   );
 

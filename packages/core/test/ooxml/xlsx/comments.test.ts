@@ -391,9 +391,11 @@ describe("XLSX threaded comments", () => {
         ["rId1", `${REL}/comments`, "../comments1.xml"],
       ]);
       const error = yield* Effect.flip(makeXlsxReader().read(bytes(data)));
-      expect(error.code).toBe("MalformedXml");
-      expect(error.position?.sheet).toBe("S");
-      expect(error.position?.part).toBe("xl/comments1.xml");
+      expect(error.code).toEqual(Option.some("MalformedXml"));
+      expect(Option.flatMap(error.position, (p) => p.sheet)).toEqual(Option.some("S"));
+      expect(Option.flatMap(error.position, (p) => p.part)).toEqual(
+        Option.some("xl/comments1.xml"),
+      );
     }),
   );
 

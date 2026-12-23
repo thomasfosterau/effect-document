@@ -64,7 +64,7 @@ const saved = rewritePdf(file); // re-serialize (optionally with replaced object
 
 `lookup` and `resolve` return `null` for an entry that is absent, which PDF makes equivalent to one that is null; the typed lookups (`lookupDict`, `lookupArray`, `lookupNumber`, `lookupName`) return an `Option`.
 
-The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `offset`, and `code: "LimitExceeded"` when arrays and dictionaries nest deeper than `MAX_OBJECT_NESTING`), `PdfFilterError` (with the `filter`, and `code: "LimitExceeded"` when a stream decodes past the `PdfLimits` given to `PdfFile.open`) and `PdfEncryptedError`. The reader and writer turn those into a `ParseError` / `WriteError` in the error channel.
+The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `offset`, and `code: Option.some("LimitExceeded")` when arrays and dictionaries nest deeper than `MAX_OBJECT_NESTING`), `PdfFilterError` (with the `filter`, and `code: Option.some("LimitExceeded")` when a stream decodes past the `PdfLimits` given to `PdfFile.open`) and `PdfEncryptedError`. The reader and writer turn those into a `ParseError` / `WriteError` in the error channel.
 
 ## API reference
 

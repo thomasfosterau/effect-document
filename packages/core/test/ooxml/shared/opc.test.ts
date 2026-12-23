@@ -5,7 +5,7 @@ import { assert, describe, expect, test } from "vite-plus/test";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
 import { strToU8, zipSync } from "fflate";
-import { bytes } from "@thomasfosterau/effect-document";
+import { bytes, SourcePosition } from "@thomasfosterau/effect-document";
 import {
   DEFAULT_OPC_LIMITS,
   decodePart,
@@ -159,7 +159,11 @@ describe("readers", () => {
           yield* docx(),
         ),
       );
-      expect(error).toMatchObject({ _tag: "ParseError", format: "docx", code: "LimitExceeded" });
+      expect(error).toMatchObject({
+        _tag: "ParseError",
+        format: "docx",
+        code: Option.some("LimitExceeded"),
+      });
       expect(error.reason).toContain("LimitExceeded");
     }),
   );
@@ -182,8 +186,16 @@ describe("readers", () => {
       });
       const error = yield* Effect.flip(makeDocxReader().read(bytes(pkg)));
       expect(error.reason).toContain("/word/document.xml");
-      expect(error.code).toBe("MalformedXml");
-      expect(error.position).toEqual({ row: 2, column: 2, part: "word/document.xml" });
+      expect(error.code).toEqual(Option.some("MalformedXml"));
+      expect(error.position).toEqual(
+        Option.some(
+          SourcePosition.make({
+            row: Option.some(2),
+            column: Option.some(2),
+            part: Option.some("word/document.xml"),
+          }),
+        ),
+      );
     }),
   );
 });

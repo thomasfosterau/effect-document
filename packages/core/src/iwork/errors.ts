@@ -15,6 +15,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { ParseError } from "@thomasfosterau/effect-parse";
 import { optionOf } from "../io/settings.ts";
+import { optionField } from "../schema/attributes.ts";
 
 /**
  * Why the codec failed:
@@ -48,18 +49,19 @@ export class IworkError extends Schema.TaggedError<IworkError>()("IworkError", {
   /** What went wrong, without the location (see `message` for both). */
   detail: Schema.String,
   /** The component (e.g. "Index/Document.iwa") being decoded. */
-  component: Schema.optional(Schema.String),
+  component: optionField(Schema.String),
   /** The archived object being decoded. */
-  objectId: Schema.optional(Schema.BigInt),
+  objectId: optionField(Schema.BigInt),
   /** The byte offset of the problem, relative to the innermost input decoded. */
-  offset: Schema.optional(Schema.Number),
+  offset: optionField(Schema.Number),
   cause: Schema.optional(Schema.Unknown),
 }) {
   override get message(): string {
-    const where: string[] = [];
-    if (this.component !== undefined) where.push(this.component);
-    if (this.objectId !== undefined) where.push(`object ${this.objectId}`);
-    if (this.offset !== undefined) where.push(`offset ${this.offset}`);
+    const where = Arr.getSomes([
+      this.component,
+      Option.map(this.objectId, (id) => `object ${id}`),
+      Option.map(this.offset, (offset) => `offset ${offset}`),
+    ]);
     return Arr.isReadonlyArrayNonEmpty(where) ? `${where.join(", ")}: ${this.detail}` : this.detail;
   }
 }
@@ -69,11 +71,13 @@ export const isIworkError = (u: unknown): u is IworkError => u instanceof IworkE
 
 /** Fail at an offset (a shorthand for the codec's many checks). */
 export const codecError = (reason: IworkErrorReason, detail: string, offset?: number): IworkError =>
-  new IworkError(offset === undefined ? { reason, detail } : { reason, detail, offset });
+  new IworkError({ reason, detail, offset: Option.fromUndefinedOr(offset) });
 
 /** Move an error's offset by `by` bytes (an inner buffer's position in its outer one). */
 export const shiftOffset = (e: IworkError, by: number): IworkError =>
-  by === 0 || e.offset === undefined ? e : new IworkError({ ...fields(e), offset: e.offset + by });
+  by === 0 || Option.isNone(e.offset)
+    ? e
+    : new IworkError({ ...fields(e), offset: Option.some(e.offset.value + by) });
 
 /** Fill in the component / object an error happened in, keeping any already set. */
 export const withLocation = (
@@ -83,9 +87,13 @@ export const withLocation = (
     readonly objectId?: Option.Option<bigint>;
   },
 ): IworkError => {
-  const component = e.component ?? Option.getOrUndefined(optionOf(location.component));
-  const objectId = e.objectId ?? Option.getOrUndefined(optionOf(location.objectId));
-  if (component === e.component && objectId === e.objectId) return e;
+  const component = Option.orElse(e.component, () => optionOf(location.component));
+  const objectId = Option.orElse(e.objectId, () => optionOf(location.objectId));
+  if (
+    Option.isSome(component) === Option.isSome(e.component) &&
+    Option.isSome(objectId) === Option.isSome(e.objectId)
+  )
+    return e;
   return new IworkError({ ...fields(e), component, objectId });
 };
 
@@ -99,7 +107,7 @@ export const fromParseError = (e: ParseError.ParseError<unknown>): IworkError =>
     // running out of input (a short take, or a failure at the very end) is truncation
     reason: e.kind === "Take" || e.offset >= e.input.length ? "Truncated" : "Malformed",
     detail,
-    offset: e.offset,
+    offset: Option.some(e.offset),
     cause: e,
   });
 };

@@ -725,7 +725,7 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         cause instanceof NestingLimit
           ? new ParseError({
               format: "docx",
-              code: "LimitExceeded",
+              code: Option.some("LimitExceeded"),
               reason: `Document nests more than ${maxDepth} levels deep (maxDepth)`,
             })
           : ooxmlParseError("docx", cause),

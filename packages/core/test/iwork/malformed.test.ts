@@ -120,7 +120,7 @@ layer(NodeServices.layer)((it) => {
       // preamble 5; literal "a"; copy (len 4) at offset 0 / 2
       const zero = failure(() => decompressBlock(new Uint8Array([5, 0x00, 0x61, 0x01, 0])));
       expect(zero.reason).toBe("Malformed");
-      expect(zero.offset).toBe(3);
+      expect(zero.offset).toEqual(Option.some(3));
       expect(zero.message).toMatch(/copy offset 0/);
       expect(
         failure(() => decompressBlock(new Uint8Array([5, 0x00, 0x61, 0x01, 2]))).message,
@@ -167,7 +167,7 @@ layer(NodeServices.layer)((it) => {
     test("dechunk positions a block's error in the .iwa file and caps the stream", () => {
       const iwa = new Uint8Array([0x00, 5, 0, 0, 5, 0x00, 0x61, 0x01, 0]);
       const e = failure(() => dechunk(iwa));
-      expect(e.offset).toBe(4 + 3);
+      expect(e.offset).toEqual(Option.some(4 + 3));
       const big = chunk(new Uint8Array(1000));
       expect(failure(() => dechunk(big, { maxLength: Option.some(999) })).reason).toBe(
         "LimitExceeded",
@@ -184,7 +184,7 @@ layer(NodeServices.layer)((it) => {
       );
       const e = failure(() => decodeArchiveStream(stream));
       expect(e.reason).toBe("Truncated");
-      expect(e.objectId).toBe(7n);
+      expect(e.objectId).toEqual(Option.some(7n));
       expect(e.message).toMatch(/object 7, offset \d+: payload needs 5 bytes, only 3 left/);
     });
 
@@ -275,16 +275,18 @@ layer(NodeServices.layer)((it) => {
     test("wire errors are IworkErrors with an offset", () => {
       const e = failure(() => parseMessage(new Uint8Array([0x08, 0x01, 0x12, 0x05, 0x68])));
       expect(e.reason).toBe("Truncated");
-      expect(e.offset).toBe(4);
+      expect(e.offset).toEqual(Option.some(4));
       expect(failure(() => readVarint(new Uint8Array([0x80]), 0)).reason).toBe("Truncated");
-      expect(failure(() => readVarint(new Uint8Array([1, 2, 0x80]), 2)).offset).toBe(3);
+      expect(failure(() => readVarint(new Uint8Array([1, 2, 0x80]), 2)).offset).toEqual(
+        Option.some(3),
+      );
     });
 
     test("field number 0 and group wire types are malformed", () => {
       expect(failure(() => parseMessage(new Uint8Array([0x00, 0x01]))).reason).toBe("Malformed");
       const group = failure(() => parseMessage(new Uint8Array([0x08, 0x01, 0x0b])));
       expect(group.reason).toBe("Malformed");
-      expect(group.offset).toBe(2);
+      expect(group.offset).toEqual(Option.some(2));
       expect(group.message).toMatch(/unsupported wire type 3 \(field 1\)/);
     });
   });
@@ -374,7 +376,7 @@ layer(NodeServices.layer)((it) => {
         expect(r.failure).toMatchObject({
           _tag: "ParseError",
           format: "keynote",
-          code: "LimitExceeded",
+          code: Option.some("LimitExceeded"),
         });
         expect(r.failure.reason).toContain("LimitExceeded");
         assert(r.failure.cause instanceof IworkError, "expected an IworkError cause");

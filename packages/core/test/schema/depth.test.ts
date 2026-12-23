@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import { describe, expect, test } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -99,7 +100,11 @@ describe("deep nesting", () => {
     Effect.gen(function* () {
       const deep = document([quoted(DEFAULT_MAX_NESTING_DEPTH)]);
       const error = yield* Effect.flip(limitNestingDepth("test", deep));
-      expect(error).toMatchObject({ _tag: "ParseError", format: "test", code: "LimitExceeded" });
+      expect(error).toMatchObject({
+        _tag: "ParseError",
+        format: "test",
+        code: Option.some("LimitExceeded"),
+      });
 
       const ok = document([quoted(DEFAULT_MAX_NESTING_DEPTH - 2)]);
       expect(yield* limitNestingDepth("test", ok)).toBe(ok);

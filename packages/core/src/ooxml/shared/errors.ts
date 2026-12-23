@@ -3,7 +3,8 @@
  * the part name and the line/column of malformed XML.
  */
 
-import { ParseError, type ParseErrorCode } from "../../index.ts";
+import * as Option from "effect/Option";
+import { ParseError, type ParseErrorCode, SourcePosition } from "../../index.ts";
 import { OpcError, type OpcErrorKind, XmlPartError } from "./opc.ts";
 
 /** The `ParseError` code of each package failure. */
@@ -22,8 +23,14 @@ export const ooxmlParseError = (format: string, cause: unknown): ParseError => {
     return new ParseError({
       format,
       reason: cause.message,
-      code: "MalformedXml",
-      position: { row: line, column, part: cause.part },
+      code: Option.some("MalformedXml"),
+      position: Option.some(
+        SourcePosition.make({
+          row: Option.some(line),
+          column: Option.some(column),
+          part: Option.some(cause.part),
+        }),
+      ),
       cause,
     });
   }
@@ -31,7 +38,7 @@ export const ooxmlParseError = (format: string, cause: unknown): ParseError => {
     return new ParseError({
       format,
       reason: `${cause.kind}: ${cause.message}`,
-      code: OPC_CODE[cause.kind],
+      code: Option.some(OPC_CODE[cause.kind]),
       cause,
     });
   }

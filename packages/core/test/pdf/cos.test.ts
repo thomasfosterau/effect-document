@@ -450,7 +450,7 @@ const nested = (open: string, close: string, n: number) =>
   enc(open.repeat(n) + "1" + close.repeat(n));
 
 describe("nesting limit", () => {
-  const limitExceeded = { _tag: "PdfSyntaxError", code: "LimitExceeded" };
+  const limitExceeded = { _tag: "PdfSyntaxError", code: Option.some("LimitExceeded") };
 
   test("arrays and dictionaries up to MAX_OBJECT_NESTING parse", () => {
     expect(() => parseObject(nested("[", "]", MAX_OBJECT_NESTING))).not.toThrow();
@@ -503,9 +503,8 @@ const onePage = (
   ]);
 
 const refused = (data: Uint8Array, given: PdfLimits) =>
-  Effect.map(
-    Effect.flip(makePdfReader({ limits: Option.some(given) }).read(bytes(data))),
-    (e) => e.code,
+  Effect.map(Effect.flip(makePdfReader({ limits: Option.some(given) }).read(bytes(data))), (e) =>
+    Option.getOrUndefined(e.code),
   );
 
 const inflated = (d: Uint8Array, max: number) => applyFilter("FlateDecode", d, undefined, max);

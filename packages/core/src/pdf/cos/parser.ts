@@ -27,6 +27,7 @@ import {
   pdfStream,
   pdfString,
 } from "./objects.ts";
+import { optionField } from "../../schema/attributes.ts";
 
 /** A syntax error at a byte offset in the input. */
 export class PdfSyntaxError extends Schema.TaggedError<PdfSyntaxError>()("PdfSyntaxError", {
@@ -37,7 +38,7 @@ export class PdfSyntaxError extends Schema.TaggedError<PdfSyntaxError>()("PdfSyn
    * A machine-readable failure class. `"LimitExceeded"`: arrays and
    * dictionaries nest deeper than {@link MAX_OBJECT_NESTING}.
    */
-  code: Schema.optional(Schema.Literal("LimitExceeded")),
+  code: optionField(Schema.Literal("LimitExceeded")),
 }) {
   override get message(): string {
     return `${this.reason} (at byte ${this.offset})`;
@@ -445,7 +446,7 @@ export class Parser {
       throw new PdfSyntaxError({
         reason: `arrays and dictionaries nest more than ${MAX_OBJECT_NESTING} levels deep`,
         offset: this.lexer.pos,
-        code: "LimitExceeded",
+        code: Option.some("LimitExceeded"),
       });
     this.depth++;
     const object = open === "[" ? this.array() : this.dictOrStream();

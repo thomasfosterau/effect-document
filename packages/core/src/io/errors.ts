@@ -5,6 +5,7 @@
 import * as Schema from "effect/Schema";
 import { ALL_FEATURES } from "../schema/feature.ts";
 import { LossReport } from "../profile/loss.ts";
+import { optionField } from "../schema/attributes.ts";
 
 /**
  * Best-effort source position of a parse failure: as much of it as the
@@ -16,14 +17,14 @@ import { LossReport } from "../profile/loss.ts";
  * and `sheet` / `cell` a worksheet and an A1 address.
  */
 export const SourcePosition = Schema.Struct({
-  row: Schema.optional(Schema.Number),
-  column: Schema.optional(Schema.Number),
-  part: Schema.optional(Schema.String),
-  offset: Schema.optional(Schema.Int),
-  component: Schema.optional(Schema.String),
-  object: Schema.optional(Schema.String),
-  sheet: Schema.optional(Schema.String),
-  cell: Schema.optional(Schema.String),
+  row: optionField(Schema.Number),
+  column: optionField(Schema.Number),
+  part: optionField(Schema.String),
+  offset: optionField(Schema.Int),
+  component: optionField(Schema.String),
+  object: optionField(Schema.String),
+  sheet: optionField(Schema.String),
+  cell: optionField(Schema.String),
 });
 /** Best-effort source position of a parse failure, as a type. */
 export type SourcePosition = typeof SourcePosition.Type;
@@ -65,12 +66,12 @@ export class ParseError extends Schema.TaggedError<ParseError>()("ParseError", {
   format: Schema.String,
   reason: Schema.String,
   /**
-   * A machine-readable failure class (see {@link ParseErrorCode}); absent
+   * A machine-readable failure class (see {@link ParseErrorCode}); none
    * when a reader can't classify the failure.
    */
-  code: Schema.optional(ParseErrorCode),
+  code: optionField(ParseErrorCode),
   /** Best-effort source position of the failure. */
-  position: Schema.optional(SourcePosition),
+  position: optionField(SourcePosition),
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
@@ -106,5 +107,5 @@ export class ConversionError extends Schema.TaggedError<ConversionError>()("Conv
   reason: Schema.String,
   cause: Schema.optional(Schema.Unknown),
   /** What the conversion would have lost, when `convert`'s `onLoss: "fail"` refused it. */
-  loss: Schema.optional(LossReport),
+  loss: optionField(LossReport),
 }) {}

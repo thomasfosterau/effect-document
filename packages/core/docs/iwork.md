@@ -88,7 +88,7 @@ The same composition works with `makePagesReader` and `makeNumbersReader`, and w
 
 ## Errors
 
-Malformed input fails with the codec's `IworkError`, a `Schema.TaggedError` whose `reason` is one of `NotZip`, `NotIwork` (a zip without `.iwa` components, such as a `.docx`), `LegacyIwork09Unsupported`, `WrongIworkApp` (a document of another iWork app than the reader's, such as a `.key` read as Pages), `Encrypted`, `LimitExceeded`, `Truncated`, `Malformed` or `Io`, and which names the component, object and byte offset it happened at. The readers wrap it in a `ParseError` whose `reason` repeats the `IworkError`'s reason and location, whose `cause` is the `IworkError`, and whose `code` is `"LimitExceeded"` when a limit was exceeded.
+Malformed input fails with the codec's `IworkError`, a `Schema.TaggedError` whose `reason` is one of `NotZip`, `NotIwork` (a zip without `.iwa` components, such as a `.docx`), `LegacyIwork09Unsupported`, `WrongIworkApp` (a document of another iWork app than the reader's, such as a `.key` read as Pages), `Encrypted`, `LimitExceeded`, `Truncated`, `Malformed` or `Io`, and which names the component, object and byte offset it happened at (`component`, `objectId` and `offset`, each an `Option`). The readers wrap it in a `ParseError` whose `reason` repeats the `IworkError`'s reason and location, whose `cause` is the `IworkError`, and whose `code` is `Option.some("LimitExceeded")` when a limit was exceeded.
 
 ## The container codec
 

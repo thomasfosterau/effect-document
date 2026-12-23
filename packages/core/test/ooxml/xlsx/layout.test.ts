@@ -21,6 +21,7 @@ import {
   Worksheet,
   worksheet,
   worksheetFromRows,
+  SourcePosition,
 } from "@thomasfosterau/effect-document";
 import { makeXlsxReader, makeXlsxWriter } from "../../../src/ooxml/xlsx/index.ts";
 import { MAX_COLUMNS } from "../../../src/ooxml/xlsx/layout.ts";
@@ -210,7 +211,15 @@ describe("XLSX column widths and merged ranges", () => {
         ),
       );
       const error = yield* Effect.flip(makeXlsxReader().read(bytes(edited)));
-      expect(error).toMatchObject({ code: "MalformedXml", position: { sheet: "S" } });
+      expect(error).toMatchObject({
+        code: Option.some("MalformedXml"),
+        position: Option.some(
+          SourcePosition.make({
+            sheet: Option.some("S"),
+            part: Option.some("xl/worksheets/sheet1.xml"),
+          }),
+        ),
+      });
     }),
   );
 
@@ -296,7 +305,7 @@ describe("XLSX custom row heights", () => {
       const error = yield* Effect.flip(
         makeXlsxReader({ maxCells: Option.some(4) }).read(bytes(written)),
       );
-      expect(error.code).toBe("LimitExceeded");
+      expect(error.code).toEqual(Option.some("LimitExceeded"));
       expect(rowsOf(yield* firstSheet(written))).toHaveLength(5);
     }),
   );
