@@ -40,6 +40,7 @@ import {
   str,
   Strong,
 } from "../../index.ts";
+import { hasCjk, meetUnspaced } from "./cjk.ts";
 import type { PageLink, PageText, TextGlyph } from "./extract.ts";
 import type { MarkedContent, StructElement } from "./structure.ts";
 import { type OutlineItem, outlineTitle } from "./outline.ts";
@@ -70,7 +71,10 @@ interface Line {
   text: string;
   /** Whether every visible character is monospaced. */
   mono: boolean;
-  /** Width of a monospaced character, for recovering indentation in code. */
+  /**
+   * Width of a monospaced character, for recovering indentation in code; 0
+   * when the line has only wide ones (Chinese, Japanese), which don't show it.
+   */
   charWidth: number;
 }
 
@@ -105,7 +109,8 @@ const buildLines = (page: PageText, pageIndex: number): Line[] => {
   let sizes = new Map<number, number>();
   let monoChars = 0;
   let visibleChars = 0;
-  let monoWidth = 0;
+  let narrowChars = 0;
+  let narrowWidth = 0;
 
   const finish = (): void => {
     if (line === undefined) return;
@@ -119,7 +124,7 @@ const buildLines = (page: PageText, pageIndex: number): Line[] => {
     }
     line.size = best;
     line.mono = visibleChars > 0 && monoChars === visibleChars;
-    line.charWidth = monoChars > 0 ? monoWidth / monoChars : best * 0.6;
+    line.charWidth = narrowChars > 0 ? narrowWidth / narrowChars : 0;
     // trim, and drop lines with nothing visible
     const first = line.runs[0];
     if (first !== undefined) first.text = first.text.replace(/^\s+/, "");
@@ -169,7 +174,8 @@ const buildLines = (page: PageText, pageIndex: number): Line[] => {
       sizes = new Map();
       monoChars = 0;
       visibleChars = 0;
-      monoWidth = 0;
+      narrowChars = 0;
+      narrowWidth = 0;
       lastText = "";
     }
     const l = line!;
@@ -200,7 +206,10 @@ const buildLines = (page: PageText, pageIndex: number): Line[] => {
       visibleChars += visible;
       if (g.monospace) {
         monoChars += visible;
-        monoWidth += g.width;
+        if (printable || !hasCjk(text)) {
+          narrowChars += visible;
+          narrowWidth += g.width;
+        }
       }
     }
     if (g.y < l.y && Math.abs(g.size - l.size) < 0.01) l.y = g.y;
@@ -277,9 +286,13 @@ const runsToInlines = (runs: ReadonlyArray<Run>, inCode = false): Inline[] => {
  */
 type Hyphenation = "layout" | "tagged";
 
-/** Whether the line `prev` ends in a word that `next` continues, by {@link Hyphenation}. */
+/**
+ * Whether the line `prev` ends in a word that `next` continues, by
+ * {@link Hyphenation}, or both are in a script written without spaces.
+ */
 const continuesWord = (prev: string, next: string, hyphenation: Hyphenation): boolean =>
   /\p{L}\u00AD$/u.test(prev) ||
+  meetUnspaced(prev, next) ||
   (hyphenation === "layout" && /\p{L}-$/u.test(prev) && /^\p{Ll}/u.test(next));
 
 /** Inlines for several lines, joined by soft breaks (or nothing, after a hyphen). */
@@ -397,6 +410,7 @@ const codeText = (group: ReadonlyArray<Line>): string => {
   const first = group[0];
   if (first === undefined) return "";
   const left = group.reduce((m, l) => Math.min(m, l.x0), Number.POSITIVE_INFINITY);
+  const column = group.find((l) => l.charWidth > 0)?.charWidth ?? first.size * 0.6;
   const step = Math.abs(
     Option.getOrElse(
       median(
@@ -414,7 +428,10 @@ const codeText = (group: ReadonlyArray<Line>): string => {
       const blank = Math.round((group[k - 1]!.y - l.y) / step) - 1;
       for (let b = 0; b < blank && b < 20; b++) text.push("");
     }
-    const indent = Math.max(0, Math.round((l.x0 - left) / l.charWidth));
+    const indent = Math.max(
+      0,
+      Math.round((l.x0 - left) / (l.charWidth > 0 ? l.charWidth : column)),
+    );
     text.push(" ".repeat(indent) + l.text);
   });
   return text.join("\n");

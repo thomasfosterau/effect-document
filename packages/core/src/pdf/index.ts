@@ -17,6 +17,8 @@ export * from "./profile.ts";
 export * from "./reader.ts";
 export * from "./ocr.ts";
 export * from "./writer.ts";
+export type { PdfFontFamily, PdfFonts } from "./fonts/set.ts";
+export { PdfFontError } from "./fonts/sfnt.ts";
 export * from "./sniff.ts";
 export { DEFAULT_PDF_LIMITS, type PdfLimits, type ResolvedPdfLimits } from "./cos/limits.ts";
 export { decodeTextString, glyphToUnicode } from "./text/encodings.ts";

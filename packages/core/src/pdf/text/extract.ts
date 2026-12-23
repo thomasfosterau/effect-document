@@ -446,8 +446,14 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           const m = marked.pop();
           if (m === undefined || Option.isNone(m.actual) || m.start >= glyphs.length) return;
           // the replacement text goes on the first glyph; the rest are silenced
+          // (which then reaches as far as they do along its line, so no gap shows after it)
           const first = glyphs[m.start]!;
-          glyphs[m.start] = { ...first, text: m.actual.value };
+          let end = first.x + first.width;
+          for (let i = m.start + 1; i < glyphs.length; i++) {
+            const g = glyphs[i]!;
+            if (Math.abs(g.y - first.y) < first.size * 0.5) end = Math.max(end, g.x + g.width);
+          }
+          glyphs[m.start] = { ...first, text: m.actual.value, width: end - first.x };
           for (let i = m.start + 1; i < glyphs.length; i++) glyphs[i] = { ...glyphs[i]!, text: "" };
         },
       }),

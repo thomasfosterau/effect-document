@@ -1,5 +1,4 @@
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
 /**
  * The PDF Writer: a PDF-profile document -> .pdf bytes.
  *
@@ -11,15 +10,13 @@ import * as Str from "effect/String";
  * the matching Helvetica face, inline code to Courier; underline and
  * strikeout are drawn as lines; links get a URI link annotation.
  *
- * Text uses the standard 14 fonts with WinAnsiEncoding, so nothing is
- * embedded and the output is small - but only characters WinAnsiEncoding can
- * represent (Latin-1 plus a few typographic marks) render; anything else is
- * written as `?`. The document's `title`/`author`/`subject`/`keywords`
+ * Text uses the standard 14 fonts with WinAnsiEncoding unless the `fonts`
+ * option supplies font files, which are embedded with the glyphs used; a
+ * character no font has is written as `?`. The document's `title`/`author`/`subject`/`keywords`
  * metadata go into the document information dictionary.
  */
 
 import * as Schema from "effect/Schema";
-import * as Order from "effect/Order";
 import { describeCause } from "./describe.ts";
 import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
@@ -60,9 +57,10 @@ import {
   pdfTextString,
 } from "./cos/objects.ts";
 import { PdfBuilder, fileId, flateStream } from "./cos/serialize.ts";
-import { type StandardFont, baseEncoding, standardWidths, winAnsiCode } from "./text/encodings.ts";
+import { FontSet, type FontStyle, type PdfFonts, num } from "./fonts/set.ts";
+import { hasCjk, mayBreakBetween } from "./text/cjk.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
-import { settingOr } from "../io/settings.ts";
+import { optionOf, settingOr } from "../io/settings.ts";
 
 /** Page sizes in points. */
 export const PAGE_SIZES = {
@@ -82,16 +80,19 @@ export interface PdfWriterOptions {
   readonly fontSize?: Option.Option<number>;
   /** Flate-compress page content (default true). */
   readonly compress?: Option.Option<boolean>;
+  /**
+   * Font files to set the text in and embed, for characters the standard
+   * fonts lack (they hold only WinAnsiEncoding's: Western European Latin).
+   * None by default.
+   */
+  readonly fonts?: Option.Option<PdfFonts>;
 }
 
 // ============================================================================
-// Fonts and measuring
+// Styles
 // ============================================================================
 
-interface Style {
-  readonly bold: boolean;
-  readonly italic: boolean;
-  readonly mono: boolean;
+interface Style extends FontStyle {
   readonly underline: boolean;
   readonly strike: boolean;
   readonly url: Option.Option<string>;
@@ -104,43 +105,6 @@ const PLAIN: Style = {
   underline: false,
   strike: false,
   url: Option.none(),
-};
-
-const fontOf = (s: Pick<Style, "bold" | "italic" | "mono">): StandardFont => {
-  const family = s.mono ? "Courier" : "Helvetica";
-  if (s.bold && s.italic) return `${family}-BoldOblique`;
-  if (s.bold) return `${family}-Bold`;
-  if (s.italic) return `${family}-Oblique`;
-  return family;
-};
-
-const winAnsiNames = baseEncoding("WinAnsiEncoding");
-
-/** Count the characters of `text` that {@link encode} replaces. */
-const countReplaced = (text: string, counts: Map<string, number>): void => {
-  for (const ch of text)
-    if (winAnsiCode(ch) === undefined) counts.set(ch, (counts.get(ch) ?? 0) + 1);
-};
-
-/** WinAnsi bytes for text; unrepresentable characters become `?`. */
-const encode = (text: string): number[] => {
-  const out: number[] = [];
-  for (const ch of text) out.push(winAnsiCode(ch) ?? 0x3f);
-  return out;
-};
-
-const widthCache = new Map<StandardFont, ReturnType<typeof standardWidths>>();
-
-/** The width of text in points. */
-const measure = (text: string, font: StandardFont, size: number): number => {
-  let w = widthCache.get(font);
-  if (w === undefined) {
-    w = standardWidths(font);
-    widthCache.set(font, w);
-  }
-  let total = 0;
-  for (const code of encode(text)) total += w(winAnsiNames[code] ?? "") ?? 556;
-  return (total * size) / 1000;
 };
 
 // ============================================================================
@@ -197,26 +161,99 @@ interface LaidLine {
   readonly width: number;
 }
 
-/** Break styled pieces into lines no wider than `maxWidth`. */
-const breakLines = (pieces: Readonly<Pieces>, size: number, maxWidth: number): LaidLine[] => {
-  // tokens: words and spaces, each in one style
-  type Tok = { text: string; style: Style; space: boolean } | typeof HARD_BREAK;
-  const toks: Tok[] = [];
+/** A word, or the part of one up to where a line may break, or spaces; in one style. */
+interface Token {
+  readonly text: string;
+  readonly style: Style;
+  readonly space: boolean;
+  /** Whether a line may end before it, though no space comes there. */
+  readonly breakBefore: boolean;
+}
+
+/** Split a word where a line may be broken inside it: between Chinese or Japanese characters. */
+const breakable = (word: string): ReadonlyArray<string> => {
+  const parts: string[] = [];
+  let part = "";
+  let before = "";
+  for (const ch of word) {
+    if (before !== "" && mayBreakBetween(before, ch)) {
+      parts.push(part);
+      part = "";
+    }
+    part += ch;
+    before = ch;
+  }
+  parts.push(part);
+  return parts;
+};
+
+const tokenize = (pieces: Readonly<Pieces>): ReadonlyArray<Token | typeof HARD_BREAK> => {
+  const tokens: Array<Token | typeof HARD_BREAK> = [];
+  let before = "";
   for (const p of pieces) {
     if (p === HARD_BREAK) {
-      toks.push(HARD_BREAK);
+      tokens.push(HARD_BREAK);
+      before = "";
       continue;
     }
     for (const part of p.text.replace(/[\r\n\t]+/g, " ").split(/( +)/)) {
-      if (part !== "") toks.push({ text: part, style: p.style, space: part.startsWith(" ") });
+      if (part === "") continue;
+      if (part.startsWith(" ")) {
+        tokens.push({ text: part, style: p.style, space: true, breakBefore: false });
+        before = "";
+        continue;
+      }
+      if (before === "" && !hasCjk(part)) {
+        tokens.push({ text: part, style: p.style, space: false, breakBefore: false });
+        before = part;
+        continue;
+      }
+      breakable(part).forEach((text, i) => {
+        const breakBefore = i > 0 || (before !== "" && mayBreakBetween(before, text));
+        tokens.push({ text, style: p.style, space: false, breakBefore });
+      });
+      before = part;
     }
   }
+  return tokens;
+};
+
+/** How much of `text` (in UTF-16 units) is no wider than `room`: whole characters, at least one. */
+const fitting = (
+  fonts: FontSet,
+  text: string,
+  style: Style,
+  size: number,
+  room: number,
+): readonly [end: number, fits: boolean] => {
+  let width = 0;
+  let end = 0;
+  for (const ch of text) {
+    width += fonts.widthOf(ch, style);
+    const fits = (width * size) / 1000 <= room;
+    if (!fits && end > 0) return [end, true];
+    end += ch.length;
+    if (!fits) return [end, false];
+  }
+  return [end, true];
+};
+
+/** Break styled pieces into lines no wider than `maxWidth`. */
+const breakLines = (
+  fonts: FontSet,
+  pieces: Readonly<Pieces>,
+  size: number,
+  maxWidth: number,
+): LaidLine[] => {
+  const measure = (text: string, style: Style): number =>
+    (fonts.widthOf(text, style) * size) / 1000;
+  const toks = tokenize(pieces);
 
   const lines: LaidLine[] = [];
   let segs: Segment[] = [];
   let x = 0;
   const push = (text: string, style: Style): void => {
-    const width = measure(text, fontOf(style), size);
+    const width = measure(text, style);
     const last = segs[segs.length - 1];
     if (last !== undefined && last.style === style)
       segs[segs.length - 1] = { ...last, text: last.text + text, width: last.width + width };
@@ -230,7 +267,7 @@ const breakLines = (pieces: Readonly<Pieces>, size: number, maxWidth: number): L
     const last = segs[segs.length - 1];
     if (last !== undefined && /\s$/.test(last.text)) {
       const text = last.text.replace(/\s+$/, "");
-      const width = measure(text, fontOf(last.style), size);
+      const width = measure(text, last.style);
       x -= last.width - width;
       segs[segs.length - 1] = { ...last, text, width };
     }
@@ -253,26 +290,35 @@ const breakLines = (pieces: Readonly<Pieces>, size: number, maxWidth: number): L
     // a word together with any directly attached words in other styles
     let wordWidth = 0;
     let j = i;
-    const word: Array<Exclude<Tok, typeof HARD_BREAK>> = [];
-    for (let next = toks[j]; next !== undefined && next !== HARD_BREAK && !next.space;) {
+    const word: Token[] = [];
+    for (
+      let next = toks[j];
+      next !== undefined && next !== HARD_BREAK && !next.space && (j === i || !next.breakBefore);
+    ) {
       word.push(next);
-      wordWidth += measure(next.text, fontOf(next.style), size);
+      wordWidth += measure(next.text, next.style);
       next = toks[++j];
     }
     if (x + wordWidth > maxWidth && segs.some((s) => s.text.trim() !== "")) flush();
+    const fitsWhole = x + wordWidth <= maxWidth;
     for (const w of word) {
+      if (fitsWhole) {
+        push(w.text, w.style);
+        continue;
+      }
       // a word longer than the line is broken by characters
       let rest = w.text;
-      while (x + measure(rest, fontOf(w.style), size) > maxWidth && rest.length > 1) {
-        let n = rest.length - 1;
-        while (n > 1 && x + measure(rest.slice(0, n), fontOf(w.style), size) > maxWidth) n--;
-        if (x > 0 && n <= 1) {
+      for (;;) {
+        const [end, fits] = fitting(fonts, rest, w.style, size, maxWidth - x);
+        // not even one character is left room for on a line that has some
+        if (!fits && x > 0) {
           flush();
           continue;
         }
-        push(rest.slice(0, n), w.style);
+        if (end === rest.length) break;
+        push(rest.slice(0, end), w.style);
         flush();
-        rest = rest.slice(n);
+        rest = rest.slice(end);
       }
       push(rest, w.style);
     }
@@ -324,20 +370,7 @@ interface PageOut {
   readonly mcids: Array<StructNode>;
 }
 
-const num = (n: number): string => {
-  const s = n.toFixed(2).replace(/\.?0+$/, "");
-  return s === "-0" ? "0" : s;
-};
-
-const pdfText = (text: string): string => {
-  let out = "(";
-  for (const b of encode(text)) {
-    if (b === 0x28 || b === 0x29 || b === 0x5c) out += "\\" + String.fromCharCode(b);
-    else if (b < 0x20 || b > 0x7e) out += "\\" + b.toString(8).padStart(3, "0");
-    else out += String.fromCharCode(b);
-  }
-  return out + ")";
-};
+const LINK_COLOUR = "0 0 0.6";
 
 const HEADING_SIZES = [24, 20, 17, 15, 13.5, 12.5];
 
@@ -364,9 +397,6 @@ class Typesetter {
   readonly pages: PageOut[] = [];
   /** The headings, in order, for the outline. */
   readonly headings: OutlineEntry[] = [];
-  readonly fonts = new Set<StandardFont>();
-  /** The characters drawn as `?`, as WinAnsiEncoding lacks them, with how often. */
-  readonly replaced = new Map<string, number>();
   /** The structure tree's root element. */
   readonly root: StructNode = { id: 0, type: "Document", attributes: Option.none(), kids: [] };
   /** How many structure elements there are, the root included. */
@@ -384,8 +414,10 @@ class Typesetter {
   readonly height: number;
   readonly margin: number;
   readonly body: number;
+  readonly fonts: FontSet;
 
-  constructor(width: number, height: number, margin: number, body: number) {
+  constructor(width: number, height: number, margin: number, body: number, fonts: FontSet) {
+    this.fonts = fonts;
     this.width = width;
     this.height = height;
     this.margin = margin;
@@ -506,15 +538,13 @@ class Typesetter {
     width?: number,
   ): void {
     if (text === "") return;
-    const font = fontOf(style);
-    this.fonts.add(font);
     this.beginMarked();
     const ops = this.page.ops;
-    if (Option.isSome(style.url)) ops.push("0 0 0.6 rg");
-    countReplaced(text, this.replaced);
-    ops.push(`BT /${fontKey(font)} ${num(size)} Tf ${num(x)} ${num(y)} Td ${pdfText(text)} Tj ET`);
-    if (Option.isSome(style.url)) ops.push("0 g");
-    const w = width ?? measure(text, font, size);
+    const colour = Option.as(style.url, LINK_COLOUR);
+    if (Option.isSome(colour)) ops.push(`${colour.value} rg`);
+    ops.push(...this.fonts.show(text, style, size, x, y, colour));
+    if (Option.isSome(colour)) ops.push("0 g");
+    const w = width ?? (this.fonts.widthOf(text, style) * size) / 1000;
     if (Option.isSome(style.url)) {
       const owner = this.current;
       owner.kids.push({ _tag: "Annot", page: this.page.index, link: this.page.links.length });
@@ -553,37 +583,40 @@ class Typesetter {
   }
 }
 
-const fontKey = (font: StandardFont): string => "F" + font.replace(/[^A-Za-z]/g, "");
-
 /** A code block: monospaced, hard-wrapped at the column limit, line breaks and indentation kept. */
 const layoutCodeBlock = (ts: Typesetter, b: CodeBlock, left: number, textWidth: number): void => {
   const body = ts.body;
   const size = body * 0.85;
-  const charWidth = size * 0.6;
-  const perLine = Math.max(8, Math.floor(textWidth / charWidth));
+  const style: Style = { ...PLAIN, mono: true };
+  const points = (units: number): number => (units * size) / 1000;
+  // a wide character (Chinese, Japanese) takes more than one of the columns
+  const column = ts.fonts.widthOf(" ", style);
+  const limit = column * Math.max(8, Math.floor(textWidth / points(column)));
   const out: LaidLine[] = [];
+  const line = (chunk: string, width: number): void => {
+    // leading spaces become an offset, so the text starts where its ink does
+    const text = chunk.trimStart();
+    const indent = ts.fonts.widthOf(chunk.slice(0, chunk.length - text.length), style);
+    out.push({
+      segments:
+        text === "" ? [] : [{ text, style, x: points(indent), width: points(width - indent) }],
+      width: points(width),
+    });
+  };
   for (const raw of b.text.replace(/\t/g, "    ").split(/\r?\n/)) {
-    for (let start = 0; start === 0 || start < raw.length; start += perLine) {
-      const chunk = raw.slice(start, start + perLine);
-      // leading spaces become an offset, so the text starts where its ink does
-      const indent = chunk.length - chunk.trimStart().length;
-      const text = chunk.trimStart();
-      out.push({
-        segments:
-          text === ""
-            ? []
-            : [
-                {
-                  text,
-                  style: { ...PLAIN, mono: true },
-                  x: indent * charWidth,
-                  width: text.length * charWidth,
-                },
-              ],
-        width: chunk.length * charWidth,
-      });
-      if (Str.isEmpty(raw)) break;
+    let chunk = "";
+    let width = 0;
+    for (const ch of raw) {
+      const advance = ts.fonts.widthOf(ch, style);
+      if (chunk !== "" && width + advance > limit) {
+        line(chunk, width);
+        chunk = "";
+        width = 0;
+      }
+      chunk += ch;
+      width += advance;
     }
+    line(chunk, width);
   }
   // block-level code: a `Code` element placed as a block
   ts.begin("Code", pdfDict({ O: pdfName("Layout"), Placement: pdfName("Block") }));
@@ -613,7 +646,7 @@ const layoutList = (
     ts.begin("LI");
     item.forEach((child, c) => {
       if (c === 0 && (Predicate.isTagged(child, "Plain") || Predicate.isTagged(child, "Para"))) {
-        const lines = breakLines(flatten(child.content, PLAIN), body, textWidth - indent);
+        const lines = breakLines(ts.fonts, flatten(child.content, PLAIN), body, textWidth - indent);
         ts.lines(lines, left + indent, body, body * 1.35, {
           text: marker,
           x: left + 4,
@@ -664,7 +697,7 @@ const layoutBlock = (
   const body = ts.body;
   const textWidth = ts.width - 2 * ts.margin - left;
   const paragraph = (p: { readonly content: ReadonlyArray<Inline> }, isPara: boolean): void => {
-    const lines = breakLines(flatten(p.content, PLAIN), body, textWidth);
+    const lines = breakLines(ts.fonts, flatten(p.content, PLAIN), body, textWidth);
     ts.begin("P");
     ts.lines(lines, left, body, body * 1.35);
     ts.end();
@@ -676,7 +709,12 @@ const layoutBlock = (
     Header: (h) => {
       const size = HEADING_SIZES[h.level - 1] ?? body;
       ts.space(size * 0.6);
-      const lines = breakLines(flatten(h.content, { ...PLAIN, bold: true }), size, textWidth);
+      const lines = breakLines(
+        ts.fonts,
+        flatten(h.content, { ...PLAIN, bold: true }),
+        size,
+        textWidth,
+      );
       ts.begin(`H${h.level}`);
       const at = ts.lines(lines, left, size, size * 1.25);
       ts.end();
@@ -844,21 +882,23 @@ const writeOutline = (
   return Option.some(root);
 };
 
-/** A rendered PDF, and the characters its fonts could not show (see {@link Typesetter.replaced}). */
+/** A rendered PDF, and the fonts it is set in, which know what they could not show. */
 interface Rendered {
   readonly data: Uint8Array;
-  readonly replaced: ReadonlyMap<string, number>;
+  readonly fonts: FontSet;
 }
 
 const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   const pageSize = settingOr(options.pageSize, "a4");
   const [width, height] = Predicate.isString(pageSize) ? PAGE_SIZES[pageSize] : pageSize;
   const compress = settingOr(options.compress, true);
+  const fonts = new FontSet(optionOf(options.fonts));
   const ts = new Typesetter(
     width,
     height,
     settingOr(options.margin, 72),
     settingOr(options.fontSize, 11),
+    fonts,
   );
   layoutBlocks(ts, doc.blocks, 0);
   ts.endMarked();
@@ -866,19 +906,8 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   const pdf = new PdfBuilder();
   const catalogRef = pdf.alloc();
   const pagesRef = pdf.alloc();
-  const fontRefs: Record<string, PdfRef> = {};
-  for (const font of Arr.sort(Array.from(ts.fonts), Order.String)) {
-    fontRefs[fontKey(font)] = pdf.add(
-      pdfDict({
-        Type: pdfName("Font"),
-        Subtype: pdfName("Type1"),
-        BaseFont: pdfName(font),
-        Encoding: pdfName("WinAnsiEncoding"),
-      }),
-    );
-  }
   const resources = pdfDict({
-    Font: pdfDict(fontRefs),
+    Font: fonts.write(pdf),
     ProcSet: pdfArray([pdfName("PDF"), pdfName("Text")]),
   });
 
@@ -969,31 +998,51 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
     info: Option.some(info),
     extra: Option.some({ ID: fileId(seed) }),
   });
-  return { data, replaced: ts.replaced };
+  return { data, fonts };
 };
 
 /** Render a PDF-profile document to PDF bytes. */
 export const renderPdf = (doc: Doc<PdfFeature>, options: PdfWriterOptions = {}): Uint8Array =>
   render(doc, options).data;
 
-/** What a reader of the file loses to `?`s: one diagnostic for the document, naming the first few characters. */
-const replacedDiagnostics = (replaced: ReadonlyMap<string, number>): ReadonlyArray<Diagnostic> => {
-  if (replaced.size === 0) return [];
-  const count = Array.from(replaced.values()).reduce((n, c) => n + c, 0);
-  const shown = Array.from(replaced.keys())
+/** How many characters there are, and the first few. */
+const described = (characters: ReadonlyMap<string, number>): readonly [number, string] => {
+  const shown = Array.from(characters.keys())
     .slice(0, 10)
     .map((ch) => (ch < " " ? `U+${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : ch))
     .join(" ");
   return [
-    {
+    Array.from(characters.values()).reduce((n, c) => n + c, 0),
+    `${shown}${characters.size > 10 ? " …" : ""}`,
+  ];
+};
+
+/** What a reader of the file loses to its fonts: at most one diagnostic of each kind for the document. */
+const fontDiagnostics = (fonts: FontSet): ReadonlyArray<Diagnostic> => {
+  const diagnostics: Diagnostic[] = [];
+  if (fonts.replaced.size > 0) {
+    const [count, shown] = described(fonts.replaced);
+    diagnostics.push({
       format: "pdf",
       stage: "write",
       code: "pdf.charactersReplaced",
       severity: "dropped-content",
       path: [],
-      detail: `${count} character(s) outside WinAnsiEncoding written as "?": ${shown}${replaced.size > 10 ? " …" : ""}`,
-    },
-  ];
+      detail: `${count} character(s) ${fonts.embeds ? "no font given has" : "outside WinAnsiEncoding"} written as "?": ${shown}`,
+    });
+  }
+  if (fonts.unshaped.size > 0) {
+    const [count, shown] = described(fonts.unshaped);
+    diagnostics.push({
+      format: "pdf",
+      stage: "write",
+      code: "pdf.textNotShaped",
+      severity: "dropped-formatting",
+      path: [],
+      detail: `${count} character(s) of a script that needs shaping or runs right to left drawn one by one, left to right: ${shown}`,
+    });
+  }
+  return diagnostics;
 };
 
 /** Create a PDF Writer. */
@@ -1008,8 +1057,8 @@ export const makePdfWriter = (options: PdfWriterOptions = {}): Writer<PdfFeature
           cause,
         }),
     }).pipe(
-      Effect.flatMap(({ data, replaced }) =>
-        Effect.as(logDiagnostics(replacedDiagnostics(replaced)), bytes(data)),
+      Effect.flatMap(({ data, fonts }) =>
+        Effect.as(logDiagnostics(fontDiagnostics(fonts)), bytes(data)),
       ),
     );
   return makeWriter("pdf", Pdf, write);
