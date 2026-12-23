@@ -48,7 +48,7 @@ import {
   XML_DECL,
   zipParts,
 } from "../shared/index.ts";
-import { escapeAttr } from "./xml.ts";
+import { escapeAttr } from "../shared/xml.ts";
 import { colsXml, mergeCellsXml } from "./layout.ts";
 import {
   commentPeople,
@@ -66,6 +66,7 @@ import {
   reshapedDiagnostic,
   unkeptDiagnostic,
 } from "./comments.ts";
+import { settingOr } from "../../io/settings.ts";
 
 const NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
@@ -372,8 +373,10 @@ const worksheetXml = (
       const index = indexes[i] ?? i;
       const cells = rowEntries(row).flatMap(([col, cell]) => {
         const rendered = cellToSpreadsheetMl(cell, sharedStrings);
-        if (rendered === null) return [];
-        if (rendered === NON_FINITE_CELL) notes.push(nonFinite(ws.name, toA1(col, index), cell));
+        if (Option.isNone(rendered)) return [];
+        const { type, inner } = rendered.value;
+        if (rendered.value === NON_FINITE_CELL)
+          notes.push(nonFinite(ws.name, toA1(col, index), cell));
         const link = Predicate.isTagged(cell, "CellRichText")
           ? cellHyperlink(cell, toA1(col, index))
           : Option.none();
@@ -385,8 +388,8 @@ const worksheetXml = (
           )
             partial.push(`${ws.name}!${link.value.ref}`);
         }
-        const typeAttr = rendered.type === null ? "" : ` t="${rendered.type}"`;
-        return [`<c r="${toA1(col, index)}"${typeAttr}>${rendered.inner}</c>`];
+        const typeAttr = Option.isNone(type) ? "" : ` t="${type.value}"`;
+        return [`<c r="${toA1(col, index)}"${typeAttr}>${inner}</c>`];
       });
       const height = isPlainRow(row) ? undefined : row.height;
       const ht = height === undefined ? "" : ` ht="${height}" customHeight="1"`;
@@ -430,12 +433,12 @@ const isRowHeight = (height: number | undefined): boolean =>
 /** Options for the XLSX writer. */
 export interface XlsxWriterOptions {
   /** Zip compression level 0-9 (defaults to 6). */
-  readonly compressionLevel?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | undefined;
+  readonly compressionLevel?: Option.Option<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>;
 }
 
 /** Create an XLSX Writer with the given options baked in. */
-export const makeXlsxWriter = (options?: XlsxWriterOptions): Writer<XlsxFeature> => {
-  const level = options?.compressionLevel ?? 6;
+export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeature> => {
+  const level = settingOr(options.compressionLevel, 6);
 
   const write = (doc: Doc<XlsxFeature>): Effect.Effect<Content, WriteError> => {
     const worksheets = doc.blocks.filter((b): b is Worksheet => Predicate.isTagged(b, "Worksheet"));
@@ -613,5 +616,5 @@ export const XlsxWriterTag = makeWriterTag<XlsxFeature>("xlsx");
 export const XlsxWriterLive = Layer.succeed(XlsxWriterTag, makeXlsxWriter());
 
 /** Layer providing an XLSX Writer with custom options. */
-export const makeXlsxWriterLayer = (options?: XlsxWriterOptions) =>
+export const makeXlsxWriterLayer = (options: XlsxWriterOptions = {}) =>
   Layer.succeed(XlsxWriterTag, makeXlsxWriter(options));

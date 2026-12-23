@@ -27,7 +27,7 @@ import {
 } from "../../index.ts";
 import { parseA1Range, toA1 } from "./a1.ts";
 import { inlinesOfText } from "./richText.ts";
-import { findChild, findChildren, getAttr, type XmlElement } from "./xml.ts";
+import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
 /** The relationship type of a hyperlink a worksheet's part points to. */
 export const REL_HYPERLINK =
@@ -77,14 +77,15 @@ export const readHyperlinks = (
   return (hyperlinks === undefined ? [] : findChildren(hyperlinks, "hyperlink")).flatMap((el) => {
     const range = parseA1Range(getAttr(el, "ref") ?? "");
     const url = urlOf(el, rels);
-    if (range === null || Option.isNone(url)) return [];
+    if (Option.isNone(range) || Option.isNone(url)) return [];
+    const { start, end } = range.value;
     const tooltip = getAttr(el, "tooltip");
     return [
       {
-        fromRow: Math.min(range.start.row, range.end.row),
-        fromCol: Math.min(range.start.col, range.end.col),
-        toRow: Math.max(range.start.row, range.end.row),
-        toCol: Math.max(range.start.col, range.end.col),
+        fromRow: Math.min(start.row, end.row),
+        fromCol: Math.min(start.col, end.col),
+        toRow: Math.max(start.row, end.row),
+        toCol: Math.max(start.col, end.col),
         target: tooltip === undefined ? { url: url.value } : { url: url.value, title: tooltip },
       },
     ];

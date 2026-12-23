@@ -5,6 +5,7 @@
  * slide components, or by the root pointing to a show rather than to sheets.
  */
 
+import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import { decodeIwa } from "./archive.ts";
@@ -37,8 +38,8 @@ const pointsToShow = (payload: Uint8Array): boolean => {
   const fields = Result.try(() => parseMessage(payload));
   return (
     Result.isSuccess(fields) &&
-    getBytes(fields.success, DOCUMENT_SHOW_FIELD) !== undefined &&
-    getBytes(fields.success, TN_DOCUMENT_SHEETS_FIELD) === undefined
+    Option.isSome(getBytes(fields.success, DOCUMENT_SHOW_FIELD)) &&
+    Option.isNone(getBytes(fields.success, TN_DOCUMENT_SHEETS_FIELD))
   );
 };
 

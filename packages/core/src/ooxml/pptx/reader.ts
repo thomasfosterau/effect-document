@@ -75,11 +75,12 @@ import {
   type SlideStyles,
 } from "./inheritance.ts";
 import { PptxRead, type PptxReadFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
+import { settingOr } from "../../io/settings.ts";
 
 /** Options for the PPTX reader: zip resource limits. */
 export interface PptxReaderOptions {
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  readonly limits?: OpcLimits | undefined;
+  readonly limits?: Option.Option<OpcLimits>;
 }
 
 /** Main-part content types this reader accepts. */
@@ -232,11 +233,11 @@ const shapeOf = (sp: XmlElement, styles: SlideStyles): Shape => {
 };
 
 /** Create a PPTX Reader. */
-export const makePptxReader = (options?: PptxReaderOptions): Reader<PptxReadFeature> => {
+export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxReadFeature> => {
   const read = (input: Content): Effect.Effect<Doc<PptxReadFeature>, ParseError> =>
     Effect.try({
       try: () => {
-        const pkg = new OpcReader(contentToBytes(input), options?.limits);
+        const pkg = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
         const presPath = pkg.rootTarget("/officeDocument", "ppt/presentation.xml");
         pkg.expectMainPart(presPath, "pptx", MAIN_CONTENT_TYPES);
         const presXml = pkg.text(presPath);

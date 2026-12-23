@@ -16,6 +16,7 @@
  * {@link openBundleDirectory}.
  */
 
+import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -35,6 +36,7 @@ import {
   withLocation,
 } from "./errors.ts";
 import type { DechunkOptions } from "./iwa.ts";
+import { settingOr } from "../io/settings.ts";
 
 /** An opened iWork document: its `.iwa` components by path. */
 export interface IworkBundle {
@@ -47,23 +49,23 @@ export interface IworkBundle {
 }
 
 /**
- * Zip-bomb limits for opening a bundle; any left out (or `undefined`) take the
+ * Zip-bomb limits for opening a bundle; any left out (or `none`) take the
  * {@link DEFAULT_BUNDLE_LIMITS} value. The names and defaults match OOXML's
  * `OpcLimits`, so every zip-based format is configured the same way.
  */
 export interface BundleLimits {
   /** The most entries the package (and an inner `Index.zip`) may list. Defaults to 10,000. */
-  readonly maxEntries?: number | undefined;
+  readonly maxEntries?: Option.Option<number>;
   /** The largest uncompressed size of any one entry read. Defaults to 256 MiB. */
-  readonly maxEntrySize?: number | undefined;
+  readonly maxEntrySize?: Option.Option<number>;
   /** The most uncompressed bytes inflated for the parts read (the components), in total. Defaults to 512 MiB. */
-  readonly maxTotalSize?: number | undefined;
+  readonly maxTotalSize?: Option.Option<number>;
 }
 
 /** Options for {@link openBundle} and {@link openBundleDirectory}. */
 export interface OpenBundleOptions {
   /** Zip-bomb limits; see {@link BundleLimits}. */
-  readonly limits?: BundleLimits | undefined;
+  readonly limits?: Option.Option<BundleLimits>;
 }
 
 /** The default {@link BundleLimits}. */
@@ -88,9 +90,11 @@ const isIndexZip = (name: string): boolean => name.toLowerCase().endsWith("index
 const isComponent = (name: string): boolean => name.endsWith(".iwa");
 
 /** {@link BundleLimits} with every limit filled in. */
-export type ResolvedBundleLimits = {
-  readonly [K in keyof BundleLimits]-?: NonNullable<BundleLimits[K]>;
-};
+export interface ResolvedBundleLimits {
+  readonly maxEntries: number;
+  readonly maxEntrySize: number;
+  readonly maxTotalSize: number;
+}
 
 /** The size accounting shared by the outer package and an inner `Index.zip`. */
 interface Budget {
@@ -171,13 +175,12 @@ const innerComponents = (
   }
 };
 
-const resolveLimits = (options?: OpenBundleOptions): ResolvedBundleLimits => {
-  // an explicitly `undefined` limit keeps its default
-  const limits = options?.limits;
+const resolveLimits = (options: OpenBundleOptions): ResolvedBundleLimits => {
+  const limits = settingOr(options.limits, {});
   return {
-    maxEntries: limits?.maxEntries ?? DEFAULT_BUNDLE_LIMITS.maxEntries,
-    maxEntrySize: limits?.maxEntrySize ?? DEFAULT_BUNDLE_LIMITS.maxEntrySize,
-    maxTotalSize: limits?.maxTotalSize ?? DEFAULT_BUNDLE_LIMITS.maxTotalSize,
+    maxEntries: settingOr(limits.maxEntries, DEFAULT_BUNDLE_LIMITS.maxEntries),
+    maxEntrySize: settingOr(limits.maxEntrySize, DEFAULT_BUNDLE_LIMITS.maxEntrySize),
+    maxTotalSize: settingOr(limits.maxTotalSize, DEFAULT_BUNDLE_LIMITS.maxTotalSize),
   };
 };
 
@@ -187,7 +190,7 @@ const resolveLimits = (options?: OpenBundleOptions): ResolvedBundleLimits => {
  */
 export const openBundle = (
   bytes: Uint8Array,
-  options?: OpenBundleOptions,
+  options: OpenBundleOptions = {},
 ): Result.Result<IworkBundle, IworkError> => {
   const limits = resolveLimits(options);
   return Result.try({
@@ -248,7 +251,7 @@ const io = (cause: { readonly message: string }) =>
  */
 export const openBundleDirectory = (
   path: string,
-  options?: OpenBundleOptions,
+  options: OpenBundleOptions = {},
 ): Effect.Effect<IworkBundle, IworkError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -291,7 +294,7 @@ export const openBundleDirectory = (
               if (isIndexZip(name)) innerComponents(data, budget, components);
               else components[name] = data;
             },
-            catch: (e) => withLocation(toIworkError(e), { component: name }),
+            catch: (e) => withLocation(toIworkError(e), { component: Option.some(name) }),
           }),
         ),
       { concurrency: 1, discard: true },
@@ -350,7 +353,9 @@ export const decodeComponent = (
 ): Result.Result<IworkObject[], IworkError> => {
   const data = bundle.components[name];
   if (data === undefined) return Result.succeed([]);
-  return Result.mapError(decodeIwa(data, options), (e) => withLocation(e, { component: name }));
+  return Result.mapError(decodeIwa(data, options), (e) =>
+    withLocation(e, { component: Option.some(name) }),
+  );
 };
 
 /**

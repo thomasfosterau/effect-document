@@ -49,9 +49,9 @@ Number and date formats, cell styles, column widths and hidden rows, columns and
 
 Each app has its own subpath (`/iwork/keynote`, `/iwork/pages`, `/iwork/numbers`); `/iwork` exports all three as namespaces plus `Codec`.
 
-Every reader takes `IworkReaderOptions`:
+Every reader takes `IworkReaderOptions`, each member an `Option`:
 
-- `limits` (`BundleLimits`): `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed entry (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `undefined` takes its default (`DEFAULT_BUNDLE_LIMITS`). A zip bomb fails with `LimitExceeded` instead of exhausting memory, and the reader's `ParseError` has `code: "LimitExceeded"`. The names, defaults and messages are the same as the OOXML readers' `limits`. Only `Index/*.iwa` components are inflated; media is read on demand with `bundle.readEntry`.
+- `limits` (`BundleLimits`): `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed entry (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `none` takes its default (`DEFAULT_BUNDLE_LIMITS`). A zip bomb fails with `LimitExceeded` instead of exhausting memory, and the reader's `ParseError` has `code: "LimitExceeded"`. The names, defaults and messages are the same as the OOXML readers' `limits`. Only `Index/*.iwa` components are inflated; media is read on demand with `bundle.readEntry`.
 - `lenient`: skip a component that fails to decode, reporting an `iwork.componentSkipped` diagnostic (a logged warning that `convert` collects), instead of failing the whole read.
 
 A document whose `fileFormatVersion` (from `Index/Metadata.iwa`) has a major version outside the range its reader is known to read is still read, with an `iwork.unknownFormatVersion` `notice` diagnostic. The ranges are provisional, the majors of the documents the readers have been run on: Numbers 11 to 26 (its version follows the app's), Keynote 3. Pages has no range yet, so it is not checked.
@@ -63,6 +63,7 @@ A `.key`, `.pages` or `.numbers` can be saved as a folder (a package directory) 
 ```ts
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { zipSync } from "fflate";
 import { blocksToText, bytes } from "@thomasfosterau/effect-document";
 import {
@@ -71,14 +72,14 @@ import {
 } from "@thomasfosterau/effect-document/iwork/codec";
 import * as Keynote from "@thomasfosterau/effect-document/iwork/keynote";
 
-const limits: BundleLimits = { maxTotalSize: 64 * 1024 * 1024 };
+const limits: BundleLimits = { maxTotalSize: Option.some(64 * 1024 * 1024) };
 
 const program = Effect.gen(function* () {
   // fails with an IworkError (NotIwork, Encrypted, LimitExceeded, Io, …)
-  const bundle = yield* openBundleDirectory("Talk.key", { limits });
+  const bundle = yield* openBundleDirectory("Talk.key", { limits: Option.some(limits) });
   // level 0: store the components, don't spend time compressing them again
   const input = bytes(zipSync(bundle.components, { level: 0 }));
-  const doc = yield* Keynote.makeKeynoteReader({ limits }).read(input);
+  const doc = yield* Keynote.makeKeynoteReader({ limits: Option.some(limits) }).read(input);
   return blocksToText(doc.blocks);
 }).pipe(Effect.provide(NodeFileSystem.layer));
 ```
@@ -202,7 +203,7 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `decodeArchiveStream` | function | Decode a decompressed object stream into its archived objects. |
 | `decodeIwa` | function | Decode an `.iwa` file (dechunk + parse the object stream). |
 | `IworkBundle` | interface | An opened iWork document. |
-| `BundleLimits` | interface | Zip-bomb limits for opening a bundle; any left out (or `undefined`) take the `DEFAULT_BUNDLE_LIMITS` value. |
+| `BundleLimits` | interface | Zip-bomb limits for opening a bundle; any left out (or `none`) take the `DEFAULT_BUNDLE_LIMITS` value. |
 | `OpenBundleOptions` | interface | Options for `openBundle` and `openBundleDirectory`. |
 | `DEFAULT_BUNDLE_LIMITS` | const | The default `BundleLimits`. |
 | `ResolvedBundleLimits` | type | `BundleLimits` with every limit filled in. |

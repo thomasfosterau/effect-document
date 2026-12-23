@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 /**
  * The PDF Writer: a PDF-profile document -> .pdf bytes.
@@ -60,6 +61,7 @@ import {
 import { PdfBuilder, fileId, flateStream } from "./cos/serialize.ts";
 import { type StandardFont, baseEncoding, standardWidths, winAnsiCode } from "./text/encodings.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
+import { settingOr } from "../io/settings.ts";
 
 /** Page sizes in points. */
 export const PAGE_SIZES = {
@@ -72,13 +74,13 @@ export const PAGE_SIZES = {
 /** Options for the PDF writer. */
 export interface PdfWriterOptions {
   /** Page size: a named size or `[width, height]` in points (default `a4`). */
-  readonly pageSize?: keyof typeof PAGE_SIZES | readonly [number, number] | undefined;
+  readonly pageSize?: Option.Option<keyof typeof PAGE_SIZES | readonly [number, number]>;
   /** Page margin in points (default 72, one inch). */
-  readonly margin?: number | undefined;
+  readonly margin?: Option.Option<number>;
   /** Body font size in points (default 11). */
-  readonly fontSize?: number | undefined;
+  readonly fontSize?: Option.Option<number>;
   /** Flate-compress page content (default true). */
-  readonly compress?: boolean | undefined;
+  readonly compress?: Option.Option<boolean>;
 }
 
 // ============================================================================
@@ -842,12 +844,15 @@ interface Rendered {
 }
 
 const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
-  const pageSize = options.pageSize;
-  const [width, height] =
-    pageSize === undefined || Predicate.isString(pageSize)
-      ? PAGE_SIZES[pageSize ?? "a4"]
-      : pageSize;
-  const ts = new Typesetter(width, height, options.margin ?? 72, options.fontSize ?? 11);
+  const pageSize = settingOr(options.pageSize, "a4");
+  const [width, height] = Predicate.isString(pageSize) ? PAGE_SIZES[pageSize] : pageSize;
+  const compress = settingOr(options.compress, true);
+  const ts = new Typesetter(
+    width,
+    height,
+    settingOr(options.margin, 72),
+    settingOr(options.fontSize, 11),
+  );
   layoutBlocks(ts, doc.blocks, 0);
   ts.endMarked();
 
@@ -879,9 +884,7 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   const linkParents: PdfObject[] = [];
   Arr.zip(ts.pages, kids).forEach(([page, pageRef], i) => {
     const content = latin1ToBytes(page.ops.join("\n"));
-    const contentRef = pdf.add(
-      options.compress === false ? pdfStream(pdfDict(), content) : flateStream(content),
-    );
+    const contentRef = pdf.add(compress ? flateStream(content) : pdfStream(pdfDict(), content));
     const annots = page.links.map(({ rect, url, owner }) => {
       linkParents.push(ts.pages.length + linkParents.length, structRef(owner));
       return pdf.add(
@@ -954,7 +957,11 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   const seed = latin1ToBytes(
     Schema.encodeSync(MetaJson)(meta) + ts.pages.map((p) => p.ops.join("")).join(""),
   );
-  const data = pdf.build({ root: catalogRef, info, extra: { ID: fileId(seed) }, version: "1.7" });
+  const data = pdf.build({
+    root: catalogRef,
+    info: Option.some(info),
+    extra: Option.some({ ID: fileId(seed) }),
+  });
   return { data, replaced: ts.replaced };
 };
 

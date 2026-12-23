@@ -51,6 +51,7 @@ import {
   zipParts,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
+import { settingOr } from "../../io/settings.ts";
 
 const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
@@ -450,12 +451,12 @@ const documentRelsXml = (rel: RelCollector): string =>
 
 /** Options for the DOCX writer. */
 export interface DocxWriterOptions {
-  readonly compressionLevel?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | undefined;
+  readonly compressionLevel?: Option.Option<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>;
 }
 
 /** Create a DOCX Writer. */
-export const makeDocxWriter = (options?: DocxWriterOptions): Writer<DocxFeature> => {
-  const level = options?.compressionLevel ?? 6;
+export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeature> => {
+  const level = settingOr(options.compressionLevel, 6);
   const write = (doc: Doc<DocxFeature>): Effect.Effect<Content, WriteError> =>
     Effect.try({
       try: () => {

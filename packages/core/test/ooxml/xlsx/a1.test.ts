@@ -2,6 +2,7 @@
  * Tests for A1-notation coordinate helpers
  */
 
+import * as Option from "effect/Option";
 import { describe, expect, test } from "vite-plus/test";
 import {
   colToIndex,
@@ -48,19 +49,19 @@ describe("toA1 / parseA1", () => {
   });
 
   test("parses cell references", () => {
-    expect(parseA1("A1")).toEqual({ col: 0, row: 0 });
-    expect(parseA1("B3")).toEqual({ col: 1, row: 2 });
-    expect(parseA1("AA100")).toEqual({ col: 26, row: 99 });
+    expect(parseA1("A1")).toEqual(Option.some({ col: 0, row: 0 }));
+    expect(parseA1("B3")).toEqual(Option.some({ col: 1, row: 2 }));
+    expect(parseA1("AA100")).toEqual(Option.some({ col: 26, row: 99 }));
   });
 
-  test("returns null for invalid references", () => {
-    expect(parseA1("")).toBeNull();
-    expect(parseA1("123")).toBeNull();
-    expect(parseA1("ABC")).toBeNull();
-    expect(parseA1("a1")).toBeNull();
-    expect(parseA1("A1B2")).toBeNull();
-    expect(parseA1("A0")).toBeNull();
-    expect(parseA1("$A$1")).toBeNull();
+  test("returns none for invalid references", () => {
+    expect(parseA1("")).toEqual(Option.none());
+    expect(parseA1("123")).toEqual(Option.none());
+    expect(parseA1("ABC")).toEqual(Option.none());
+    expect(parseA1("a1")).toEqual(Option.none());
+    expect(parseA1("A1B2")).toEqual(Option.none());
+    expect(parseA1("A0")).toEqual(Option.none());
+    expect(parseA1("$A$1")).toEqual(Option.none());
   });
 
   test("round-trips coordinates", () => {
@@ -71,42 +72,50 @@ describe("toA1 / parseA1", () => {
       [100, 1000],
       [702, 1048575],
     ] as const) {
-      expect(parseA1(toA1(col, row))).toEqual({ col, row });
+      expect(parseA1(toA1(col, row))).toEqual(Option.some({ col, row }));
     }
   });
 });
 
 describe("absolute references and ranges", () => {
   test("parses $ markers", () => {
-    expect(parseA1Absolute("$B3")).toEqual({
-      col: 1,
-      row: 2,
-      colAbsolute: true,
-      rowAbsolute: false,
-    });
-    expect(parseA1Absolute("B$3")).toEqual({
-      col: 1,
-      row: 2,
-      colAbsolute: false,
-      rowAbsolute: true,
-    });
-    expect(parseA1Absolute("$AA$100")).toEqual({
-      col: 26,
-      row: 99,
-      colAbsolute: true,
-      rowAbsolute: true,
-    });
-    expect(parseA1Absolute("$$A1")).toBeNull();
+    expect(parseA1Absolute("$B3")).toEqual(
+      Option.some({
+        col: 1,
+        row: 2,
+        colAbsolute: true,
+        rowAbsolute: false,
+      }),
+    );
+    expect(parseA1Absolute("B$3")).toEqual(
+      Option.some({
+        col: 1,
+        row: 2,
+        colAbsolute: false,
+        rowAbsolute: true,
+      }),
+    );
+    expect(parseA1Absolute("$AA$100")).toEqual(
+      Option.some({
+        col: 26,
+        row: 99,
+        colAbsolute: true,
+        rowAbsolute: true,
+      }),
+    );
+    expect(parseA1Absolute("$$A1")).toEqual(Option.none());
   });
 
   test("parses ranges, with a lone cell as a 1x1 range", () => {
     const a1 = { col: 0, row: 0, colAbsolute: false, rowAbsolute: false };
-    expect(parseA1Range("A1:$C$4")).toEqual({
-      start: a1,
-      end: { col: 2, row: 3, colAbsolute: true, rowAbsolute: true },
-    });
-    expect(parseA1Range("A1")).toEqual({ start: a1, end: a1 });
-    expect(parseA1Range("A1:")).toBeNull();
-    expect(parseA1Range("A1:B2:C3")).toBeNull();
+    expect(parseA1Range("A1:$C$4")).toEqual(
+      Option.some({
+        start: a1,
+        end: { col: 2, row: 3, colAbsolute: true, rowAbsolute: true },
+      }),
+    );
+    expect(parseA1Range("A1")).toEqual(Option.some({ start: a1, end: a1 }));
+    expect(parseA1Range("A1:")).toEqual(Option.none());
+    expect(parseA1Range("A1:B2:C3")).toEqual(Option.none());
   });
 });

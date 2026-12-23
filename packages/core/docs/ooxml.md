@@ -48,7 +48,9 @@ const program = Effect.gen(function* () {
 
 `trustAs` asserts a document's profile without checking it; use a profile's `validate` (or `narrow`) on documents you did not build yourself. Each namespace's `format` plugs into `convert`, and converting between them reports what the target cannot hold: DOCX → PPTX wraps loose prose into a single slide. A missing or malformed part fails with a `ParseError` whose `cause` says which.
 
-Every reader takes a `limits` option against zip bombs: `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed part read (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `undefined` keeps its default. Parts are inflated only when read, after their declared size is checked, so a zip bomb fails with a `ParseError` whose `code` is `"LimitExceeded"`. The names, defaults and messages are the same as the iWork readers' `limits`.
+Every option is an `Option`: `makeXlsxReader({ maxRows: Option.some(100) })`, and one left out keeps its default.
+
+Every reader takes a `limits` option against zip bombs: `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed part read (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `none` keeps its default. Parts are inflated only when read, after their declared size is checked, so a zip bomb fails with a `ParseError` whose `code` is `"LimitExceeded"`. The names, defaults and messages are the same as the iWork readers' `limits`.
 
 The XLSX entry also exports its A1-notation helpers (`parseA1`, `parseA1Range`, `toA1`, `indexToCol`, `colToIndex`) and the SpreadsheetML cell codec.
 
@@ -73,23 +75,23 @@ The root entry exports the three namespaces `Xlsx`, `Docx` and `Pptx`; each subp
 | `a1Cell` | const | A plain A1 reference, as in a SpreadsheetML cell's `r` attribute. |
 | `a1AbsoluteCell` | const | An A1 reference with optional `$` markers. |
 | `a1Range` | const | An A1 range, "A1:B2", or a single cell. |
-| `parseA1` | function | Parse an A1 reference into a 0-indexed (col, row) pair, or null if invalid |
-| `parseA1Absolute` | function | Parse an A1 reference that may carry `$` markers, or null if invalid |
-| `parseA1Range` | function | Parse an A1 range ("A1:B2", "$A$1:$B$2", or a single cell), or null if invalid |
+| `parseA1` | function | Parse an A1 reference into a 0-indexed (col, row) pair, if it is one |
+| `parseA1Absolute` | function | Parse an A1 reference that may carry `$` markers, if it is one |
+| `parseA1Range` | function | Parse an A1 range ("A1:B2", "$A$1:$B$2", or a single cell), if it is one |
 | `escapeXml` | function | Escape text content for XML |
 | `escapeAttr` | function | Escape an attribute value for XML |
 | `unescapeXml` | function | Unescape XML text content and attribute values |
 | `XmlElement` | interface | A parsed XML element |
 | `parseXmlResult` | function | Parse an XML document into its root element, or a `ParseError` that points at the problem (line, column and what was expected). |
 | `parseXml` | function | Parse an XML document and return its root element. |
-| `findChild` | function | Find the first direct child with the given local name |
+| `findChild` | function | The first direct child with the given local name, if there is one |
 | `findChildren` | function | Find all direct children with the given local name |
 | `findAll` | function | Find all descendants with the given local name (depth-first, document order) |
-| `getAttr` | function | Get an attribute value, matching with or without a namespace prefix. |
+| `getAttr` | function | An attribute's value, if set, matching with or without a namespace prefix. |
 | `encodeXstring` | function | Encode a string as SpreadsheetML ST_Xstring. |
 | `escapeXstring` | function | Escape and ST_Xstring-encode text for a SpreadsheetML element. |
 | `SharedStrings` | class | Accumulates the shared strings table while rendering cells. |
-| `cellToSpreadsheetMl` | function | Render a cell as a SpreadsheetML `<c>` element body, or null for a blank cell (blank cells are omitted entirely). |
+| `cellToSpreadsheetMl` | function | Render a cell as a SpreadsheetML `<c>` element body: none for a blank cell, which SpreadsheetML omits entirely. |
 | `decodeXstring` | function | Decode SpreadsheetML's `_xHHHH_` escapes (ST_Xstring), which carry characters XML 1.0 can't (control characters, lone surrogates). |
 | `collectText` | function | Concatenate all `<t>` descendants of an element (handles rich-text runs), skipping phonetic guides (`<rPh>`), which annotate the base text rather than belong to it. |
 | `spreadsheetMlToCell` | function | Convert a parsed SpreadsheetML `<c>` element into a typed cell. |

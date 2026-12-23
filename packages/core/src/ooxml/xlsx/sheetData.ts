@@ -248,8 +248,8 @@ const readRef = (xml: string, start: number, end: number): typeof refColumn => {
     return refColumn;
   }
   const parsed = parseA1(xml.slice(start, end));
-  refColumn.col = parsed === null ? -1 : parsed.col;
-  refColumn.row = parsed === null ? -1 : parsed.row;
+  refColumn.col = Option.isNone(parsed) ? -1 : parsed.value.col;
+  refColumn.row = Option.isNone(parsed) ? -1 : parsed.value.row;
   return refColumn;
 };
 

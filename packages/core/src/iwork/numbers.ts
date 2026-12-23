@@ -56,6 +56,7 @@ import {
   TABLE_TYPES,
   type TableLosses,
 } from "./tables.ts";
+import { settingOr } from "../io/settings.ts";
 
 export type { IworkReaderOptions } from "./read.ts";
 
@@ -80,7 +81,7 @@ export type NumbersFeature = FeaturesOf<typeof Numbers>;
 /** A sheet: its name and the objects on it. */
 interface Sheet {
   readonly id: bigint;
-  readonly name: string | undefined;
+  readonly name: Option.Option<string>;
   readonly drawables: ReadonlyArray<bigint>;
 }
 
@@ -105,10 +106,9 @@ const messagesOf = (objects: Objects, type: number) =>
  */
 const sheetsOf = (objects: Objects): ReadonlyArray<Sheet> => {
   const sheets = messagesOf(objects, TN_SHEET_ARCHIVE).map(({ id, fields }): Sheet => {
-    const name = getBytes(fields, TN_SHEET_NAME_FIELD);
     return {
       id,
-      name: name === undefined ? undefined : decodeUtf8(name),
+      name: Option.map(getBytes(fields, TN_SHEET_NAME_FIELD), decodeUtf8),
       drawables: referencesAt(fields, TN_SHEET_DRAWABLES_FIELD),
     };
   });
@@ -176,15 +176,15 @@ const reportLosses = (losses: TableLosses & { readonly drawables: number }) =>
  * empty worksheet. A component or table that fails to decode fails the read
  * unless `lenient`.
  */
-export const makeNumbersReader = (options?: IworkReaderOptions): Reader<NumbersFeature> => {
+export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<NumbersFeature> => {
   /** Table `id`, or none when it isn't a table (or is malformed, and `lenient`). */
   const tableAt = (readTable: ReturnType<typeof makeTableReader>, id: bigint) => {
     const table = Result.try({ try: () => readTable(id), catch: (e) => e });
     if (Result.isSuccess(table)) return Effect.succeed(table.success);
     // only codec failures are expected here; anything else is a bug (a defect)
     if (!isIworkError(table.failure)) throw table.failure;
-    const failure = withLocation(table.failure, { objectId: id });
-    return options?.lenient === true
+    const failure = withLocation(table.failure, { objectId: Option.some(id) });
+    return settingOr(options.lenient, false)
       ? Effect.as(
           logDiagnostic({
             format: "numbers",
@@ -223,7 +223,7 @@ export const makeNumbersReader = (options?: IworkReaderOptions): Reader<NumbersF
             const tables = (yield* Effect.forEach(sheet.drawables, (id) => tableAt(readTable, id), {
               concurrency: 1,
             })).flatMap(Option.toArray);
-            const name = sheet.name ?? `Sheet${i + 1}`;
+            const name = Option.getOrElse(sheet.name, () => `Sheet${i + 1}`);
             const found = Arr.isReadonlyArrayEmpty(tables)
               ? [{ name: "", rows: [], merges: [] }]
               : tables;

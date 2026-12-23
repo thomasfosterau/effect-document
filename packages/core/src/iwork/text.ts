@@ -8,8 +8,11 @@
  * speaker-note storages by default. Character/paragraph styling is not yet read.
  */
 
+import * as Option from "effect/Option";
 import { decodeUtf8, getAllBytes, getVarint, parseMessage } from "./protobuf.ts";
 import { STORAGE_KIND_FIELD, STORAGE_KIND, STORAGE_TEXT_FIELD } from "./registry.ts";
+import { settingOr } from "../io/settings.ts";
+import { isVarint } from "./varint.ts";
 
 const OBJECT_REPLACEMENT = /\uFFFC/g;
 
@@ -18,7 +21,7 @@ const OBJECT_REPLACEMENT = /\uFFFC/g;
 const PARAGRAPH_BREAK = /[\n\u0004-\u0006]/;
 
 /** The storage's `KindType`, if it says (it defaults to a text box). */
-export const storageKind = (payload: Uint8Array): number | undefined =>
+export const storageKind = (payload: Uint8Array): Option.Option<number> =>
   getVarint(parseMessage(payload), STORAGE_KIND_FIELD);
 
 /** How many inline objects (tables, images, shapes) the storage's text holds the place of. */
@@ -38,10 +41,13 @@ export const storageText = (payload: Uint8Array): string =>
 /** Split a `StorageArchive` payload into its text paragraphs (non-empty lines). */
 export const storageParagraphs = (
   payload: Uint8Array,
-  options?: { readonly includeNotes?: boolean },
+  options: { readonly includeNotes?: Option.Option<boolean> } = {},
 ): string[] => {
   const fields = parseMessage(payload);
-  if (options?.includeNotes !== true && getVarint(fields, STORAGE_KIND_FIELD) === STORAGE_KIND.NOTE)
+  if (
+    !settingOr(options.includeNotes, false) &&
+    isVarint(fields, STORAGE_KIND_FIELD, STORAGE_KIND.NOTE)
+  )
     return [];
 
   const out: string[] = [];

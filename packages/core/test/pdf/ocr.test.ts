@@ -144,7 +144,7 @@ describe("OCR engine", () => {
   it.effect("recognised words become the page's text, line by line", () =>
     Effect.gen(function* () {
       const { engine, seen } = fakeEngine(WORDS);
-      const back = yield* makePdfReader({ ocr: engine }).read(bytes(scan(grayImage)));
+      const back = yield* makePdfReader({ ocr: Option.some(engine) }).read(bytes(scan(grayImage)));
       expect(back.blocks.map((b) => blocksToText([b]))).toEqual(["Hello world", "Second"]);
       expect(back.meta.pagesWithoutText).toBeUndefined();
       expect(seen).toHaveLength(1);
@@ -165,7 +165,7 @@ describe("OCR engine", () => {
   it.effect("pages with text are never sent to the engine", () =>
     Effect.gen(function* () {
       const { engine, seen } = fakeEngine(WORDS);
-      yield* makePdfReader({ ocr: engine }).read(
+      yield* makePdfReader({ ocr: Option.some(engine) }).read(
         bytes(scan(grayImage, "BT /F1 12 Tf 72 700 Td (Caption) Tj ET")),
       );
       expect(seen).toEqual([]);
@@ -175,7 +175,7 @@ describe("OCR engine", () => {
   it.effect("a page the engine finds nothing on stays in pagesWithoutText", () =>
     Effect.gen(function* () {
       const { engine } = fakeEngine([]);
-      const back = yield* makePdfReader({ ocr: engine }).read(bytes(scan(grayImage)));
+      const back = yield* makePdfReader({ ocr: Option.some(engine) }).read(bytes(scan(grayImage)));
       expect(back.meta.pagesWithoutText).toEqual([1]);
     }),
   );
@@ -184,7 +184,7 @@ describe("OCR engine", () => {
     Effect.gen(function* () {
       const jpeg = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9);
       const { engine, seen } = fakeEngine(WORDS);
-      yield* makePdfReader({ ocr: engine }).read(
+      yield* makePdfReader({ ocr: Option.some(engine) }).read(
         bytes(
           scan(
             image(
@@ -210,7 +210,7 @@ describe("OCR engine", () => {
   it.effect("CCITT images carry their decode parameters", () =>
     Effect.gen(function* () {
       const { engine, seen } = fakeEngine([]);
-      yield* makePdfReader({ ocr: engine }).read(
+      yield* makePdfReader({ ocr: Option.some(engine) }).read(
         bytes(
           scan(
             image(
@@ -241,7 +241,7 @@ describe("OCR engine", () => {
         pdfDict({ Filter: pdfName("FlateDecode") }),
         flateEncode(Uint8Array.of(7, 8, 9)),
       );
-      yield* makePdfReader({ ocr: engine }).read(
+      yield* makePdfReader({ ocr: Option.some(engine) }).read(
         bytes(
           scan(
             image(
@@ -270,7 +270,9 @@ describe("OCR engine", () => {
       const { engine, seen } = fakeEngine(WORDS);
       const content =
         "q 612 0 0 792 0 0 cm BI /W 4 /H 2 /CS /G /BPC 8 ID \xff\xff\xff\xff\x00\x00\x00\x00 EI Q";
-      const back = yield* makePdfReader({ ocr: engine }).read(bytes(onePage(content, {})));
+      const back = yield* makePdfReader({ ocr: Option.some(engine) }).read(
+        bytes(onePage(content, {})),
+      );
       const [img] = seen;
       assert(img !== undefined && Predicate.isTagged(img, "Samples"));
       expect([img.width, img.height, img.components]).toEqual([4, 2, 1]);
@@ -295,7 +297,7 @@ describe("OCR engine", () => {
         },
         Uint8Array.of(0, 1, 1, 0),
       );
-      const back = yield* makePdfReader({ ocr: engine }).read(bytes(scan(indexed)));
+      const back = yield* makePdfReader({ ocr: Option.some(engine) }).read(bytes(scan(indexed)));
       expect(seen).toEqual([]);
       expect(back.meta.pagesWithoutText).toEqual([1]);
     }),
@@ -310,7 +312,7 @@ describe("OCR engine", () => {
         { ColorSpace: pdfName("DeviceGray"), BitsPerComponent: 8 },
         new Uint8Array(10),
       );
-      yield* makePdfReader({ ocr: engine }).read(bytes(scan(short)));
+      yield* makePdfReader({ ocr: Option.some(engine) }).read(bytes(scan(short)));
       expect(seen).toEqual([]);
     }),
   );
@@ -320,7 +322,9 @@ describe("OCR engine", () => {
       const engine: OcrEngineShape = {
         recognize: () => Effect.fail(new OcrError({ reason: "engine crashed" })),
       };
-      const error = yield* Effect.flip(makePdfReader({ ocr: engine }).read(bytes(scan(grayImage))));
+      const error = yield* Effect.flip(
+        makePdfReader({ ocr: Option.some(engine) }).read(bytes(scan(grayImage))),
+      );
       expect(error.reason).toBe("OCR failed on page 1: engine crashed");
       expect(error.cause).toBeInstanceOf(OcrError);
     }),

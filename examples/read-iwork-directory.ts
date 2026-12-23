@@ -15,6 +15,7 @@
  * Run with: vpx examples/read-iwork-directory.ts (after `vp run -r build`)
  */
 
+import * as Option from "effect/Option";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -33,8 +34,8 @@ import * as Keynote from "@thomasfosterau/effect-document/iwork/keynote";
  * every iWork reader takes. Only the components are read (and so zipped): the
  * readers use nothing else.
  */
-const directoryContent = (path: string, limits?: BundleLimits) =>
-  Effect.map(openBundleDirectory(path, { limits }), (bundle): Content =>
+const directoryContent = (path: string, limits: BundleLimits) =>
+  Effect.map(openBundleDirectory(path, { limits: Option.some(limits) }), (bundle): Content =>
     bytes(zipSync(bundle.components, { level: 0 })),
   );
 
@@ -67,9 +68,9 @@ const program = Effect.fn("readIworkDirectory")(function* () {
   // --- Open the folder and read it with the Keynote reader ---------------
   // The same composition works for `Pages.makePagesReader()` and
   // `Numbers.makeNumbersReader()`; pass the same limits to both steps.
-  const limits: BundleLimits = { maxTotalSize: 64 * 1024 * 1024 };
+  const limits: BundleLimits = { maxTotalSize: Option.some(64 * 1024 * 1024) };
   const input = yield* directoryContent(deck, limits);
-  const doc = yield* Keynote.makeKeynoteReader({ limits }).read(input);
+  const doc = yield* Keynote.makeKeynoteReader({ limits: Option.some(limits) }).read(input);
 
   yield* Console.log(`Read ${deck.slice(tmp.length + 1)} from a directory:`);
   yield* Console.log(blocksToText(doc.blocks));

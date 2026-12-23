@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
@@ -216,9 +217,13 @@ describe("XLSX reader sparse worksheets", () => {
         ),
       );
       // the million rows between cost nothing; the far row is 16,384 positions
-      const error = yield* Effect.flip(makeXlsxReader({ maxCells: 16_384 }).read(xlsx));
+      const error = yield* Effect.flip(
+        makeXlsxReader({ maxCells: Option.some(16_384) }).read(xlsx),
+      );
       expect(error.reason).toContain("maxCells");
-      const ws = worksheets(yield* makeXlsxReader({ maxCells: 16_385 }).read(xlsx))[0]!;
+      const ws = worksheets(
+        yield* makeXlsxReader({ maxCells: Option.some(16_385) }).read(xlsx),
+      )[0]!;
       expect(held(ws)).toBe(2);
       expect(extent(ws)).toEqual([1_048_576, 16_384]);
       expect(columnsOf(ws)).toEqual([
@@ -252,10 +257,10 @@ describe("XLSX reader sparse worksheets", () => {
         ),
       );
       // A10 and J10 valued (Z10 is style-only): a row ten positions wide
-      const error = yield* Effect.flip(makeXlsxReader({ maxCells: 9 }).read(xlsx));
+      const error = yield* Effect.flip(makeXlsxReader({ maxCells: Option.some(9) }).read(xlsx));
       expect(error._tag).toBe("ParseError");
       expect(error.reason).toContain("maxCells");
-      const ws = worksheets(yield* makeXlsxReader({ maxCells: 10 }).read(xlsx))[0]!;
+      const ws = worksheets(yield* makeXlsxReader({ maxCells: Option.some(10) }).read(xlsx))[0]!;
       expect(held(ws)).toBe(2);
     }),
   );
@@ -267,7 +272,7 @@ describe("XLSX reader sparse worksheets", () => {
         ["A1:C2", "A1:XFD1048576"],
         (ref) =>
           Effect.map(
-            makeXlsxReader({ maxCells: 1 }).read(
+            makeXlsxReader({ maxCells: Option.some(1) }).read(
               packageWith(sheetXml(body, `<dimension ref="${ref}"/>`)),
             ),
             (doc) => expect(extent(worksheets(doc)[0]!)).toEqual([1, 1]),
@@ -286,11 +291,11 @@ describe("XLSX reader sparse worksheets", () => {
         { name: "B", xml: sheet },
         { name: "C", xml: sheet },
       ]);
-      const error = yield* Effect.flip(makeXlsxReader({ maxCells: 14 }).read(xlsx));
+      const error = yield* Effect.flip(makeXlsxReader({ maxCells: Option.some(14) }).read(xlsx));
       expect(error._tag).toBe("ParseError");
       expect(error.reason).toContain('"C"');
       expect(error.reason).toContain("maxCells");
-      const read = worksheets(yield* makeXlsxReader({ maxCells: 15 }).read(xlsx));
+      const read = worksheets(yield* makeXlsxReader({ maxCells: Option.some(15) }).read(xlsx));
       expect(read.map(extent)).toEqual([
         [10, 5],
         [10, 5],

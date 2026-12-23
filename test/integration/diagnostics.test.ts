@@ -205,7 +205,7 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         const input = bytes(yield* brokenKeynote());
         const [, found] = yield* collectDiagnostics(
-          Keynote.makeKeynoteReader({ lenient: true }).read(input),
+          Keynote.makeKeynoteReader({ lenient: Option.some(true) }).read(input),
         );
         expect(found).toEqual([
           expect.objectContaining({

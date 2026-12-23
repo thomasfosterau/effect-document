@@ -87,7 +87,7 @@ const topNodes = (
   resolver: ObjectResolver,
   show: ReadonlyArray<Field>,
 ): Result.Result<ReadonlyArray<bigint>, IworkError> => {
-  const tree = Option.fromUndefinedOr(getBytes(show, SHOW_SLIDE_TREE_FIELD));
+  const tree = getBytes(show, SHOW_SLIDE_TREE_FIELD);
   if (Option.isNone(tree)) return Result.succeed([]);
   const fields = parseMessage(tree.value);
   const slides = referencesAt(fields, SLIDE_TREE_SLIDES_FIELD);

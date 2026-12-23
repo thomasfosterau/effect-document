@@ -146,7 +146,10 @@ const componentsOf = (file: PdfFile, space: PdfObject | undefined): Option.Optio
   if (!isName(family)) return Option.none();
   if (family.name !== "ICCBased" || !isStream(arg)) return componentsOf(file, family);
   const n = file.lookupNumber(arg.dict, "N");
-  return n === 1 || n === 3 || n === 4 ? Option.some(n) : Option.none();
+  return Option.filter(
+    n,
+    (count): count is Components => count === 1 || count === 3 || count === 4,
+  );
 };
 
 /** An image dictionary entry under its full or its inline-image (abbreviated) key. */
@@ -160,20 +163,21 @@ const entry = (
     Option.fromNullishOr(file.lookup(dict, short)),
   );
 
-const parametersOf = (parms: PdfDict | undefined) =>
+const parametersOf = (parms: Option.Option<PdfDict>) =>
   Rec.fromEntries(
     Arr.filter(
-      Arr.fromIterable(parms?.entries ?? []),
+      Option.match(parms, { onNone: () => [], onSome: (d) => Arr.fromIterable(d.entries) }),
       (pair): pair is [string, number | boolean] =>
         Predicate.isNumber(pair[1]) || Predicate.isBoolean(pair[1]),
     ),
   );
 
 /** The decoded `/JBIG2Globals` stream named in a JBIG2 image's parameters. */
-const globalsOf = (file: PdfFile, parms: PdfDict | undefined): Option.Option<Uint8Array> => {
-  const globals = file.lookup(parms, "JBIG2Globals");
-  if (!isStream(globals)) return Option.none();
-  return Result.getSuccess(Result.try(() => file.decodeImage(globals).data));
+const globalsOf = (file: PdfFile, parms: Option.Option<PdfDict>): Option.Option<Uint8Array> => {
+  const globals = Option.map(parms, (d) => file.lookup(d, "JBIG2Globals"));
+  return Option.flatMap(Option.filter(globals, isStream), (stream) =>
+    Result.getSuccess(Result.try(() => file.decodeImage(stream).data)),
+  );
 };
 
 const SAMPLE_BITS = new Set([1, 2, 4, 8, 16]);
@@ -229,7 +233,7 @@ export const toOcrImage = (file: PdfFile, stream: PdfStream): Option.Option<OcrI
     const width = yield* dimension(file, dict, "Width", "W");
     const height = yield* dimension(file, dict, "Height", "H");
     const decoded = yield* Result.getSuccess(Result.try(() => file.decodeImage(stream)));
-    const codec = Option.flatMap(Option.fromNullishOr(decoded.imageFilter), codecOf);
+    const codec = Option.flatMap(decoded.imageFilter, codecOf);
     if (Option.isNone(codec)) return yield* sampled(file, dict, decoded.data, width, height);
     const image: OcrEncodedImage = {
       _tag: "Encoded",
@@ -325,6 +329,8 @@ export const ocrGlyphs = (
       italic: false,
       monospace: false,
       upright: Math.abs(ey - y) <= Math.abs(ex - x) * 0.05 + 1e-6 && ex >= x,
+      mcid: Option.none(),
+      artifact: false,
     };
   });
 };

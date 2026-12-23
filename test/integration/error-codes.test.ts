@@ -4,6 +4,7 @@
  * failure's `position` says where it happened when the reader knows.
  */
 
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import { describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -111,7 +112,8 @@ const CASES: ReadonlyArray<
   ],
   [
     "OOXML: a part over the entry-size limit",
-    () => failureOf(makeDocxReader({ limits: { maxEntrySize: 10 } }), DOCX),
+    () =>
+      failureOf(makeDocxReader({ limits: Option.some({ maxEntrySize: Option.some(10) }) }), DOCX),
     "LimitExceeded",
   ],
   [
@@ -165,7 +167,7 @@ describe("ParseError codes", () => {
           "xl/worksheets/sheet1.xml": strToU8(sheet),
         }),
       );
-      const error = yield* failure(makeXlsxReader({ maxCells: 1 }), xlsx);
+      const error = yield* failure(makeXlsxReader({ maxCells: Option.some(1) }), xlsx);
       expect(error.code).toBe("LimitExceeded");
       expect(error.position?.sheet).toBe("Big");
     }),

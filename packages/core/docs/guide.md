@@ -234,4 +234,4 @@ const program = Effect.gen(function* () {
 });
 ```
 
-For a preview of a large file, pass `maxRows` (an `Option` for CSV, still a plain number for XLSX): the CSV reader then reads at most that many records after `skipRows` (a header row counts as one) and never looks at the rest of the input. The XLSX reader keeps at most that many rows of each sheet. A document cut short says so in its metadata (under `TRUNCATED_META_KEY`): `isTruncated(doc)` and `truncationOf(doc)` (an `Option` of `{ maxRows, sheets }`) read it, so a preview never passes for the whole file.
+For a preview of a large file, pass `maxRows` (an `Option`): the CSV reader then reads at most that many records after `skipRows` (a header row counts as one) and never looks at the rest of the input. The XLSX reader keeps at most that many rows of each sheet. A document cut short says so in its metadata (under `TRUNCATED_META_KEY`): `isTruncated(doc)` and `truncationOf(doc)` (an `Option` of `{ maxRows, sheets }`) read it, so a preview never passes for the whole file.

@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
@@ -106,15 +107,15 @@ describe("RTF writer", () => {
   it.effect("options: line ending, default font and size, paper size and margins", () =>
     Effect.gen(function* () {
       const out = yield* write([para([str("x")]), para([str("y")])], {
-        lineEnding: "\r\n",
-        font: "Times New Roman",
-        fontSize: 11,
-        paperWidth: 11906,
-        paperHeight: 16838,
-        marginLeft: 1440,
-        marginRight: 1440,
-        marginTop: 720,
-        marginBottom: 720,
+        lineEnding: Option.some("\r\n"),
+        font: Option.some("Times New Roman"),
+        fontSize: Option.some(11),
+        paperWidth: Option.some(11906),
+        paperHeight: Option.some(16838),
+        marginLeft: Option.some(1440),
+        marginRight: Option.some(1440),
+        marginTop: Option.some(720),
+        marginBottom: Option.some(720),
       });
       expect(out).toContain("{\\f0\\fswiss\\fcharset0 Times New Roman;}");
       expect(out).toContain(

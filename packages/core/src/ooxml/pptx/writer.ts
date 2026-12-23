@@ -7,6 +7,7 @@
  * the result is a structurally valid deck.
  */
 
+import * as Option from "effect/Option";
 import * as Match from "effect/Match";
 import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
@@ -58,6 +59,7 @@ import {
   themeXml,
 } from "./parts.ts";
 import { Pptx, type PptxFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
+import { settingOr } from "../../io/settings.ts";
 
 interface Fmt {
   b?: boolean | undefined;
@@ -259,12 +261,12 @@ const presentationRelsXml = (slideCount: number): string =>
 
 /** Options for the PPTX writer. */
 export interface PptxWriterOptions {
-  readonly compressionLevel?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | undefined;
+  readonly compressionLevel?: Option.Option<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>;
 }
 
 /** Create a PPTX Writer. */
-export const makePptxWriter = (options?: PptxWriterOptions): Writer<PptxFeature> => {
-  const level = options?.compressionLevel ?? 6;
+export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeature> => {
+  const level = settingOr(options.compressionLevel, 6);
   const write = (doc: Doc<PptxFeature>): Effect.Effect<Content, WriteError> =>
     Effect.try({
       try: () => {

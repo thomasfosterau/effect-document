@@ -11,6 +11,7 @@
  * `registry.ts`). Every declared length is checked against the buffer.
  */
 
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import {
   codecError,
@@ -78,33 +79,34 @@ export const decodeArchiveStream = (data: Uint8Array): IworkObject[] => {
     pos = lenRes.pos + lenRes.value;
 
     const identifier = getBigInt(archiveInfo, ARCHIVE_INFO.identifier);
-    if (identifier === undefined)
+    if (Option.isNone(identifier))
       throw codecError("Malformed", "ArchiveInfo has no identifier", recordAt);
     const messages: IworkMessage[] = [];
     for (const miBytes of getAllBytes(archiveInfo, ARCHIVE_INFO.message_infos)) {
       const mi = parseIn(data, miBytes);
       const type = getVarint(mi, MESSAGE_INFO.type);
       const length = getVarint(mi, MESSAGE_INFO.length);
-      if (type === undefined || length === undefined) {
-        const missing = type === undefined ? "type" : "length";
+      if (Option.isNone(type) || Option.isNone(length)) {
+        const missing = Option.isNone(type) ? "type" : "length";
         throw withLocation(codecError("Malformed", `MessageInfo has no ${missing}`, recordAt), {
           objectId: identifier,
         });
       }
-      if (length > data.length - pos) {
+      const size = length.value;
+      if (size > data.length - pos) {
         throw withLocation(
           codecError(
             "Truncated",
-            `payload needs ${length} bytes, only ${data.length - pos} left`,
+            `payload needs ${size} bytes, only ${data.length - pos} left`,
             pos,
           ),
           { objectId: identifier },
         );
       }
-      messages.push({ type, payload: data.subarray(pos, pos + length) });
-      pos += length;
+      messages.push({ type: type.value, payload: data.subarray(pos, pos + size) });
+      pos += size;
     }
-    objects.push({ identifier, messages });
+    objects.push({ identifier: identifier.value, messages });
   }
   return objects;
 };

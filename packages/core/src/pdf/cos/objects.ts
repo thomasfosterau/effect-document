@@ -8,6 +8,7 @@
  * Dictionaries keep their entries in a `Map` keyed by the decoded name.
  */
 
+import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -141,9 +142,9 @@ export const isStream = (o: PdfObject | undefined): o is PdfStream =>
 /** Whether an object is an indirect reference. */
 export const isRef = (o: PdfObject | undefined): o is PdfRef => Predicate.isTagged(o, "Ref");
 
-/** The dictionary of a dictionary or a stream. */
-export const dictOf = (o: PdfObject | undefined): PdfDict | undefined =>
-  isDict(o) ? o : isStream(o) ? o.dict : undefined;
+/** The dictionary of a dictionary or a stream, if the object is one. */
+export const dictOf = (o: PdfObject | undefined): Option.Option<PdfDict> =>
+  isDict(o) ? Option.some(o) : isStream(o) ? Option.some(o.dict) : Option.none();
 
 const LATIN1_CHUNK = 0x2000;
 

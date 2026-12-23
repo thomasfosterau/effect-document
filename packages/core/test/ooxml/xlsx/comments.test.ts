@@ -393,7 +393,7 @@ describe("XLSX threaded comments", () => {
         ]),
       ]);
       const [doc] = yield* collectDiagnostics(
-        makeXlsxReader({ maxRows: 2 }).read(bytes(bytesOf(content))),
+        makeXlsxReader({ maxRows: Option.some(2) }).read(bytes(bytesOf(content))),
       );
       const ws = doc.blocks[0];
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));

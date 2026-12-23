@@ -54,7 +54,7 @@ import {
   ooxmlParseError,
   readPackageMeta,
 } from "../shared/index.ts";
-import { findChild, findChildren, getAttr, type XmlElement } from "./xml.ts";
+import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 import { parseWithScannedContent } from "../shared/xml.ts";
 import {
   parseWorksheetRows,
@@ -76,6 +76,7 @@ import {
 } from "./comments.ts";
 
 import { XlsxRead, type XlsxReadFeature } from "./profile.ts";
+import { optionOf, settingOr } from "../../io/settings.ts";
 
 /**
  * The XLSX reader's features under their old name.
@@ -105,9 +106,9 @@ export interface XlsxReaderOptions {
    * memory. Rows without a valued cell are not kept, so they cost nothing.
    * Defaults to {@link DEFAULT_MAX_CELLS}.
    */
-  readonly maxCells?: number | undefined;
+  readonly maxCells?: Option.Option<number>;
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  readonly limits?: OpcLimits | undefined;
+  readonly limits?: Option.Option<OpcLimits>;
   /**
    * A preview read: keep at most this many rows of each worksheet
    * (rows the sheet holds, a header row counting as one). A workbook with a
@@ -116,7 +117,7 @@ export interface XlsxReaderOptions {
    * is still parsed whole, within `maxCells`; only the document is bounded.
    * Unset keeps every row.
    */
-  readonly maxRows?: number | undefined;
+  readonly maxRows?: Option.Option<number>;
 }
 
 /** Main-part content types of spreadsheet packages (workbook, macro-enabled, template). */
@@ -332,10 +333,10 @@ const inSheet = (error: ParseError, sheet: string): ParseError =>
  */
 const previewRows = (
   rows: ReadonlyArray<WorksheetRow>,
-  maxRows: number | undefined,
+  maxRows: Option.Option<number>,
 ): { readonly rows: ReadonlyArray<WorksheetRow>; readonly truncated: boolean } =>
-  maxRows !== undefined && rows.length > maxRows
-    ? { rows: rows.slice(0, Math.max(0, Math.floor(maxRows))), truncated: true }
+  Option.isSome(maxRows) && rows.length > maxRows.value
+    ? { rows: rows.slice(0, Math.max(0, Math.floor(maxRows.value))), truncated: true }
     : { rows, truncated: false };
 
 /**
@@ -373,15 +374,15 @@ const visibilityOf = (sheetEl: XmlElement): Option.Option<SheetVisibility> => {
 // ============================================================================
 
 /** Create an XLSX Reader with the given options baked in. */
-export const makeXlsxReader = (options?: XlsxReaderOptions): Reader<XlsxReadFeature> => {
-  const maxCells = options?.maxCells ?? DEFAULT_MAX_CELLS;
-  const maxRows = options?.maxRows;
+export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxReadFeature> => {
+  const maxCells = settingOr(options.maxCells, DEFAULT_MAX_CELLS);
+  const maxRows = optionOf(options.maxRows);
 
   const read = (input: Content): Effect.Effect<Doc<XlsxReadFeature>, ParseError> =>
     Effect.gen(function* () {
       const { pkg, workbookPath, relationships } = yield* Effect.try({
         try: () => {
-          const opened = new OpcReader(contentToBytes(input), options?.limits);
+          const opened = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
           if (opened.text("_rels/.rels") === null)
             throw new OpcError("MissingPart", "Missing required package part: _rels/.rels");
           const mainPath = opened.rootTarget(REL_OFFICE_DOCUMENT_SUFFIX, "xl/workbook.xml");
@@ -496,8 +497,8 @@ export const makeXlsxReader = (options?: XlsxReaderOptions): Reader<XlsxReadFeat
       const { meta, diagnostics } = readPackageMeta(pkg, "xlsx");
       yield* logDiagnostics(diagnostics);
       const doc = trustAs<XlsxReadFeature>(document(worksheets, meta));
-      return maxRows !== undefined && Arr.isReadonlyArrayNonEmpty(cut)
-        ? markTruncated(doc, { maxRows, sheets: cut })
+      return Option.isSome(maxRows) && Arr.isReadonlyArrayNonEmpty(cut)
+        ? markTruncated(doc, { maxRows: maxRows.value, sheets: cut })
         : doc;
     });
 
@@ -511,7 +512,7 @@ export const XlsxReaderTag = makeReaderTag<XlsxReadFeature>("xlsx");
 export const XlsxReaderLive = Layer.succeed(XlsxReaderTag, makeXlsxReader());
 
 /** Layer providing an XLSX Reader with custom options. */
-export const makeXlsxReaderLayer = (options?: XlsxReaderOptions) =>
+export const makeXlsxReaderLayer = (options: XlsxReaderOptions = {}) =>
   Layer.succeed(XlsxReaderTag, makeXlsxReader(options));
 
 /**

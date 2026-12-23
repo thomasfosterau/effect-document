@@ -46,6 +46,7 @@ import { sniffKeynote } from "./sniff.ts";
 export { sniffKeynote } from "./sniff.ts";
 import { TSWP_STORAGE_ARCHIVE } from "./registry.ts";
 import { storageParagraphs } from "./text.ts";
+import { settingOr } from "../io/settings.ts";
 
 export type { IworkReaderOptions } from "./read.ts";
 
@@ -74,7 +75,7 @@ const storageBlocks = (payload: Uint8Array): Block[] =>
   storageParagraphs(payload).map((line) => new Para({ content: [new Str({ text: line })] }));
 
 /** Create a Keynote Reader. A component that fails to decode fails the read unless `lenient`. */
-export const makeKeynoteReader = (options?: IworkReaderOptions): Reader<KeynoteFeature> => {
+export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<KeynoteFeature> => {
   const read = (input: Content): Effect.Effect<Doc<KeynoteFeature>, ParseError> =>
     Effect.gen(function* () {
       const bundle = yield* openInput("keynote", input, options);
@@ -83,7 +84,7 @@ export const makeKeynoteReader = (options?: IworkReaderOptions): Reader<KeynoteF
       const order = yield* Result.match(showOrder(bundle), {
         onSuccess: (ids) => Effect.succeed(ids),
         onFailure: (e) =>
-          options?.lenient === true
+          settingOr(options.lenient, false)
             ? Effect.as(
                 Effect.logWarning(`keynote: reading slides in component order: ${e.message}`),
                 Option.none<ReadonlyArray<bigint>>(),

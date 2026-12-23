@@ -7,6 +7,7 @@
  * that encoding, reporting the filter it stopped at.
  */
 
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Match from "effect/Match";
@@ -16,7 +17,7 @@ import {
   attemptRepairable,
   DEFAULT_PDF_LIMITS,
   PdfFilterError,
-  type PdfLimits,
+  type ResolvedPdfLimits,
   tooLarge,
 } from "./limits.ts";
 import { type PdfDict, type PdfName, type PdfObject, isArray, isDict, isName } from "./objects.ts";
@@ -337,9 +338,9 @@ export const applyFilter = (
 export interface Decoded {
   readonly data: Uint8Array;
   /** The image filter decoding stopped at, if any (the data is still in that encoding). */
-  readonly imageFilter?: string | undefined;
+  readonly imageFilter: Option.Option<string>;
   /** The `/DecodeParms` of {@link imageFilter}, if it has any (CCITT and JBIG2 settings). */
-  readonly imageParms?: PdfDict | undefined;
+  readonly imageParms: Option.Option<PdfDict>;
 }
 
 /**
@@ -350,8 +351,8 @@ export interface Decoded {
 export const decodeFilters = (
   dict: PdfDict,
   data: Uint8Array,
-  resolve: (o: PdfObject | undefined) => PdfObject | undefined = (o) => o,
-  limits: PdfLimits = DEFAULT_PDF_LIMITS,
+  resolve: (o: PdfObject | undefined) => PdfObject = (o) => o ?? null,
+  limits: ResolvedPdfLimits = DEFAULT_PDF_LIMITS,
 ): Decoded => {
   const filter = resolve(dict.entries.get("Filter") ?? dict.entries.get("F"));
   const parmsObj = resolve(dict.entries.get("DecodeParms") ?? dict.entries.get("DP"));
@@ -363,7 +364,7 @@ export const decodeFilters = (
           .filter((n): n is PdfName => isName(n))
           .map((n) => n.name)
       : [];
-  const maxFilters = limits.maxFilters ?? DEFAULT_PDF_LIMITS.maxFilters;
+  const maxFilters = limits.maxFilters;
   if (names.length > maxFilters)
     throw new PdfFilterError({
       filter: names[maxFilters]!,
@@ -376,8 +377,13 @@ export const decodeFilters = (
     const name = names[i]!;
     const p = parms[i];
     const parm = isDict(p) ? p : undefined;
-    if (IMAGE_FILTERS.has(name)) return { data: out, imageFilter: name, imageParms: parm };
+    if (IMAGE_FILTERS.has(name))
+      return {
+        data: out,
+        imageFilter: Option.some(name),
+        imageParms: Option.fromUndefinedOr(parm),
+      };
     out = applyFilter(name, out, parm, limits.maxStreamSize);
   }
-  return { data: out };
+  return { data: out, imageFilter: Option.none(), imageParms: Option.none() };
 };

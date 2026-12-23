@@ -2,7 +2,7 @@
 "@thomasfosterau/effect-document": minor
 ---
 
-**Breaking:** optional values are `Option` in the CSV options and in the reader, writer, format, `convert` and `detect` API. The other formats' own options are unchanged for now and will follow.
+**Breaking:** optional values are `Option` in the CSV options and in the reader, writer, format, `convert` and `detect` API.
 
 - An optional member of an options object takes an `Option`; leaving it out still means the default. An explicit `undefined` no longer compiles: pass `Option.none()`.
   - `CsvReaderOptions`, `CsvScanOptions`, `CsvInferenceOptions`, `CsvWriterOptions`, `CsvFormatOptions` and `SynthesisSpec`: `makeCsvReader({ treatFirstRowAsHeader: true })` becomes `makeCsvReader({ treatFirstRowAsHeader: Option.some(true) })`. The `options` that `sniffDialect` returns are `Option`s too, so they still pass straight to the reader.

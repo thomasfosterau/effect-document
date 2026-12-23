@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -188,7 +189,7 @@ describe("XLSX column widths and merged ranges", () => {
       const written = bytesOf(
         yield* makeXlsxWriter().write(trustAs(document([withSheetLayout(tall, [], merges)]))),
       );
-      const doc = yield* makeXlsxReader({ maxRows: 2 }).read(bytes(written));
+      const doc = yield* makeXlsxReader({ maxRows: Option.some(2) }).read(bytes(written));
       const ws = doc.blocks[0];
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"), "a worksheet");
       expect(ws.merges).toEqual([merge(0, 0, 0, 1), merge(1, 0, 1, 0)]);
@@ -288,7 +289,9 @@ describe("XLSX custom row heights", () => {
         Array.from({ length: 5 }, (_, i) => sheetRow(i, [], 20)),
       );
       const written = bytesOf(yield* makeXlsxWriter().write(trustAs(document([tall]))));
-      const error = yield* Effect.flip(makeXlsxReader({ maxCells: 4 }).read(bytes(written)));
+      const error = yield* Effect.flip(
+        makeXlsxReader({ maxCells: Option.some(4) }).read(bytes(written)),
+      );
       expect(error.code).toBe("LimitExceeded");
       expect(rowsOf(yield* firstSheet(written))).toHaveLength(5);
     }),
