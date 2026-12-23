@@ -1,6 +1,6 @@
 # effect-document
 
-A universal document schema for [Effect](https://effect.website) 4: one AST spans prose, spreadsheets and presentations, **profiles** name the subset each format supports, and converting between CSV, XLSX, DOCX, PPTX, RTF, PDF and iWork reports exactly what was lost.
+A universal document schema for [Effect](https://effect.website) 4: one AST spans prose, spreadsheets and presentations, **profiles** name the subset each format supports, and converting between CSV, XLSX, DOCX, PPTX, RTF, PDF, Pandoc JSON and iWork reports exactly what was lost.
 
 > [!CAUTION]
 > Experimental and pre-1.0, largely written with Claude Code. The API may change between minor versions.
@@ -30,7 +30,7 @@ A writer for `Doc<CsvFeature>` won't compile against a document that may hold fe
 
 | Package | Entries |
 | --- | --- |
-| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/csv`, `/ooxml*`, `/rtf`, `/pdf*`, `/iwork*` (read-only), `/encoding` |
+| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/csv`, `/ooxml*`, `/rtf`, `/pdf*`, `/pandoc`, `/iwork*` (read-only), `/encoding` |
 
 The [feature support matrix](packages/core/docs/formats.md) shows what each format reads and writes; runnable programs are in [`examples/`](examples).
 

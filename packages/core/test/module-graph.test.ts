@@ -119,6 +119,7 @@ layer(ModuleGraph.layer)("module graph", (it) => {
         io: [],
         csv: [parse],
         rtf: [parse],
+        pandoc: [],
         encoding: ["@thomasfosterau/effect-ext"],
         ooxml: [parse, "fflate"],
         "ooxml/xlsx": [parse, "fflate"],

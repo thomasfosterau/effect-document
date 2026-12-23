@@ -28,6 +28,7 @@ import { assert, describe } from "vite-plus/test";
 import { type Document, type Format, trustAs } from "@thomasfosterau/effect-document";
 import * as Csv from "@thomasfosterau/effect-document/csv";
 import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/pdf";
 import * as Rtf from "@thomasfosterau/effect-document/rtf";
 import { arbitraryDocument, type Family, type ShapeOptions } from "../arbitrary.ts";
@@ -232,6 +233,7 @@ const CASES: ReadonlyArray<Case> = [
     // space (only a soft hyphen joins a tagged word across lines).
     runs: 50,
   },
+  { format: Pandoc.format, family: "prose", runs: 100 },
 ];
 
 describe("every write-profile document round-trips", () => {

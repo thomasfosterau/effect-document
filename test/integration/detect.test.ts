@@ -36,6 +36,7 @@ import {
 import * as Csv from "@thomasfosterau/effect-document/csv";
 import { Keynote, Numbers, Pages } from "@thomasfosterau/effect-document/iwork";
 import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/pdf";
 import * as Rtf from "@thomasfosterau/effect-document/rtf";
 
@@ -49,6 +50,7 @@ const FORMATS = [
   Docx.format,
   Pptx.format,
   Pdf.format,
+  Pandoc.format,
   Rtf.format,
   Numbers.format,
   Pages.format,
@@ -90,6 +92,7 @@ const WRITTEN: ReadonlyArray<readonly [string, () => ReturnType<typeof writeWith
   ["docx", () => writeWith(Docx.format, prose)],
   ["pptx", () => writeWith(Pptx.format, deck)],
   ["pdf", () => writeWith(Pdf.format, prose)],
+  ["pandoc-json", () => writeWith(Pandoc.format, prose)],
   ["rtf", () => writeWith(Rtf.format, prose)],
 ];
 

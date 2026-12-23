@@ -45,13 +45,14 @@ No format is on the root entry, so importing it loads none of them.
 | `/ooxml` (also `/ooxml/xlsx`, `/ooxml/docx`, `/ooxml/pptx`) | XLSX, DOCX and PPTX |
 | `/rtf` | RTF |
 | `/pdf` (also `/pdf/cos`) | PDF, on a self-contained PDF object layer |
+| `/pandoc` | Pandoc's JSON document model |
 | `/iwork` (also `/iwork/pages`, `/iwork/numbers`, `/iwork/keynote`, `/iwork/codec`) | Experimental, read-only Keynote, Pages and Numbers |
 | `/encoding` | Text encoding detection and strict decoding |
 
 ## Guides
 
 - [Documents, profiles and conversion](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/guide.md)
-- [Formats and the feature support matrix](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/formats.md): [CSV](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/csv.md), [OOXML](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/ooxml.md), [RTF](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/rtf.md), [PDF](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/pdf.md), [iWork](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/iwork.md)
+- [Formats and the feature support matrix](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/formats.md): [CSV](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/csv.md), [OOXML](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/ooxml.md), [RTF](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/rtf.md), [PDF](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/pdf.md), [Pandoc JSON](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/pandoc.md), [iWork](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/iwork.md)
 - [API reference](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/api.md) and [performance](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/performance.md)
 
 ## License

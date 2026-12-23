@@ -20,6 +20,7 @@ import {
 import * as Csv from "@thomasfosterau/effect-document/csv";
 import { Keynote, Numbers, Pages } from "@thomasfosterau/effect-document/iwork";
 import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/pdf";
 import * as Rtf from "@thomasfosterau/effect-document/rtf";
 
@@ -52,6 +53,7 @@ const COLUMNS: ReadonlyArray<Column> = [
   columnOf("PPTX", Pptx.format),
   columnOf("RTF", Rtf.format),
   columnOf("PDF", Pdf.format),
+  columnOf("Pandoc", Pandoc.format),
   columnOf("Keynote", Keynote.format),
   columnOf("Pages", Pages.format),
   columnOf("Numbers", Numbers.format),
