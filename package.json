@@ -3,7 +3,7 @@
   "name": "effect-document-workspace",
   "version": "0.0.0",
   "private": true,
-  "description": "Workspace for @thomasfosterau/effect-document: an Effect-native universal document schema with profile-based subsets, and CSV, OOXML, iWork, PDF and RTF readers and writers on its subpaths.",
+  "description": "Workspace for @thomasfosterau/effect-document: an Effect-native universal document schema with profile-based subsets, and CSV, OOXML, iWork, PDF, Pandoc JSON and RTF readers and writers on its subpaths.",
   "license": "MIT",
   "author": "Thomas Foster <me@thomasfoster.au>",
   "type": "module",

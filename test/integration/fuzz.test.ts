@@ -43,6 +43,7 @@ import {
 import * as Csv from "@thomasfosterau/effect-document/csv";
 import { Keynote } from "@thomasfosterau/effect-document/iwork";
 import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/pdf";
 import * as Rtf from "@thomasfosterau/effect-document/rtf";
 
@@ -187,6 +188,13 @@ const CASES: ReadonlyArray<Case> = [
     format: "rtf",
     read: Rtf.makeRtfReader().read,
     sample: Effect.orDie(Effect.map(Rtf.makeRtfWriter().write(trustAs(PROSE)), bytesOf)),
+    zip: false,
+    asText: true,
+  },
+  {
+    format: "pandoc-json",
+    read: Pandoc.makePandocReader().read,
+    sample: Effect.orDie(Effect.map(Pandoc.makePandocWriter().write(trustAs(PROSE)), bytesOf)),
     zip: false,
     asText: true,
   },

@@ -35,6 +35,7 @@ import {
 } from "@thomasfosterau/effect-document";
 import * as Csv from "@thomasfosterau/effect-document/csv";
 import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/pdf";
 import * as Rtf from "@thomasfosterau/effect-document/rtf";
 import { type Family, sampleFor } from "../samples.ts";
@@ -63,6 +64,7 @@ export const FORMATS: ReadonlyArray<readonly [Format<any, any>, Family]> = [
   [Pptx.format, "deck"],
   [Rtf.format, "prose"],
   [Pdf.format, "prose"],
+  [Pandoc.format, "prose"],
 ];
 
 describe("write profiles round-trip", () => {
@@ -146,6 +148,8 @@ describe("writers check their document against the profile", () => {
                   ...inside.value.blocks,
                   para([quoted([str("q")])]),
                   new HorizontalRule({}),
+                  // for a format that holds all prose
+                  ...(family === "prose" ? [worksheet("S", [[cell.number(1)]])] : []),
                 ]),
               );
         assert(Option.isSome(outside));

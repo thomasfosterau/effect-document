@@ -7,7 +7,9 @@
  *   without the sample's text fails.
  * - `qpdf --check` passes on every PDF sample, and `pdftotext` finds every
  *   word of the sample's text in it.
- * - `pandoc` reads every DOCX sample and finds every word of its text.
+ * - `pandoc` reads every DOCX and Pandoc JSON sample and finds every word of its
+ *   text, and the JSON it writes for a Markdown document reads without loss and
+ *   writes back the same.
  *
  * The tools are not dependencies: `vp run ci` runs this suite, and a missing
  * tool skips its tests, unless `INTEROP=1` asks for all of them. CI's `lts`
@@ -24,6 +26,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { describe, expect } from "vite-plus/test";
@@ -32,12 +35,16 @@ import {
   type Block,
   blocksToText,
   cellToText,
+  collectDiagnostics,
+  contentToText,
   type Document,
   rowEntries,
   rowsOf,
+  text as textContent,
   type Worksheet,
 } from "@thomasfosterau/effect-document";
 import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
 import { makePdfWriter } from "@thomasfosterau/effect-document/pdf";
 import { makeRtfWriter } from "@thomasfosterau/effect-document/rtf";
 import { type AnyWriter, type Family, type WrittenSample, writeSamples } from "../samples.ts";
@@ -82,6 +89,73 @@ const skip = (...tools: ReadonlyArray<Tool>) =>
     Tools,
     ({ available, required }) => !required && !tools.every((t) => available.includes(t)),
   );
+
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+
+/** Markdown using each construct Pandoc's reader has a node for. */
+const MARKDOWN = `
+# Heading {#top .unnumbered lang=en}
+
+Text with *emphasis*, **strong**, ~~struck~~, H~2~O, x^2^, [small]{.smallcaps},
+[under]{.underline}, "double" and 'single' quotes, \`code\`{.hs}, $x^2$, $$y$$ and
+a hard\\
+break. See [@doe p. 3; -@roe] and @poe. A [link](https://example.com "title"),
+<https://example.com>, [a span]{.mark key=value} and a note.[^1]
+
+[^1]: The note, with
+
+    two paragraphs.
+
+> Quoted.
+
+| A line block
+|   indented
+
+~~~ {#code .haskell .numberLines startFrom="10"}
+main = pure ()
+~~~
+
+    indented code
+
+iv) four
+v) five
+
+(@) example
+
+- tight
+- list
+    1. nested
+
+- loose
+
+  item
+
+Term
+:   Definition one
+:   Definition two
+
+***
+
+![A figure](figure.png){width=50%}
+
+::: {.warning}
+Inside a div, <b>raw</b>.
+:::
+
+\\begin{center}raw\\end{center}
+
+| Left | Right |
+|:-----|------:|
+| 1    | **2** |
+
+: A table {#tbl}
+
++-----+-----+
+| a   | b   |
+|     +-----+
+|     | - c |
++-----+-----+
+`;
 
 /** The words of `text`, each once. */
 const wordsIn = (text: string): ReadonlyArray<string> =>
@@ -241,26 +315,54 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
     );
   });
 
-  describe("pandoc reads our DOCX", () => {
-    it.effect("every feature sample's text comes back", (ctx) =>
+  describe("pandoc reads our output", () => {
+    it.effect.each([
+      { extension: "docx", from: "docx", writer: Docx.makeDocxWriter() },
+      { extension: "json", from: "json", writer: Pandoc.makePandocWriter() },
+    ])("$extension: every feature sample's text comes back", ({ extension, from, writer }, ctx) =>
       Effect.gen(function* () {
         ctx.skip(yield* skip("pandoc"));
         const problems = yield* Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
           const dir = yield* fs.makeTempDirectoryScoped({ prefix: "interop-pandoc-" });
-          const samples = yield* writeSamples(Docx.makeDocxWriter(), "prose");
-          const files = yield* writeFiles(dir, "docx", samples);
+          const samples = yield* writeSamples(writer, "prose");
+          const files = yield* writeFiles(dir, extension, samples);
           const perSample = yield* Effect.forEach(
             Arr.zip(samples, files),
             ([sample, file]) =>
-              Effect.map(run("pandoc", ["--from", "docx", "--to", "plain", file]), (text) =>
-                missingWords(sample, text),
+              Effect.map(
+                run("pandoc", ["--from", from, "--to", "plain", "--wrap", "none", file]),
+                (plain) =>
+                  // plain text leaves out raw content of other formats
+                  sample.feature.includes(".raw") ? [] : missingWords(sample, plain),
               ),
             { concurrency: 4 },
           );
           return perSample.flat();
         });
         expect(problems).toEqual([]);
+      }),
+    );
+  });
+
+  describe("we read pandoc's JSON", () => {
+    it.effect("a Markdown document reads without loss and writes back the same", (ctx) =>
+      Effect.gen(function* () {
+        ctx.skip(yield* skip("pandoc"));
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "interop-pandoc-json-" });
+        const file = path.join(dir, "document.md");
+        yield* fs.writeFileString(file, MARKDOWN);
+        const theirs = yield* run("pandoc", ["--from", "markdown", "--to", "json", file]);
+        const [doc, notes] = yield* collectDiagnostics(
+          Pandoc.makePandocReader().read(textContent(theirs)),
+        );
+        expect(notes).toEqual([]);
+        const ours = contentToText(yield* Pandoc.makePandocWriter().write(doc));
+        // the number of a citation's note is Pandoc's own count, which it works out again
+        const uncounted = theirs.replace(/"citationNoteNum":\d+/g, '"citationNoteNum":0');
+        expect(decodeJson(ours)).toEqual(decodeJson(uncounted));
       }),
     );
   });

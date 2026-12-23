@@ -8,6 +8,7 @@
     "packages/core/src/io/index.ts",
     "packages/core/src/csv/index.ts",
     "packages/core/src/rtf/index.ts",
+    "packages/core/src/pandoc/index.ts",
     "packages/core/src/encoding/index.ts",
     "packages/core/src/ooxml/index.ts",
     "packages/core/src/ooxml/xlsx/index.ts",
@@ -97,6 +98,10 @@
         "patterns": ["packages/core/src/rtf/**", "packages/core/test/rtf/**"]
       },
       {
+        "name": "pandoc",
+        "patterns": ["packages/core/src/pandoc/**", "packages/core/test/pandoc/**"]
+      },
+      {
         "name": "encoding",
         "patterns": ["packages/core/src/encoding/**", "packages/core/test/encoding/**"]
       }
@@ -124,6 +129,10 @@
       },
       {
         "from": "rtf",
+        "allow": ["core"]
+      },
+      {
+        "from": "pandoc",
         "allow": ["core"]
       },
       {
