@@ -46,7 +46,30 @@ const ReaderLive = Pdf.PdfOcrReaderLive.pipe(Layer.provide(Layer.succeed(Pdf.Ocr
 
 The engine is called once for each image a textless page paints, in painting order, and never for pages that have text. It gets the image as the PDF stores it. JPEG, JPEG 2000, CCITT fax and JBIG2 data arrive still encoded (`_tag: "Encoded"`, with the codec's `parameters` and any JBIG2 `globals`). Other images arrive as decoded gray, RGB or CMYK samples (`_tag: "Samples"`). Images in other colour spaces (indexed, separation, …) are skipped. The engine returns words with pixel boxes (origin at the top-left), which the reader places on the page and lays out like any other text. An `OcrError` fails the read with a `ParseError` naming the page.
 
-**Writing** typesets a document onto pages (headings are bold, so `PdfWrite` keeps `Strong` out of headings, and `convert` unwraps it there with a loss entry): word-wrapped paragraphs, headings, nested lists, code blocks, block quotes, rules, bold/italic/underline/strikeout, inline code and clickable links. It uses the standard 14 fonts (Helvetica, Courier) with WinAnsiEncoding, so nothing is embedded; characters outside WinAnsiEncoding (Greek, Cyrillic, CJK, most symbols) are written as `?`, and a `pdf.charactersReplaced` diagnostic says how many and which.
+**Writing** typesets a document onto pages (headings are bold, so `PdfWrite` keeps `Strong` out of headings, and `convert` unwraps it there with a loss entry): word-wrapped paragraphs, headings, nested lists, code blocks, block quotes, rules, bold/italic/underline/strikeout, inline code and clickable links. Unless you supply fonts, it uses the standard 14 (Helvetica, Courier) with WinAnsiEncoding, so nothing is embedded; characters outside WinAnsiEncoding (Greek, Cyrillic, Chinese, Japanese, Korean, most symbols) are written as `?`, and a `pdf.charactersReplaced` diagnostic says how many and which.
+
+**Fonts** for other text are yours to supply, as the bytes of TrueType or OpenType files (`.ttf`, `.otf`, or the first font of a `.ttc`); none is bundled:
+
+```ts
+import * as Option from "effect/Option";
+import * as Pdf from "@thomasfosterau/effect-document/pdf";
+
+declare const sans: Uint8Array;
+declare const sansBold: Uint8Array;
+declare const japanese: Uint8Array;
+declare const mono: Uint8Array;
+
+const writer = Pdf.makePdfWriter({
+  fonts: Option.some({
+    text: Option.some([{ regular: sans, bold: Option.some(sansBold) }, { regular: japanese }]),
+    mono: Option.some([{ regular: mono }]),
+  }),
+});
+```
+
+Each character is set in the first family that has it: those given for its kind of text (`text` for headings and prose, `mono` for code), then the standard font, then those given for the other kind, and only then `?`. A family needs just its `regular` file: bold is then drawn with thicker outlines, and italic slanted. Only the glyphs used are embedded, with a `/ToUnicode` map so the text can be copied, searched and read back. Lines of Chinese and Japanese end between characters, keeping closing punctuation off the start of a line.
+
+A write fails with a `WriteError` when a file is not a font it can use (WOFF, bitmap-only and CFF2 fonts are not) or its `OS/2` table forbids embedding; a font that may only be embedded whole is. A variable font is set in its default instance. Characters are set one by one, left to right, with no kerning or ligatures, so text in scripts that join, reorder or run right to left (Arabic, Hebrew, Indic scripts) comes out wrong to read, though it still copies and reads back; a `pdf.textNotShaped` diagnostic reports it.
 
 The output is a tagged PDF: a structure tree (`/StructTreeRoot`) records each heading (`H1`–`H6`), paragraph (`P`), list (`L` / `LI` / `Lbl` / `LBody`, with its numbering), code block (`Code`), block quote and link, and marks the text each owns, so screen readers and other tools see the document's structure; rules, underlines and quote bars are marked as artifacts. A document's `lang` metadata becomes the catalog's `/Lang`. The headings also become the document outline (bookmarks), nested by level, each going to its heading.
 
@@ -116,6 +139,9 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 | `ocrGlyphs` | function | Recognised words as page glyphs, one per line of text. |
 | `PAGE_SIZES` | const | Page sizes in points. |
 | `PdfWriterOptions` | interface | Options for the PDF writer. |
+| `PdfFonts` | interface | The font files to embed: families for prose and for code, in order of preference. |
+| `PdfFontFamily` | interface | A font family: its regular file, and optional bold, italic and bold italic ones. |
+| `PdfFontError` | class | A font file the writer can't use, or may not embed: the `cause` of the `WriteError`. |
 | `renderPdf` | function | Render a PDF-profile document to PDF bytes. |
 | `makePdfWriter` | function | Create a PDF Writer. |
 | `PdfWriterTag` | const | The Context tag for the PDF writer, so a program can depend on a PDF writer and have one provided. |

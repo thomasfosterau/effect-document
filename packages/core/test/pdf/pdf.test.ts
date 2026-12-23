@@ -377,7 +377,7 @@ layer(NodeServices.layer)((it) => {
     it.effect("/ActualText replaces the glyphs it covers", () =>
       Effect.gen(function* () {
         const content =
-          "BT /F1 12 Tf 72 700 Td (A ) Tj /Span << /ActualText (fl) >> BDC (X) Tj EMC (ow) Tj ET";
+          "BT /F1 12 Tf 72 700 Td (A ) Tj /Span << /ActualText (fl) >> BDC (XY) Tj EMC (ow) Tj ET";
         expect(yield* textOf(onePage(content, { Font: pdfDict({ F1: helvetica }) }))).toBe(
           "A flow",
         );
