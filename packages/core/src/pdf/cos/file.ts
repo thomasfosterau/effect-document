@@ -21,6 +21,13 @@ import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
 import { type Decoded, decodeFilters } from "./filters.ts";
 import {
+  attemptRepairable,
+  DEFAULT_PDF_LIMITS,
+  isLimitError,
+  type PdfLimits,
+  type ResolvedPdfLimits,
+} from "./limits.ts";
+import {
   type PdfArray,
   type PdfDict,
   type PdfObject,
@@ -112,11 +119,19 @@ export class PdfFile {
   private readonly objectStreams = new Map<number, Map<number, PdfObject>>();
   private readonly loading = new Set<number>();
   private rebuilt: XrefChain | undefined;
+  private readonly limits: ResolvedPdfLimits;
+  /** The bytes streams have decoded to so far, image data aside. */
+  private decoded = 0;
 
   readonly bytes: Uint8Array;
 
-  private constructor(bytes: Uint8Array) {
+  private constructor(bytes: Uint8Array, limits: PdfLimits | undefined) {
     this.bytes = bytes;
+    this.limits = {
+      maxStreamSize: limits?.maxStreamSize ?? DEFAULT_PDF_LIMITS.maxStreamSize,
+      maxTotalSize: limits?.maxTotalSize ?? DEFAULT_PDF_LIMITS.maxTotalSize,
+      maxFilters: limits?.maxFilters ?? DEFAULT_PDF_LIMITS.maxFilters,
+    };
     const header = indexOf(bytes.subarray(0, 1024), ascii("%PDF-"));
     const vm =
       header >= 0
@@ -125,7 +140,7 @@ export class PdfFile {
     let version = vm?.[1] ?? "1.4";
 
     // A damaged or missing cross-reference chain is rebuilt by scanning.
-    const chain = Result.try(() => {
+    const chain = attemptRepairable(() => {
       const read = this.readXrefChain();
       this.xref = read.xref;
       if (!isDict(this.resolve(read.trailer.entries.get("Root"))))
@@ -158,15 +173,18 @@ export class PdfFile {
     this.version = version;
   }
 
-  /** Open a PDF from its bytes. Throws `PdfSyntaxError` if it is not a readable PDF. */
-  static open(bytes: Uint8Array): PdfFile {
+  /**
+   * Open a PDF from its bytes. Throws `PdfSyntaxError` if it is not a readable
+   * PDF, and `PdfFilterError` if a stream it needs decodes past `limits`.
+   */
+  static open(bytes: Uint8Array, limits?: PdfLimits): PdfFile {
     // A file without its header is still read when an object definition
     // starts it (as pdf.js does): the catalog check that follows
     // rejects anything that isn't a PDF after all.
     if (indexOf(bytes.subarray(0, 1024), ascii("%PDF-")) < 0 && !opensWithObject(bytes)) {
       throw new PdfSyntaxError({ reason: "not a PDF file: missing %PDF- header", offset: 0 });
     }
-    return new PdfFile(bytes);
+    return new PdfFile(bytes, limits);
   }
 
   /** Whether the file is encrypted (strings and streams are then not readable). */
@@ -266,9 +284,34 @@ export class PdfFile {
     return isName(v) ? v.name : undefined;
   }
 
-  /** Decode a stream's data through its filters. */
+  /**
+   * Decode a stream's data through its filters. What it decodes to counts
+   * towards the file's {@link PdfLimits}.
+   */
   decode(stream: PdfStream): Decoded {
-    return decodeFilters(stream.dict, stream.data, (o) => this.resolve(o));
+    return this.decodeWithin(stream, (o) => this.resolve(o));
+  }
+
+  /**
+   * {@link decode} for an image's data, which counts towards no total: images
+   * are read one at a time, and a long scanned file holds gigabytes of them.
+   */
+  decodeImage(stream: PdfStream): Decoded {
+    return decodeFilters(stream.dict, stream.data, (o) => this.resolve(o), this.limits);
+  }
+
+  private decodeWithin(
+    stream: PdfStream,
+    resolve: (o: PdfObject | undefined) => PdfObject | undefined,
+  ): Decoded {
+    const { maxStreamSize, maxTotalSize, maxFilters } = this.limits;
+    const decoded = decodeFilters(stream.dict, stream.data, resolve, {
+      maxStreamSize: Math.min(maxStreamSize, maxTotalSize - this.decoded),
+      maxFilters,
+    });
+    // data with no filter is the file's own bytes
+    if (decoded.data !== stream.data) this.decoded += decoded.data.length;
+    return decoded;
   }
 
   private load(num: number, xref: Map<number, XrefEntry>): PdfObject | undefined {
@@ -277,7 +320,7 @@ export class PdfFile {
     if (Predicate.isTagged(e, "Compressed")) return this.loadCompressed(e.stream, num);
     if (!Predicate.isTagged(e, "Offset")) return undefined;
     return Result.getOrElse(
-      Result.try(() => {
+      attemptRepairable(() => {
         const parser = this.parserAt(e.offset);
         const obj = parser.indirect();
         return obj.num === num ? obj.object : undefined;
@@ -301,8 +344,7 @@ export class PdfFile {
     this.objectStreams.set(streamNum, objects);
     const stream = this.get(streamNum);
     if (isStream(stream)) {
-      // an undecodable object stream yields no objects
-      Result.try(() => {
+      const members = Result.try(() => {
         const n = this.lookupNumber(stream.dict, "N") ?? 0;
         const first = this.lookupNumber(stream.dict, "First") ?? 0;
         const data = this.decode(stream).data;
@@ -321,6 +363,11 @@ export class PdfFile {
           });
         }
       });
+      // an undecodable object stream yields no objects, but one past the limits fails every time
+      if (Result.isFailure(members) && isLimitError(members.failure)) {
+        this.objectStreams.delete(streamNum);
+        throw members.failure;
+      }
     }
     return objects.get(num);
   }
@@ -354,7 +401,7 @@ export class PdfFile {
         if (!visited.has(stm)) {
           visited.add(stm);
           // a broken hybrid stream: the table alone may still be enough
-          Result.try(() => {
+          attemptRepairable(() => {
             const extra = this.readXrefSection(stm);
             for (const [num, entry] of extra.entries) if (!xref.has(num)) xref.set(num, entry);
           });
@@ -425,8 +472,11 @@ export class PdfFile {
     const index = isArray(indexObj)
       ? indexObj.items.map((x) => (Predicate.isNumber(x) ? x : 0))
       : [0, size];
-    const data = decodeFilters(dict, object.data).data;
+    const { data } = this.decodeWithin(object, (o) => o);
     const rowLength = widths[0]! + widths[1]! + widths[2]!;
+    // rows of no width would never run out
+    if (rowLength <= 0)
+      throw new PdfSyntaxError({ reason: "xref stream with empty /W", offset: offset });
     const field = (pos: number, width: number): number => {
       let v = 0;
       for (let i = 0; i < width; i++) v = v * 256 + data[pos + i]!;
@@ -458,7 +508,8 @@ export class PdfFile {
   /** Rebuild the cross-reference data by scanning the whole file. */
   private rebuild(): XrefChain {
     const bytes = this.bytes;
-    const xref = new Map<number, XrefEntry>();
+    // each object's last plain definition
+    const defined = new Map<number, Extract<XrefEntry, { readonly _tag: "Offset" }>>();
     for (let at = indexOf(bytes, OBJ); at >= 0; at = indexOf(bytes, OBJ, at + 3)) {
       // `obj` must end a token: `n g obj` followed by a delimiter
       const after = bytes[at + 3];
@@ -493,15 +544,16 @@ export class PdfFile {
       )
         continue;
       const num = Number(String.fromCharCode(...bytes.subarray(p + 1, numEnd)));
-      xref.set(num, { _tag: "Offset", offset: p + 1, gen }); // later definitions win
+      defined.set(num, { _tag: "Offset", offset: p + 1, gen }); // later definitions win
     }
+    const xref = new Map<number, XrefEntry>(defined);
 
     const previous = this.xref;
     this.xref = xref;
     this.cache.clear();
     this.objectStreams.clear();
 
-    const trailers: PdfDict[] = [];
+    const trailers: Array<{ readonly offset: number; readonly dict: PdfDict }> = [];
     for (
       let at = indexOf(bytes, TRAILER);
       at >= 0;
@@ -510,32 +562,49 @@ export class PdfFile {
       // not a trailer after all
       Result.try(() => {
         const t = new Parser(new Lexer(bytes, at + TRAILER.length)).object();
-        if (isDict(t)) trailers.unshift(t);
+        if (isDict(t)) trailers.push({ offset: at, dict: t });
       });
     }
-    // members of object streams, and xref streams' trailer dictionaries
-    // a snapshot: the loop adds the members it finds to `xref`
-    for (const num of Array.from(xref.keys())) {
+    // Members of object streams, and xref streams' trailer dictionaries. An
+    // incremental update may move an object into an object stream (or out of
+    // one), so of an object's definitions, plain or packed, the last in the
+    // file wins; a member is where its stream is.
+    const members = new Map<number, { readonly offset: number; readonly entry: XrefEntry }>();
+    for (const [num, { offset }] of defined) {
       const o = this.get(num);
       if (!isStream(o)) continue;
       if (isName(o.dict.entries.get("Type"), "ObjStm")) {
         // skip an undecodable object stream
-        Result.try(() => {
+        attemptRepairable(() => {
           const count = o.dict.entries.get("N");
           const n = Predicate.isNumber(count) ? count : 0;
           const header = new Parser(new Lexer(this.decode(o).data));
           for (let i = 0; i < n; i++) {
             const objNum = header.object();
             header.object();
-            if (Predicate.isNumber(objNum) && !xref.has(objNum))
-              xref.set(objNum, { _tag: "Compressed", stream: num, index: i });
+            if (!Predicate.isNumber(objNum)) continue;
+            const newest = members.get(objNum) ?? defined.get(objNum);
+            if (newest === undefined || newest.offset < offset)
+              members.set(objNum, {
+                offset,
+                entry: { _tag: "Compressed", stream: num, index: i },
+              });
           }
         });
       } else if (isName(o.dict.entries.get("Type"), "XRef")) {
-        trailers.unshift(o.dict);
+        trailers.push({ offset, dict: o.dict });
       }
     }
-    let trailer = mergeTrailers(trailers);
+    for (const [num, { entry }] of members) xref.set(num, entry);
+    // objects read so far may be older definitions
+    this.cache.clear();
+    this.objectStreams.clear();
+
+    const newestFirst = Arr.sort(
+      trailers,
+      Order.mapInput(Order.flip(Order.Number), (t: { readonly offset: number }) => t.offset),
+    ).map((t) => t.dict);
+    let trailer = mergeTrailers(newestFirst);
     if (!isDict(this.resolve(trailer.entries.get("Root")))) {
       // find the catalog ourselves
       for (const [num] of xref) {

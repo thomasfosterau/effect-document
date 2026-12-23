@@ -6,7 +6,9 @@
  * synthesize test data.
  */
 
-import { type Format } from "../index.ts";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import { type Format, ParseError, WriteError } from "../index.ts";
 import { Csv } from "../profile/profiles.ts";
 import { makeCsvReader, type CsvFeature, type CsvReaderOptions } from "./reader.ts";
 import { makeCsvWriter, type CsvWriterOptions } from "./writer.ts";
@@ -14,7 +16,7 @@ import { TsvDialect } from "./dialect.ts";
 import { sniffCsv, sniffTsv } from "./sniff.ts";
 
 export * from "./dialect.ts";
-export * from "./scanner.ts";
+export { type CsvScanOptions, type ScannedTable, scanCsv, scanCsvStream } from "./scanner.ts";
 export * from "./reader.ts";
 export * from "./writer.ts";
 export * from "./synthesize.ts";
@@ -50,6 +52,14 @@ export const makeFormat = (options?: CsvFormatOptions): Format<CsvFeature> => ({
  */
 export const format: Format<CsvFeature> = makeFormat();
 
+const tsvReader = makeCsvReader({ dialect: TsvDialect });
+const tsvStream = tsvReader.readStream;
+const tsvWriter = makeCsvWriter({ dialect: TsvDialect });
+
+/** A CSV reader's failure on TSV input, naming the format the caller asked for. */
+const asTsvParseError = ({ reason, code, position, cause }: ParseError): ParseError =>
+  new ParseError({ format: "tsv", reason, code, position, cause });
+
 /** The TSV (tab-separated values) format bundle. */
 export const tsvFormat: Format<CsvFeature> = {
   id: "tsv",
@@ -58,6 +68,21 @@ export const tsvFormat: Format<CsvFeature> = {
   mimeTypes: ["text/tab-separated-values"],
   readProfile: Csv,
   writeProfile: Csv,
-  reader: makeCsvReader({ dialect: TsvDialect }),
-  writer: makeCsvWriter({ dialect: TsvDialect }),
+  reader: {
+    format: "tsv",
+    profile: tsvReader.profile,
+    read: (input) => Effect.mapError(tsvReader.read(input), asTsvParseError),
+    ...(tsvStream && {
+      readStream: (input) => Stream.mapError(tsvStream(input), asTsvParseError),
+    }),
+  },
+  writer: {
+    format: "tsv",
+    profile: tsvWriter.profile,
+    write: (doc) =>
+      Effect.mapError(
+        tsvWriter.write(doc),
+        ({ reason, cause }) => new WriteError({ format: "tsv", reason, cause }),
+      ),
+  },
 };

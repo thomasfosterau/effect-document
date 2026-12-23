@@ -11,6 +11,7 @@
 import * as Arr from "effect/Array";
 import {
   Compiler,
+  Input,
   ParseError as SyntaxError,
   ParserStream,
   Parser,
@@ -24,7 +25,7 @@ import * as Stream from "effect/Stream";
 import { pipe } from "effect/Function";
 import { ParseError } from "../index.ts";
 import { StandardDialect, type CsvDialect } from "./dialect.ts";
-import { fastPlan, fastScan } from "./fast.ts";
+import { fastPlan, fastPrefix, fastScan, type RecordPrefix } from "./fast.ts";
 
 /** How the scanner splits CSV text into rows: headers, row limits and the like (shared by the reader). */
 export interface CsvScanOptions {
@@ -542,6 +543,90 @@ export const scanCsv = (
   // blank and comment lines scan as null
   const fields = parsed.filter((record): record is ReadonlyArray<string> => record !== null);
   return splitHeaders({ fields, rowOf: rowsOf(source, dialect, opts), first: Option.none() }, opts);
+};
+
+/** The first characters of a text, and whether they are all of it. */
+export interface TextWindow {
+  readonly text: string;
+  readonly whole: boolean;
+}
+
+/** The start of a CSV text holding its first records, and whether another record follows. */
+export interface CsvPrefix {
+  readonly text: string;
+  readonly more: boolean;
+}
+
+/** How much of the text {@link csvPrefix} looks at first, in characters; it grows fourfold from there. */
+const PREFIX_WINDOW = 64 * 1024;
+
+/**
+ * {@link fastPrefix} by the row grammar, after `skipRows` lines. `text` is
+ * the `whole` input or a window of it, whose end may cut a line short: a last
+ * line that reads as a record there may be the start of a comment marker, so it
+ * doesn't count as more.
+ */
+const grammarPrefix = (
+  text: string,
+  dialect: CsvDialect,
+  options: CsvScanOptions,
+  records: number,
+  whole: boolean,
+): Option.Option<RecordPrefix> => {
+  const state = new Input.State(text);
+  if (Parser.run(skipLines(options.skipRows ?? 0), state) === Input.Fail) return Option.none();
+  const row = rowParser(dialect, options);
+  let seen = 0;
+  let end = state.pos;
+  // oxlint-disable-next-line effect/imperative-loops -- once per record, over one parser state
+  while (state.pos < text.length) {
+    const record = Parser.run(row, state.reset(state.pos));
+    if (record === Input.Fail)
+      return seen < records ? Option.none() : Option.some({ end, more: true });
+    if (record === null) continue;
+    if (seen >= records) return Option.some({ end, more: whole || state.pos < text.length });
+    seen++;
+    end = state.pos;
+  }
+  return Option.some({ end, more: false });
+};
+
+/**
+ * The start of a CSV text holding its first `records` records (after
+ * `skipRows`), and whether another record follows. Records are found by the
+ * scanners themselves, so scanning the result gives the first `records` rows
+ * of a scan of the whole text.
+ *
+ * `window` gives the text's first characters, about as many as asked for (all
+ * of them, and `whole`, when there are no more), so only what the records
+ * need is looked at. When one of them is malformed the text comes back whole,
+ * for the scan to report.
+ */
+export const csvPrefix = (
+  window: (size: number) => TextWindow,
+  dialect: CsvDialect,
+  options: CsvScanOptions | undefined,
+  records: number,
+): CsvPrefix => {
+  const opts = defaults(options);
+  const plan = fastPlan(dialect, opts);
+  // oxlint-disable-next-line effect/imperative-loops -- a window grown until the records fit, a handful of turns at most
+  for (let size = PREFIX_WINDOW; ; size *= 4) {
+    const { text, whole } = window(size);
+    const source = stripBom(text);
+    const found = Option.match(plan, {
+      onNone: () => grammarPrefix(source, dialect, opts, records, whole),
+      onSome: (fast) => fastPrefix(source, fast, records),
+    });
+    // Within a window, only a prefix with more after it is certain: anything
+    // else (an open quote, a last line, a CR whose LF is cut off) may read on.
+    const cut = Option.filter(found, ({ more }) => whole || more);
+    if (Option.isSome(cut)) {
+      const { end, more } = cut.value;
+      return { text: text.slice(0, text.length - source.length + end), more };
+    }
+    if (whole) return { text, more: false };
+  }
 };
 
 /**

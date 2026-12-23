@@ -10,8 +10,8 @@ import type { Feature } from "../schema/feature.ts";
 import { Document } from "../schema/document.ts";
 import { type Doc, trustAs } from "../profile/profile.ts";
 
-/** The metadata key a truncated preview read sets. */
-export const TRUNCATED_META_KEY = "truncated";
+/** The metadata key a truncated preview read sets, namespaced so it is never one a source file carries. */
+export const TRUNCATED_META_KEY = "effect-document/truncated";
 
 /** What a truncated preview read left out: the row limit it read to, and the worksheets it cut. */
 export interface Truncation {
@@ -21,7 +21,7 @@ export interface Truncation {
   readonly sheets: ReadonlyArray<string>;
 }
 
-/** `doc` marked as a truncated preview (`meta.truncated`), keeping its profile. */
+/** `doc` marked as a truncated preview (under {@link TRUNCATED_META_KEY}), keeping its profile. */
 export const markTruncated = <F extends Feature>(doc: Doc<F>, truncation: Truncation): Doc<F> =>
   trustAs<F>(
     new Document({ meta: { ...doc.meta, [TRUNCATED_META_KEY]: truncation }, blocks: doc.blocks }),

@@ -14,14 +14,16 @@ import * as Keynote from "../../src/iwork/keynote.ts";
 import * as Numbers from "../../src/iwork/numbers.ts";
 import * as Pages from "../../src/iwork/pages.ts";
 import { TSP_PACKAGE_METADATA } from "../../src/iwork/registry.ts";
-import { lenField, record, varint, varintField } from "./encode.ts";
+import { lenField, record, encodeVarint, varintField } from "./encode.ts";
 import { fixture } from "./fixture.ts";
 
 /** `TSP.PackageMetadata`'s `file_format_version`: field 7, packed varints. */
 const metadataIwa = (version: ReadonlyArray<number>): Uint8Array =>
   chunk(
     new Uint8Array(
-      record(1, [{ type: TSP_PACKAGE_METADATA, payload: lenField(7, version.flatMap(varint)) }]),
+      record(1, [
+        { type: TSP_PACKAGE_METADATA, payload: lenField(7, version.flatMap(encodeVarint)) },
+      ]),
     ),
   );
 

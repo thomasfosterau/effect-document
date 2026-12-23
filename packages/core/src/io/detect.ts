@@ -76,9 +76,21 @@ const extensionOf = (fileName: string): string | undefined => {
     : fileName.slice(dot + 1).toLowerCase();
 };
 
-/** A sniffer's verdict, a throwing sniffer counting as `none`: detection never fails. */
-const runSniffer = (sniff: Sniffer, content: Content): Effect.Effect<Option.Option<Sniff>> =>
+/**
+ * A sniffer's verdict, a throwing sniffer counting as `none`: detection never
+ * fails. A throw is a bug in the sniffer, so it is logged.
+ */
+const runSniffer = (
+  id: string,
+  sniff: Sniffer,
+  content: Content,
+): Effect.Effect<Option.Option<Sniff>> =>
   Effect.sync(() => sniff(content)).pipe(
+    Effect.tapDefect((defect) =>
+      Effect.logWarning("a format's sniffer threw", defect).pipe(
+        Effect.annotateLogs({ format: id }),
+      ),
+    ),
     Effect.catchDefect(() => Effect.succeed(Option.none<Sniff>())),
     Effect.map(Option.filter((s) => Number.isFinite(s.confidence) && s.confidence > 0)),
   );
@@ -132,7 +144,7 @@ export const detect = <F extends Detectable>(
       format.sniff === undefined
         ? Effect.succeed(Option.none<Candidate<F>>())
         : Effect.map(
-            runSniffer(format.sniff, input),
+            runSniffer(format.id, format.sniff, input),
             Option.map((s) => candidate(format, s)),
           ),
     { concurrency: 1 },

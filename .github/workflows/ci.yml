@@ -51,6 +51,14 @@ jobs:
         with:
           path: .corpora
           key: corpora-v1-${{ hashFiles('corpora.json') }}
+      # A task whose inputs haven't changed is replayed (`cache` in vite.package.ts).
+      - name: Restore the Vite+ task cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vite/task-cache
+          key: vite-task-v1-${{ matrix.node }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            vite-task-v1-${{ matrix.node }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: Restore the apt package cache
         if: matrix.node == 'lts'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -70,6 +78,8 @@ jobs:
             libxml2-utils libreoffice-writer libreoffice-calc libreoffice-impress qpdf poppler-utils pandoc
           # apt writes the cache as root; the cache action saves it as the runner user
           sudo chown -R "$(id -u):$(id -g)" ~/apt-cache
+          # the archive's versions move, and `test:interop` depends on them
+          dpkg-query -W libxml2-utils libreoffice-writer libreoffice-calc libreoffice-impress qpdf poppler-utils pandoc
       - name: CI
         # Format, lint and type checks don't depend on Node: the latest leg runs only ci:node.
         run: vp run ${{ matrix.node == 'lts' && 'ci' || 'ci:node' }}

@@ -14,7 +14,8 @@ import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
 import type { PdfFile } from "../cos/file.ts";
-import { type PdfDict, type PdfObject, isArray, isName, isStream } from "../cos/objects.ts";
+import { attemptRepairable } from "../cos/limits.ts";
+import { type PdfDict, type PdfObject, isArray, isName, isRef, isStream } from "../cos/objects.ts";
 import { CMap, parseCMap } from "./cmap.ts";
 import {
   type BaseEncodingName,
@@ -81,7 +82,7 @@ const loadToUnicode = (file: PdfFile, dict: PdfDict): CMap | undefined => {
   const tu = file.lookup(dict, "ToUnicode");
   if (!isStream(tu)) return undefined;
   return Result.getOrElse(
-    Result.try(() => {
+    attemptRepairable(() => {
       const cmap = parseCMap(file.decode(tu).data, glyphToUnicode);
       return cmap.hasUnicode ? cmap : undefined;
     }),
@@ -203,7 +204,7 @@ const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
     if (/UCS2|UTF16/.test(encoding.name)) unicodeCodes = true;
   } else if (isStream(encoding)) {
     // keep Identity-H
-    Result.try(() => {
+    attemptRepairable(() => {
       const parsed = parseCMap(file.decode(encoding).data);
       if (Arr.isReadonlyArrayEmpty(parsed.codespaces)) {
         for (const space of identity().codespaces) parsed.codespaces.push(space);
@@ -276,12 +277,26 @@ const FALLBACK_FONT: PdfFont = {
     })),
 };
 
+/** Each file's fonts, by object number, or by object for a font written in place. */
+const fontCache = new WeakMap<PdfFile, Map<PdfObject | number, PdfFont>>();
+
+/** {@link loadFont}, loading each of a file's fonts once: most are shared by every page. */
+export const sharedFont = (file: PdfFile, font: PdfObject | undefined): PdfFont => {
+  if (font === undefined) return FALLBACK_FONT;
+  const fonts = fontCache.get(file) ?? new Map<PdfObject | number, PdfFont>();
+  fontCache.set(file, fonts);
+  const key = isRef(font) ? font.num : font;
+  const loaded = fonts.get(key) ?? loadFont(file, font);
+  fonts.set(key, loaded);
+  return loaded;
+};
+
 /** Load a font dictionary for text extraction. */
 export const loadFont = (file: PdfFile, font: PdfObject | undefined): PdfFont => {
   const dict = file.resolve(font);
   if (!Predicate.isTagged(dict, "Dict")) return FALLBACK_FONT;
   return Result.getOrElse(
-    Result.try(() => {
+    attemptRepairable(() => {
       const subtype = file.lookupName(dict, "Subtype") ?? "Type1";
       return subtype === "Type0" ? loadType0Font(file, dict) : loadSimpleFont(file, dict, subtype);
     }),

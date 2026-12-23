@@ -17,6 +17,7 @@ export * from "./reader.ts";
 export * from "./ocr.ts";
 export * from "./writer.ts";
 export * from "./sniff.ts";
+export { DEFAULT_PDF_LIMITS, type PdfLimits, type ResolvedPdfLimits } from "./cos/limits.ts";
 export { decodeTextString, glyphToUnicode } from "./text/encodings.ts";
 export {
   type PageImage,

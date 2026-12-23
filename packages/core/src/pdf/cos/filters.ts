@@ -10,18 +10,60 @@
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Match from "effect/Match";
-import * as Schema from "effect/Schema";
 import * as Arr from "effect/Array";
-import { inflateSync, unzlibSync, zlibSync } from "fflate";
+import { Inflate, inflateSync, unzlibSync, zlibSync } from "fflate";
+import {
+  attemptRepairable,
+  DEFAULT_PDF_LIMITS,
+  PdfFilterError,
+  type PdfLimits,
+  tooLarge,
+} from "./limits.ts";
 import { type PdfDict, type PdfName, type PdfObject, isArray, isDict, isName } from "./objects.ts";
 
-/** A stream could not be decoded: the filter that failed and why. */
-export class PdfFilterError extends Schema.TaggedError<PdfFilterError>()("PdfFilterError", {
-  filter: Schema.String,
-  reason: Schema.String,
-}) {
-  override get message(): string {
-    return `${this.filter}: ${this.reason}`;
+/** Decoded bytes gathered in a growing buffer, up to `limit`. */
+class ByteSink {
+  private buffer = new Uint8Array(1024);
+  private length = 0;
+  private readonly filter: string;
+  private readonly limit: number;
+
+  constructor(filter: string, limit: number) {
+    this.filter = filter;
+    this.limit = limit;
+  }
+
+  /** Make room for `n` more bytes, returning where they start. */
+  private reserve(n: number): number {
+    const at = this.length;
+    const size = at + n;
+    if (size > this.limit) throw tooLarge(this.filter, this.limit);
+    if (size > this.buffer.length) {
+      const grown = new Uint8Array(Math.max(size, this.buffer.length * 2));
+      grown.set(this.buffer);
+      this.buffer = grown;
+    }
+    this.length = size;
+    return at;
+  }
+
+  push(byte: number): void {
+    const at = this.reserve(1);
+    this.buffer[at] = byte;
+  }
+
+  append(bytes: ArrayLike<number>): void {
+    const at = this.reserve(bytes.length);
+    this.buffer.set(bytes, at);
+  }
+
+  repeat(byte: number, count: number): void {
+    const at = this.reserve(count);
+    this.buffer.fill(byte, at, at + count);
+  }
+
+  bytes(): Uint8Array {
+    return this.buffer.slice(0, this.length);
   }
 }
 
@@ -44,16 +86,37 @@ const num = (dict: PdfDict | undefined, key: string, fallback: number): number =
 // Flate
 // ============================================================================
 
-const flateDecode = (data: Uint8Array): Uint8Array =>
+/** The most bytes one byte of deflate data can stand for. */
+const MAX_DEFLATE_RATIO = 1032;
+
+/** How much deflate data is inflated between checks of the limit. */
+const INFLATE_STEP = 16 * 1024;
+
+/** Inflate raw deflate data a step at a time, stopping once it passes `limit`. */
+const inflateWithin = (data: Uint8Array, limit: number): Uint8Array => {
+  const sink = new ByteSink("FlateDecode", limit);
+  const inflate = new Inflate((chunk) => sink.append(chunk));
+  for (let at = 0; at < data.length; at += INFLATE_STEP) {
+    inflate.push(data.subarray(at, at + INFLATE_STEP), at + INFLATE_STEP >= data.length);
+  }
+  return sink.bytes();
+};
+
+const flateDecode = (data: Uint8Array, limit: number): Uint8Array => {
+  // data too short to pass the limit, whatever it holds, is inflated in one go
+  const short = data.length * MAX_DEFLATE_RATIO <= limit;
+  const inflate = (raw: Uint8Array): Uint8Array =>
+    short ? inflateSync(raw) : inflateWithin(raw, limit);
   // a bad zlib header or checksum is common; fall back to the raw deflate data
-  Result.try(() => unzlibSync(data)).pipe(
-    Result.orElse(() => Result.try(() => inflateSync(data.subarray(2)))),
-    Result.orElse(() => Result.try(() => inflateSync(data))),
+  return attemptRepairable(() => (short ? unzlibSync(data) : inflate(data.subarray(2)))).pipe(
+    Result.orElse(() => attemptRepairable(() => inflate(data.subarray(2)))),
+    Result.orElse(() => attemptRepairable(() => inflate(data))),
     Result.getOrThrowWith(
       (cause) =>
         new PdfFilterError({ filter: "FlateDecode", reason: `corrupt data (${String(cause)})` }),
     ),
   );
+};
 
 /** Deflate data for a FlateDecode stream. */
 export const flateEncode = (data: Uint8Array): Uint8Array => zlibSync(data);
@@ -86,6 +149,8 @@ const tiffUnpredict = (data: Uint8Array, bpp: number, rowLength: number): Uint8A
 /** PNG predictors (10–15): each row starts with its own predictor type byte. */
 const pngUnpredict = (data: Uint8Array, bpp: number, rowLength: number): Uint8Array => {
   const rows = Math.floor(data.length / (rowLength + 1));
+  // a row length past the data's own is not worth a buffer of that size
+  if (rows === 0) return new Uint8Array(0);
   const out = new Uint8Array(rows * rowLength);
   let prev = new Uint8Array(rowLength);
   for (let r = 0; r < rows; r++) {
@@ -119,8 +184,11 @@ const unpredict = (data: Uint8Array, parms: PdfDict | undefined): Uint8Array => 
 // LZW
 // ============================================================================
 
-const lzwDecode = (data: Uint8Array, earlyChange: number): Uint8Array => {
-  const out: number[] = [];
+/** The most codes a table holds: codes are at most 12 bits. */
+const MAX_LZW_CODES = 4096;
+
+const lzwDecode = (data: Uint8Array, earlyChange: number, limit: number): Uint8Array => {
+  const out = new ByteSink("LZWDecode", limit);
   let dict: number[][] = [];
   const reset = (): void => {
     dict = [];
@@ -145,27 +213,27 @@ const lzwDecode = (data: Uint8Array, earlyChange: number): Uint8Array => {
         prev = undefined;
         continue;
       }
-      if (code === 257) return Uint8Array.from(out);
+      if (code === 257) return out.bytes();
       let entry: number[];
       if (code < dict.length) entry = dict[code]!;
       else if (prev !== undefined) entry = [...prev, prev[0]!];
       else throw new PdfFilterError({ filter: "LZWDecode", reason: `invalid code ${code}` });
-      out.push(...entry);
-      if (prev !== undefined) dict.push([...prev, entry[0]!]);
+      out.append(entry);
+      if (prev !== undefined && dict.length < MAX_LZW_CODES) dict.push([...prev, entry[0]!]);
       prev = entry;
       const next = dict.length + earlyChange;
       if (next >= 1 << codeLength && codeLength < 12) codeLength++;
     }
   }
-  return Uint8Array.from(out);
+  return out.bytes();
 };
 
 // ============================================================================
 // ASCII filters and RunLength
 // ============================================================================
 
-const asciiHexDecode = (data: Uint8Array): Uint8Array => {
-  const out: number[] = [];
+const asciiHexDecode = (data: Uint8Array, limit: number): Uint8Array => {
+  const out = new ByteSink("ASCIIHexDecode", limit);
   let hi = -1;
   for (const c of data) {
     if (c === 0x3e) break;
@@ -185,11 +253,11 @@ const asciiHexDecode = (data: Uint8Array): Uint8Array => {
     }
   }
   if (hi >= 0) out.push(hi * 16);
-  return Uint8Array.from(out);
+  return out.bytes();
 };
 
-const ascii85Decode = (data: Uint8Array): Uint8Array => {
-  const out: number[] = [];
+const ascii85Decode = (data: Uint8Array, limit: number): Uint8Array => {
+  const out = new ByteSink("ASCII85Decode", limit);
   const group: number[] = [];
   let i = 0;
   if (data[0] === 0x3c && data[1] === 0x7e) i = 2; // optional <~
@@ -197,7 +265,7 @@ const ascii85Decode = (data: Uint8Array): Uint8Array => {
     const c = data[i]!;
     if (c === 0x7e) break; // ~>
     if (c === 0x7a && Arr.isReadonlyArrayEmpty(group)) {
-      out.push(0, 0, 0, 0);
+      out.repeat(0, 4);
       continue;
     }
     if (c < 0x21 || c > 0x75) continue;
@@ -205,7 +273,7 @@ const ascii85Decode = (data: Uint8Array): Uint8Array => {
     if (group.length === 5) {
       let v = 0;
       for (const d of group) v = v * 85 + d;
-      out.push((v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff);
+      out.append([(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff]);
       group.length = 0;
     }
   }
@@ -215,46 +283,48 @@ const ascii85Decode = (data: Uint8Array): Uint8Array => {
     let v = 0;
     for (const d of group) v = v * 85 + d;
     const bytes = [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
-    out.push(...bytes.slice(0, n - 1));
+    out.append(bytes.slice(0, n - 1));
   }
-  return Uint8Array.from(out);
+  return out.bytes();
 };
 
-const runLengthDecode = (data: Uint8Array): Uint8Array => {
-  const out: number[] = [];
+const runLengthDecode = (data: Uint8Array, limit: number): Uint8Array => {
+  const out = new ByteSink("RunLengthDecode", limit);
   let i = 0;
   while (i < data.length) {
     const len = data[i++]!;
     if (len === 128) break;
     if (len < 128) {
-      for (let j = 0; j <= len && i < data.length; j++) out.push(data[i++]!);
+      out.append(data.subarray(i, i + len + 1));
+      i += len + 1;
     } else {
       const b = data[i++];
       if (b === undefined) break;
-      for (let j = 0; j < 257 - len; j++) out.push(b);
+      out.repeat(b, 257 - len);
     }
   }
-  return Uint8Array.from(out);
+  return out.bytes();
 };
 
 // ============================================================================
 // Pipeline
 // ============================================================================
 
-/** Apply one named filter. */
+/** Apply one named filter, failing once its output passes `maxSize` bytes. */
 export const applyFilter = (
   name: string,
   data: Uint8Array,
   parms: PdfDict | undefined,
+  maxSize: number = DEFAULT_PDF_LIMITS.maxStreamSize,
 ): Uint8Array => {
   return Match.value(name).pipe(
-    Match.when(Match.is("FlateDecode", "Fl"), () => unpredict(flateDecode(data), parms)),
+    Match.when(Match.is("FlateDecode", "Fl"), () => unpredict(flateDecode(data, maxSize), parms)),
     Match.when(Match.is("LZWDecode", "LZW"), () =>
-      unpredict(lzwDecode(data, num(parms, "EarlyChange", 1)), parms),
+      unpredict(lzwDecode(data, num(parms, "EarlyChange", 1), maxSize), parms),
     ),
-    Match.when(Match.is("ASCIIHexDecode", "AHx"), () => asciiHexDecode(data)),
-    Match.when(Match.is("ASCII85Decode", "A85"), () => ascii85Decode(data)),
-    Match.when(Match.is("RunLengthDecode", "RL"), () => runLengthDecode(data)),
+    Match.when(Match.is("ASCIIHexDecode", "AHx"), () => asciiHexDecode(data, maxSize)),
+    Match.when(Match.is("ASCII85Decode", "A85"), () => ascii85Decode(data, maxSize)),
+    Match.when(Match.is("RunLengthDecode", "RL"), () => runLengthDecode(data, maxSize)),
     // only the Identity crypt filter is meaningful without decryption
     Match.when("Crypt", () => data),
     Match.orElse(() => {
@@ -274,12 +344,14 @@ export interface Decoded {
 
 /**
  * Decode a stream's data through its `/Filter` chain. `resolve` dereferences
- * indirect `/Filter` and `/DecodeParms` values.
+ * indirect `/Filter` and `/DecodeParms` values. Data that decodes past
+ * `limits` (its total aside, which is a whole file's) fails.
  */
 export const decodeFilters = (
   dict: PdfDict,
   data: Uint8Array,
   resolve: (o: PdfObject | undefined) => PdfObject | undefined = (o) => o,
+  limits: PdfLimits = DEFAULT_PDF_LIMITS,
 ): Decoded => {
   const filter = resolve(dict.entries.get("Filter") ?? dict.entries.get("F"));
   const parmsObj = resolve(dict.entries.get("DecodeParms") ?? dict.entries.get("DP"));
@@ -291,6 +363,13 @@ export const decodeFilters = (
           .filter((n): n is PdfName => isName(n))
           .map((n) => n.name)
       : [];
+  const maxFilters = limits.maxFilters ?? DEFAULT_PDF_LIMITS.maxFilters;
+  if (names.length > maxFilters)
+    throw new PdfFilterError({
+      filter: names[maxFilters]!,
+      reason: `the stream has ${names.length} filters, more than the ${maxFilters} allowed`,
+      code: "LimitExceeded",
+    });
   const parms = isArray(parmsObj) ? parmsObj.items.map((p) => resolve(p)) : [parmsObj];
   let out = data;
   for (let i = 0; i < names.length; i++) {
@@ -298,7 +377,7 @@ export const decodeFilters = (
     const p = parms[i];
     const parm = isDict(p) ? p : undefined;
     if (IMAGE_FILTERS.has(name)) return { data: out, imageFilter: name, imageParms: parm };
-    out = applyFilter(name, out, parm);
+    out = applyFilter(name, out, parm, limits.maxStreamSize);
   }
   return { data: out };
 };

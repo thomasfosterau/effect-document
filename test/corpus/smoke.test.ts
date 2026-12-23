@@ -82,11 +82,22 @@ const EXPECTED_FORMAT: Record<Format, string> = {
 const FORMATS: ReadonlyArray<string> = Rec.keys(READERS);
 const isFormat = (extension: string): extension is Format => FORMATS.includes(extension);
 
+/** The formats no pinned corpus has files of yet. A corpus that adds one takes it off this list. */
+const WITHOUT_CORPUS: ReadonlyArray<Format> = ["rtf", "pages", "key"];
+
+const WITH_CORPUS = Rec.keys(READERS).filter((format) => !WITHOUT_CORPUS.includes(format));
+
 /** How long one read may take before it counts as a hang. */
 const TIMEOUT = Duration.seconds(20);
 
 const Manifest = Schema.Struct({
-  corpora: Schema.Array(Schema.Struct({ id: Schema.String, commit: Schema.String })),
+  corpora: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      commit: Schema.String,
+      paths: Schema.Array(Schema.String),
+    }),
+  ),
 });
 
 interface CorpusFile {
@@ -170,7 +181,12 @@ interface Tallies {
  */
 class Corpus extends Context.Service<
   Corpus,
-  { readonly files: ReadonlyArray<CorpusFile>; readonly tallies: Tallies }
+  {
+    /** The globs the manifest fetches. */
+    readonly patterns: ReadonlyArray<string>;
+    readonly files: ReadonlyArray<CorpusFile>;
+    readonly tallies: Tallies;
+  }
 >()("test/Corpus") {
   static readonly layer = Layer.effect(
     Corpus,
@@ -226,7 +242,8 @@ class Corpus extends Context.Service<
       yield* Effect.addFinalizer(() =>
         Arr.isReadonlyArrayEmpty(files) ? Effect.void : Effect.orDie(report()),
       );
-      return { files, tallies };
+      const patterns = manifest.corpora.flatMap((corpus) => corpus.paths);
+      return { patterns, files, tallies };
     })(),
   );
 }
@@ -280,13 +297,25 @@ const smoke = (tallies: Tallies, { name, path, format }: CorpusFile) =>
   });
 
 layer(Corpus.layer.pipe(Layer.provideMerge(NodeServices.layer)))("corpus smoke", (it) => {
-  it.effect.each(Rec.keys(READERS))(
+  it.effect("the corpora hold every format but those listed without one", () =>
+    Effect.gen(function* () {
+      const { patterns } = yield* Corpus;
+      const missing = Rec.keys(READERS).filter(
+        (format) => !patterns.some((pattern) => pattern.endsWith(`.${format}`)),
+      );
+      expect(missing).toEqual(WITHOUT_CORPUS);
+    }),
+  );
+
+  it.effect.each(WITH_CORPUS)(
     "every .%s file reads or fails with a ParseError, without a defect or a hang",
     (format, ctx) =>
       Effect.gen(function* () {
         const { files, tallies } = yield* Corpus;
         const ofFormat = files.filter((file) => file.format === format);
-        ctx.skip(Arr.isReadonlyArrayEmpty(ofFormat));
+        // no corpus is fetched
+        ctx.skip(Arr.isReadonlyArrayEmpty(files));
+        expect(ofFormat).not.toEqual([]);
         const problems = yield* Effect.forEach(ofFormat, (file) => smoke(tallies, file), {
           concurrency: 1,
         });

@@ -34,7 +34,13 @@ import {
 } from "../index.ts";
 import { Csv } from "../profile/profiles.ts";
 import { StandardDialect, type CsvDialect } from "./dialect.ts";
-import { scanCsv, scanCsvStream, type CsvScanOptions } from "./scanner.ts";
+import {
+  csvPrefix,
+  scanCsv,
+  scanCsvStream,
+  type CsvScanOptions,
+  type TextWindow,
+} from "./scanner.ts";
 import { decimalAt, decimalInText, exactDigits } from "./decimal.ts";
 import { fastPlan, type FastPlan } from "./fast.ts";
 import {
@@ -131,33 +137,19 @@ export interface CsvReaderOptions extends CsvScanOptions, CsvInferenceOptions {
   readonly maxRows?: number | undefined;
 }
 
-/** The input cut after some records, and whether anything came after the cut. */
-interface RecordCut {
-  readonly text: string;
-  readonly truncated: boolean;
-}
-
 /**
- * The input up to the end of its first `records` records (lines, a line
- * break inside `wrapper` quotes not ending one; CRLF, LF and a bare CR each
- * end one), and whether anything came after them.
+ * The first characters of `input`, about `size` of them. Bytes are decoded only
+ * that far, a character split at the end held back.
  */
-const cutRecords = (source: string, records: number, wrapper: string): RecordCut => {
-  let seen = 0;
-  let quoted = false;
-  let at = 0;
-  // a linear scan to the cut: the rest of the input is never looked at
-  while (at < source.length && seen < records) {
-    const ch = source[at];
-    if (wrapper !== "" && ch === wrapper) quoted = !quoted;
-    else if (!quoted && (ch === "\n" || ch === "\r")) {
-      if (ch === "\r" && source[at + 1] === "\n") at += 1;
-      seen += 1;
-    }
-    at += 1;
-  }
-  return { text: source.slice(0, at), truncated: source.slice(at).trim() !== "" };
-};
+const windowOf =
+  (input: Content) =>
+  (size: number): TextWindow => {
+    if (Predicate.isTagged(input, "Text"))
+      return { text: input.text.slice(0, size), whole: size >= input.text.length };
+    const whole = size >= input.bytes.length;
+    const decoder = new TextDecoder();
+    return { text: decoder.decode(input.bytes.subarray(0, size), { stream: !whole }), whole };
+  };
 
 // ============================================================================
 // Inference
@@ -603,13 +595,9 @@ export const makeCsvReader = (options?: CsvReaderOptions): Reader<CsvFeature> =>
   const read = (input: Content): Effect.Effect<Doc<CsvFeature>, ParseError> => {
     if (maxRows === undefined) return readAll(input);
     return Effect.suspend(() => {
-      const cut = cutRecords(
-        contentToText(input),
-        (options?.skipRows ?? 0) + Math.max(0, Math.floor(maxRows)),
-        dialect.wrapper,
-      );
-      return Effect.map(readAll(textContent(cut.text)), (doc) =>
-        cut.truncated ? markTruncated(doc, { maxRows, sheets: [sheetName] }) : doc,
+      const prefix = csvPrefix(windowOf(input), dialect, options, Math.max(0, Math.floor(maxRows)));
+      return Effect.map(readAll(textContent(prefix.text)), (doc) =>
+        prefix.more ? markTruncated(doc, { maxRows, sheets: [sheetName] }) : doc,
       );
     });
   };

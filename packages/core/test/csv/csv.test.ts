@@ -1,19 +1,22 @@
 import { it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
-import { assert, describe, expect, test } from "vite-plus/test";
+import { assert, describe, expect, test, vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Equivalence from "effect/Equivalence";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { pipe } from "effect/Function";
 import {
+  bytes,
   cell,
   document,
   Document,
   encodeDocument,
+  isTruncated,
   type ParseError,
   type SheetCell,
   SheetRow,
@@ -920,6 +923,147 @@ const rowsOutcome = (options: CsvReaderOptions, csv: string) =>
 /** Four rows of `w` numbers, integers and halves among them. */
 const numberRows = (w: number) =>
   Arr.makeBy(4, (r) => Arr.makeBy(w, (c) => (r * 41 + c) / 4 + (c % 2 === 0 ? 0 : 0.5)));
+
+/** Each row's values, a blank as an empty string. */
+const rowsIn = (doc: Document) =>
+  firstWorksheet(doc).rows.map((row) => cellsOf(row).map((c) => ("value" in c ? c.value : "")));
+
+describe("CSV preview (maxRows)", () => {
+  // pieces that stress what ends a record: quotes that open a field or don't,
+  // each line break, blank and comment lines, an unclosed quote
+  const PIECES = [
+    "a",
+    "b",
+    ",",
+    ",",
+    "\t",
+    '"',
+    '""',
+    '"x\ny"',
+    "\n",
+    "\n",
+    "\r\n",
+    "\r",
+    " ",
+    "#c",
+  ];
+  const inputs = Array.from({ length: 600 }, (_, seed) => {
+    let state = seed + 1;
+    return Array.from({ length: 4 + (seed % 24) }, () => {
+      state = (state * 48271) % 2147483647;
+      return PIECES[state % PIECES.length]!;
+    }).join("");
+  });
+
+  const DIALECTS: ReadonlyArray<readonly [string, CsvReaderOptions]> = [
+    ["default", {}],
+    ["blank lines kept", { filterEmpty: false }],
+    ["quote anywhere", { quoteAnywhere: true }],
+    ["skipRows", { skipRows: 1 }],
+    ["comments", { lineCommentMarker: "#" }],
+    ["TSV", { dialect: TsvDialect }],
+  ];
+
+  it.effect.each(DIALECTS)("reads the first rows of a full read (%s)", ([_, dialect]) =>
+    Effect.gen(function* () {
+      const options = {
+        ...dialect,
+        inferTypes: false,
+        treatFirstRowAsHeader: false,
+        allowVariableColumns: true,
+      };
+      const checked = yield* Effect.forEach(
+        inputs,
+        (input) =>
+          Effect.gen(function* () {
+            const full = yield* Effect.option(makeCsvReader(options).read(text(input)));
+            if (Option.isNone(full)) return 0;
+            const all = rowsIn(full.value);
+            yield* Effect.forEach(
+              [0, 1, 2, 3, all.length],
+              (maxRows) =>
+                Effect.gen(function* () {
+                  const preview = yield* makeCsvReader({ ...options, maxRows }).read(text(input));
+                  expect([input, maxRows, rowsIn(preview), isTruncated(preview)]).toEqual([
+                    input,
+                    maxRows,
+                    all.slice(0, maxRows),
+                    all.length > maxRows,
+                  ]);
+                }),
+              { concurrency: 1, discard: true },
+            );
+            return 1;
+          }),
+        { concurrency: 1 },
+      );
+      expect(checked.filter((n) => n === 1).length).toBeGreaterThan(100);
+    }),
+  );
+
+  // records that end just before, on and just after the first window (64 KiB) of the input
+  it.effect.each([
+    ["default", {}, "\n"],
+    ["CRLF", {}, "\r\n"],
+    ["comments", { lineCommentMarker: "##" }, "\n"],
+  ] as const)(
+    "agrees across the edge of its window, for text and bytes (%s)",
+    ([_, options, eol]) =>
+      Effect.forEach(
+        Arr.range(65_520, 65_540),
+        (width) =>
+          Effect.gen(function* () {
+            const reader = makeCsvReader({ ...options, inferTypes: false, maxRows: 1 });
+            const field = `${"x".repeat(width - 3)}é`;
+            const tails = [
+              ["", false],
+              ["##c", !("lineCommentMarker" in options)],
+              ["é", true],
+            ] as const;
+            yield* Effect.forEach(
+              tails,
+              ([tail, more]) =>
+                Effect.gen(function* () {
+                  const input = `${field}${eol}${tail}`;
+                  const docs = [
+                    yield* reader.read(text(input)),
+                    yield* reader.read(bytes(new TextEncoder().encode(input))),
+                  ];
+                  expect(
+                    docs.map((doc) => [rowsIn(doc)[0]?.[0] === field, isTruncated(doc)]),
+                  ).toEqual([
+                    [true, more],
+                    [true, more],
+                  ]);
+                }),
+              { concurrency: 1, discard: true },
+            );
+          }),
+        { concurrency: 1, discard: true },
+      ),
+  );
+
+  it.effect("decodes only what the records need of a large byte input", () =>
+    Effect.gen(function* () {
+      const data = new TextEncoder().encode("a,b\n1,2\n".repeat(1_000_000));
+      const taken = vi.spyOn(data, "subarray");
+      const doc = yield* makeCsvReader({ maxRows: 2 }).read(bytes(data));
+      expect(isTruncated(doc)).toBe(true);
+      expect(taken.mock.calls.every(([, to]) => to !== undefined && to < 100_000)).toBe(true);
+    }),
+  );
+
+  it.effect("reports a malformed record among the first ones, and ignores one after them", () =>
+    Effect.gen(function* () {
+      const reader = makeCsvReader({ maxRows: 1 });
+      const open = text('"open\nb\n');
+      const failed = yield* Effect.flip(reader.read(open));
+      const full = yield* Effect.flip(makeCsvReader().read(open));
+      expect(failed.position).toEqual(full.position);
+      expect(isTruncated(yield* reader.read(text('a\n"open\n')))).toBe(true);
+    }),
+  );
+});
 
 describe("readCsvRows", () => {
   // the scan copies a row by a literal of its width up to 32, and slices a

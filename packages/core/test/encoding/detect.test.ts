@@ -8,7 +8,6 @@ import {
   ENCODING_NAMES,
   ENCODING_SAMPLE_BYTES,
 } from "@thomasfosterau/effect-document/encoding";
-import * as Csv from "@thomasfosterau/effect-document/csv";
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 const utf16le = (s: string): Uint8Array =>
@@ -129,12 +128,10 @@ describe("decodeText", () => {
     }),
   );
 
-  it.effect("text content is returned as it is, and the result reads as CSV", () =>
+  it.effect("text content is returned as it is", () =>
     Effect.gen(function* () {
       const input = text("a,b\n");
       expect(yield* decodeText(input)).toBe(input);
-      const doc = yield* Effect.flatMap(decodeText(bytes(CP1252)), Csv.makeCsvReader().read);
-      expect(doc.blocks).toHaveLength(1);
     }),
   );
 

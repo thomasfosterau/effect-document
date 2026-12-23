@@ -60,7 +60,7 @@ file.lookupDict(file.catalog, "Pages");
 const saved = rewritePdf(file); // re-serialize (optionally with replaced objects)
 ```
 
-The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `offset`, and `code: "LimitExceeded"` when arrays and dictionaries nest deeper than `MAX_OBJECT_NESTING`), `PdfFilterError` (with the `filter`) and `PdfEncryptedError`. The reader and writer turn those into a `ParseError` / `WriteError` in the error channel.
+The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `offset`, and `code: "LimitExceeded"` when arrays and dictionaries nest deeper than `MAX_OBJECT_NESTING`), `PdfFilterError` (with the `filter`, and `code: "LimitExceeded"` when a stream decodes past the `PdfLimits` given to `PdfFile.open`) and `PdfEncryptedError`. The reader and writer turn those into a `ParseError` / `WriteError` in the error channel.
 
 ## API reference
 
@@ -91,7 +91,10 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 | `openPdf` | function | Open a PDF, failing with a `ParseError` if it can't be read or is encrypted. |
 | `readPages` | function | The positioned text of every page. |
 | `pagesWithoutText` | function | The 1-based numbers of the pages that paint images but have no text. |
-| `PdfReaderOptions` | interface | Options for the PDF reader: the nesting-depth limit and the OCR engine. |
+| `PdfReaderOptions` | interface | Options for the PDF reader: the decompression and nesting-depth limits, and the OCR engine. |
+| `PdfLimits` | interface | Decompression-bomb limits: stream size, total size and filters per stream. |
+| `ResolvedPdfLimits` | type | `PdfLimits` with every limit filled in. |
+| `DEFAULT_PDF_LIMITS` | const | The default `PdfLimits`: 256 MiB a stream, 512 MiB in total, 8 filters. |
 | `makePdfReader` | function | Create a PDF Reader. |
 | `sniffPdf` | const | The PDF sniffer for `detect`: the `%PDF-` header in the first kilobyte. |
 | `PdfReaderTag` | const | The Context tag for the PDF reader, so a program can depend on a PDF reader and have one provided. |
@@ -158,7 +161,10 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 | `parseObject` | function | Parse a single object from bytes (e.g. |
 | `Operation` | interface | One content-stream operation. |
 | `parseContentStream` | function | Tokenize a content stream into operations (§7.8.2). |
-| `PdfFilterError` | class | A stream could not be decoded. |
+| `PdfFilterError` | class | A stream could not be decoded, or decodes past a limit. |
+| `PdfLimits` | interface | Decompression-bomb limits: stream size, total size and filters per stream. |
+| `ResolvedPdfLimits` | type | `PdfLimits` with every limit filled in. |
+| `DEFAULT_PDF_LIMITS` | const | The default `PdfLimits`: 256 MiB a stream, 512 MiB in total, 8 filters. |
 | `IMAGE_FILTERS` | const | Filters whose output is an encoded image, left for the caller. |
 | `flateEncode` | function | Deflate data for a FlateDecode stream. |
 | `applyFilter` | function | Apply one named filter. |

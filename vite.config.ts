@@ -35,13 +35,13 @@ export default defineConfig({
     },
     rules: {
       "eslint/no-unused-vars": [
-        "warn",
+        "error",
         {
           argsIgnorePattern: "^_",
           varsIgnorePattern: "^_",
         },
       ],
-      "eslint/prefer-const": "warn",
+      "eslint/prefer-const": "error",
       // `_tag` is the discriminant of every Effect tagged value; the rule
       // knows no other way to allow it.
       "eslint/no-underscore-dangle": ["error", { allow: ["_tag"] }],
