@@ -216,6 +216,8 @@ interface ContentTypes {
 export class OpcReader {
   private readonly entries = new Map<string, Entry>();
   private readonly cache = new Map<string, Uint8Array>();
+  /** The relationships already read, by the part they belong to. */
+  private readonly relationships = new Map<string, ReadonlyArray<Relationship>>();
   private readonly limits: ResolvedOpcLimits;
   private inflated = 0;
   /** `[Content_Types].xml`, once read (no types when the package has none). */
@@ -344,6 +346,14 @@ export class OpcReader {
 
   /** The relationships declared for the given part (resolved to absolute paths). */
   rels(partPath: string): ReadonlyArray<Relationship> {
+    const known = this.relationships.get(partPath);
+    if (known !== undefined) return known;
+    const read = this.readRels(partPath);
+    this.relationships.set(partPath, read);
+    return read;
+  }
+
+  private readRels(partPath: string): ReadonlyArray<Relationship> {
     const dir = dirOf(partPath);
     const root = this.xml(relsPartOf(partPath));
     if (Option.isNone(root)) return [];

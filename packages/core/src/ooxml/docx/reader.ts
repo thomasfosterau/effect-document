@@ -71,6 +71,7 @@ import {
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
+import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the DOCX reader: zip resource limits and the nesting-depth limit. */
 export interface DocxReaderOptions {
@@ -178,8 +179,8 @@ const NO_BOOKMARKS: BookmarkFilter = () => false;
 /** Run children that stand for a fixed character. */
 const RUN_TEXT = HashMap.make(["tab", "\t"], ["noBreakHyphen", "\u2011"], ["softHyphen", "\u00ad"]);
 
-/** Wrappers whose runs are visible text: tracked insertions and moves, smart tags, custom XML. */
-const TRANSPARENT_WRAPPERS = HashSet.make("ins", "moveTo", "smartTag", "customXml");
+/** Wrappers whose runs are visible text: tracked insertions and moves, smart tags, custom XML, text directions. */
+const TRANSPARENT_WRAPPERS = HashSet.make("ins", "moveTo", "smartTag", "customXml", "dir", "bdo");
 
 /**
  * Collects a paragraph's inlines, threading complex-field state
@@ -517,6 +518,8 @@ const PARAGRAPH_CONTENT: ReadonlyArray<string> = [
   "moveTo",
   "smartTag",
   "customXml",
+  "dir",
+  "bdo",
   "sdt",
 ];
 
@@ -705,6 +708,37 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
   return lists.closeAll();
 };
 
+/** What the reader leaves out, by the element that holds or refers to it (a `Map`: every element is looked up). */
+const SKIPPED_CONTENT = new Map([
+  ["footnoteReference", "footnotes"],
+  ["endnoteReference", "endnotes"],
+  ["commentReference", "comments"],
+  ["headerReference", "headers"],
+  ["footerReference", "footers"],
+  ["drawing", "pictures and drawings"],
+  ["pict", "pictures and drawings"],
+  // a drawing, with a fallback for older versions of Word
+  ["AlternateContent", "pictures and drawings"],
+  ["object", "embedded objects"],
+  ["oMath", "equations"],
+  ["ruby", "phonetic guides"],
+  ["sym", "symbols"],
+  ["altChunk", "imported files"],
+]);
+
+/** The kind of each thing in `body` the reader leaves out, in document order; deleted text is not looked into. */
+const skippedKinds = (body: XmlElement): ReadonlyArray<string> => {
+  const out: Array<string> = [];
+  const stack: Array<XmlElement> = [body];
+  for (let el = stack.pop(); el !== undefined; el = stack.pop()) {
+    if (el.name === "del" || el.name === "moveFrom") continue;
+    const kind = SKIPPED_CONTENT.get(el.name);
+    if (kind !== undefined) out.push(kind);
+    else for (let i = el.children.length - 1; i >= 0; i--) stack.push(el.children[i]!);
+  }
+  return out;
+};
+
 /** Create a DOCX Reader. */
 export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeature> => {
   const maxDepth = settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH);
@@ -736,7 +770,11 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
                 { level: 1, max: maxDepth },
               );
         const { meta, diagnostics } = readPackageMeta(pkg, "docx");
-        return { doc: trustAs<DocxFeature>(document(blocks, meta)), diagnostics };
+        const skipped = skippedContent("docx", body === undefined ? [] : skippedKinds(body));
+        return {
+          doc: trustAs<DocxFeature>(document(blocks, meta)),
+          diagnostics: [...skipped, ...diagnostics],
+        };
       },
       catch: (cause) =>
         cause instanceof NestingLimit

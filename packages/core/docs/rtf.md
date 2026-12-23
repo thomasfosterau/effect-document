@@ -1,6 +1,6 @@
 # RTF (`/rtf`)
 
-Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs and headings with bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, pictures, headers and footers, `\*` destinations) are skipped; `\uN` escapes and their ANSI fallbacks are handled.
+Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs and headings with bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, pictures, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, footnotes, comments, pictures, embedded objects, shapes, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled.
 
 ## Usage
 

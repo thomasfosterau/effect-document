@@ -8,6 +8,7 @@ import {
   type Block,
   blocksToText,
   bytes,
+  collectDiagnostics,
   type Content,
   contentToText,
   document,
@@ -444,6 +445,39 @@ describe("RTF reader: lexer and robustness", () => {
   it.effect("non-RTF input fails with a ParseError", () =>
     Effect.gen(function* () {
       expect((yield* readError(text("hello world")))._tag).toBe("ParseError");
+    }),
+  );
+});
+
+const skippedDetails = (body: string) =>
+  Effect.map(collectDiagnostics(makeRtfReader().read(text(`{\\rtf1 ${body}}`))), ([, found]) =>
+    found.map((d) => [d.code, d.detail]),
+  );
+
+describe("RTF content the reader leaves out", () => {
+  it.effect("counts footnotes, pictures and headers, a picture and its fallback once", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* skippedDetails(
+          "{\\header top\\par}a{\\footnote one}b{\\*\\footnote two}" +
+            "{\\*\\shppict{\\pict 00}}{\\nonshppict{\\pict 00}}\\par",
+        ),
+      ).toEqual([
+        ["rtf.contentSkipped", "headers are not read: 1 left out"],
+        ["rtf.contentSkipped", "footnotes are not read: 2 left out"],
+        ["rtf.contentSkipped", "pictures are not read: 1 left out"],
+      ]);
+    }),
+  );
+
+  it.effect("says nothing of document tables, field instructions or deleted content", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* skippedDetails(
+          "{\\fonttbl{\\f0 Arial;}}{\\info{\\title t}}{\\deleted{\\footnote gone}}" +
+            '{\\field{\\*\\fldinst HYPERLINK "x"}{\\fldrslt y}}\\par',
+        ),
+      ).toEqual([]);
     }),
   );
 });

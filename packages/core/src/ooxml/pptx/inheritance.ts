@@ -288,17 +288,21 @@ const styleKind = (type: Option.Option<string>): StyleKind =>
   });
 
 /**
- * The `<p:sp>` shapes of a shape tree in document order, descending into
- * groups. The traversal is an unfold over an explicit stack, so a deeply
+ * A shape tree's elements in document order, groups' members after the
+ * group. The traversal is an unfold over an explicit stack, so a deeply
  * nested group tree cannot overflow the call stack.
  */
-export const shapeElements = (spTree: XmlElement): XmlElement[] =>
+export const treeElements = (spTree: XmlElement): XmlElement[] =>
   Arr.unfold(spTree.children.toReversed(), (stack) =>
     Option.map(Option.fromUndefinedOr(stack.pop()), (el) => {
       if (el.name === "grpSp") el.children.toReversed().forEach((c) => stack.push(c));
       return [el, stack] as const;
     }),
-  ).filter((el) => el.name === "sp");
+  );
+
+/** The `<p:sp>` shapes of a shape tree in document order, those in groups included. */
+const shapeElements = (spTree: XmlElement): XmlElement[] =>
+  treeElements(spTree).filter((el) => el.name === "sp");
 
 const shapesOf = (root: XmlElement): XmlElement[] => {
   const cSld = findChild(root, "cSld");
