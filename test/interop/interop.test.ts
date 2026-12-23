@@ -92,6 +92,17 @@ const skip = (...tools: ReadonlyArray<Tool>) =>
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
+/**
+ * Pandoc's JSON without what is its own: its version of the model, and the
+ * number of a citation's note, which it works out again.
+ */
+const comparable = (json: string) =>
+  decodeJson(
+    json
+      .replace(/"pandoc-api-version":\[[\d,]+\]/, '"pandoc-api-version":[]')
+      .replace(/"citationNoteNum":\d+/g, '"citationNoteNum":0'),
+  );
+
 /** Markdown using each construct Pandoc's reader has a node for. */
 const MARKDOWN = `
 # Heading {#top .unnumbered lang=en}
@@ -360,9 +371,7 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
         );
         expect(notes).toEqual([]);
         const ours = contentToText(yield* Pandoc.makePandocWriter().write(doc));
-        // the number of a citation's note is Pandoc's own count, which it works out again
-        const uncounted = theirs.replace(/"citationNoteNum":\d+/g, '"citationNoteNum":0');
-        expect(decodeJson(ours)).toEqual(decodeJson(uncounted));
+        expect(comparable(ours)).toEqual(comparable(theirs));
       }),
     );
   });
