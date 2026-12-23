@@ -12,6 +12,7 @@
  * else narrows to a paragraph, with the rule's reason in the loss report.
  */
 
+import * as Option from "effect/Option";
 import { defineProfile, type FeaturesOf, type ProfileOptions } from "../../index.ts";
 
 /** The features the PPTX profile allows, as a list. */
@@ -40,26 +41,26 @@ export const TITLE_PLACEHOLDER_TYPES: ReadonlyArray<string> = ["title", "ctrTitl
 const TITLE_ONLY = "PPTX keeps a heading only as a slide's title, the text of a title placeholder";
 
 const pptxRules: ProfileOptions = {
-  onlyWithin: [
+  onlyWithin: Option.some([
     {
       feature: "block.header",
       within: "shape.placeholder",
-      where: { field: "placeholderType", oneOf: TITLE_PLACEHOLDER_TYPES },
+      where: Option.some({ field: "placeholderType", oneOf: TITLE_PLACEHOLDER_TYPES }),
       reason: TITLE_ONLY,
     },
-  ],
-  fieldValues: [
+  ]),
+  fieldValues: Option.some([
     {
       feature: "block.header",
       field: "level",
       oneOf: [1],
       reason: "a slide title has one level, so PPTX keeps level-1 headings only",
     },
-  ],
-  notWithin: [
+  ]),
+  notWithin: Option.some([
     { feature: "block.header", within: "block.bulletList", reason: TITLE_ONLY },
     { feature: "block.header", within: "block.orderedList", reason: TITLE_ONLY },
-  ],
+  ]),
 };
 
 /** The PPTX (PresentationML) profile: what the writer preserves. */

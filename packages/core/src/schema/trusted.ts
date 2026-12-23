@@ -25,6 +25,7 @@
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import type * as Types from "effect/Types";
+import type { Style } from "./attributes.ts";
 import {
   CellBlank,
   CellBoolean,
@@ -74,23 +75,37 @@ const shared = <A>(make: () => A): (() => A) => {
  * node rather than 56, a sixth of a CSV document's memory (and of the time
  * collecting it). Their prototypes are the classes' own, set on first use.
  */
-function TextCell(this: { _tag: string; value: string }, value: string): void {
+function TextCell(
+  this: { _tag: string; value: string; style: Option.Option<Style> },
+  value: string,
+): void {
   this._tag = "CellText";
   this.value = value;
+  this.style = Option.none();
 }
 function Row(
-  this: { index: number; cells: ReadonlyArray<RowCell>; height: number | undefined },
+  this: {
+    index: number;
+    cells: ReadonlyArray<RowCell>;
+    height: Option.Option<number>;
+    hidden: Option.Option<boolean>;
+  },
   index: number,
   cells: ReadonlyArray<RowCell>,
-  height: number | undefined,
+  height: Option.Option<number>,
 ): void {
   this.index = index;
   this.cells = cells;
   this.height = height;
+  this.hidden = Option.none();
 }
-function NumberCell(this: { _tag: string; value: number }, value: number): void {
+function NumberCell(
+  this: { _tag: string; value: number; style: Option.Option<Style> },
+  value: number,
+): void {
   this._tag = "CellNumber";
   this.value = value;
+  this.style = Option.none();
 }
 
 interface Constructors {
@@ -99,7 +114,7 @@ interface Constructors {
   readonly row: new (
     index: number,
     cells: ReadonlyArray<RowCell>,
-    height: number | undefined,
+    height: Option.Option<number>,
   ) => SheetRow;
 }
 
@@ -131,6 +146,7 @@ const makeBoolean = (value: boolean): CellBoolean => {
   const c: Types.Mutable<CellBoolean> = Object.create(CellBoolean.prototype);
   c._tag = "CellBoolean";
   c.value = value;
+  c.style = Option.none();
   return c;
 };
 
@@ -149,6 +165,7 @@ export const trustedBoolean = (value: boolean): CellBoolean =>
 const sharedBlank = /*#__PURE__*/ shared((): CellBlank => {
   const c: Types.Mutable<CellBlank> = Object.create(CellBlank.prototype);
   c._tag = "CellBlank";
+  c.style = Option.none();
   return c;
 });
 
@@ -179,14 +196,29 @@ export const isCellInstance = (value: unknown): value is SheetCell => {
 };
 
 /**
+ * The cell node a row position holds, or `undefined` for a gap: `cellOf`
+ * without its `Option`, for code that runs once per cell.
+ */
+// oxlint-disable-next-line effect/prefer-option-over-null -- read once per cell of a sheet, where an `Option` each would double the allocations
+export const cellNode = (position: RowCell): SheetCell | undefined =>
+  position === undefined
+    ? undefined
+    : Predicate.isString(position)
+      ? trustedText(position)
+      : Predicate.isNumber(position)
+        ? trustedNumber(position)
+        : Predicate.isBoolean(position)
+          ? trustedBoolean(position)
+          : position;
+
+/**
  * A row at `index` (a non-negative integer) holding `cells` as its array: cell
- * instances or plain cells by column, `undefined` for a gap, the last a cell. `height` is
- * kept as an own property even when undefined, as `new SheetRow` keeps it.
+ * instances or plain cells by column, `undefined` for a gap, the last a cell.
  */
 export const trustedRowOf = (
   index: number,
   cells: ReadonlyArray<RowCell>,
-  height?: number,
+  height: Option.Option<number> = Option.none(),
 ): SheetRow => {
   return new (constructors().row)(index, cells, height);
 };
@@ -194,21 +226,13 @@ export const trustedRowOf = (
 /**
  * A row at `index` (a non-negative integer) of `[column, cell]` entries whose
  * columns are non-negative integers in strictly ascending order, each cell an
- * instance: each cell at its column, every column between a gap. Without a
- * height it has no `height` key, as `sparseRow`'s validating path builds it.
+ * instance: each cell at its column, every column between a gap.
  */
 export const trustedSparseRow = (
   index: number,
   entries: ReadonlyArray<readonly [number, SheetCell | PlainCell]>,
-  height?: number,
-): SheetRow => {
-  const row: Types.Mutable<SheetRow> = Object.create(SheetRow.prototype);
-  row.index = index;
-  row.cells = positional(entries);
-  // as `new SheetRow` without a height: no `height` key at all
-  if (height !== undefined) row.height = height;
-  return row;
-};
+  height: Option.Option<number> = Option.none(),
+): SheetRow => trustedRowOf(index, positional(entries), height);
 
 /**
  * The positional cells of `[column, cell]` entries in strictly ascending
@@ -236,34 +260,36 @@ export const positional = (
 export const trustedWorksheet = (name: string, rows: ReadonlyArray<WorksheetRow>): Worksheet => {
   const ws: Types.Mutable<Worksheet> = Object.create(Worksheet.prototype);
   ws._tag = "Worksheet";
+  ws.attr = Option.none();
   ws.name = name;
   ws.columns = [];
   ws.rows = rows;
   ws.merges = [];
+  ws.visibility = Option.none();
+  ws.comments = Option.none();
   return ws;
 };
 
 /**
  * `ws` with `columns`, `merges` and `visibility` in place of its own, its
  * rows and comments taken as they are (a `Worksheet`'s are already valid); the
- * keys in the order `new Worksheet` gives them, `attr` only when `ws` has one,
- * `visibility` only when it is set and `comments` only when `ws` has them.
+ * keys in the order `new Worksheet` gives them.
  */
 export const trustedWorksheetLayout = (
   ws: Worksheet,
   columns: ReadonlyArray<SheetColumn>,
   merges: ReadonlyArray<MergeRange>,
-  visibility?: SheetVisibility,
+  visibility: Option.Option<SheetVisibility>,
 ): Worksheet => {
   const out: Types.Mutable<Worksheet> = Object.create(Worksheet.prototype);
   out._tag = "Worksheet";
-  if (ws.attr !== undefined) out.attr = ws.attr;
+  out.attr = ws.attr;
   out.name = ws.name;
   out.columns = columns;
   out.rows = ws.rows;
   out.merges = merges;
-  if (visibility !== undefined) out.visibility = visibility;
-  if (ws.comments !== undefined) out.comments = ws.comments;
+  out.visibility = visibility;
+  out.comments = ws.comments;
   return out;
 };
 
@@ -278,12 +304,12 @@ export const trustedWorksheetComments = (
 ): Worksheet => {
   const out: Types.Mutable<Worksheet> = Object.create(Worksheet.prototype);
   out._tag = "Worksheet";
-  if (ws.attr !== undefined) out.attr = ws.attr;
+  out.attr = ws.attr;
   out.name = ws.name;
   out.columns = ws.columns;
   out.rows = ws.rows;
   out.merges = ws.merges;
-  if (ws.visibility !== undefined) out.visibility = ws.visibility;
-  out.comments = comments;
+  out.visibility = ws.visibility;
+  out.comments = Option.some(comments);
   return out;
 };

@@ -34,7 +34,7 @@ export type WorksheetRows =
  * row holds the bare value, one object fewer a cell); any other cell as it is.
  */
 export const plainOrCell = (c: SheetCell): SheetCell | PlainCell =>
-  c.style !== undefined
+  Option.isSome(c.style)
     ? c
     : Predicate.isTagged(c, "CellText") || Predicate.isTagged(c, "CellBoolean")
       ? c.value
@@ -252,12 +252,15 @@ const cellsOfRow = (row: WorksheetRow): ReadonlyArray<SheetCell | PlainCell | un
   isPlainRow(row) ? row : row.cells;
 
 /** A row with what `prop` sets: its height, and `hidden` only when it is hidden. */
-const rowWith = (index: number, cells: ReadonlyArray<RowCell>, prop: RowProp): SheetRow => {
-  const height = Option.getOrUndefined(prop.height);
-  return prop.hidden
-    ? new SheetRow({ index, cells: Array.from(cells), height, hidden: true })
-    : sheetRow(index, cells, height);
-};
+const rowWith = (index: number, cells: ReadonlyArray<RowCell>, prop: RowProp): SheetRow =>
+  prop.hidden
+    ? new SheetRow({
+        index,
+        cells: Array.from(cells),
+        height: prop.height,
+        hidden: Option.some(true),
+      })
+    : sheetRow(index, cells, Option.getOrUndefined(prop.height));
 
 /**
  * `rows` with `props` set: a row with a height or a hidden mark becomes a

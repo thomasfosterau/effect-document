@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
@@ -91,8 +92,10 @@ describe("sparse worksheet", () => {
   });
 
   test("denseRows without rectangular keeps each row to its last cell", () => {
-    expect(grid(sparse, { rectangular: false }).map((r) => r.length)).toEqual([1, 0, 0, 3]);
-    expect(denseSize(sparse, { rectangular: false })).toBe(4 + 1 + 3);
+    expect(grid(sparse, { rectangular: Option.some(false) }).map((r) => r.length)).toEqual([
+      1, 0, 0, 3,
+    ]);
+    expect(denseSize(sparse, { rectangular: Option.some(false) })).toBe(4 + 1 + 3);
     expect(denseSize(sparse)).toBe(4 * 4);
   });
 
@@ -101,17 +104,19 @@ describe("sparse worksheet", () => {
     assert(Result.isFailure(result));
     expect(result.failure).toBeInstanceOf(DenseGridTooLarge);
     expect(result.failure).toMatchObject({ maxCells: DEFAULT_MAX_DENSE_CELLS });
-    expect(denseSize(far, { rectangular: false })).toBe(1_048_576 + 16_384);
-    expect(Result.isFailure(denseRows(far, { rectangular: false, maxCells: 1_000_000 }))).toBe(
-      true,
-    );
+    expect(denseSize(far, { rectangular: Option.some(false) })).toBe(1_048_576 + 16_384);
+    expect(
+      Result.isFailure(
+        denseRows(far, { rectangular: Option.some(false), maxCells: Option.some(1_000_000) }),
+      ),
+    ).toBe(true);
     // the budget is the caller's to set, and counts one per row too
-    expect(Result.isFailure(denseRows(sparse, { maxCells: 15 }))).toBe(true);
-    expect(grid(sparse, { maxCells: 16 })).toHaveLength(4);
+    expect(Result.isFailure(denseRows(sparse, { maxCells: Option.some(15) }))).toBe(true);
+    expect(grid(sparse, { maxCells: Option.some(16) })).toHaveLength(4);
     const tall = new Worksheet({
       name: "Tall",
       columns: [],
-      rows: [new SheetRow({ index: 1e12, cells: [], height: 12 })],
+      rows: [new SheetRow({ index: 1e12, cells: [], height: Option.some(12) })],
       merges: [],
     });
     expect(Result.isFailure(denseRows(tall))).toBe(true);
@@ -120,7 +125,7 @@ describe("sparse worksheet", () => {
   test("sheetRow keeps every cell of a dense row, blanks included", () => {
     const row = sheetRow(2, [cell.text("x"), cell.blank(), cell.number(1)], 18);
     expect(row.index).toBe(2);
-    expect(row.height).toBe(18);
+    expect(row.height).toEqual(Option.some(18));
     expect(row.cells).toEqual([cell.text("x"), cell.blank(), cell.number(1)]);
   });
 
@@ -133,15 +138,15 @@ describe("sparse worksheet", () => {
       [3, cell.number(2)],
       [5, cell.boolean(false)],
     ]);
-    expect(cellAt(row, 4)).toBeUndefined();
-    expect(cellOf("x")).toStrictEqual(cell.text("x"));
+    expect(cellAt(row, 4)).toEqual(Option.none());
+    expect(cellOf("x")).toStrictEqual(Option.some(cell.text("x")));
     const encoded = Schema.encodeSync(SheetRow)(row);
     expect(encoded.cells).toEqual(["a", 1.5, true, { _tag: "CellNumber", value: 2 }, null, false]);
     expect(Schema.decodeSync(SheetRow)(encoded)).toEqual(row);
     // a plain number is finite: JSON holds no other (a node carries NaN and ±Infinity)
     expect(() => sheetRow(0, [Number.NaN])).toThrow("Schema validation failed");
     expect(cellAt(sheetRow(0, [cell.number(Number.NaN)]), 0)).toStrictEqual(
-      cell.number(Number.NaN),
+      Option.some(cell.number(Number.NaN)),
     );
     // a sheet of plain cells narrows and lays out as the same sheet of nodes
     const plain = new Worksheet({ name: "P", columns: [], rows: [row], merges: [] });
@@ -274,7 +279,12 @@ describe("plain rows", () => {
     ]);
     expect(rowsOf(mixed).every((r) => r instanceof SheetRow)).toBe(true);
     expect(mixed.rows.map(isPlainRow)).toEqual([true, true, false, true]);
-    expect(rowsOf(mixed).map((r) => r.height)).toEqual([undefined, undefined, 18, undefined]);
+    expect(rowsOf(mixed).map((r) => r.height)).toEqual([
+      Option.none(),
+      Option.none(),
+      Option.some(18),
+      Option.none(),
+    ]);
     expect(rowCellsOf(mixed.rows[1] ?? [])).toEqual([cell.text("b"), undefined, true]);
   });
 
@@ -283,15 +293,15 @@ describe("plain rows", () => {
     expect(sheetExtent(mixed)).toEqual({ rows: 6, columns: 3 });
     expect(sheetExtent(mixed)).toEqual(sheetExtent(asNodes));
     expect(grid(mixed)).toEqual(grid(asNodes));
-    expect(denseSize(mixed, { rectangular: false })).toBe(
-      denseSize(asNodes, { rectangular: false }),
+    expect(denseSize(mixed, { rectangular: Option.some(false) })).toBe(
+      denseSize(asNodes, { rectangular: Option.some(false) }),
     );
     expect(blocksToText([mixed])).toBe(blocksToText([asNodes]));
     expect(rowEntries(["a", undefined, 3])).toEqual([
       [0, cell.text("a")],
       [2, cell.number(3)],
     ]);
-    expect(cellAt(["a", undefined, 3], 2)).toStrictEqual(cell.number(3));
+    expect(cellAt(["a", undefined, 3], 2)).toStrictEqual(Option.some(cell.number(3)));
   });
 
   test("worksheetFromRows is new Worksheet for plain rows, and fails as it does", () => {

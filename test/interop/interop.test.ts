@@ -90,14 +90,18 @@ const wordsIn = (text: string): ReadonlyArray<string> =>
 /** The words of a document's text, for checking another tool recovered it. */
 const wordsOf = (doc: Document): ReadonlyArray<string> => wordsIn(blocksToText(doc.blocks));
 
+/** Whether a worksheet's column `col` is hidden. */
+const isHiddenColumn = (ws: Worksheet, col: number): boolean =>
+  Option.exists(Arr.get(ws.columns, col), (column) => Option.contains(column.hidden, true));
+
 /** The text of a worksheet's shown cells: none for a hidden sheet, nothing from a hidden row or column. */
 const shownSheetText = (ws: Worksheet): string =>
-  ws.visibility === undefined
+  Option.isNone(ws.visibility)
     ? rowsOf(ws)
-        .filter((row) => row.hidden !== true)
+        .filter((row) => !Option.contains(row.hidden, true))
         .flatMap((row) =>
           rowEntries(row)
-            .filter(([col]) => ws.columns[col]?.hidden !== true)
+            .filter(([col]) => !isHiddenColumn(ws, col))
             .map(([, c]) => cellToText(c)),
         )
         .join(" ")

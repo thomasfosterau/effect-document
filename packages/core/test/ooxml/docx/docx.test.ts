@@ -5,6 +5,7 @@ import { assert, describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
+  Attributes,
   type Block,
   blocksToText,
   BlockQuote,
@@ -125,6 +126,27 @@ describe("DOCX round-trip", () => {
     }),
   );
 
+  it.effect(
+    "a writer told to trust the document still writes the text of blocks outside the profile",
+    () =>
+      Effect.gen(function* () {
+        const file = yield* makeDocxWriter().write(
+          doc([
+            new HorizontalRule(),
+            new BlockQuote({ content: [para([str("quoted")])] }),
+            new LineBlock({ lines: [[str("one")], [str("two")]] }),
+          ]),
+          { trusted: Option.some(true) },
+        );
+        const back = yield* makeDocxReader().read(file);
+        expect(back.blocks.map((b) => blocksToText([b])).filter((t) => t !== "")).toEqual([
+          "quoted",
+          "one",
+          "two",
+        ]);
+      }),
+  );
+
   it.effect("adjacent bullet lists stay two lists", () =>
     Effect.gen(function* () {
       const back = yield* roundtrip([
@@ -161,7 +183,10 @@ describe("DOCX round-trip", () => {
   it.effect("preserves a table with a header row", () =>
     Effect.gen(function* () {
       const back = yield* roundtrip([
-        table({ headers: ["Name", "Age"], rows: [[[plainText("alice")], [plainText("30")]]] }),
+        table({
+          headers: Option.some(["Name", "Age"]),
+          rows: [[[plainText("alice")], [plainText("30")]]],
+        }),
       ]);
       const t = back.blocks[0];
       expect(t?._tag).toBe("Table");
@@ -333,11 +358,11 @@ describe("DOCX correctness", () => {
       const back = yield* roundtrip([
         orderedList([[plainText("a")], [plainText("b")]]),
         para([str("between")]),
-        new OrderedList({ start: 5, items: [[plainText("c")]] }),
+        new OrderedList({ start: Option.some(5), items: [[plainText("c")]] }),
       ]);
       expect(back.blocks.map((b) => b._tag)).toEqual(["OrderedList", "Para", "OrderedList"]);
-      expect(back.blocks[0]).toMatchObject({ start: undefined });
-      expect(back.blocks[2]).toMatchObject({ start: 5 });
+      expect(back.blocks[0]).toMatchObject({ start: Option.none() });
+      expect(back.blocks[2]).toMatchObject({ start: Option.some(5) });
       const numbering = (yield* parts([
         orderedList([[plainText("a")]]),
         orderedList([[plainText("b")]]),
@@ -572,15 +597,23 @@ describe("DOCX correctness", () => {
           `<w:p><w:hyperlink w:anchor="_Toc123">${r("see")}</w:hyperlink></w:p>`,
         ].join(""),
       );
-      const ids = back.blocks.flatMap((b) => (Predicate.isTagged(b, "Header") ? [b.attr?.id] : []));
+      const ids = back.blocks.flatMap((b) =>
+        Predicate.isTagged(b, "Header")
+          ? [Option.getOrUndefined(Option.flatMap(b.attr, (a) => a.id))]
+          : [],
+      );
       expect(ids).toEqual(["intro", "_Toc123", undefined, undefined]);
       const again = yield* roundtrip([
-        new Header({ level: 2, attr: { id: "sec" }, content: [str("Section")] }),
+        new Header({
+          level: 2,
+          attr: Option.some(Attributes.make({ id: Option.some("sec") })),
+          content: [str("Section")],
+        }),
         para([link([str("go")], "#sec")]),
       ]);
       const [heading, p] = again.blocks;
       assert(Predicate.isTagged(heading, "Header"));
-      expect(heading.attr).toEqual({ id: "sec" });
+      expect(heading.attr).toEqual(Option.some(Attributes.make({ id: Option.some("sec") })));
       expect(inlinesOf(p)[0]).toMatchObject({ target: { url: "#sec" } });
     }),
   );
@@ -604,19 +637,50 @@ describe("DOCX correctness", () => {
         ].join(""),
       );
       expect(back.blocks).toEqual([
-        para([str("See "), new Span({ attr: { id: "here" }, content: [str("this")] }), str(".")]),
-        para([new Span({ attr: { id: "spot" }, content: [] }), str("Text")]),
-        para([str("a "), new Span({ attr: { id: "long" }, content: [str("b")] })]),
+        para([
+          str("See "),
+          new Span({
+            attr: Option.some(Attributes.make({ id: Option.some("here") })),
+            content: [str("this")],
+          }),
+          str("."),
+        ]),
+        para([
+          new Span({
+            attr: Option.some(Attributes.make({ id: Option.some("spot") })),
+            content: [],
+          }),
+          str("Text"),
+        ]),
+        para([
+          str("a "),
+          new Span({
+            attr: Option.some(Attributes.make({ id: Option.some("long") })),
+            content: [str("b")],
+          }),
+        ]),
         para([str("c")]),
         new Header({
           level: 2,
-          attr: { id: "h" },
-          content: [str("Head "), new Span({ attr: { id: "word" }, content: [str("word")] })],
+          attr: Option.some(Attributes.make({ id: Option.some("h") })),
+          content: [
+            str("Head "),
+            new Span({
+              attr: Option.some(Attributes.make({ id: Option.some("word") })),
+              content: [str("word")],
+            }),
+          ],
         }),
         para([str("x")]),
         new Header({
           level: 3,
-          content: [str("Intro "), new Span({ attr: { id: "part" }, content: [str("part")] })],
+          content: [
+            str("Intro "),
+            new Span({
+              attr: Option.some(Attributes.make({ id: Option.some("part") })),
+              content: [str("part")],
+            }),
+          ],
         }),
       ]);
     }),
@@ -628,7 +692,13 @@ describe("DOCX correctness", () => {
         `<w:p><w:bookmarkStart w:id="1" w:name="a"/>${r("one ")}<w:bookmarkStart w:id="2" w:name="b"/>${r("two")}<w:bookmarkEnd w:id="1"/>${r(" three")}<w:bookmarkEnd w:id="2"/></w:p>`,
       );
       expect(back.blocks).toEqual([
-        para([new Span({ attr: { id: "a" }, content: [str("one "), str("two")] }), str(" three")]),
+        para([
+          new Span({
+            attr: Option.some(Attributes.make({ id: Option.some("a") })),
+            content: [str("one "), str("two")],
+          }),
+          str(" three"),
+        ]),
       ]);
     }),
   );
@@ -637,7 +707,13 @@ describe("DOCX correctness", () => {
     Effect.gen(function* () {
       const blocks = [
         para([str("Go "), link([str("there")], "#t"), str(".")]),
-        para([str("It is "), new Span({ attr: { id: "t" }, content: [strong([str("here")])] })]),
+        para([
+          str("It is "),
+          new Span({
+            attr: Option.some(Attributes.make({ id: Option.some("t") })),
+            content: [strong([str("here")])],
+          }),
+        ]),
       ];
       const back = yield* roundtrip(blocks);
       expect(back.blocks).toEqual(blocks);

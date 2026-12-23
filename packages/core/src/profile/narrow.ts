@@ -16,7 +16,7 @@ import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
-import { isThreadComment } from "./collect.ts";
+import { isSet, isThreadComment } from "./collect.ts";
 import { type Attributes } from "../schema/attributes.ts";
 import {
   type Block,
@@ -81,7 +81,8 @@ import {
   Worksheet,
 } from "../schema/ast.ts";
 import { Document, blocksToText, cellToText, inlinesToText } from "../schema/document.ts";
-import { cellOf, denseRows, rowCellsOf, rowIndexes, sheetRow } from "../schema/sheet.ts";
+import { denseRows, rowCellsOf, rowIndexes, sheetRow } from "../schema/sheet.ts";
+import { cellNode } from "../schema/trusted.ts";
 import { type Resources, resourceUrl } from "../schema/resource.ts";
 import { type Feature, ID_FEATURE, type IdNode, TAG_FEATURE } from "../schema/feature.ts";
 import { type Doc, type NotWithin, type Profile, trustAs } from "./profile.ts";
@@ -90,6 +91,7 @@ import {
   childInlines,
   type FieldValues,
   fieldMatches,
+  isContainer,
   type OnlyWithin,
   type RuleNode,
   type Whole,
@@ -140,18 +142,16 @@ class Recorder {
   readonly entries: LossEntry[];
   /** Why features are lost here, beyond the generic detail: the reasons of the rules in force. */
   private readonly reasons: ReadonlyMap<Feature, string>;
-  private readonly parent: Recorder | undefined;
-  private readonly segment: LossPathSegment | undefined;
+  /** The recorder this position is under, and where; none at the document's blocks. */
+  private readonly position: Option.Option<readonly [parent: Recorder, segment: LossPathSegment]>;
   constructor(
     entries: LossEntry[] = [],
     reasons: ReadonlyMap<Feature, string> = new Map(),
-    parent?: Recorder,
-    segment?: LossPathSegment,
+    position: Option.Option<readonly [parent: Recorder, segment: LossPathSegment]> = Option.none(),
   ) {
     this.entries = entries;
     this.reasons = reasons;
-    this.parent = parent;
-    this.segment = segment;
+    this.position = position;
   }
   private detail(feature: Feature, detail: string): string {
     const reason = this.reasons.get(feature);
@@ -159,9 +159,11 @@ class Recorder {
   }
   /** The path from the document's blocks to this position (read up the chain, as deep as the node). */
   private path(): LossPathSegment[] {
-    const up = this.parent === undefined ? [] : this.parent.path();
-    if (this.segment !== undefined) up.push(this.segment);
-    return up;
+    if (Option.isNone(this.position)) return [];
+    const [parent, segment] = this.position.value;
+    const path = parent.path();
+    path.push(segment);
+    return path;
   }
   private record(feature: Feature, action: LossEntry["action"], detail: string): void {
     this.entries.push({
@@ -180,16 +182,11 @@ class Recorder {
   }
   /** A recorder at the same position that adds `reasons` to the details of their features. */
   within(reasons: ReadonlyMap<Feature, string>): Recorder {
-    return new Recorder(
-      this.entries,
-      new Map([...this.reasons, ...reasons]),
-      this.parent,
-      this.segment,
-    );
+    return new Recorder(this.entries, new Map([...this.reasons, ...reasons]), this.position);
   }
   /** The recorder for the child at `segment` of this position. */
   at(segment: LossPathSegment): Recorder {
-    return new Recorder(this.entries, this.reasons, this, segment);
+    return new Recorder(this.entries, this.reasons, Option.some([this, segment]));
   }
 }
 
@@ -233,7 +230,7 @@ const inside = (within: Feature, node: RuleNode, ctx: Ctx): Ctx => {
       r.within === within &&
       ctx.profile.has(r.feature) &&
       !ctx.allowed.has(r.feature) &&
-      (r.where === undefined || fieldMatches(node, r.where)),
+      isContainer(node, r),
   );
   const rules = ctx.rules.filter(
     (r) =>
@@ -255,8 +252,8 @@ const inside = (within: Feature, node: RuleNode, ctx: Ctx): Ctx => {
  * The `fieldValues` rule `node` (of `feature`) breaks, if any: the profile
  * allows the feature, but not with the value one of the node's fields holds.
  */
-const brokenFieldRule = (feature: Feature, node: RuleNode, ctx: Ctx): FieldValues | undefined =>
-  ctx.fieldValues.find((r) => r.feature === feature && !fieldMatches(node, r));
+const brokenFieldRule = (feature: Feature, node: RuleNode, ctx: Ctx): Option.Option<FieldValues> =>
+  Arr.findFirst(ctx.fieldValues, (r) => r.feature === feature && !fieldMatches(node, r));
 
 /** The context for narrowing a node as if the profile lacked `rule.feature`, with the rule's reason. */
 const breaking = (rule: FieldValues, ctx: Ctx): Ctx => ({
@@ -267,51 +264,44 @@ const breaking = (rule: FieldValues, ctx: Ctx): Ctx => ({
 
 /** One populated attribute facet, kept if the target allows it, else recorded as dropped. */
 const keepFacet = <A>(
-  value: A | undefined,
+  value: Option.Option<A>,
   feature: Feature,
   reason: string,
   ctx: Ctx,
-): A | undefined => {
-  if (value === undefined || ctx.allowed.has(feature)) return value;
+): Option.Option<A> => {
+  if (Option.isNone(value) || ctx.allowed.has(feature)) return value;
   ctx.rec.drop(feature, reason);
-  return undefined;
+  return Option.none();
 };
 
 /** A node's attributes narrowed to the target; `node` is its tag, for its id facet. */
 const narrowAttr = (
-  attr: Attributes | undefined,
+  attr: Option.Option<Attributes>,
   node: IdNode,
   ctx: Ctx,
-): Attributes | undefined => {
-  if (attr === undefined) return undefined;
-  const classes =
-    attr.classes !== undefined && Arr.isReadonlyArrayNonEmpty(attr.classes)
-      ? attr.classes
-      : undefined;
-  const data =
-    attr.data !== undefined && !Rec.isEmptyReadonlyRecord(attr.data) ? attr.data : undefined;
-  // facets in a fixed order, so the loss report lists them id → classes → style → data
-  const out: { -readonly [K in keyof Attributes]: Attributes[K] } = {};
-  const id = keepFacet(
-    attr.id,
-    ID_FEATURE[node],
-    `format does not support ids on ${node} nodes`,
-    ctx,
-  );
-  if (id !== undefined) out.id = id;
-  const keptClasses = keepFacet(classes, "attr.classes", "format does not support classes", ctx);
-  if (keptClasses !== undefined) out.classes = keptClasses;
-  const style = keepFacet(attr.style, "attr.style", "format does not support inline styling", ctx);
-  if (style !== undefined) out.style = style;
-  const keptData = keepFacet(
-    data,
-    "attr.keyValue",
-    "format does not support custom attributes",
-    ctx,
-  );
-  if (keptData !== undefined) out.data = keptData;
-  const kept = [id, keptClasses, style, keptData].some((facet) => facet !== undefined);
-  return kept ? out : undefined;
+): Option.Option<Attributes> => {
+  if (Option.isNone(attr)) return attr;
+  const { id, classes, style, data } = attr.value;
+  // facets in this order, so the loss report lists them id → classes → style → data
+  const kept: Attributes = {
+    id: keepFacet(id, ID_FEATURE[node], `format does not support ids on ${node} nodes`, ctx),
+    classes: keepFacet(
+      Option.filter(classes, Arr.isReadonlyArrayNonEmpty),
+      "attr.classes",
+      "format does not support classes",
+      ctx,
+    ),
+    style: keepFacet(style, "attr.style", "format does not support inline styling", ctx),
+    data: keepFacet(
+      Option.filter(data, (d) => !Rec.isEmptyReadonlyRecord(d)),
+      "attr.keyValue",
+      "format does not support custom attributes",
+      ctx,
+    ),
+  };
+  return Rec.some<string, Option.Option<unknown>>({ ...kept }, Option.isSome)
+    ? Option.some(kept)
+    : Option.none();
 };
 
 // ---- inlines --------------------------------------------------------------
@@ -492,12 +482,11 @@ const cellText = (c: SheetCell, style: CellStyle): SheetCell =>
   new CellText({ value: cellToText(c), style });
 
 /** The first node of `feature` in `inlines`, depth first. */
-const firstOf = (inlines: ReadonlyArray<Inline>, feature: Feature): Inline | undefined =>
-  inlines.reduce<Inline | undefined>(
-    (found, inline) =>
-      found ??
-      (TAG_FEATURE[inline._tag] === feature ? inline : firstOf(childInlines(inline), feature)),
-    undefined,
+const firstOf = (inlines: ReadonlyArray<Inline>, feature: Feature): Option.Option<Inline> =>
+  Arr.findFirst(inlines, (inline) =>
+    TAG_FEATURE[inline._tag] === feature
+      ? Option.some(inline)
+      : firstOf(childInlines(inline), feature),
   );
 
 /**
@@ -521,9 +510,13 @@ const keepWhole = (runs: ReadonlyArray<Inline>, ctx: Ctx): ReadonlyArray<Inline>
           new Map([[rule.feature, `${rule.reason}; widened over the whole cell`]]),
         ),
       });
-      return Predicate.isTagged(first, "Link")
-        ? [new Link({ attr: first.attr, target: first.target, content })]
-        : content;
+      return Option.match(
+        Option.filter(first, (n): n is Link => Predicate.isTagged(n, "Link")),
+        {
+          onNone: () => content,
+          onSome: ({ attr, target }) => [new Link({ attr, target, content })],
+        },
+      );
     }, runs);
 
 const CELL: TagHandlers<SheetCell, [CellStyle, Ctx], SheetCell> = {
@@ -557,7 +550,7 @@ const CELL: TagHandlers<SheetCell, [CellStyle, Ctx], SheetCell> = {
     "cell.formula",
     "formula cell converted to its cached result",
     (c, style) => new CellFormula({ formula: c.formula, result: c.result, style }),
-    (c, style) => new CellText({ value: c.result ?? "", style }),
+    (c, style) => new CellText({ value: Option.getOrElse(c.result, () => ""), style }),
   ),
   CellRichText: typedCell(
     "cell.richText",
@@ -576,7 +569,7 @@ const CELL: TagHandlers<SheetCell, [CellStyle, Ctx], SheetCell> = {
  */
 const keepsCell = (c: SheetCell, ctx: Ctx): boolean => {
   const has = (f: Feature) => ctx.allowed.has(f);
-  if (c.style !== undefined && !has("cell.style")) return false;
+  if (Option.isSome(c.style) && !has("cell.style")) return false;
   return (
     Predicate.isTagged(c, "CellText") ||
     Predicate.isTagged(c, "CellBlank") ||
@@ -591,9 +584,9 @@ const keepsCell = (c: SheetCell, ctx: Ctx): boolean => {
 const narrowCell = (c: SheetCell, ctx: Ctx): SheetCell => {
   if (keepsCell(c, ctx)) return c;
   let style = c.style;
-  if (style !== undefined && !ctx.allowed.has("cell.style")) {
+  if (Option.isSome(style) && !ctx.allowed.has("cell.style")) {
     ctx.rec.drop("cell.style", "cell styling dropped");
-    style = undefined;
+    style = Option.none();
   }
   return dispatchTag(CELL, c, style, ctx);
 };
@@ -603,7 +596,7 @@ const narrowCell = (c: SheetCell, ctx: Ctx): SheetCell => {
  * narrowed as the node it stands for, kept plain when that node is kept.
  */
 const narrowPosition = (position: RowCell, ctx: Ctx, col: number, row: number): RowCell => {
-  const node = cellOf(position);
+  const node = cellNode(position);
   if (node === undefined || keepsCell(node, ctx)) return position;
   // the cell's address only for a cell that is narrowed: the rest cost nothing
   const narrowed = narrowCell(node, at(ctx, cellAddress(col, row)));
@@ -611,7 +604,7 @@ const narrowPosition = (position: RowCell, ctx: Ctx, col: number, row: number): 
 };
 
 /** Whether a worksheet row is a `SheetRow` marked hidden. */
-const isHiddenRow = (r: WorksheetRow): boolean => !isPlainRow(r) && r.hidden === true;
+const isHiddenRow = (r: WorksheetRow): boolean => !isPlainRow(r) && isSet(r.hidden);
 
 /**
  * A row with its cells narrowed, and shown when `show` (the target has no
@@ -629,7 +622,7 @@ const narrowRow = (r: WorksheetRow, row: number, ctx: Ctx, show: boolean): Works
         index: r.index,
         cells,
         height: r.height,
-        hidden: unhide ? undefined : r.hidden,
+        hidden: unhide ? Option.none() : r.hidden,
       });
 };
 
@@ -647,17 +640,17 @@ const narrowColumns = (
     ctx.rec.drop("sheet.columns", "column metadata dropped");
     return [];
   }
-  const unstyle = !ctx.allowed.has("cell.style") && columns.some((c) => c.style !== undefined);
-  const unhide = !ctx.allowed.has("sheet.hidden") && columns.some((c) => c.hidden === true);
+  const unstyle = !ctx.allowed.has("cell.style") && columns.some((c) => Option.isSome(c.style));
+  const unhide = !ctx.allowed.has("sheet.hidden") && columns.some((c) => isSet(c.hidden));
   if (unstyle) ctx.rec.drop("cell.style", "column styling dropped");
   if (unhide) ctx.rec.drop("sheet.hidden", "hidden columns shown");
   if (!unstyle && !unhide) return columns;
   return columns.map((c) =>
-    (unstyle && c.style !== undefined) || (unhide && c.hidden === true)
+    (unstyle && Option.isSome(c.style)) || (unhide && isSet(c.hidden))
       ? new SheetColumn({
           width: c.width,
-          style: unstyle ? undefined : c.style,
-          hidden: unhide ? undefined : c.hidden,
+          style: unstyle ? Option.none() : c.style,
+          hidden: unhide ? Option.none() : c.hidden,
         })
       : c,
   );
@@ -668,7 +661,10 @@ const narrowColumns = (
 /** "Author: text" for a reply's paragraph (just the text when the reply has no author). */
 const replyText = (reply: Comment): string => {
   const text = blocksToText(reply.content);
-  return reply.author === undefined ? text : `${reply.author}: ${text}`;
+  return Option.match(reply.author, {
+    onNone: () => text,
+    onSome: (author) => `${author}: ${text}`,
+  });
 };
 
 /** A comment's replies, replies of replies after them, in thread order (depth first). */
@@ -682,13 +678,13 @@ const flattenReplies = (comment: Comment): ReadonlyArray<Comment> =>
  * is returned as it is.
  */
 const foldThread = (comment: Comment, ctx: Ctx): Comment => {
-  if (comment.resolved === undefined && Arr.isReadonlyArrayEmpty(comment.replies)) return comment;
+  if (!isThreadComment(comment)) return comment;
   const replies = flattenReplies(comment);
   ctx.rec.convert(
     "review.threads",
     Arr.isReadonlyArrayEmpty(replies)
       ? "resolved mark dropped"
-      : `${replies.length} repl${replies.length === 1 ? "y" : "ies"} folded into the comment${comment.resolved === undefined ? "" : ", resolved mark dropped"}`,
+      : `${replies.length} repl${replies.length === 1 ? "y" : "ies"} folded into the comment${Option.isNone(comment.resolved) ? "" : ", resolved mark dropped"}`,
   );
   return new Comment({
     author: comment.author,
@@ -759,22 +755,22 @@ const narrowWorksheet = (w: Worksheet, ctx: Ctx): Worksheet => {
   }
   const show = !has("sheet.hidden");
   let visibility = w.visibility;
-  if (visibility !== undefined && show) {
+  if (Option.isSome(visibility) && show) {
     ctx.rec.drop("sheet.hidden", `hidden worksheet "${w.name}" shown`);
-    visibility = undefined;
+    visibility = Option.none();
   }
   const columns = narrowColumns(w.columns, ctx);
   if (show && w.rows.some(isHiddenRow)) ctx.rec.drop("sheet.hidden", "hidden rows shown");
   const indexes = rowIndexes(w);
   const rows = w.rows.map((r, i) => narrowRow(r, indexes[i] ?? i, ctx, show));
-  const comments = w.comments === undefined ? undefined : narrowComments(w.comments, ctx);
+  const comments = Option.map(w.comments, (cs) => narrowComments(cs, ctx));
   // nothing narrowed: the worksheet itself (nodes are immutable)
   if (
-    w.attr === undefined &&
+    Option.isNone(w.attr) &&
     visibility === w.visibility &&
     columns === w.columns &&
     merges === w.merges &&
-    w.comments === undefined &&
+    Option.isNone(w.comments) &&
     rows.every((r, i) => r === w.rows[i])
   )
     return w;
@@ -785,7 +781,7 @@ const narrowWorksheet = (w: Worksheet, ctx: Ctx): Worksheet => {
     rows,
     merges,
     visibility,
-    comments: comments === undefined || Arr.isReadonlyArrayEmpty(comments) ? undefined : comments,
+    comments: Option.filter(comments, Arr.isReadonlyArrayNonEmpty),
   });
 };
 
@@ -803,7 +799,7 @@ const noteComments = (
   ctx: Ctx,
 ): Readonly<Record<string, ReadonlyArray<readonly [key: string, note: Note]>>> =>
   Arr.groupBy(
-    (w.comments ?? []).flatMap((c) => {
+    Option.getOrElse(w.comments, () => []).flatMap((c) => {
       const here = at(ctx, cellAddress(c.col, c.row));
       if (grid[c.row]?.[c.col] === undefined) {
         here.rec.drop("review.comments", "comment on a cell outside the table dropped");
@@ -881,10 +877,11 @@ const tableToWorksheet = (t: Table, ctx: Ctx): Block[] => {
 const shape =
   <S extends Shape>(feature: Feature, detail: string, rebuild: (s: S, ctx: Ctx) => Shape) =>
   (s: S, ctx: Ctx): Shape[] => {
-    const broken = ctx.allowed.has(feature) ? brokenFieldRule(feature, s, ctx) : undefined;
-    if (ctx.allowed.has(feature) && broken === undefined)
-      return [rebuild(s, inside(feature, s, ctx))];
-    (broken === undefined ? ctx : breaking(broken, ctx)).rec.drop(feature, detail);
+    const allowed = ctx.allowed.has(feature);
+    const broken = allowed ? brokenFieldRule(feature, s, ctx) : Option.none();
+    if (allowed && Option.isNone(broken)) return [rebuild(s, inside(feature, s, ctx))];
+    const here = Option.match(broken, { onNone: () => ctx, onSome: (rule) => breaking(rule, ctx) });
+    here.rec.drop(feature, detail);
     return [];
   };
 
@@ -931,20 +928,20 @@ const narrowSlideShow = (d: SlideShow, ctx: Ctx): SlideShow => {
   const slides = d.slides.map((sl, n) => {
     const here = at(ctx, n);
     let notes = sl.notes;
-    if (notes !== undefined && !here.allowed.has("deck.notes")) {
+    if (Option.isSome(notes) && !here.allowed.has("deck.notes")) {
       at(here, "notes").rec.drop("deck.notes", "speaker notes dropped");
-      notes = undefined;
+      notes = Option.none();
     }
     let layout = sl.layout;
-    if (layout !== undefined && !here.allowed.has("deck.layout")) {
+    if (Option.isSome(layout) && !here.allowed.has("deck.layout")) {
       at(here, "layout").rec.drop("deck.layout", "slide layout name dropped");
-      layout = undefined;
+      layout = Option.none();
     }
     return new Slide({
       attr: narrowAttr(sl.attr, "Slide", here),
       layout,
       shapes: sl.shapes.flatMap((sh, k) => narrowShape(sh, at(here, k))),
-      notes: notes === undefined ? undefined : narrowBlocks(notes, at(here, "notes")),
+      notes: Option.map(notes, (bs) => narrowBlocks(bs, at(here, "notes"))),
     });
   });
   return new SlideShow({ attr: narrowAttr(d.attr, "SlideShow", ctx), size: d.size, slides });
@@ -969,7 +966,7 @@ const narrowTableCell = (c: TableCell, ctx: Ctx): TableCell =>
 const narrowTable = (t: Table, ctx: Ctx): Table =>
   new Table({
     attr: narrowAttr(t.attr, "Table", ctx),
-    caption: t.caption === undefined ? undefined : narrowInlines(t.caption, at(ctx, "caption")),
+    caption: Option.map(t.caption, (inlines) => narrowInlines(inlines, at(ctx, "caption"))),
     colSpecs: t.colSpecs,
     head: t.head.map((r, i) => narrowTableRow(r, at(at(ctx, "head"), i))),
     body: t.body.map((r, i) => narrowTableRow(r, at(at(ctx, "body"), i))),
@@ -1059,7 +1056,7 @@ const FALLBACK: TagHandlers<Block, [Feature, Ctx], Block[]> = {
       return [];
     }
     const rows = grid.success.map((row) => row.map(cellToText));
-    (b.comments ?? []).forEach((c) => {
+    Option.getOrElse(b.comments, () => []).forEach((c) => {
       at(ctx, cellAddress(c.col, c.row)).rec.drop(
         "review.comments",
         "comment dropped: the worksheet became paragraphs",
@@ -1074,7 +1071,10 @@ const FALLBACK: TagHandlers<Block, [Feature, Ctx], Block[]> = {
   SlideShow: (b, feature, ctx) => {
     ctx.rec.convert(feature, "slides flattened to their block content");
     return narrowBlocks(
-      b.slides.flatMap((s) => [...s.shapes.flatMap(shapeBlocks), ...(s.notes ?? [])]),
+      b.slides.flatMap((s) => [
+        ...s.shapes.flatMap(shapeBlocks),
+        ...Option.getOrElse(s.notes, () => []),
+      ]),
       ctx,
     );
   },
@@ -1174,9 +1174,10 @@ const narrowBlock = (b: Block, ctx: Ctx): Block[] => {
   const feature = blockFeature(b._tag);
   if (!ctx.allowed.has(feature)) return dispatchTag(FALLBACK, b, feature, ctx);
   const broken = brokenFieldRule(feature, b, ctx);
-  return broken === undefined
-    ? dispatchTag(KEEP, b, inside(feature, b, ctx))
-    : dispatchTag(FALLBACK, b, feature, breaking(broken, ctx));
+  return Option.match(broken, {
+    onNone: () => dispatchTag(KEEP, b, inside(feature, b, ctx)),
+    onSome: (rule) => dispatchTag(FALLBACK, b, feature, breaking(rule, ctx)),
+  });
 };
 
 /**
@@ -1215,14 +1216,10 @@ export const narrow = <To extends Feature>(doc: Document, to: Profile<To>): Narr
   }
 
   const narrowed = narrowBlocks(blocks, ctx);
-  const resources = narrowResources(doc, ctx);
   // `narrowBlocks` rebuilt every node through the `ctx.allowed` check, so the
   // tree uses only the target profile's features.
   const document = trustAs<To>(
-    Option.match(resources, {
-      onNone: () => new Document({ meta: doc.meta, blocks: narrowed }),
-      onSome: (kept) => new Document({ meta: doc.meta, blocks: narrowed, resources: kept }),
-    }),
+    new Document({ meta: doc.meta, blocks: narrowed, resources: narrowResources(doc, ctx) }),
   );
   return {
     document,
@@ -1238,11 +1235,10 @@ export const narrow = <To extends Feature>(doc: Document, to: Profile<To>): Narr
  * takes `doc.resources` before narrowing.
  */
 const narrowResources = (doc: Document, ctx: Ctx): Option.Option<Resources> => {
-  const resources = doc.resources;
-  if (resources === undefined || Rec.isEmptyRecord(resources)) return Option.none();
-  if (ctx.allowed.has("doc.resources")) return Option.some(resources);
+  const resources = Option.filter(doc.resources, (bag) => !Rec.isEmptyRecord(bag));
+  if (Option.isNone(resources) || ctx.allowed.has("doc.resources")) return resources;
   const rec = ctx.rec.at("resources");
-  Rec.toEntries(resources).forEach(([id, r]) =>
+  Rec.toEntries(resources.value).forEach(([id, r]) =>
     rec
       .at(id)
       .drop(

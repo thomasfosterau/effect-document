@@ -5,6 +5,7 @@
  * document to RTF forces those features to be narrowed away.
  */
 
+import * as Option from "effect/Option";
 import { defineProfile, type FeaturesOf } from "../index.ts";
 
 /** The features the RTF profile allows, as a list. */
@@ -28,13 +29,13 @@ export const rtfFeatures = [
  * round-trip, and `narrow` unwraps it with a loss entry.
  */
 export const Rtf = defineProfile("rtf", rtfFeatures, {
-  notWithin: [
+  notWithin: Option.some([
     {
       feature: "inline.strong",
       within: "block.header",
       reason: "headings are bold in RTF, so bold inside one reads back as the heading's own look",
     },
-  ],
+  ]),
 });
 
 /** The features the RTF profile allows, as a type: the phantom of its documents. */

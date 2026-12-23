@@ -47,28 +47,51 @@ const deepRoundTrip = Effect.gen(function* () {
 
 The vocabulary is a Pandoc superset: the full inline and block set (emphasis, links, images, code, math, notes, lists, block quotes, figures, divs, tables), a spreadsheet model (`Worksheet` with typed `CellText` / `CellNumber` / `CellBoolean` / `CellDate` / `CellError` / `CellBlank` / `CellFormula` / `CellRichText`, merges and columns) (a worksheet holds only the rows it has, each row's cells by position, a plain number, string or boolean standing for its unstyled cell and `undefined` for a gap, and `denseRows` derives the grid, within a cell budget), and a presentation model (`SlideShow` → `Slide` → shapes and speaker notes). Most nodes carry an optional `attr`: an `id`, `classes`, a structured `style` and an open `data` map for format-specific attributes.
 
+A node's optional fields are `Option`s. Leave one out when you build a node and it is none; the JSON form has the bare value, and no key for none. `Attributes`, `Style` and `FontProps` are plain records, so build them with `make`, which fills in the rest:
+
+```ts
+import * as Option from "effect/Option";
+import { Attributes, Header, SheetRow, str } from "@thomasfosterau/effect-document";
+
+const intro = new Header({
+  level: 1,
+  attr: Option.some(Attributes.make({ id: Option.some("intro") })),
+  content: [str("Introduction")],
+});
+Option.flatMap(intro.attr, (attr) => attr.id); // Option.some("intro")
+new SheetRow({ index: 0, cells: ["a"] }).height; // Option.none()
+```
+
+The short constructors (`link`, `image`, `codeBlock`, `sheetRow`, …) take optional trailing arguments as plain values.
+
 ### Embedded resources
 
 A document can carry binary resources (images, fonts, embedded files) in a media bag beside its blocks, as Pandoc's `MediaBag` does. A node refers to one with a `resource:<id>` URL where it would put any other URL (`Image.target.url`, `Picture.src`), so external URLs keep working. The bytes encode to JSON as base64. A document with resources uses the `doc.resources` feature: `Html`, `Presentation` and `Full` allow it, and `narrow` to any other profile drops each resource, reporting it at the path `["resources", id]` and leaving the `resource:` URLs as they are. To keep the files, take `doc.resources` before narrowing.
 
 ```ts
+import * as Option from "effect/Option";
 import {
-  Image,
+  Document,
   Resource,
   document,
+  image,
   imageInfo,
   para,
   str,
   withResource,
 } from "@thomasfosterau/effect-document";
 
-const logo = new Resource({ mediaType: "image/png", bytes: pngBytes, filename: "logo.png" });
+const logo = new Resource({
+  mediaType: "image/png",
+  bytes: pngBytes,
+  filename: Option.some("logo.png"),
+});
 const { document: withLogo, url } = withResource(document([]), logo); // the same bytes get the same URL
-const doc = document(
-  [para([new Image({ alt: [str("logo")], target: { url } })])],
-  {},
-  withLogo.resources,
-);
+const doc = new Document({
+  meta: {},
+  blocks: [para([image(url, [str("logo")])])],
+  resources: withLogo.resources,
+});
 imageInfo(pngBytes); // Option.some({ mediaType: "image/png", width, height, dpi })
 ```
 
@@ -112,7 +135,9 @@ const BoldHeadings = defineProfile(
   "bold-headings",
   ["block.header", "inline.str", "inline.strong"],
   {
-    notWithin: [{ feature: "inline.strong", within: "block.header", reason: "headings are bold" }],
+    notWithin: Option.some([
+      { feature: "inline.strong", within: "block.header", reason: "headings are bold" },
+    ]),
   },
 );
 ```
@@ -124,17 +149,17 @@ const Titles = defineProfile(
   "titles",
   ["deck.slideShow", "shape.placeholder", "block.header", "inline.str"],
   {
-    onlyWithin: [
+    onlyWithin: Option.some([
       {
         feature: "block.header",
         within: "shape.placeholder",
-        where: { field: "placeholderType", oneOf: ["title", "ctrTitle"] },
+        where: Option.some({ field: "placeholderType", oneOf: ["title", "ctrTitle"] }),
         reason: "headings are slide titles",
       },
-    ],
-    fieldValues: [
+    ]),
+    fieldValues: Option.some([
       { feature: "block.header", field: "level", oneOf: [1], reason: "titles have one level" },
-    ],
+    ]),
   },
 );
 ```
@@ -146,7 +171,9 @@ const Cells = defineProfile(
   "cells",
   ["sheet.worksheet", "cell.richText", "inline.str", "inline.link"],
   {
-    whole: [{ feature: "inline.link", within: "cell.richText", reason: "whole cells only" }],
+    whole: Option.some([
+      { feature: "inline.link", within: "cell.richText", reason: "whole cells only" },
+    ]),
   },
 );
 ```

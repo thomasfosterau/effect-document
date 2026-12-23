@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import * as Predicate from "effect/Predicate";
@@ -49,7 +50,7 @@ const noteAt = (
   });
 
 const reply = (author: string, body: string): Comment =>
-  new Comment({ author, content: [text(body)], replies: [] });
+  new Comment({ author: Option.fromUndefinedOr(author), content: [text(body)], replies: [] });
 
 const sheetWith = (comments: ReadonlyArray<CellComment>): Worksheet =>
   withSheetComments(worksheet("Data", [["a", "b"], ["c"]]), comments);
@@ -65,7 +66,7 @@ const sheetOf = (doc: Document): Worksheet => {
 const noThreads: Profile<Feature> = defineProfile(
   "comments-only",
   [...Profiles.Spreadsheet.features].filter((f) => f !== "review.threads"),
-  { onlyWithin: Profiles.Spreadsheet.onlyWithin },
+  { onlyWithin: Option.some(Profiles.Spreadsheet.onlyWithin) },
 );
 
 /** The spreadsheet profile without comments (or threads). */
@@ -77,9 +78,9 @@ const noComments: Profile<Feature> = defineProfile(
 );
 
 describe("Worksheet comments", () => {
-  test("a sheet without comments has no comments key; one with them keeps new Worksheet's key order", () => {
+  test("a sheet given no comments is itself; one with them keeps new Worksheet's key order", () => {
     const plain = worksheet("S", [["a"]]);
-    expect("comments" in plain).toBe(false);
+    expect(plain.comments).toEqual(Option.none());
     expect(withSheetComments(plain, [])).toBe(plain);
     const [c] = [noteAt(0, 0, ["hi"])];
     assert(c !== undefined);
@@ -89,13 +90,13 @@ describe("Worksheet comments", () => {
       columns: [],
       rows: plain.rows,
       merges: [],
-      comments: [c],
+      comments: Option.some([c]),
     });
     expect(Reflect.ownKeys(fast)).toEqual(Reflect.ownKeys(slow));
     expect(Equal.equals(fast, slow)).toBe(true);
     // withSheetLayout carries them through, trusted or checked
     const laidOut = withSheetLayout(fast, [], [], "hidden");
-    expect(laidOut.comments).toEqual([c]);
+    expect(laidOut.comments).toEqual(Option.some([c]));
     expect(Reflect.ownKeys(laidOut)).toEqual(
       Reflect.ownKeys(
         new Worksheet({
@@ -103,24 +104,24 @@ describe("Worksheet comments", () => {
           columns: [],
           rows: plain.rows,
           merges: [],
-          visibility: "hidden",
-          comments: [c],
+          visibility: Option.some("hidden"),
+          comments: Option.some([c]),
         }),
       ),
     );
     // merges that are not instances take the checking path, which carries them too
     const plainMerge = [{ fromRow: 0, fromCol: 0, toRow: 0, toCol: 1 }];
-    expect(withSheetLayout(fast, [], plainMerge).comments).toEqual([c]);
+    expect(withSheetLayout(fast, [], plainMerge).comments).toEqual(Option.some([c]));
   });
 
   test("a comment round-trips the Schema codec, its date as ISO text", () => {
     const doc = document([
       sheetWith([
         noteAt(0, 1, ["one", "two"], {
-          author: "Ann",
-          initials: "A",
-          date: DateTime.toDateUtc(DateTime.makeUnsafe("2026-03-04T05:06:07.000Z")),
-          resolved: true,
+          author: Option.some("Ann"),
+          initials: Option.some("A"),
+          date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe("2026-03-04T05:06:07.000Z"))),
+          resolved: Option.some(true),
           replies: [reply("Bo", "yes")],
         }),
       ]),
@@ -138,7 +139,7 @@ describe("Worksheet comments", () => {
     expect(plain.has("block.para")).toBe(true);
     expect(plain.has("inline.str")).toBe(true);
     const resolved = collectFeatures(
-      document([sheetWith([noteAt(0, 0, ["x"], { resolved: false })])]),
+      document([sheetWith([noteAt(0, 0, ["x"], { resolved: Option.some(false) })])]),
     );
     expect(resolved.has("review.threads")).toBe(true);
     // a reply's body is collected too, however deep
@@ -178,7 +179,7 @@ describe("narrow: comments", () => {
   test("a target without comments drops each, one entry per comment at its cell", () => {
     const doc = document([sheetWith([noteAt(0, 1, ["x"]), noteAt(1, 0, ["y"])])]);
     const { document: out, loss } = narrow(doc, noComments);
-    expect(sheetOf(out).comments).toBeUndefined();
+    expect(sheetOf(out).comments).toEqual(Option.none());
     expect(loss.entries.map((e) => [e.feature, e.action, e.path, e.detail])).toEqual([
       ["review.comments", "dropped", [0, "B1"], "comment dropped"],
       ["review.comments", "dropped", [0, "A2"], "comment dropped"],
@@ -189,11 +190,11 @@ describe("narrow: comments", () => {
     const doc = document([
       sheetWith([
         noteAt(0, 0, ["question"], {
-          author: "Ann",
-          resolved: true,
+          author: Option.some("Ann"),
+          resolved: Option.some(true),
           replies: [
             new Comment({
-              author: "Bo",
+              author: Option.some("Bo"),
               content: [text("answer")],
               replies: [reply("Cy", "thanks")],
             }),
@@ -203,11 +204,11 @@ describe("narrow: comments", () => {
       ]),
     ]);
     const { document: out, loss } = narrow(doc, noThreads);
-    const [folded, untouched] = sheetOf(out).comments ?? [];
+    const [folded, untouched] = Option.getOrElse(sheetOf(out).comments, () => []);
     assert(folded !== undefined && untouched !== undefined);
     expect(folded.comment.replies).toEqual([]);
-    expect(folded.comment.resolved).toBeUndefined();
-    expect(folded.comment.author).toBe("Ann");
+    expect(folded.comment.resolved).toEqual(Option.none());
+    expect(folded.comment.author).toEqual(Option.some("Ann"));
     expect(blocksToText(folded.comment.content)).toBe("question\nBo: answer\nCy: thanks");
     expect(untouched.comment.content).toEqual(doc.blocks[0] && [text("plain")]);
     expect(loss.entries.map((e) => [e.feature, e.action, e.severity, e.path])).toEqual([
@@ -225,7 +226,7 @@ describe("narrow: comments", () => {
     const noNotes = defineProfile(
       "no-notes",
       [...Profiles.Spreadsheet.features].filter((f) => f !== "inline.note"),
-      { onlyWithin: Profiles.Spreadsheet.onlyWithin },
+      { onlyWithin: Option.some(Profiles.Spreadsheet.onlyWithin) },
     );
     const { document: out, loss } = narrow(doc, noNotes);
     expect(loss.entries.map((e) => [e.feature, e.action, e.path])).toEqual([
@@ -297,14 +298,16 @@ describe("narrow: comments", () => {
     );
     const { document: out, loss } = narrow(doc, noDates);
     expect(loss.entries.map((e) => e.feature)).toEqual(["cell.date", "review.comments"]);
-    expect(sheetOf(out).comments).toBeUndefined();
+    expect(sheetOf(out).comments).toEqual(Option.none());
   });
 });
 
 describe("threads as a container for structural rules", () => {
   const thread = noteAt(0, 0, ["q"], { replies: [reply("Bo", "a")] });
-  const resolved = noteAt(1, 0, ["r"], { resolved: false });
-  const dated = noteAt(1, 1, ["n"], { date: DateTime.toDateUtc(DateTime.makeUnsafe(0)) });
+  const resolved = noteAt(1, 0, ["r"], { resolved: Option.some(false) });
+  const dated = noteAt(1, 1, ["n"], {
+    date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe(0))),
+  });
 
   test("a thread is a comment with replies or a resolved mark, and nothing else", () => {
     expect([thread, resolved, dated].map((c) => isThreadComment(c.comment))).toEqual([

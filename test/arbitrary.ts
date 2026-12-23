@@ -15,11 +15,12 @@ import * as DateTime from "effect/DateTime";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";
 import * as Match from "effect/Match";
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import type * as Types from "effect/Types";
 import {
+  Attributes,
   type Block,
   BlockQuote,
   CellBlank,
@@ -167,7 +168,11 @@ const inlines = (
       segments.push(
         Arbitrary.map(
           Arbitrary.all([nested(), word]),
-          ([content, id]): Inline => new Span({ attr: { id: `s-${id}` }, content }),
+          ([content, id]): Inline =>
+            new Span({
+              attr: Option.some(Attributes.make({ id: Option.some(`s-${id}`) })),
+              content,
+            }),
         ),
       );
     }
@@ -225,7 +230,9 @@ const admit = (ctx: Ctx, within: Feature, holds: (where: FieldMatch) => boolean)
   const admitted = ctx.onlyWithin
     .filter(
       (r) =>
-        r.within === within && ctx.profile(r.feature) && (r.where === undefined || holds(r.where)),
+        r.within === within &&
+        ctx.profile(r.feature) &&
+        Option.match(r.where ?? Option.none(), { onNone: () => true, onSome: holds }),
     )
     .map((r) => r.feature);
   return Arr.isReadonlyArrayEmpty(admitted)
@@ -339,7 +346,10 @@ const block = (ctx: Ctx, depth: number): Arbitrary.Arbitrary<Block> => {
             new Header({
               level,
               content,
-              attr: ctx.has("attr.id.header") && n % 2 === 0 ? { id: `h${n}` } : undefined,
+              attr:
+                ctx.has("attr.id.header") && n % 2 === 0
+                  ? Option.some(Attributes.make({ id: Option.some(`h${n}`) }))
+                  : Option.none(),
             }),
         ),
     ],
@@ -405,7 +415,8 @@ const cellOf = (feature: Feature): Arbitrary.Arbitrary<SheetCell> | undefined =>
     Match.when("cell.formula", () =>
       Arbitrary.map(
         Arbitrary.all([int(0, 99), int(0, 99)]),
-        ([a, b]): SheetCell => new CellFormula({ formula: `${a}+${b}`, result: `${a + b}` }),
+        ([a, b]): SheetCell =>
+          new CellFormula({ formula: `${a}+${b}`, result: Option.some(`${a + b}`) }),
       ),
     ),
     Match.when("cell.date", () =>
@@ -460,6 +471,9 @@ export interface ShapeOptions {
   readonly columnTyped?: boolean | undefined;
 }
 
+/** `value` when `set`, else none. */
+const when = <A>(set: boolean, value: A) => (set ? Option.some(value) : Option.none<A>());
+
 /**
  * A comment of a profile with `review.comments`: its body is blocks the
  * profile allows inside a comment (an `onlyWithin` rule may admit them only
@@ -485,13 +499,14 @@ const commentOf = (ctx: Ctx) => {
     content: ReadonlyArray<Block>,
     replies: ReadonlyArray<Comment>,
   ): Comment => {
-    const props: Types.Mutable<ConstructorParameters<typeof Comment>[0]> = { content, replies };
-    if (bits % 2 === 1) props.author = author;
-    if (threads && bits % 4 >= 2) props.initials = initials;
-    if (threads && bits % 8 >= 4)
-      props.date = DateTime.toDateUtc(DateTime.makeUnsafe(seconds * 1000));
-    if (threads && bits % 16 >= 8) props.resolved = bits >= 16;
-    return new Comment(props);
+    return new Comment({
+      author: when(bits % 2 === 1, author),
+      initials: when(threads && bits % 4 >= 2, initials),
+      date: when(threads && bits % 8 >= 4, DateTime.toDateUtc(DateTime.makeUnsafe(seconds * 1000))),
+      resolved: when(threads && bits % 16 >= 8, bits >= 16),
+      content,
+      replies,
+    });
   };
   // a reply is a comment of a thread, with `depth` more levels of replies under it
   const reply = (depth: number): Arbitrary.Arbitrary<Comment> =>
@@ -588,16 +603,17 @@ const sheetOf = (name: string, ctx: Ctx): Arbitrary.Arbitrary<Worksheet> => {
             { minLength: rowCount, maxLength: rowCount },
           ),
           (rows) =>
-            Arbitrary.map(commentsOf(ctx, rowCount, cols), (comments) => {
-              const props: Types.Mutable<ConstructorParameters<typeof Worksheet>[0]> = {
-                name,
-                columns: [],
-                rows: rows.map((cellsOfRow, index) => sheetRow(index, cellsOfRow)),
-                merges: [],
-              };
-              if (Arr.isReadonlyArrayNonEmpty(comments)) props.comments = comments;
-              return new Worksheet(props);
-            }),
+            Arbitrary.map(
+              commentsOf(ctx, rowCount, cols),
+              (comments) =>
+                new Worksheet({
+                  name,
+                  columns: [],
+                  rows: rows.map((cellsOfRow, index) => sheetRow(index, cellsOfRow)),
+                  merges: [],
+                  comments: Option.liftPredicate(comments, Arr.isReadonlyArrayNonEmpty),
+                }),
+            ),
         ),
     ),
   );

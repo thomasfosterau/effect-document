@@ -4,6 +4,7 @@
  * text, and falls back to the layout when it doesn't.
  */
 
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
@@ -92,10 +93,12 @@ describe("reading a tagged PDF's structure", () => {
 
   it.effect("an ordered list keeps its start", () =>
     Effect.gen(function* () {
-      const back = yield* roundTrip([new OrderedList({ start: 4, items: [[plainText("x")]] })]);
+      const back = yield* roundTrip([
+        new OrderedList({ start: Option.some(4), items: [[plainText("x")]] }),
+      ]);
       const list = back[0];
       assert(list instanceof OrderedList);
-      expect(list.start).toBe(4);
+      expect(list.start).toEqual(Option.some(4));
     }),
   );
 });

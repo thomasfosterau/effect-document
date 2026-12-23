@@ -141,7 +141,7 @@ describe("the PDF writer's structure tree", () => {
         para([str("See "), link([str("here")], "https://example.com"), str(".")]),
         bulletList([[plainText("a")], [para([str("b")]), bulletList([[plainText("c")]])]]),
         new BlockQuote({ content: [para([str("q")])] }),
-        new OrderedList({ start: 3, items: [[plainText("one")]] }),
+        new OrderedList({ start: Option.some(3), items: [[plainText("one")]] }),
         codeBlock("x = 1"),
       ]);
       expect(structure(file)).toEqual({

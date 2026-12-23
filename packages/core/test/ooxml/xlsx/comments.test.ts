@@ -57,8 +57,15 @@ const note = (row: number, col: number, body: ReadonlyArray<Para>, author?: stri
   new CellComment({
     row,
     col,
-    comment: new Comment({ author, content: body, replies: [] }),
+    comment: new Comment({ author: Option.fromUndefinedOr(author), content: body, replies: [] }),
   });
+
+/** A sheet's comments, empty when it has none. */
+const commentsOf = (ws: Worksheet | undefined): ReadonlyArray<CellComment> =>
+  Option.getOrElse(
+    Option.flatMap(Option.fromUndefinedOr(ws), (w) => w.comments),
+    () => [],
+  );
 
 const sheet = (name: string, comments: ReadonlyArray<CellComment>): Worksheet =>
   withSheetComments(worksheet(name, [["a", "b"], ["c"]]), comments);
@@ -182,8 +189,12 @@ describe("XLSX legacy comments", () => {
         expect(partOf(data, "xl/drawings/vmlDrawing2.vml")).toContain('data="2"');
         expect(partOf(data, "xl/drawings/vmlDrawing2.vml")).toContain("_x0000_s2049");
         const [sheets] = yield* read(data);
-        expect(sheets.map((s) => s.comments?.length)).toEqual([undefined, 1, 1]);
-        expect(sheets[2]?.comments?.[0]).toEqual(note(2, 2, [para(str("c"))], "Cy"));
+        expect(sheets.map((s) => Option.map(s.comments, (cs) => cs.length))).toEqual([
+          Option.none(),
+          Option.some(1),
+          Option.some(1),
+        ]);
+        expect(commentsOf(sheets[2])[0]).toEqual(note(2, 2, [para(str("c"))], "Cy"));
       }),
   );
 
@@ -213,7 +224,7 @@ describe("XLSX legacy comments", () => {
       const [[back]] = yield* read(
         bytesOf((yield* write([wrapped], { trusted: Option.some(true) }))[0]),
       );
-      expect(back?.comments?.[0]?.comment.content).toEqual([para(str("a")), para(str("b"))]);
+      expect(commentsOf(back)[0]?.comment.content).toEqual([para(str("a")), para(str("b"))]);
     }),
   );
 });
@@ -296,7 +307,7 @@ describe("XLSX threaded comments", () => {
     Effect.gen(function* () {
       const [[back], found] = yield* read(threaded);
       expect(found).toEqual([]);
-      const comments = back?.comments ?? [];
+      const comments = commentsOf(back);
       // the placeholder at B2 is not a second comment; the ordinary note at A1 is read
       expect(comments.map((c) => [c.row, c.col])).toEqual([
         [0, 0],
@@ -304,20 +315,22 @@ describe("XLSX threaded comments", () => {
       ]);
       const [plain, thread] = comments;
       assert(plain !== undefined && thread !== undefined);
-      expect(plain.comment.author).toBe("Cy");
+      expect(plain.comment.author).toEqual(Option.some("Cy"));
       expect(plain.comment.content).toEqual([
         para(strong([str("Cy:")])),
         para(str("plain"), space(), str("note")),
       ]);
-      expect(thread.comment.author).toBe("Ann Author");
-      expect(thread.comment.resolved).toBe(true);
+      expect(thread.comment.author).toEqual(Option.some("Ann Author"));
+      expect(thread.comment.resolved).toEqual(Option.some(true));
       expect(thread.comment.date).toEqual(
-        DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-03T10:00:00.000Z")),
+        Option.some(DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-03T10:00:00.000Z"))),
       );
       expect(thread.comment.content).toHaveLength(2);
-      expect(thread.comment.replies.map((r) => [r.author, r.date?.toISOString()])).toEqual([
-        ["Bo Reviewer", "2026-02-03T11:00:00.000Z"],
-        ["Bo Reviewer", "2026-02-03T12:30:00.000Z"],
+      expect(
+        thread.comment.replies.map((r) => [r.author, Option.map(r.date, (d) => d.toISOString())]),
+      ).toEqual([
+        [Option.some("Bo Reviewer"), Option.some("2026-02-03T11:00:00.000Z")],
+        [Option.some("Bo Reviewer"), Option.some("2026-02-03T12:30:00.000Z")],
       ]);
       expect(thread.comment.replies[0]?.content).toEqual([
         para(str("First"), space(), str("reply")),
@@ -333,7 +346,7 @@ describe("XLSX threaded comments", () => {
         ["rId1", `${REL}/comments`, "../comments1.xml"],
       ]);
       const [[back]] = yield* read(data);
-      expect(back?.comments?.map((c) => [c.row, c.col])).toEqual([
+      expect(commentsOf(back).map((c) => [c.row, c.col])).toEqual([
         [0, 0],
         [1, 1],
       ]);
@@ -349,8 +362,8 @@ describe("XLSX threaded comments", () => {
           ["rId2", `${MS}/threadedComment`, "../threadedComments/threadedComment1.xml"],
         ]);
         const [[back], found] = yield* read(data);
-        expect(back?.comments?.[0]?.comment.author).toBeUndefined();
-        expect(back?.comments?.[0]?.comment.replies).toHaveLength(2);
+        expect(commentsOf(back)[0]?.comment.author).toEqual(Option.none());
+        expect(commentsOf(back)[0]?.comment.replies).toHaveLength(2);
         expect(found.map((d) => [d.code, d.severity, d.path])).toEqual([
           ["xlsx.commentDropped", "dropped-content", ["S"]],
         ]);
@@ -367,7 +380,7 @@ describe("XLSX threaded comments", () => {
         [["rId1", `${REL}/comments`, "../comments1.xml"]],
       );
       const [[back], found] = yield* read(data);
-      expect(back?.comments?.map((c) => [c.row, c.col])).toEqual([[2, 2]]);
+      expect(commentsOf(back).map((c) => [c.row, c.col])).toEqual([[2, 2]]);
       expect(found[0]?.detail).toContain('"nope"');
     }),
   );
@@ -397,7 +410,7 @@ describe("XLSX threaded comments", () => {
       );
       const ws = doc.blocks[0];
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
-      expect(ws.comments?.map((c) => c.row)).toEqual([0]);
+      expect(commentsOf(ws).map((c) => c.row)).toEqual([0]);
     }),
   );
 });
@@ -412,9 +425,9 @@ const said = (
   rest: { readonly resolved?: boolean; readonly replies?: ReadonlyArray<Comment> } = {},
 ): Comment =>
   new Comment({
-    author: author === "" ? undefined : author,
-    date: at === "" ? undefined : DateTime.toDateUtc(DateTime.makeUnsafe(at)),
-    resolved: rest.resolved,
+    author: author === "" ? Option.none() : Option.some(author),
+    date: at === "" ? Option.none() : Option.some(DateTime.toDateUtc(DateTime.makeUnsafe(at))),
+    resolved: Option.fromUndefinedOr(rest.resolved),
     content: lines.map((line) => para(...words(line))),
     replies: rest.replies ?? [],
   });
@@ -506,12 +519,12 @@ describe("XLSX threaded comments, written", () => {
   it.effect("the reader takes the thread and ignores the placeholder beside it", () =>
     Effect.gen(function* () {
       const [[back]] = yield* read(bytesOf((yield* write([original]))[0]));
-      expect(back?.comments?.map((c) => [c.row, c.col, c.comment.replies.length])).toEqual([
+      expect(commentsOf(back).map((c) => [c.row, c.col, c.comment.replies.length])).toEqual([
         [0, 0, 2],
         [1, 1, 0],
         [3, 2, 0],
       ]);
-      expect(back?.comments?.[0]?.comment.content).toEqual([
+      expect(commentsOf(back)[0]?.comment.content).toEqual([
         para(...words("Is this right?")),
         para(...words("Check the total.")),
       ]);
@@ -545,7 +558,7 @@ describe("XLSX threaded comments, written", () => {
       expect(partOf(bytesOf(content), "xl/persons/person.xml")).toContain('displayName=""');
       const [[back]] = yield* read(bytesOf(content));
       expect(back?.comments).toEqual(anonymous.comments);
-      expect(back?.comments?.[0]?.comment.author).toBeUndefined();
+      expect(commentsOf(back)[0]?.comment.author).toEqual(Option.none());
     }),
   );
 
@@ -569,7 +582,7 @@ describe("XLSX threaded comments, written", () => {
         resolved: true,
         replies: [
           new Comment({
-            author: "Bo",
+            author: Option.some("Bo"),
             content: [para(str("see"), space(), strong([str("this")]), softBreak(), str("now"))],
             replies: [],
           }),
@@ -578,7 +591,7 @@ describe("XLSX threaded comments, written", () => {
       const root = new Comment({
         author: marked.author,
         date: marked.date,
-        resolved: true,
+        resolved: Option.some(true),
         content: [para(emph([str("q")]))],
         replies: marked.replies,
       });
@@ -594,7 +607,7 @@ describe("XLSX threaded comments, written", () => {
       const ws = narrowed.blocks[0];
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
       // the plain note beside it keeps its mark
-      expect(ws.comments?.[1]?.comment.content).toEqual([para(emph([str("kept")]))]);
+      expect(commentsOf(ws)[1]?.comment.content).toEqual([para(emph([str("kept")]))]);
       const [content] = yield* write([ws]);
       const [[back]] = yield* read(bytesOf(content));
       expect(back?.comments).toEqual(ws.comments);
@@ -606,9 +619,9 @@ describe("XLSX threaded comments, written", () => {
     () =>
       Effect.gen(function* () {
         const nested = new Comment({
-          author: "Ann",
-          initials: "A",
-          date: DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-03T10:00:00.000Z")),
+          author: Option.some("Ann"),
+          initials: Option.some("A"),
+          date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-03T10:00:00.000Z"))),
           content: [para(str("q"))],
           replies: [
             said("Bo", "2026-02-03T12:00:00.000Z", ["late"], {
@@ -624,7 +637,7 @@ describe("XLSX threaded comments, written", () => {
         ]);
         const [[back]] = yield* read(bytesOf(content));
         // flat, in time order
-        expect(back?.comments?.[0]?.comment.replies.map((r) => blocksText(r.content))).toEqual([
+        expect(commentsOf(back)[0]?.comment.replies.map((r) => blocksText(r.content))).toEqual([
           "early",
           "late",
           "deep",

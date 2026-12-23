@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { describe, expect, test } from "vite-plus/test";
 import {
   bulletList,
@@ -18,8 +19,12 @@ import {
 } from "../../src/schema/index.ts";
 import { candidateTables } from "../../src/schema/tables.ts";
 
-const cellOf = (t: string, span?: { rowSpan?: number; colSpan?: number }) =>
-  new TableCell({ content: [para([str(t)])], ...span });
+const cellOf = (t: string, span: { rowSpan?: number; colSpan?: number } = {}) =>
+  new TableCell({
+    content: [para([str(t)])],
+    rowSpan: Option.fromUndefinedOr(span.rowSpan),
+    colSpan: Option.fromUndefinedOr(span.colSpan),
+  });
 
 describe("candidateTables", () => {
   test("lists worksheets with their extent and a header guess", () => {
@@ -53,7 +58,7 @@ describe("candidateTables", () => {
     });
     const doc = document([
       para([str("intro")]),
-      new Div({ content: [table({ headers: ["h"], rows: [[[para([str("x")])]]] })] }),
+      new Div({ content: [table({ headers: Option.some(["h"]), rows: [[[para([str("x")])]]] })] }),
       new Figure({ caption: [para([str("fig")])], content: [outer] }),
       bulletList([[para([str("item")]), table({ rows: [[[para([str("y")])]]] })]]),
     ]);
@@ -67,7 +72,7 @@ describe("candidateTables", () => {
 
   test("flattens a prose table to a grid, placing merged cells and reporting their spans", () => {
     const t = new Table({
-      caption: [str("Totals")],
+      caption: Option.some([str("Totals")]),
       colSpecs: [],
       head: [new TableRow({ cells: [cellOf("A", { colSpan: 2 }), cellOf("C")] })],
       body: [
@@ -79,7 +84,7 @@ describe("candidateTables", () => {
     const [region] = candidateTables(document([t]));
     expect(region).toMatchObject({
       _tag: "ProseTableRegion",
-      caption: "Totals",
+      caption: Option.some("Totals"),
       rows: 3,
       columns: 3,
       headerRows: 1,

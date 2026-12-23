@@ -35,11 +35,13 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `VerticalAlign` | const | Vertical alignment of content in a cell. |
 | `FontProps` | const | Character-level font properties. |
 | `Style` | const | Structured visual styling. |
-| `Attributes` | const | The attribute bundle carried by document nodes. |
+| `StyleEncoded` / `AttributesEncoded` | type | The JSON (encoded) forms of `Style` and `Attributes`. |
+| `Attributes` | const | The attribute bundle carried by document nodes; `Attributes.make` fills in the facets left out as none. |
+| `optionField` | function | A node field that may be absent: an `Option` on the node, left out of the JSON for none, and none when the constructor isn't given it. |
 | `attrField` | const | An optional `attr` field for a node schema. |
 | `noAttr` | const | The empty attribute bundle. |
 | `AttrPolicy` | interface | Declares which attribute facets a profile permits. |
-| `usedAttrFeatures` | function | The attribute facets actually populated on an `Attributes` value. |
+| `usedAttrFeatures` | function | The attribute facets actually populated on a node's `attr`. |
 | `policyFeatures` | function | The attribute facets a policy permits, as features. |
 | `Str` | class | A run of literal text. |
 | `Space` | class | Inter-word space. |
@@ -182,8 +184,8 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `rowCellsOf` | function | A worksheet row's cells, `SheetRow` or plain, without building a node. |
 | `worksheetOfTrustedRows` | function | A worksheet of rows its caller built valid itself, taken unchecked: the escape hatch for a reader's own output (`worksheetFromRows` checks every cell). |
 | `sheetRowOfNumbers` | function | `sheetRowOf` for a row of plain numbers, checked without boxing them. |
-| `cellOf` | function | The cell node a row position holds (a plain cell's unstyled node), or `undefined` for a gap. |
-| `cellAt` | function | The cell node at a column of a row, or `undefined` where it has none. |
+| `cellOf` | function | The cell node a row position holds (a plain cell's unstyled node); none for a gap. |
+| `cellAt` | function | The cell node at a column of a row; none where it has no cell. |
 | `sparseRow` | function | A row from its cells' `[column, cell]` entries, in strictly ascending column order (each column between a gap): the readers' constructor for rows whose cells skip columns. |
 | `NestedNode` | type | A node that counts as one level of nesting. |
 | `DEFAULT_MAX_NESTING_DEPTH` | const | The default maximum nesting depth readers accept. |

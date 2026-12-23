@@ -104,7 +104,7 @@ export const nestedChildren = (node: NestedNode): ReadonlyArray<NestedNode> => {
     }),
     Match.tag("Table", (n) => {
       return [
-        ...(n.caption ?? []),
+        ...Option.getOrElse(n.caption, () => []),
         ...[...n.head, ...n.body, ...n.foot].flatMap((r) => r.cells.flatMap((c) => c.content)),
       ];
     }),
@@ -115,11 +115,11 @@ export const nestedChildren = (node: NestedNode): ReadonlyArray<NestedNode> => {
             Predicate.isTagged(c, "CellRichText") ? c.runs : [],
           ),
         ),
-        ...commentBlocks(n.comments ?? []),
+        ...commentBlocks(Option.getOrElse(n.comments, () => [])),
       ];
     }),
     Match.tag("SlideShow", (n) => {
-      return n.slides.flatMap((s) => [...(s.notes ?? []), ...s.shapes]);
+      return n.slides.flatMap((s) => [...Option.getOrElse(s.notes, () => []), ...s.shapes]);
       // ---- shapes
     }),
     Match.tag("TextBox", "Placeholder", (n) => {

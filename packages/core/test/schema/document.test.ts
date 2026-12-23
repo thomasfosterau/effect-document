@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import { describe, expect, test } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
@@ -68,7 +69,10 @@ describe("text collapse", () => {
   });
 
   test("blocksToText includes table header rows, not just the body", () => {
-    const t = table({ headers: ["A", "B"], rows: [[[plainText("1")], [plainText("2")]]] });
+    const t = table({
+      headers: Option.some(["A", "B"]),
+      rows: [[[plainText("1")], [plainText("2")]]],
+    });
     expect(blocksToText([t])).toBe("A\tB\n1\t2");
   });
 });

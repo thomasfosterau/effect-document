@@ -1,9 +1,13 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import {
+  Attributes,
+  Style,
+  FontProps,
   cell,
   cellAt,
   CodeBlock,
@@ -65,8 +69,8 @@ describe("narrow: spreadsheet -> csv (the Excel -> CSV case)", () => {
 
     // the date became text, the formula became its cached result
     const [firstRow, secondRow] = worksheets[0]!.rows;
-    expect(cellAt(firstRow!, 1)?._tag).toBe("CellText");
-    expect(cellAt(secondRow!, 0)).toMatchObject({ _tag: "CellText", value: "cached" });
+    expect(Option.map(cellAt(firstRow!, 1), (c) => c._tag)).toEqual(Option.some("CellText"));
+    expect(cellAt(secondRow!, 0)).toEqual(Option.some(cell.text("cached")));
 
     // the loss report names exactly what changed
     const features = loss.entries.map((e) => e.feature);
@@ -105,19 +109,25 @@ describe("narrow: prose -> markdown subset", () => {
 });
 
 describe("narrow: attributes", () => {
-  const attr = {
-    id: "intro",
-    classes: ["lead"],
-    style: { font: { bold: true } },
-    data: { source: "import" },
-  };
+  const attr = Attributes.make({
+    id: Option.some("intro"),
+    classes: Option.some(["lead"]),
+    style: Option.some(
+      Style.make({ font: Option.some(FontProps.make({ bold: Option.some(true) })) }),
+    ),
+    data: Option.some({ source: "import" }),
+  });
 
   test("keeps the facets the target allows and reports each one it drops, in order", () => {
-    const doc = document([new Header({ level: 1, attr, content: [str("Title")] })]);
+    const doc = document([
+      new Header({ level: 1, attr: Option.some(attr), content: [str("Title")] }),
+    ]);
     const { document: md, loss } = narrow(doc, Profiles.Markdown);
     const h = md.blocks[0];
     assert(Predicate.isTagged(h, "Header"));
-    expect(h.attr).toEqual({ id: "intro", classes: ["lead"] });
+    expect(h.attr).toEqual(
+      Option.some(Attributes.make({ id: Option.some("intro"), classes: Option.some(["lead"]) })),
+    );
     expect(loss.entries.map((e) => [e.feature, e.action])).toEqual([
       ["attr.style", "dropped"],
       ["attr.keyValue", "dropped"],
@@ -126,12 +136,16 @@ describe("narrow: attributes", () => {
 
   test("an attribute set with nothing left is removed entirely", () => {
     const doc = document([
-      new Header({ level: 1, attr: { style: attr.style, classes: [] }, content: [str("T")] }),
+      new Header({
+        level: 1,
+        attr: Option.some(Attributes.make({ style: attr.style, classes: Option.some([]) })),
+        content: [str("T")],
+      }),
     ]);
     const { document: md } = narrow(doc, Profiles.Markdown);
     const h = md.blocks[0];
     assert(Predicate.isTagged(h, "Header"));
-    expect(h.attr).toBeUndefined();
+    expect(h.attr).toEqual(Option.none());
   });
 });
 
@@ -148,7 +162,14 @@ describe("narrow: column-level styling", () => {
     const doc = document([
       new Worksheet({
         name: "S",
-        columns: [new SheetColumn({ width: 10, style: { font: { bold: true } } })],
+        columns: [
+          new SheetColumn({
+            width: Option.some(10),
+            style: Option.some(
+              Style.make({ font: Option.some(FontProps.make({ bold: Option.some(true) })) }),
+            ),
+          }),
+        ],
         rows: [sheetRow(0, [cell.text("a")])],
         merges: [],
       }),
@@ -171,23 +192,33 @@ describe("narrow: hidden rows, columns and worksheets", () => {
   test("shows what the target can't hide, one loss entry for each kind", () => {
     const hidden = new Worksheet({
       name: "H",
-      columns: [new SheetColumn({ width: 10, hidden: true }), new SheetColumn({ hidden: true })],
-      rows: [new SheetRow({ index: 0, cells: [cell.text("a")], hidden: true, height: 30 })],
+      columns: [
+        new SheetColumn({ width: Option.some(10), hidden: Option.some(true) }),
+        new SheetColumn({ hidden: Option.some(true) }),
+      ],
+      rows: [
+        new SheetRow({
+          index: 0,
+          cells: [cell.text("a")],
+          hidden: Option.some(true),
+          height: Option.some(30),
+        }),
+      ],
       merges: [],
-      visibility: "veryHidden",
+      visibility: Option.some("veryHidden"),
     });
     const { document: out, loss } = narrow(document([worksheet("S", [["x"]]), hidden]), Shown);
     expect(Shown.is(out)).toBe(true);
     const ws = out.blocks[1];
     assert(Predicate.isTagged(ws, "Worksheet"));
-    expect(ws.visibility).toBeUndefined();
+    expect(ws.visibility).toEqual(Option.none());
     expect(ws.columns.map((c) => [c.width, c.hidden])).toEqual([
-      [10, undefined],
-      [undefined, undefined],
+      [Option.some(10), Option.none()],
+      [Option.none(), Option.none()],
     ]);
     const [row] = ws.rows;
     assert(row !== undefined && !isPlainRow(row));
-    expect([row.hidden, row.height]).toEqual([undefined, 30]);
+    expect([row.hidden, row.height]).toEqual([Option.none(), Option.some(30)]);
     expect(loss.entries.filter((e) => e.feature === "sheet.hidden").map((e) => e.detail)).toEqual([
       'hidden worksheet "H" shown',
       "hidden columns shown",
@@ -204,10 +235,10 @@ describe("narrow: hidden rows, columns and worksheets", () => {
     ] as const);
     const ws = new Worksheet({
       name: "H",
-      columns: [new SheetColumn({ hidden: true })],
-      rows: [new SheetRow({ index: 0, cells: [cell.text("a")], hidden: true })],
+      columns: [new SheetColumn({ hidden: Option.some(true) })],
+      rows: [new SheetRow({ index: 0, cells: [cell.text("a")], hidden: Option.some(true) })],
       merges: [],
-      visibility: "hidden",
+      visibility: Option.some("hidden"),
     });
     const doc = document([ws]);
     expect(Hides.is(doc)).toBe(true);
@@ -231,9 +262,9 @@ describe("narrow: structural rules (notWithin)", () => {
     "bold-headings",
     ["block.para", "block.header", "inline.str", "inline.space", "inline.strong"],
     {
-      notWithin: [
+      notWithin: Option.some([
         { feature: "inline.strong", within: "block.header", reason: "headings are bold" },
-      ],
+      ]),
     },
   );
 
@@ -265,7 +296,9 @@ describe("narrow: structural rules (notWithin)", () => {
       "no-headings",
       ["block.para", "inline.str", "inline.space", "inline.strong"],
       {
-        notWithin: [{ feature: "inline.strong", within: "block.header", reason: "unused" }],
+        notWithin: Option.some([
+          { feature: "inline.strong", within: "block.header", reason: "unused" },
+        ]),
       },
     );
     const { document: out } = narrow(document([header(1, [strong([str("b")])])]), NoHeadings);
@@ -294,17 +327,17 @@ describe("narrow: structural rules (onlyWithin, fieldValues)", () => {
       "inline.str",
     ],
     {
-      onlyWithin: [
+      onlyWithin: Option.some([
         {
           feature: "block.header",
           within: "shape.placeholder",
-          where: { field: "placeholderType", oneOf: ["title"] },
+          where: Option.some({ field: "placeholderType", oneOf: ["title"] }),
           reason: "headings are slide titles",
         },
-      ],
-      fieldValues: [
+      ]),
+      fieldValues: Option.some([
         { feature: "block.header", field: "level", oneOf: [1], reason: "titles have one level" },
-      ],
+      ]),
     },
   );
 
@@ -374,8 +407,18 @@ describe("per-node id facets", () => {
     "attr.id.header",
   ]);
   const doc = document([
-    new Header({ level: 1, attr: { id: "top" }, content: [str("T")] }),
-    para([new Link({ attr: { id: "l" }, content: [str("x")], target: { url: "#top" } })]),
+    new Header({
+      level: 1,
+      attr: Option.some(Attributes.make({ id: Option.some("top") })),
+      content: [str("T")],
+    }),
+    para([
+      new Link({
+        attr: Option.some(Attributes.make({ id: Option.some("l") })),
+        content: [str("x")],
+        target: { url: "#top" },
+      }),
+    ]),
   ]);
 
   test("a document's ids are collected per node", () => {
@@ -390,10 +433,10 @@ describe("per-node id facets", () => {
     expect(HeadingIds.is(out)).toBe(true);
     const [h, p] = out.blocks;
     assert(Predicate.isTagged(h, "Header") && Predicate.isTagged(p, "Para"));
-    expect(h.attr?.id).toBe("top");
+    expect(Option.flatMap(h.attr, (a) => a.id)).toEqual(Option.some("top"));
     const link = p.content[0];
     assert(Predicate.isTagged(link, "Link"));
-    expect(link.attr).toBe(undefined);
+    expect(link.attr).toEqual(Option.none());
     expect(loss.entries).toEqual([
       {
         feature: "attr.id.link",
@@ -421,9 +464,9 @@ describe("per-node id facets", () => {
 
   test("ids on code blocks and definition lists, and their contents, are narrowed too", () => {
     const rich = document([
-      new CodeBlock({ attr: { id: "c" }, text: "x" }),
+      new CodeBlock({ attr: Option.some(Attributes.make({ id: Option.some("c") })), text: "x" }),
       new DefinitionList({
-        attr: { id: "d" },
+        attr: Option.some(Attributes.make({ id: Option.some("d") })),
         items: [
           new DefinitionItem({ term: [strong([str("t")])], definitions: [[para([str("d")])]] }),
         ],

@@ -6,6 +6,7 @@
  * round trips.
  */
 
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { type Attributes } from "./attributes.ts";
 import {
@@ -67,7 +68,7 @@ export const quoted = (content: ReadonlyArray<Inline>, quoteType: QuoteType = "d
   new Quoted({ quoteType, content });
 /** Inline `Code` of verbatim `text`, with optional attributes (a language class, an id). */
 export const code = (text: string, attr?: Attributes): Code =>
-  attr === undefined ? new Code({ text }) : new Code({ attr, text });
+  new Code({ attr: Option.fromUndefinedOr(attr), text });
 /** TeX `Math`, inline unless `mathType` says `"display"`. */
 export const math = (text: string, mathType: MathType = "inline"): Math =>
   new Math({ mathType, text });
@@ -76,12 +77,12 @@ export const rawInline = (format: string, text: string): RawInline =>
   new RawInline({ format, text });
 /** An `Image` of `url`, described by `alt` (inline content; empty by default), with an optional `title`. */
 export const image = (url: string, alt: ReadonlyArray<Inline> = [], title?: string): Image =>
-  new Image({ alt, target: title === undefined ? { url } : { url, title } });
+  new Image({ alt, target: { url, title: Option.fromUndefinedOr(title) } });
 /** A `Note` (a footnote) holding `content`. */
 export const note = (content: ReadonlyArray<Block>): Note => new Note({ content });
 /** A `Span`: inline content carrying attributes. */
 export const span = (content: ReadonlyArray<Inline>, attr?: Attributes): Span =>
-  attr === undefined ? new Span({ content }) : new Span({ attr, content });
+  new Span({ attr: Option.fromUndefinedOr(attr), content });
 
 // ============================================================================
 // Block constructors
@@ -92,14 +93,13 @@ export const blockQuote = (content: ReadonlyArray<Block>): BlockQuote =>
   new BlockQuote({ content });
 /** A `Div`: blocks carrying attributes. */
 export const div = (content: ReadonlyArray<Block>, attr?: Attributes): Div =>
-  attr === undefined ? new Div({ content }) : new Div({ attr, content });
+  new Div({ attr: Option.fromUndefinedOr(attr), content });
 /** A `Figure` of `content` with a `caption` (blocks; empty by default). */
 export const figure = (
   content: ReadonlyArray<Block>,
   caption: ReadonlyArray<Block> = [],
   attr?: Attributes,
-): Figure =>
-  attr === undefined ? new Figure({ caption, content }) : new Figure({ attr, caption, content });
+): Figure => new Figure({ attr: Option.fromUndefinedOr(attr), caption, content });
 /** A `DefinitionList` from `[term, definitions]` pairs, each definition a sequence of blocks. */
 export const definitionList = (
   items: ReadonlyArray<readonly [ReadonlyArray<Inline>, ReadonlyArray<ReadonlyArray<Block>>]>,
@@ -121,16 +121,13 @@ export const rawBlock = (format: string, text: string): RawBlock => new RawBlock
 
 /** A `Picture` shape showing `src` (a URL, or a `resource:` reference), with optional `alt` text. */
 export const picture = (src: string, alt?: string): Picture =>
-  alt === undefined ? new Picture({ src }) : new Picture({ src, alt });
+  new Picture({ src, alt: Option.fromUndefinedOr(alt) });
 /** A `Placeholder` shape of `placeholderType` (`"title"`, `"body"`, …) holding `content`, at layout index `idx` if given. */
 export const placeholder = (
   placeholderType: string,
   content: ReadonlyArray<Block>,
   idx?: number,
-): Placeholder =>
-  idx === undefined
-    ? new Placeholder({ placeholderType, content })
-    : new Placeholder({ placeholderType, idx, content });
+): Placeholder => new Placeholder({ placeholderType, idx: Option.fromUndefinedOr(idx), content });
 
 // ============================================================================
 // Text builder and normalisation

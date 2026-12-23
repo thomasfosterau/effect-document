@@ -4,6 +4,7 @@
  * the master's `bodyStyle`), so a reader that sees only explicit bullets finds
  * no list in them. Skips when the corpus is not fetched (`vp run corpora:fetch`).
  */
+import * as Option from "effect/Option";
 import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -62,7 +63,7 @@ layer(NodeServices.layer)((it) => {
             ),
           );
           expect(items.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
-          expect(deck.slides.map((s) => s.layout)).toContain("Title and Content");
+          expect(deck.slides.map((s) => s.layout)).toContainEqual(Option.some("Title and Content"));
         }),
     );
   });

@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import type * as Types from "effect/Types";
+import { settingOr } from "../io/settings.ts";
 import {
   CellBlank,
   CellComment,
@@ -26,16 +26,14 @@ import {
   type WorksheetRow,
 } from "./ast.ts";
 import {
+  cellNode,
   isCellInstance,
   positional,
   trustedWorksheet,
   trustedWorksheetComments,
   trustedWorksheetLayout,
-  trustedBoolean,
-  trustedNumber,
   trustedRowOf,
   trustedSparseRow,
-  trustedText,
 } from "./trusted.ts";
 
 /** A worksheet's extent: one past its last row index and one past its last column. */
@@ -139,13 +137,13 @@ export interface DenseRowsOptions {
    * Pad every row to the sheet's column extent (the default), giving a
    * rectangular grid; `false` keeps each row as long as its own last cell.
    */
-  readonly rectangular?: boolean | undefined;
+  readonly rectangular?: Option.Option<boolean>;
   /**
    * The most cells the grid may allocate, counting one per row as well (a
    * row costs an array even when empty). Defaults to
    * {@link DEFAULT_MAX_DENSE_CELLS}.
    */
-  readonly maxCells?: number | undefined;
+  readonly maxCells?: Option.Option<number>;
 }
 
 /** The width of a row's dense form: one past its last cell's column. */
@@ -158,7 +156,7 @@ const rowWidth = (row: WorksheetRow): number => rowCellsOf(row).length;
  */
 export const denseSize = (ws: Worksheet, options?: DenseRowsOptions): number => {
   const extent = sheetExtent(ws);
-  return (options?.rectangular ?? true)
+  return settingOr(options?.rectangular, true)
     ? extent.rows * (extent.columns + 1)
     : ws.rows.reduce((n, row) => n + rowWidth(row), extent.rows);
 };
@@ -168,7 +166,7 @@ const denseCells = (
   cells: ReadonlyArray<RowCell> | undefined,
   width: number,
 ): ReadonlyArray<SheetCell> =>
-  Array.from({ length: width }, (_, col) => cellOf(cells?.[col]) ?? new CellBlank());
+  Array.from({ length: width }, (_, col) => cellNode(cells?.[col]) ?? new CellBlank());
 
 /**
  * The derived dense view of a worksheet: one array per row from row 0 to the
@@ -185,10 +183,10 @@ export const denseRows = (
   ws: Worksheet,
   options?: DenseRowsOptions,
 ): Result.Result<ReadonlyArray<ReadonlyArray<SheetCell>>, DenseGridTooLarge> => {
-  const maxCells = options?.maxCells ?? DEFAULT_MAX_DENSE_CELLS;
+  const maxCells = settingOr(options?.maxCells, DEFAULT_MAX_DENSE_CELLS);
   const cells = denseSize(ws, options);
   if (cells > maxCells) return Result.fail(new DenseGridTooLarge({ cells, maxCells }));
-  const rectangular = options?.rectangular ?? true;
+  const rectangular = settingOr(options?.rectangular, true);
   const width = sheetExtent(ws).columns;
   const indexes = rowIndexes(ws);
   // The rows are in ascending index order, so one cursor walks them.
@@ -232,39 +230,31 @@ const isRowCellValue = (value: unknown): boolean =>
 /**
  * The cell node a row position holds: the node itself, the unstyled
  * `CellText` / `CellNumber` / `CellBoolean` a plain cell stands for, or
- * `undefined` for a gap. A plain cell's node is built when asked for (two
+ * none for a gap. A plain cell's node is built when asked for (two
  * calls give equal nodes, not the same one).
  *
  * @example
  * ```ts
  * import { cellOf } from "@thomasfosterau/effect-document"
  *
- * cellOf(42) // CellNumber { value: 42 }
+ * cellOf(42) // Option.some(CellNumber { value: 42 })
  * ```
  */
-export const cellOf = (position: RowCell): SheetCell | undefined =>
-  position === undefined
-    ? undefined
-    : Predicate.isString(position)
-      ? trustedText(position)
-      : Predicate.isNumber(position)
-        ? trustedNumber(position)
-        : Predicate.isBoolean(position)
-          ? trustedBoolean(position)
-          : position;
+export const cellOf = (position: RowCell): Option.Option<SheetCell> =>
+  Option.fromUndefinedOr(cellNode(position));
 
 /**
- * The cell node at column `col` of a row (see {@link cellOf}), or `undefined`
+ * The cell node at column `col` of a row (see {@link cellOf}), or none
  * where the row has no cell.
  *
  * @example
  * ```ts
  * import { cellAt, sheetRow } from "@thomasfosterau/effect-document"
  *
- * cellAt(sheetRow(0, ["a", 1]), 1) // CellNumber { value: 1 }
+ * cellAt(sheetRow(0, ["a", 1]), 1) // Option.some(CellNumber { value: 1 })
  * ```
  */
-export const cellAt = (row: WorksheetRow, col: number): SheetCell | undefined =>
+export const cellAt = (row: WorksheetRow, col: number): Option.Option<SheetCell> =>
   cellOf(rowCellsOf(row)[col]);
 
 /**
@@ -294,8 +284,8 @@ export const sheetRow = (index: number, cells: ReadonlyArray<RowCell>, height?: 
   // the schema pass would accept these unchanged, so skip it; anything else
   // is checked and fails as before
   isPosition(index) && isHeight(height) && isPositional(cells)
-    ? trustedRowOf(index, cells.slice(), height)
-    : new SheetRow({ index, cells, height });
+    ? trustedRowOf(index, cells.slice(), Option.fromUndefinedOr(height))
+    : new SheetRow({ index, cells, height: Option.fromUndefinedOr(height) });
 
 /**
  * A row holding `cells` as its own array (not copied: the caller hands it
@@ -312,7 +302,7 @@ export const sheetRow = (index: number, cells: ReadonlyArray<RowCell>, height?: 
 export const sheetRowOf = (index: number, cells: ReadonlyArray<RowCell>): SheetRow =>
   isPosition(index) && isPositional(cells)
     ? trustedRowOf(index, cells)
-    : new SheetRow({ index, cells, height: undefined });
+    : new SheetRow({ index, cells });
 
 /**
  * {@link sheetRowOf} for a row its caller expects to hold only plain numbers
@@ -388,7 +378,7 @@ export const rowEntries = (
   row: WorksheetRow,
 ): ReadonlyArray<readonly [col: number, cell: SheetCell]> =>
   rowCellsOf(row).flatMap((position, col) => {
-    const cell = cellOf(position);
+    const cell = cellNode(position);
     return cell === undefined ? [] : [[col, cell] as const];
   });
 
@@ -421,7 +411,7 @@ export const sparseRow = (
       (isPlainCell(cell) || isCellInstance(cell)) &&
       (i === 0 || col > (entries[i - 1]?.[0] ?? -1)),
   )
-    ? trustedSparseRow(index, entries, height)
+    ? trustedSparseRow(index, entries, Option.fromUndefinedOr(height))
     : validatedSparseRow(index, entries, height);
 
 /** A column: a non-negative integer. */
@@ -447,16 +437,14 @@ const SparseEntries = Schema.Array(
   ),
 );
 
-/** {@link sparseRow}'s validating path: the entries checked, then `new SheetRow`, with no `height` key unless one is given. */
+/** {@link sparseRow}'s validating path: the entries checked, then `new SheetRow`. */
 const validatedSparseRow = (
   index: number,
   entries: ReadonlyArray<readonly [col: number, cell: SheetCell | PlainCell]>,
   height?: number,
 ): SheetRow => {
   const cells = positional(Schema.decodeUnknownSync(SparseEntries)(entries));
-  return height === undefined
-    ? new SheetRow({ index, cells })
-    : new SheetRow({ index, cells, height });
+  return new SheetRow({ index, cells, height: Option.fromUndefinedOr(height) });
 };
 
 /**
@@ -516,51 +504,19 @@ export const withSheetLayout = (
   merges: ReadonlyArray<MergeRange>,
   visibility?: SheetVisibility,
 ): Worksheet => {
-  const shown = visibility ?? ws.visibility;
+  const shown = Option.orElse(Option.fromUndefinedOr(visibility), () => ws.visibility);
   return columns.every((c) => c instanceof SheetColumn) &&
     merges.every((m) => m instanceof MergeRange)
     ? trustedWorksheetLayout(ws, columns, merges, shown)
-    : checkedLayout(ws, columns, merges, shown);
-};
-
-/**
- * {@link withSheetLayout}'s checking path: `new Worksheet` with `ws`'s name,
- * rows and comments, and only the keys that are set (`attr`, `visibility`,
- * `comments`), so a valid sheet has the keys the trusted path gives it.
- */
-const checkedLayout = (
-  ws: Worksheet,
-  columns: ReadonlyArray<SheetColumn>,
-  merges: ReadonlyArray<MergeRange>,
-  visibility?: SheetVisibility,
-): Worksheet =>
-  rebuilt(
-    ws,
-    columns,
-    merges,
-    Option.fromUndefinedOr(visibility),
-    Option.fromUndefinedOr(ws.comments),
-  );
-
-/** The props `new Worksheet` takes, as one to be built up. */
-type WorksheetProps = Types.Mutable<ConstructorParameters<typeof Worksheet>[0]>;
-
-/**
- * `ws` rebuilt through `new Worksheet`, which checks everything, with the
- * given layout and comments and only the optional keys that are set.
- */
-const rebuilt = (
-  ws: Worksheet,
-  columns: ReadonlyArray<SheetColumn>,
-  merges: ReadonlyArray<MergeRange>,
-  visibility: Option.Option<SheetVisibility>,
-  comments: Option.Option<ReadonlyArray<CellComment>>,
-): Worksheet => {
-  const props: WorksheetProps = { name: ws.name, columns, rows: ws.rows, merges };
-  if (ws.attr !== undefined) props.attr = ws.attr;
-  if (Option.isSome(visibility)) props.visibility = visibility.value;
-  if (Option.isSome(comments)) props.comments = comments.value;
-  return new Worksheet(props);
+    : new Worksheet({
+        attr: ws.attr,
+        name: ws.name,
+        columns,
+        rows: ws.rows,
+        merges,
+        visibility: shown,
+        comments: ws.comments,
+      });
 };
 
 /**
@@ -569,7 +525,7 @@ const rebuilt = (
  * here. The rows are kept as they are, unchecked again; the comments are
  * taken unchecked when they are `CellComment` instances, and otherwise
  * checked as `new Worksheet` checks them. A sheet given none is returned as
- * it is, so it keeps no `comments` key.
+ * it is.
  *
  * @example
  * ```ts
@@ -587,13 +543,15 @@ export const withSheetComments = (
   if (Arr.isReadonlyArrayEmpty(comments)) return ws;
   if (comments.every((c) => c instanceof CellComment))
     return trustedWorksheetComments(ws, comments);
-  return rebuilt(
-    ws,
-    ws.columns,
-    ws.merges,
-    Option.fromUndefinedOr(ws.visibility),
-    Option.some(comments),
-  );
+  return new Worksheet({
+    attr: ws.attr,
+    name: ws.name,
+    columns: ws.columns,
+    rows: ws.rows,
+    merges: ws.merges,
+    visibility: ws.visibility,
+    comments: Option.some(comments),
+  });
 };
 
 /** Whether rows are what `Worksheet` accepts unchanged (see {@link worksheetFromRows}). */

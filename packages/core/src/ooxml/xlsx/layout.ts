@@ -65,10 +65,9 @@ const NO_LOOK: ColumnLook = { width: Option.none(), hidden: false };
 
 /** A column as the schema holds it: its width, and `hidden` only when it is. */
 const columnOf = (look: ColumnLook): SheetColumn =>
-  Option.match(look.width, {
-    onNone: () => (look.hidden ? new SheetColumn({ hidden: true }) : new SheetColumn({})),
-    onSome: (width) =>
-      look.hidden ? new SheetColumn({ width, hidden: true }) : new SheetColumn({ width }),
+  new SheetColumn({
+    width: look.width,
+    hidden: look.hidden ? Option.some(true) : Option.none(),
   });
 
 /**
@@ -170,8 +169,8 @@ export const mergeCellsXml = (merges: ReadonlyArray<MergeRange>): Result.Result<
  */
 const runsOf = (columns: ReadonlyArray<SheetColumn>): ReadonlyArray<ColumnSpan> =>
   columns.reduce<Array<ColumnSpan>>((runs, column, i) => {
-    const width = Option.filter(Option.fromUndefinedOr(column.width), isWidth);
-    const hidden = column.hidden === true;
+    const width = Option.filter(column.width, isWidth);
+    const hidden = Option.contains(column.hidden, true);
     if (Option.isNone(width) && !hidden) return runs;
     const last = runs.at(-1);
     if (

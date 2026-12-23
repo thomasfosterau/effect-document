@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import {
+  type Attributes,
   type Block,
   type BlockOf,
   bytes,
@@ -134,12 +135,16 @@ class RelCollector {
    * one: how a heading's id is kept, and what a `#name` link goes to.
    * Each bookmark gets a fresh `w:id`.
    */
-  bookmarked(name: string | undefined, inner: string): string {
-    if (name === undefined || name === "") return inner;
+  bookmarked(name: Option.Option<string>, inner: string): string {
+    if (Option.isNone(name) || name.value === "") return inner;
     const id = this.bookmarks++;
-    return `<w:bookmarkStart w:id="${id}" w:name="${escapeAttr(name)}"/>${inner}<w:bookmarkEnd w:id="${id}"/>`;
+    return `<w:bookmarkStart w:id="${id}" w:name="${escapeAttr(name.value)}"/>${inner}<w:bookmarkEnd w:id="${id}"/>`;
   }
 }
+
+/** A node's id, which is written as a bookmark around it. */
+const idOf = (node: { readonly attr: Option.Option<Attributes> }): Option.Option<string> =>
+  Option.flatMap(node.attr, (attr) => attr.id);
 
 const rPr = (f: Fmt): string => {
   const parts: string[] = [];
@@ -209,7 +214,7 @@ const docxInline = (n: InlineOf<DocxFeature>, f: Fmt, rel: RelCollector): string
     SmallCaps: (m) => inlineRuns(m.content, { ...f, caps: true }, rel),
     Link: (l) => hyperlinkRuns(l, f, rel),
     // a span is its content; its id, a bookmark around it
-    Span: (sp) => rel.bookmarked(sp.attr?.id, inlineRuns(sp.content, f, rel)),
+    Span: (sp) => rel.bookmarked(idOf(sp), inlineRuns(sp.content, f, rel)),
   });
 
 /**
@@ -246,10 +251,9 @@ const listParagraph = (
     },
   );
   const content = Option.match(lead, { onNone: () => [], onSome: (p) => p.content });
-  const id = Option.match(lead, {
-    onNone: () => undefined,
-    onSome: (p) => (Predicate.isTagged(p, "Header") ? p.attr?.id : undefined),
-  });
+  const id = Option.flatMap(lead, (p) =>
+    Predicate.isTagged(p, "Header") ? idOf(p) : Option.none(),
+  );
   return `<w:p><w:pPr>${style}<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>${rel.bookmarked(id, inlineRuns(content, {}, rel))}</w:p>`;
 };
 
@@ -320,9 +324,10 @@ const docxBlock = (
     Para: (p) => `<w:p>${pPrXml("", indent)}${inlineRuns(p.content, {}, rel)}</w:p>`,
     Plain: (p) => `<w:p>${pPrXml("", indent)}${inlineRuns(p.content, {}, rel)}</w:p>`,
     Header: (h) =>
-      `<w:p>${pPrXml(`Heading${h.level}`, indent)}${rel.bookmarked(h.attr?.id, inlineRuns(h.content, {}, rel))}</w:p>`,
+      `<w:p>${pPrXml(`Heading${h.level}`, indent)}${rel.bookmarked(idOf(h), inlineRuns(h.content, {}, rel))}</w:p>`,
     BulletList: (l) => renderList(l.items, rel.addList("bullet"), ilvl, rel),
-    OrderedList: (l) => renderList(l.items, rel.addList(l.start ?? 1), ilvl, rel),
+    OrderedList: (l) =>
+      renderList(l.items, rel.addList(Option.getOrElse(l.start, () => 1)), ilvl, rel),
     CodeBlock: (c) => `<w:p>${pPrXml("Code", indent)}<w:r>${runContent(c.text)}</w:r></w:p>`,
     Table: (t) => renderTable(t, rel, indent),
   });

@@ -8,10 +8,21 @@
  * (HTML, OOXML) allow `style` and arbitrary key/values too.
  */
 
+import * as Option from "effect/Option";
+import * as Effect from "effect/Effect";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import type { AttrFeature } from "./feature.ts";
+
+/**
+ * A node field that may be absent: an `Option` on the node, left out of the
+ * JSON when it is none, and `Option.none()` when the constructor isn't given it.
+ */
+export const optionField = <S extends Schema.Top>(schema: S) =>
+  Schema.OptionFromOptional(schema).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<S["Type"]>())),
+  );
 
 // ============================================================================
 // Attribute values (JSON-ish, for the open `data` map)
@@ -51,15 +62,15 @@ export type VerticalAlign = Schema.Schema.Type<typeof VerticalAlign>;
 
 /** Character-level font properties. */
 export const FontProps = Schema.Struct({
-  family: Schema.optional(Schema.String),
+  family: optionField(Schema.String),
   /** Size in points. */
-  size: Schema.optional(Schema.Number),
-  bold: Schema.optional(Schema.Boolean),
-  italic: Schema.optional(Schema.Boolean),
-  underline: Schema.optional(Schema.Boolean),
-  strike: Schema.optional(Schema.Boolean),
+  size: optionField(Schema.Number),
+  bold: optionField(Schema.Boolean),
+  italic: optionField(Schema.Boolean),
+  underline: optionField(Schema.Boolean),
+  strike: optionField(Schema.Boolean),
   /** Foreground color, as an ARGB/RGB hex string or CSS color. */
-  color: Schema.optional(Schema.String),
+  color: optionField(Schema.String),
 });
 export type FontProps = Schema.Schema.Type<typeof FontProps>;
 
@@ -68,42 +79,46 @@ export type FontProps = Schema.Schema.Type<typeof FontProps>;
  * the open `data` map on {@link Attributes} carries anything not modelled here.
  */
 export const Style = Schema.Struct({
-  font: Schema.optional(FontProps),
+  font: optionField(FontProps),
   /** Background color (ARGB/RGB hex or CSS color). */
-  background: Schema.optional(Schema.String),
-  align: Schema.optional(HorizontalAlign),
-  verticalAlign: Schema.optional(VerticalAlign),
+  background: optionField(Schema.String),
+  align: optionField(HorizontalAlign),
+  verticalAlign: optionField(VerticalAlign),
   /** A number-format code (spreadsheet cells), e.g. "0.00" or "yyyy-mm-dd". */
-  numberFormat: Schema.optional(Schema.String),
+  numberFormat: optionField(Schema.String),
 });
 export type Style = Schema.Schema.Type<typeof Style>;
+/** The JSON (encoded) form of {@link Style}. */
+export type StyleEncoded = Schema.Codec.Encoded<typeof Style>;
 
 // ============================================================================
 // Attributes
 // ============================================================================
 
 /**
- * The attribute bundle carried by document nodes. Every facet is optional, so a
- * node with no attributes simply omits the field.
+ * The attribute bundle carried by document nodes, each facet an `Option`:
+ * `Attributes.make({ id: Option.some("intro") })` leaves the others none.
  */
 export const Attributes = Schema.Struct({
   /** A unique identifier (Pandoc `Attr` id, HTML `id`, ...). */
-  id: Schema.optional(Schema.String),
+  id: optionField(Schema.String),
   /** Class names (Pandoc `Attr` classes, HTML `class`, ...). */
-  classes: Schema.optional(Schema.Array(Schema.String)),
+  classes: optionField(Schema.Array(Schema.String)),
   /** Structured visual styling. */
-  style: Schema.optional(Style),
+  style: optionField(Style),
   /** Arbitrary, format-specific custom attributes (Pandoc key/value pairs, ...). */
-  data: Schema.optional(Schema.Record(Schema.String, AttrValue)),
+  data: optionField(Schema.Record(Schema.String, AttrValue)),
 });
 export type Attributes = Schema.Schema.Type<typeof Attributes>;
+/** The JSON (encoded) form of {@link Attributes}. */
+export type AttributesEncoded = Schema.Codec.Encoded<typeof Attributes>;
 
 /** An optional `attr` field for a node schema. */
-export const attrField = Schema.optional(Attributes);
+export const attrField = optionField(Attributes);
 export type attrField = typeof attrField.Type;
 
 /** The empty attribute bundle. */
-export const noAttr: Attributes = {};
+export const noAttr: Attributes = Attributes.make({});
 
 // ============================================================================
 // Attribute policy (per-profile)
@@ -129,13 +144,14 @@ export const AttrPolicy = {
 } as const satisfies Record<string, AttrPolicy>;
 
 /** The attribute facets actually populated on an `Attributes` value. */
-export const usedAttrFeatures = (a: Attributes | undefined): AttrFeature[] => {
-  if (a === undefined) return [];
+export const usedAttrFeatures = (attr: Option.Option<Attributes>): AttrFeature[] => {
+  if (Option.isNone(attr)) return [];
+  const a = attr.value;
   const out: AttrFeature[] = [];
-  if (a.id !== undefined) out.push("attr.id");
-  if (a.classes !== undefined && Arr.isReadonlyArrayNonEmpty(a.classes)) out.push("attr.classes");
-  if (a.data !== undefined && !Rec.isEmptyRecord(a.data)) out.push("attr.keyValue");
-  if (a.style !== undefined) out.push("attr.style");
+  if (Option.isSome(a.id)) out.push("attr.id");
+  if (Option.exists(a.classes, Arr.isReadonlyArrayNonEmpty)) out.push("attr.classes");
+  if (Option.exists(a.data, (data) => !Rec.isEmptyRecord(data))) out.push("attr.keyValue");
+  if (Option.isSome(a.style)) out.push("attr.style");
   return out;
 };
 

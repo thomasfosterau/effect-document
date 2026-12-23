@@ -10,17 +10,25 @@
  * TypeScript the plain-JSON shape it needs to type those suspended references.
  */
 
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { Attributes, Style, attrField } from "./attributes.ts";
+import {
+  type AttributesEncoded,
+  Style,
+  type StyleEncoded,
+  attrField,
+  optionField,
+} from "./attributes.ts";
 
 // ============================================================================
 // Encoded (plain JSON) forms
 // ============================================================================
 
-type Attrs = Attributes; // attr encodes 1:1 (no Date/class-valued fields)
+type Attrs = AttributesEncoded;
 type CellAlign = "left" | "right" | "center" | "default";
 type NumberStyle =
   | "default"
@@ -245,7 +253,7 @@ export interface TableEncoded {
 }
 
 // Spreadsheet encoded forms
-type StyleE = Style;
+type StyleE = StyleEncoded;
 /** The JSON (encoded) form of {@link CellText}. */
 export interface CellTextEncoded {
   readonly _tag: "CellText";
@@ -520,7 +528,7 @@ export class RawInline extends Schema.TaggedClass<RawInline>()("RawInline", {
 /** A link target: URL plus optional title. */
 export const Target = Schema.Struct({
   url: Schema.String,
-  title: Schema.optional(Schema.String),
+  title: optionField(Schema.String),
 });
 export type Target = Schema.Schema.Type<typeof Target>;
 
@@ -608,7 +616,7 @@ export class LineBlock extends Schema.TaggedClass<LineBlock>()("LineBlock", {
 export class CodeBlock extends Schema.TaggedClass<CodeBlock>()("CodeBlock", {
   attr: attrField,
   text: Schema.String,
-  language: Schema.optional(Schema.String),
+  language: optionField(Schema.String),
 }) {}
 /** Raw block content in a named target format. */
 export class RawBlock extends Schema.TaggedClass<RawBlock>()("RawBlock", {
@@ -638,9 +646,9 @@ export type ListNumberDelim = Schema.Schema.Type<typeof ListNumberDelim>;
 /** An ordered (numbered) list; each item is a sequence of blocks. */
 export class OrderedList extends Schema.TaggedClass<OrderedList>()("OrderedList", {
   attr: attrField,
-  start: Schema.optional(Schema.Number),
-  numberStyle: Schema.optional(ListNumberStyle),
-  numberDelim: Schema.optional(ListNumberDelim),
+  start: optionField(Schema.Number),
+  numberStyle: optionField(ListNumberStyle),
+  numberDelim: optionField(ListNumberDelim),
   items: Schema.Array(BlockArray),
 }) {}
 /** A bullet (unordered) list. */
@@ -682,21 +690,23 @@ export class Div extends Schema.TaggedClass<Div>()("Div", {
 
 // ---- prose table ----------------------------------------------------------
 
-/** A table column width as a fraction of the text width, or `null` for the default. */
-export const ColWidth = Schema.NullOr(Schema.Number);
-/** A table column width as a fraction of the text width, or `null` for the default. */
+/** A table column width as a fraction of the text width. */
+export const ColWidth = Schema.Number;
+/** A table column width as a fraction of the text width. */
 export type ColWidth = typeof ColWidth.Type;
-/** A column specification: alignment and relative width. */
+/** A column specification: alignment and relative width (none for the default; the JSON form may also be `null`). */
 export class ColSpec extends Schema.Class<ColSpec>("ColSpec")({
-  align: Schema.optional(Schema.Literals(["left", "right", "center", "default"])),
-  width: Schema.optional(ColWidth),
+  align: optionField(Schema.Literals(["left", "right", "center", "default"])),
+  width: Schema.OptionFromOptionalNullOr(ColWidth).pipe(
+    Schema.withConstructorDefault(Effect.succeed(Option.none<number>())),
+  ),
 }) {}
 /** A prose table cell, holding block content (Pandoc style). */
 export class TableCell extends Schema.Class<TableCell>("TableCell")({
   attr: attrField,
-  align: Schema.optional(Schema.Literals(["left", "right", "center", "default"])),
-  rowSpan: Schema.optional(Schema.Number),
-  colSpan: Schema.optional(Schema.Number),
+  align: optionField(Schema.Literals(["left", "right", "center", "default"])),
+  rowSpan: optionField(Schema.Number),
+  colSpan: optionField(Schema.Number),
   content: BlockArray,
 }) {}
 /** A row of prose-table cells. */
@@ -706,7 +716,7 @@ export class TableRow extends Schema.Class<TableRow>("TableRow")({
 /** A prose table: caption, column specs, and head/body/foot rows. */
 export class Table extends Schema.TaggedClass<Table>()("Table", {
   attr: attrField,
-  caption: Schema.optional(InlineArray),
+  caption: optionField(InlineArray),
   colSpecs: Schema.Array(ColSpec),
   head: Schema.Array(TableRow),
   body: Schema.Array(TableRow),
@@ -717,7 +727,7 @@ export class Table extends Schema.TaggedClass<Table>()("Table", {
 // Spreadsheet nodes
 // ============================================================================
 
-const styleField = Schema.optional(Style);
+const styleField = optionField(Style);
 
 /** A text cell. */
 export class CellText extends Schema.TaggedClass<CellText>()("CellText", {
@@ -755,7 +765,7 @@ export class CellBlank extends Schema.TaggedClass<CellBlank>()("CellBlank", {
  */
 export class CellFormula extends Schema.TaggedClass<CellFormula>()("CellFormula", {
   formula: Schema.String,
-  result: Schema.optional(Schema.String),
+  result: optionField(Schema.String),
   style: styleField,
 }) {}
 /** A rich-text cell with character-level formatting (inline runs). */
@@ -787,12 +797,12 @@ export const SheetCell: Schema.Codec<SheetCell, SheetCellEncoded> = Schema.Union
 
 /**
  * A column definition: its width (in characters of the default font), its
- * default style, and whether it is hidden (`true`; absent is shown).
+ * default style, and whether it is hidden (`Option.some(true)`; none is shown).
  */
 export class SheetColumn extends Schema.Class<SheetColumn>("SheetColumn")({
-  width: Schema.optional(Schema.Number),
+  width: optionField(Schema.Number),
   style: styleField,
-  hidden: Schema.optional(Schema.Boolean),
+  hidden: optionField(Schema.Boolean),
 }) {}
 /** A 0-based row or column position in a worksheet. */
 const SheetIndex = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -880,14 +890,14 @@ const endsWithCell = Schema.makeFilter<ReadonlyArray<RowCell>>(
  * `cellOf`, `cellAt` or `rowEntries`, which always give the node. The last
  * position holds a cell, so `cells.length` is the row's width. A worksheet holds only the rows it has, so a row with
  * no cells exists only to carry a `height` or `hidden`. `height` is in
- * points; `hidden: true` hides the row (absent is shown). See `denseRows` for a grid and
+ * points; a true `hidden` hides the row (none is shown). See `denseRows` for a grid and
  * `rowEntries` for the cells a row holds with their columns.
  */
 export class SheetRow extends Schema.Class<SheetRow>("SheetRow")({
   index: SheetIndex,
   cells: Schema.Array(RowCell).check(endsWithCell),
-  height: Schema.optional(Schema.Number),
-  hidden: Schema.optional(Schema.Boolean),
+  height: optionField(Schema.Number),
+  hidden: optionField(Schema.Boolean),
 }) {}
 /**
  * A plain row: a row's cells by position, as {@link SheetRow}'s `cells` are,
@@ -950,7 +960,7 @@ const rowsAscending = Schema.makeFilter<ReadonlyArray<WorksheetRow>>(
 /**
  * How a hidden worksheet is hidden: `"hidden"`, which a user can show again
  * from the app, or `"veryHidden"`, which only a program can (SpreadsheetML's
- * `state`). A shown worksheet has no `visibility`.
+ * `state`). A shown worksheet's `visibility` is none.
  */
 export const SheetVisibility = Schema.Literals(["hidden", "veryHidden"]);
 /** How a hidden worksheet is hidden, as a type. */
@@ -972,10 +982,10 @@ export class MergeRange extends Schema.Class<MergeRange>("MergeRange")({
  * comments, will anchor it in a document's text).
  */
 export class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("Comment")({
-  author: Schema.optional(Schema.String),
-  initials: Schema.optional(Schema.String),
-  date: Schema.optional(Schema.DateFromString),
-  resolved: Schema.optional(Schema.Boolean),
+  author: optionField(Schema.String),
+  initials: optionField(Schema.String),
+  date: optionField(Schema.DateFromString),
+  resolved: optionField(Schema.Boolean),
   content: BlockArray,
   replies: Schema.Array(Schema.suspend((): Schema.Codec<Comment, CommentEncoded> => Comment)),
 }) {}
@@ -1003,8 +1013,8 @@ export class CellComment extends Schema.Class<CellComment, { readonly brand: uni
  * the row one past the one before it): read rows through `rowsOf`,
  * `rowIndexes` and `rowCellsOf`, which handle both. A hidden worksheet has a
  * {@link SheetVisibility}; a shown one has none. Its cell comments are
- * `comments`, one {@link CellComment} per commented cell; a sheet without any
- * has no `comments` key.
+ * `comments`, one {@link CellComment} per commented cell; none for a sheet
+ * without any.
  */
 export class Worksheet extends Schema.TaggedClass<Worksheet>()("Worksheet", {
   attr: attrField,
@@ -1012,8 +1022,8 @@ export class Worksheet extends Schema.TaggedClass<Worksheet>()("Worksheet", {
   columns: Schema.Array(SheetColumn),
   rows: Schema.Array(WorksheetRow).check(rowsAscending),
   merges: Schema.Array(MergeRange),
-  visibility: Schema.optional(SheetVisibility),
-  comments: Schema.optional(Schema.Array(CellComment)),
+  visibility: optionField(SheetVisibility),
+  comments: optionField(Schema.Array(CellComment)),
 }) {}
 
 // ============================================================================
@@ -1029,7 +1039,7 @@ export class TextBox extends Schema.TaggedClass<TextBox>()("TextBox", {
 export class Picture extends Schema.TaggedClass<Picture>()("Picture", {
   attr: attrField,
   src: Schema.String,
-  alt: Schema.optional(Schema.String),
+  alt: optionField(Schema.String),
 }) {}
 /** A table shape (wraps a prose `Table`). */
 export class TableShape extends Schema.TaggedClass<TableShape>()("TableShape", {
@@ -1040,7 +1050,7 @@ export class TableShape extends Schema.TaggedClass<TableShape>()("TableShape", {
 export class Placeholder extends Schema.TaggedClass<Placeholder>()("Placeholder", {
   attr: attrField,
   placeholderType: Schema.String,
-  idx: Schema.optional(Schema.Number),
+  idx: optionField(Schema.Number),
   content: BlockArray,
 }) {}
 
@@ -1056,9 +1066,9 @@ export const Shape: Schema.Codec<Shape, ShapeEncoded> = Schema.Union([
 /** A single slide: shapes plus optional speaker notes. */
 export class Slide extends Schema.Class<Slide>("Slide")({
   attr: attrField,
-  layout: Schema.optional(Schema.String),
+  layout: optionField(Schema.String),
   shapes: Schema.Array(Shape),
-  notes: Schema.optional(BlockArray),
+  notes: optionField(BlockArray),
 }) {}
 /** Deck-level geometry (EMU or px, by convention of the producing format). */
 export class SlideSize extends Schema.Class<SlideSize>("SlideSize")({
@@ -1068,7 +1078,7 @@ export class SlideSize extends Schema.Class<SlideSize>("SlideSize")({
 /** A presentation deck: ordered slides plus deck geometry. */
 export class SlideShow extends Schema.TaggedClass<SlideShow>()("SlideShow", {
   attr: attrField,
-  size: Schema.optional(SlideSize),
+  size: optionField(SlideSize),
   slides: Schema.Array(Slide),
 }) {}
 

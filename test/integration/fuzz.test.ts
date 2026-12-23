@@ -6,6 +6,7 @@
  * check. A failing case names its format, seed and mutation, so it replays.
  */
 
+import * as Option from "effect/Option";
 import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Arr from "effect/Array";
@@ -150,7 +151,7 @@ const PROSE = document([
     link([str("a link")], "https://example.com"),
   ]),
   bulletList([[para([str("one")])], [para([str("two")])]]),
-  table({ headers: ["A", "B"], rows: [[[para([str("1")])], [para([str("2")])]]] }),
+  table({ headers: Option.some(["A", "B"]), rows: [[[para([str("1")])], [para([str("2")])]]] }),
 ]);
 const SHEET = document([
   worksheet("S", [

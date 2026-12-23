@@ -8,6 +8,7 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
+  Attributes,
   type Block,
   BlockQuote,
   BulletList,
@@ -60,8 +61,11 @@ const chains: ReadonlyArray<readonly [string, (b: Block) => Block]> = [
   ["divs", (b) => new Div({ content: [b] })],
   ["figures", (b) => new Figure({ caption: [x()], content: [b] })],
   ["bullet lists", (b) => new BulletList({ items: [[b]] })],
-  ["ordered lists", (b) => new OrderedList({ start: 3, items: [[x()], [b]] })],
-  ["tables", (b) => table({ caption: [str("c")], headers: ["h"], rows: [[[b]]] })],
+  ["ordered lists", (b) => new OrderedList({ start: Option.some(3), items: [[x()], [b]] })],
+  [
+    "tables",
+    (b) => table({ caption: Option.some([str("c")]), headers: Option.some(["h"]), rows: [[[b]]] }),
+  ],
   [
     "definition lists",
     (b) =>
@@ -109,7 +113,11 @@ const chains: ReadonlyArray<readonly [string, (b: Block) => Block]> = [
   ],
   [
     "comment bodies",
-    (b) => worksheetWithComment(new Comment({ author: "A", content: [x(), b], replies: [] }), "S"),
+    (b) =>
+      worksheetWithComment(
+        new Comment({ author: Option.some("A"), content: [x(), b], replies: [] }),
+        "S",
+      ),
   ],
 ];
 
@@ -120,7 +128,8 @@ const worksheetWithComment = (comment: Comment, name: string): Block =>
 /** A comment whose replies chain `n` deep, each reply a comment with a body of its own. */
 const replyChain = (n: number): Comment =>
   Array.from({ length: n }).reduce<Comment>(
-    (inner, _, i) => new Comment({ author: `r${i}`, content: [x()], replies: [inner] }),
+    (inner, _, i) =>
+      new Comment({ author: Option.some(`r${i}`), content: [x()], replies: [inner] }),
     new Comment({ content: [x()], replies: [] }),
   );
 
@@ -207,8 +216,9 @@ describe("the stack-safe Document codec", () => {
     const sheet = back.blocks[0];
     assert(Predicate.isTagged(sheet, "Worksheet"));
     // walk down the chain by loop: `toEqual` would recurse and overflow
-    const levels = Arr.unfold(Option.fromUndefinedOr(sheet.comments?.[0]?.comment), (found) =>
-      Option.map(found, (c) => [1, Option.fromUndefinedOr(c.replies[0])] as const),
+    const levels = Arr.unfold(
+      Option.map(Option.flatMap(sheet.comments, Arr.head), (c) => c.comment),
+      (found) => Option.map(found, (c) => [1, Option.fromUndefinedOr(c.replies[0])] as const),
     );
     expect(levels).toHaveLength(DEEP + 1);
   });
@@ -217,12 +227,12 @@ describe("the stack-safe Document codec", () => {
     const doc = document([
       worksheetWithComment(
         new Comment({
-          author: "Ann",
-          initials: "A",
-          date: DateTime.toDateUtc(DateTime.makeUnsafe(0)),
-          resolved: true,
+          author: Option.some("Ann"),
+          initials: Option.some("A"),
+          date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe(0))),
+          resolved: Option.some(true),
           content: [x()],
-          replies: [new Comment({ author: "Bo", content: [x()], replies: [] })],
+          replies: [new Comment({ author: Option.some("Bo"), content: [x()], replies: [] })],
         }),
         "S",
       ),
@@ -237,6 +247,26 @@ describe("the stack-safe Document codec", () => {
     expect(toJson(encoded(document([worksheet("S", [["a"]])])))).not.toContain("comments");
   });
 
+  test("an optional field absent, `undefined` or (a width) `null` decodes to none, and none is no key", () => {
+    const required = { _tag: "Table", colSpecs: [{}], head: [], body: [], foot: [] };
+    const bare = { meta: {}, blocks: [required] };
+    const spelled = {
+      meta: {},
+      blocks: [{ ...required, caption: undefined, attr: undefined, colSpecs: [{ width: null }] }],
+    };
+    const absent = ok(decodeDocumentResult(bare));
+    expect(ok(decodeDocumentResult(spelled))).toStrictEqual(absent);
+    expect(Schema.decodeUnknownSync(Document)(spelled)).toStrictEqual(absent);
+    const [first] = absent.blocks;
+    assert(Predicate.isTagged(first, "Table"));
+    expect([first.caption, first.attr, first.colSpecs[0]?.width]).toEqual([
+      Option.none(),
+      Option.none(),
+      Option.none(),
+    ]);
+    expect(encoded(absent)).toEqual(bare);
+  });
+
   test("50,000 nested inlines encode and decode", () => {
     const doc = document([para([emphasised(50_000)])]);
     const back = ok(decodeDocumentResult(encoded(doc)));
@@ -248,7 +278,13 @@ describe("the stack-safe Document codec", () => {
       [
         header(2, [str("Hi "), strong([str("there")])]),
         new BulletList({
-          attr: { id: "l", classes: ["c"], data: { k: [1, { n: null }] } },
+          attr: Option.some(
+            Attributes.make({
+              id: Option.some("l"),
+              classes: Option.some(["c"]),
+              data: Option.some({ k: [1, { n: null }] }),
+            }),
+          ),
           items: [[para([link([str("x")], "#a", "t")])], [codeBlock("c", "ts")]],
         }),
         worksheet("S", [

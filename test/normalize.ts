@@ -33,6 +33,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
+  type Attributes,
   type Block,
   type Comment,
   type Document,
@@ -174,7 +175,13 @@ const tokensOf = (inlines: ReadonlyArray<Inline>, marks: string): ReadonlyArray<
       ),
       // a span says something only through its id
       Match.tag("Span", ({ content, attr }) =>
-        tokensOf(content, attr?.id === undefined ? marks : withMark(marks, `span:${attr.id}`)),
+        tokensOf(
+          content,
+          Option.match(idOf(attr), {
+            onNone: () => marks,
+            onSome: (id) => withMark(marks, `span:${id}`),
+          }),
+        ),
       ),
       Match.orElse((node): ReadonlyArray<Token> => [
         { _tag: "Word", text: `<${node._tag}>`, marks },
@@ -260,7 +267,7 @@ const normalizeBlock = (block: Block): NormalBlock =>
       level,
       text: normalizeInlines(content),
       // (an absent id is left out of the normal form's JSON)
-      id: attr?.id,
+      id: Option.getOrUndefined(idOf(attr)),
     })),
     Match.tag("CodeBlock", ({ text }): NormalBlock => ({
       _tag: "Code",
@@ -297,7 +304,7 @@ const normalizeBlock = (block: Block): NormalBlock =>
       _tag: "Sheet",
       name: sheet.name,
       rows: normalizeGrid(sheet),
-      comments: (sheet.comments ?? []).map(({ row, col, comment }) => ({
+      comments: Option.getOrElse(sheet.comments, () => []).map(({ row, col, comment }) => ({
         cell: `${row},${col}`,
         comment: normalizeComment(comment),
       })),
@@ -309,13 +316,17 @@ const normalizeBlock = (block: Block): NormalBlock =>
     Match.orElse((node): NormalBlock => ({ _tag: "Other", node: node._tag })),
   );
 
+/** A node's id, if its attributes have one. */
+const idOf = (attr: Option.Option<Attributes>): Option.Option<string> =>
+  Option.flatMap(attr, (a) => a.id);
+
 /** A comment in normal form: its body normalised as any blocks are. */
 const normalizeComment = (comment: Comment): NormalComment => ({
   meta: [
-    comment.author ?? "",
-    comment.initials ?? "",
-    comment.date?.toISOString() ?? "",
-    String(comment.resolved ?? ""),
+    Option.getOrElse(comment.author, () => ""),
+    Option.getOrElse(comment.initials, () => ""),
+    Option.match(comment.date, { onNone: () => "", onSome: (d) => d.toISOString() }),
+    String(Option.getOrElse(comment.resolved, () => "")),
   ].join("|"),
   content: normalizeBlocks(comment.content),
   replies: comment.replies.map(normalizeComment),
@@ -363,7 +374,7 @@ const normalizeCell = (cell: SheetCell): NormalCell =>
     Match.tag("CellBlank", () => ({ _tag: "CellBlank", value: "" })),
     Match.tag("CellFormula", ({ formula, result }) => ({
       _tag: "CellFormula",
-      value: `${formula} = ${result ?? ""}`,
+      value: `${formula} = ${Option.getOrElse(result, () => "")}`,
     })),
     Match.tag("CellDate", ({ value }) => ({ _tag: "CellDate", value: value.toISOString() })),
     // a rich cell is its runs in normal form; one with no mark says what a text cell does
@@ -381,7 +392,7 @@ const normalizeCell = (cell: SheetCell): NormalCell =>
  * sheets are a few cells wide and tall, far inside the dense-view budget.
  */
 const denseGrid = (sheet: Worksheet): ReadonlyArray<ReadonlyArray<SheetCell>> =>
-  Result.getOrElse(denseRows(sheet, { rectangular: false }), () => []);
+  Result.getOrElse(denseRows(sheet, { rectangular: Option.some(false) }), () => []);
 
 const normalizeGrid = (sheet: Worksheet): ReadonlyArray<ReadonlyArray<NormalCell>> =>
   dropRightWhile(

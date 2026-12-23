@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import {
+  Attributes,
   type CellComment,
   type Content,
   contentToBytes,
@@ -349,18 +350,13 @@ const emptySheet = (
   kind: string,
   visibility: Option.Option<SheetVisibility>,
 ): Worksheet =>
-  Option.match(visibility, {
-    onNone: () =>
-      new Worksheet({ attr: { data: { kind } }, name, columns: [], rows: [], merges: [] }),
-    onSome: (hidden) =>
-      new Worksheet({
-        attr: { data: { kind } },
-        name,
-        columns: [],
-        rows: [],
-        merges: [],
-        visibility: hidden,
-      }),
+  new Worksheet({
+    attr: Option.some(Attributes.make({ data: Option.some({ kind }) })),
+    name,
+    columns: [],
+    rows: [],
+    merges: [],
+    visibility,
   });
 
 /** A `<sheet>`'s visibility from its `state`: hidden, very hidden, or shown (none). */

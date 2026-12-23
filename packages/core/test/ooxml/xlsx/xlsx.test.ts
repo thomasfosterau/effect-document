@@ -1,5 +1,6 @@
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
+import * as Rec from "effect/Record";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as Arr from "effect/Array";
@@ -98,6 +99,15 @@ const packageWith = (
   );
 };
 
+/** What a sheet without a cell grid says it is (`attr.data.kind`). */
+const kindOf = (ws: Worksheet) =>
+  Option.getOrUndefined(
+    Option.flatMap(
+      Option.flatMap(ws.attr, (attr) => attr.data),
+      (data) => Rec.get(data, "kind"),
+    ),
+  );
+
 describe("XLSX round-trip", () => {
   it.effect("preserves typed cells across write -> read", () =>
     Effect.gen(function* () {
@@ -150,7 +160,7 @@ describe("XLSX round-trip", () => {
       expect(grid(worksheets(back)[0]!)[0]![0]).toMatchObject({
         _tag: "CellFormula",
         formula: "A1+1",
-        result: "42",
+        result: Option.some("42"),
       });
     }),
   );
@@ -328,7 +338,7 @@ describe("XLSX reader fixes", () => {
       ]);
       const sheets = yield* readSheets(xlsx);
       expect(sheets.map((s) => s.name)).toEqual(["Data", "Chart", "Dialog", "Macro"]);
-      expect(sheets.map((s) => s.attr?.data?.["kind"])).toEqual([
+      expect(sheets.map((s) => kindOf(s))).toEqual([
         undefined,
         "chartsheet",
         "dialogsheet",
@@ -361,7 +371,7 @@ describe("XLSX reader fixes", () => {
           }),
         );
         const sheets = yield* readSheets(xlsx);
-        expect(sheets.map((s) => [s.name, s.attr?.data?.["kind"], s.rows.length])).toEqual([
+        expect(sheets.map((s) => [s.name, kindOf(s), s.rows.length])).toEqual([
           ["Data", undefined, 1],
           ["Module", "unlinked", 0],
         ]);
@@ -404,7 +414,7 @@ describe("XLSX reader fixes", () => {
       expect(cells[0]![2]).toMatchObject({ formula: `A1+$B1+B$1+SUM(A:A)+LOG10(A1)+"A1"` });
       expect(cells[0]![3]).toMatchObject({
         formula: `B1+$B1+C$1+SUM(B:B)+LOG10(B1)+"A1"`,
-        result: "2",
+        result: Option.some("2"),
       });
       expect(cells[1]![2]).toMatchObject({ formula: `A2+$B2+B$1+SUM(A:A)+LOG10(A2)+"A1"` });
     }),
@@ -491,7 +501,10 @@ describe("XLSX writer validity", () => {
       expect(/[\u0000-\u0008]/.test(sst + part("xl/worksheets/sheet1.xml"))).toBe(false);
       const back = worksheets(yield* makeXlsxReader().read(yield* makeXlsxWriter().write(doc)));
       expect(grid(back[0]!)[0]![0]).toMatchObject({ value: tricky });
-      expect(grid(back[0]!)[0]![1]).toMatchObject({ formula: `"\u0002"`, result: "\u0003" });
+      expect(grid(back[0]!)[0]![1]).toMatchObject({
+        formula: `"\u0002"`,
+        result: Option.some("\u0003"),
+      });
     }),
   );
 

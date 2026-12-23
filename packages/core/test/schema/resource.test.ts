@@ -26,14 +26,17 @@ import { collectFeatures, narrow, Profiles } from "../../src/profile/index.ts";
 
 const PIXEL = new Resource({ mediaType: "image/png", bytes: new Uint8Array([1, 2, 3]) });
 
+/** A document's media bag, empty when it has none. */
+const bagOf = (doc: Document) => Option.getOrElse(doc.resources, () => ({}));
+
 /** A document with one image referring to `PIXEL` in its media bag. */
 const withPixel = (): Document => {
   const added = withResource(document([]), PIXEL);
-  return document(
-    [para([new Image({ alt: [str("dot")], target: { url: added.url } })])],
-    {},
-    added.document.resources,
-  );
+  return new Document({
+    meta: {},
+    blocks: [para([new Image({ alt: [str("dot")], target: { url: added.url } })])],
+    resources: added.document.resources,
+  });
 };
 
 describe("media bag", () => {
@@ -43,25 +46,29 @@ describe("media bag", () => {
     expect(Option.isNone(resourceIdOf("resource:"))).toBe(true);
   });
 
-  test("a document without resources has no resources key", () => {
-    expect(Object.hasOwn(document([]), "resources")).toBe(false);
-    expect(Object.hasOwn(document([], {}, {}), "resources")).toBe(false);
+  test("an empty media bag is the same as none", () => {
+    expect(document([]).resources).toEqual(Option.none());
+    expect(document([], {}, {}).resources).toEqual(Option.none());
   });
 
   test("adding the same content twice stores it once", () => {
     const first = withResource(document([]), PIXEL);
     const again = withResource(
       first.document,
-      new Resource({ mediaType: "image/png", bytes: new Uint8Array([1, 2, 3]), filename: "b.png" }),
+      new Resource({
+        mediaType: "image/png",
+        bytes: new Uint8Array([1, 2, 3]),
+        filename: Option.some("b.png"),
+      }),
     );
     expect(again.url).toBe(first.url);
-    expect(Rec.keys(again.document.resources ?? {})).toHaveLength(1);
+    expect(Rec.keys(bagOf(again.document))).toHaveLength(1);
     const other = withResource(
       again.document,
       new Resource({ mediaType: "image/png", bytes: new Uint8Array([9]) }),
     );
     expect(other.url).not.toBe(first.url);
-    expect(Rec.keys(other.document.resources ?? {})).toHaveLength(2);
+    expect(Rec.keys(bagOf(other.document))).toHaveLength(2);
   });
 
   test("a hash collision is resolved by comparing bytes", () => {
@@ -106,9 +113,9 @@ describe("media bag", () => {
 
   test("narrowing to a profile without resources drops each one, reported at its id", () => {
     const doc = withPixel();
-    const id = Rec.keys(doc.resources ?? {})[0];
+    const id = Rec.keys(bagOf(doc))[0];
     const { document: out, loss } = narrow(doc, Profiles.Markdown);
-    expect(out.resources).toBeUndefined();
+    expect(out.resources).toEqual(Option.none());
     expect(loss.entries).toEqual([
       expect.objectContaining({
         feature: "doc.resources",

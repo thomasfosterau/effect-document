@@ -5,7 +5,9 @@
  * (`Whole`), and the checks of a node against a rule.
  */
 
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import { optionOf } from "../io/settings.ts";
 import type { Block, Comment, Inline, Shape } from "../schema/ast.ts";
 import { type Feature, featureOfTag } from "../schema/feature.ts";
 
@@ -34,7 +36,7 @@ export interface OnlyWithin {
   /** The block, shape or review feature (e.g. `"shape.placeholder"`, `"review.comments"`) that may contain `feature`. */
   readonly within: Feature;
   /** A condition on the `within` node's own fields; without it, any such node will do. */
-  readonly where?: FieldMatch | undefined;
+  readonly where?: Option.Option<FieldMatch>;
   /** Why the format can't keep it elsewhere, for the loss report. */
   readonly reason: string;
 }
@@ -55,12 +57,24 @@ export interface FieldValues extends FieldMatch {
 /** A node a structural rule can name: a block, an inline, a slide shape or a comment. */
 export type RuleNode = Block | Inline | Shape | Comment;
 
-/** Whether `node`'s own field `match.field` holds one of `match.oneOf`. */
+/** Whether `node`'s own field `match.field` holds one of `match.oneOf` (an optional field that is none holds nothing). */
 export const fieldMatches = (node: RuleNode, match: FieldMatch): boolean => {
   if (!Predicate.hasProperty(node, match.field)) return false;
-  const value = node[match.field];
+  const held = node[match.field];
+  const value = Option.isOption(held) ? Option.getOrUndefined(held) : held;
   return match.oneOf.some((v) => v === value);
 };
+
+/** Whether `node` is one an {@link OnlyWithin} rule accepts as its container (already of the rule's `within`). */
+export const isContainer = (node: RuleNode, rule: OnlyWithin): boolean =>
+  Option.match(optionOf(rule.where), {
+    onNone: () => true,
+    onSome: (where) => fieldMatches(node, where),
+  });
+
+/** Whether `node` is of `feature`. */
+const isOf = (node: Inline, feature: Feature): boolean =>
+  Option.contains(featureOfTag(node._tag), feature);
 
 /**
  * The nodes a {@link Whole} rule can name as its container: those whose
@@ -97,8 +111,7 @@ export const childInlines = (inline: Inline): ReadonlyArray<Inline> =>
 /** How many nodes of `feature` `inlines` hold, at any depth. */
 const countOf = (inlines: ReadonlyArray<Inline>, feature: Feature): number =>
   inlines.reduce(
-    (n, inline) =>
-      n + (featureOfTag(inline._tag) === feature ? 1 : 0) + countOf(childInlines(inline), feature),
+    (n, inline) => n + (isOf(inline, feature) ? 1 : 0) + countOf(childInlines(inline), feature),
     0,
   );
 
@@ -110,10 +123,5 @@ export const breaksWhole = (content: ReadonlyArray<Inline>, rule: Whole): boolea
   const count = countOf(content, rule.feature);
   if (count === 0) return false;
   const [only] = content;
-  return !(
-    content.length === 1 &&
-    only !== undefined &&
-    featureOfTag(only._tag) === rule.feature &&
-    count === 1
-  );
+  return !(content.length === 1 && only !== undefined && isOf(only, rule.feature) && count === 1);
 };
