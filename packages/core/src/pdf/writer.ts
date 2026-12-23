@@ -30,11 +30,13 @@ import {
   type BlockOf,
   bytes,
   type Content,
+  type Diagnostic,
   type Doc,
   type Inline,
   type InlineOf,
   inlinesToText,
   isNodeIn,
+  logDiagnostics,
   makeWriter,
   makeWriterTag,
   WriteError,
@@ -110,6 +112,12 @@ const fontOf = (s: Pick<Style, "bold" | "italic" | "mono">): StandardFont => {
 };
 
 const winAnsiNames = baseEncoding("WinAnsiEncoding");
+
+/** Count the characters of `text` that {@link encode} replaces. */
+const countReplaced = (text: string, counts: Map<string, number>): void => {
+  for (const ch of text)
+    if (winAnsiCode(ch) === undefined) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+};
 
 /** WinAnsi bytes for text; unrepresentable characters become `?`. */
 const encode = (text: string): number[] => {
@@ -354,6 +362,8 @@ class Typesetter {
   /** The headings, in order, for the outline. */
   readonly headings: OutlineEntry[] = [];
   readonly fonts = new Set<StandardFont>();
+  /** The characters drawn as `?`, as WinAnsiEncoding lacks them, with how often. */
+  readonly replaced = new Map<string, number>();
   /** The structure tree's root element. */
   readonly root: StructNode = { id: 0, type: "Document", attributes: undefined, kids: [] };
   /** How many structure elements there are, the root included. */
@@ -493,6 +503,7 @@ class Typesetter {
     this.beginMarked();
     const ops = this.page.ops;
     if (style.url !== undefined) ops.push("0 0 0.6 rg");
+    countReplaced(text, this.replaced);
     ops.push(`BT /${fontKey(font)} ${num(size)} Tf ${num(x)} ${num(y)} Td ${pdfText(text)} Tj ET`);
     if (style.url !== undefined) ops.push("0 g");
     const w = width ?? measure(text, font, size);
@@ -824,8 +835,13 @@ const writeOutline = (
   return root;
 };
 
-/** Render a PDF-profile document to PDF bytes. */
-export const renderPdf = (doc: Doc<PdfFeature>, options: PdfWriterOptions = {}): Uint8Array => {
+/** A rendered PDF, and the characters its fonts could not show (see {@link Typesetter.replaced}). */
+interface Rendered {
+  readonly data: Uint8Array;
+  readonly replaced: ReadonlyMap<string, number>;
+}
+
+const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   const pageSize = options.pageSize;
   const [width, height] =
     pageSize === undefined || Predicate.isString(pageSize)
@@ -938,21 +954,50 @@ export const renderPdf = (doc: Doc<PdfFeature>, options: PdfWriterOptions = {}):
   const seed = latin1ToBytes(
     Schema.encodeSync(MetaJson)(meta) + ts.pages.map((p) => p.ops.join("")).join(""),
   );
-  return pdf.build({ root: catalogRef, info, extra: { ID: fileId(seed) }, version: "1.7" });
+  const data = pdf.build({ root: catalogRef, info, extra: { ID: fileId(seed) }, version: "1.7" });
+  return { data, replaced: ts.replaced };
+};
+
+/** Render a PDF-profile document to PDF bytes. */
+export const renderPdf = (doc: Doc<PdfFeature>, options: PdfWriterOptions = {}): Uint8Array =>
+  render(doc, options).data;
+
+/** What a reader of the file loses to `?`s: one diagnostic for the document, naming the first few characters. */
+const replacedDiagnostics = (replaced: ReadonlyMap<string, number>): ReadonlyArray<Diagnostic> => {
+  if (replaced.size === 0) return [];
+  const count = Array.from(replaced.values()).reduce((n, c) => n + c, 0);
+  const shown = Array.from(replaced.keys())
+    .slice(0, 10)
+    .map((ch) => (ch < " " ? `U+${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : ch))
+    .join(" ");
+  return [
+    {
+      format: "pdf",
+      stage: "write",
+      code: "pdf.charactersReplaced",
+      severity: "dropped-content",
+      path: [],
+      detail: `${count} character(s) outside WinAnsiEncoding written as "?": ${shown}${replaced.size > 10 ? " …" : ""}`,
+    },
+  ];
 };
 
 /** Create a PDF Writer. */
 export const makePdfWriter = (options: PdfWriterOptions = {}): Writer<PdfFeature> => {
   const write = (doc: Doc<PdfFeature>): Effect.Effect<Content, WriteError> =>
     Effect.try({
-      try: () => bytes(renderPdf(doc, options)),
+      try: () => render(doc, options),
       catch: (cause) =>
         new WriteError({
           format: "pdf",
           reason: describeCause(cause),
           cause,
         }),
-    });
+    }).pipe(
+      Effect.flatMap(({ data, replaced }) =>
+        Effect.as(logDiagnostics(replacedDiagnostics(replaced)), bytes(data)),
+      ),
+    );
   return makeWriter("pdf", Pdf, write);
 };
 

@@ -24,11 +24,21 @@ import {
   type Format,
   logDiagnostic,
   lossReport,
+  para,
+  str,
   trustAs,
   worksheet,
 } from "@thomasfosterau/effect-document";
 import { Keynote } from "@thomasfosterau/effect-document/iwork";
+import * as Pdf from "@thomasfosterau/effect-document/pdf";
+import * as Rtf from "@thomasfosterau/effect-document/rtf";
 import * as Xlsx from "@thomasfosterau/effect-document/ooxml/xlsx";
+
+/** Convert an RTF paragraph of `words` to PDF. */
+const rtfToPdf = (words: string) =>
+  Effect.flatMap(Rtf.makeRtfWriter().write(trustAs(document([para([str(words)])]))), (input) =>
+    convert({ from: Rtf.format, to: Pdf.format, input }),
+  );
 
 const note = (code: string, severity: Diagnostic["severity"]): Diagnostic => ({
   format: "test",
@@ -161,6 +171,27 @@ layer(NodeServices.layer)((it) => {
     );
     const files = unzipSync(data);
     return zipSync({ ...files, "Index/Slide-8060.iwa": new Uint8Array([0, 0x40, 0]) });
+  });
+
+  describe("PDF writer diagnostics", () => {
+    it.effect("text its fonts can't show makes a conversion lossy", () =>
+      Effect.gen(function* () {
+        const { loss } = yield* rtfToPdf("αβα £10 – “ok”");
+        expect(loss.isLossless).toBe(false);
+        expect(loss.diagnostics).toEqual([
+          {
+            format: "pdf",
+            stage: "write",
+            code: "pdf.charactersReplaced",
+            severity: "dropped-content",
+            path: [],
+            detail: '3 character(s) outside WinAnsiEncoding written as "?": α β',
+          },
+        ]);
+        const latin = yield* rtfToPdf("£10 – “ok”");
+        expect(latin.loss.isLossless).toBe(true);
+      }),
+    );
   });
 
   describe("iWork reader diagnostics", () => {
