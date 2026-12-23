@@ -54,7 +54,12 @@ try {
   for (const format of positionals)
     execFileSync(process.execPath, ["--expose-gc", join(root, "bench", format + SUFFIX)], {
       cwd: root,
-      env: { BENCH_TIME: "20000", BENCH_PROCESSES: "10", ...process.env, BENCH_BASE: join(base, "bench") },
+      env: {
+        BENCH_TIME: "20000",
+        BENCH_PROCESSES: "10",
+        ...process.env,
+        BENCH_BASE: join(base, "bench"),
+      },
       stdio: "inherit",
     });
 } finally {
