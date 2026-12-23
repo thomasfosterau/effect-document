@@ -5,6 +5,7 @@
  * Run with: vpx examples/streaming.ts (after `vp run -r build`)
  */
 
+import * as Option from "effect/Option";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -20,7 +21,7 @@ const program = Effect.fn("streaming")(function* () {
   const doc = yield* synthesizeDocument({
     columns: ["id", "name", "email"],
     quantity: 10_000,
-    seed: 42,
+    seed: Option.some(42),
   });
 
   const csvContent = yield* makeCsvWriter().write(doc);
@@ -28,9 +29,9 @@ const program = Effect.fn("streaming")(function* () {
   yield* Console.log(`Synthesized CSV: ${csvText.length} characters\n`);
 
   // --- Stream rows without materializing the whole table ------------------
-  // `readStream` is optional on a Reader; the CSV reader always provides it.
+  // Not every Reader can stream, so `readStream` is an Option; the CSV reader's is always there.
   const { readStream } = makeCsvReader();
-  const rows = yield* Effect.fromNullishOr(readStream).pipe(
+  const rows = yield* Effect.fromOption(readStream).pipe(
     Effect.map((read) => read(text(csvText))),
     Effect.orDie,
   );

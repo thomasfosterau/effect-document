@@ -285,7 +285,7 @@ export const makePptxReader = (options?: PptxReaderOptions): Reader<PptxReadFeat
       },
       catch: (cause) => ooxmlParseError("pptx", cause),
     }).pipe(Effect.flatMap(({ doc, diagnostics }) => Effect.as(logDiagnostics(diagnostics), doc)));
-  return { format: "pptx", profile: PptxRead, read };
+  return { format: "pptx", profile: PptxRead, read, readStream: Option.none() };
 };
 
 /** The Context tag for the PPTX reader, so a program can depend on a PPTX reader and have one provided. */

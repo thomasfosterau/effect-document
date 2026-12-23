@@ -24,6 +24,7 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { pipe } from "effect/Function";
 import { ParseError } from "../index.ts";
+import { optionOf, settingOr } from "../io/settings.ts";
 import { StandardDialect, type CsvDialect } from "./dialect.ts";
 import { fastPlan, fastPrefix, fastScan, type RecordPrefix } from "./fast.ts";
 
@@ -35,54 +36,71 @@ export interface CsvScanOptions {
    * see only raw strings, so unset means no header row here; the CSV reader
    * instead sniffs one from the inferred types (see `CsvReaderOptions`).
    */
-  readonly treatFirstRowAsHeader?: boolean | undefined;
+  readonly treatFirstRowAsHeader?: Option.Option<boolean>;
   /** Supply custom column headers. */
-  readonly providedHeaders?: ReadonlyArray<string> | undefined;
+  readonly providedHeaders?: Option.Option<ReadonlyArray<string>>;
   /**
    * Fail with a ParseError when the headers (from the first row or
    * `providedHeaders`) contain an empty or whitespace-only name, or the same
    * name twice. Off by default: such headers are common (pandas writes an
    * unnamed index column) and are kept as they are.
    */
-  readonly validateHeaders?: boolean | undefined;
+  readonly validateHeaders?: Option.Option<boolean>;
   /**
    * Physical lines to skip before scanning. Lines end at CRLF, LF or a bare CR,
    * and are counted without regard to quoting, so the skipped lines need not be
    * valid CSV.
    */
-  readonly skipRows?: number | undefined;
-  readonly filterEmpty?: boolean | undefined;
+  readonly skipRows?: Option.Option<number>;
+  readonly filterEmpty?: Option.Option<boolean>;
   /** Trim whitespace around fields. Whitespace inside quotes is kept. */
-  readonly trimWhitespace?: boolean | undefined;
+  readonly trimWhitespace?: Option.Option<boolean>;
   /**
    * Allow rows of different widths. Otherwise every row must be as wide as the
    * headers, or as the first row when there are none.
    */
-  readonly allowVariableColumns?: boolean | undefined;
-  readonly lineCommentMarker?: string | undefined;
+  readonly allowVariableColumns?: Option.Option<boolean>;
+  readonly lineCommentMarker?: Option.Option<string>;
   /**
    * Let quoted segments start anywhere in a field, so `a"b,c"d` reads as
    * `ab,cd`. By default a field is quoted only if it starts with the wrapper,
    * and a wrapper anywhere else is a literal character: `12" pizza` stays
    * `12" pizza`.
    */
-  readonly quoteAnywhere?: boolean | undefined;
+  readonly quoteAnywhere?: Option.Option<boolean>;
 }
 
-/** The result of scanning CSV text: optional headers plus raw string rows */
+/** {@link CsvScanOptions} with every default filled in, resolved once per scan. */
+export interface ScanSettings {
+  readonly treatFirstRowAsHeader: boolean;
+  readonly providedHeaders: Option.Option<ReadonlyArray<string>>;
+  readonly validateHeaders: boolean;
+  readonly skipRows: number;
+  readonly filterEmpty: boolean;
+  readonly trimWhitespace: boolean;
+  readonly allowVariableColumns: boolean;
+  /** The comment marker; an empty one is none. */
+  readonly lineCommentMarker: Option.Option<string>;
+  readonly quoteAnywhere: boolean;
+}
+
+/** The result of scanning CSV text: the headers, if any, and the raw string rows. */
 export interface ScannedTable {
-  readonly headers: ReadonlyArray<string> | null;
+  readonly headers: Option.Option<ReadonlyArray<string>>;
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
 }
 
-const defaults = (options?: CsvScanOptions): CsvScanOptions => ({
-  skipRows: 0,
-  filterEmpty: true,
-  trimWhitespace: false,
-  allowVariableColumns: false,
-  ...options,
-  // an explicit `undefined` (an optional forwarded as is) still means the default
-  treatFirstRowAsHeader: options?.treatFirstRowAsHeader ?? false,
+/** Resolve scan options to {@link ScanSettings}. */
+export const scanSettings = (options: CsvScanOptions = {}): ScanSettings => ({
+  treatFirstRowAsHeader: settingOr(options.treatFirstRowAsHeader, false),
+  providedHeaders: optionOf(options.providedHeaders),
+  validateHeaders: settingOr(options.validateHeaders, false),
+  skipRows: settingOr(options.skipRows, 0),
+  filterEmpty: settingOr(options.filterEmpty, true),
+  trimWhitespace: settingOr(options.trimWhitespace, false),
+  allowVariableColumns: settingOr(options.allowVariableColumns, false),
+  lineCommentMarker: Option.filter(optionOf(options.lineCommentMarker), (m) => m !== ""),
+  quoteAnywhere: settingOr(options.quoteAnywhere, false),
 });
 
 // ============================================================================
@@ -166,9 +184,9 @@ const leadingSpace = (separator: string): Parser.Parser<string> =>
  * wrapper is an ordinary character, unless `quoteAnywhere` is set. An empty
  * `wrapper` turns quoting off.
  */
-const makeField = (dialect: CsvDialect, options: CsvScanOptions): Parser.Parser<string> => {
+const makeField = (dialect: CsvDialect, options: ScanSettings): Parser.Parser<string> => {
   const { separator, wrapper } = dialect;
-  const trim = !!options.trimWhitespace;
+  const trim = options.trimWhitespace;
   const trimmed = (field: Parser.Parser<string>) =>
     trim ? Parser.map(field, (f) => f.trim()) : field;
   if (wrapper === "") return trimmed(makeText(separator));
@@ -191,6 +209,7 @@ const makeField = (dialect: CsvDialect, options: CsvScanOptions): Parser.Parser<
 };
 
 /** A scanned row: a record's fields, or `null` for a skipped blank or comment line. */
+// oxlint-disable-next-line effect/prefer-option-over-null -- one per line of the file: the measured hot path (bench/csv.bench.ts)
 type ScannedRow = ReadonlyArray<string> | null;
 
 /**
@@ -198,7 +217,7 @@ type ScannedRow = ReadonlyArray<string> | null;
  * skipped blank or comment line, followed by its line ending. Never matches at
  * the end of input, so it can be repeated or streamed.
  */
-const makeRow = (dialect: CsvDialect, options: CsvScanOptions): Parser.Parser<ScannedRow> => {
+const makeRow = (dialect: CsvDialect, options: ScanSettings): Parser.Parser<ScannedRow> => {
   const record: Parser.Parser<ScannedRow> = Parser.separated(
     makeField(dialect, options),
     Token.literal(dialect.separator),
@@ -210,10 +229,10 @@ const makeRow = (dialect: CsvDialect, options: CsvScanOptions): Parser.Parser<Sc
   if (options.filterEmpty) {
     skipped.push(Parser.as(Parser.terminated(blanks, Parser.peek(endOfLine)), null));
   }
-  if (options.lineCommentMarker) {
+  if (Option.isSome(options.lineCommentMarker)) {
     skipped.push(
       Parser.as(
-        Parser.seq(blanks, Token.literal(options.lineCommentMarker), Token.takeTill("\r\n")),
+        Parser.seq(blanks, Token.literal(options.lineCommentMarker.value), Token.takeTill("\r\n")),
         null,
       ),
     );
@@ -312,7 +331,7 @@ const columnCountError = (row: number, actual: number, expected: number): ParseE
  */
 const headerError = (
   headers: ReadonlyArray<string>,
-  row: number | undefined,
+  row: Option.Option<number>,
 ): Option.Option<ParseError> =>
   Option.map(
     Arr.findFirstWithIndex(headers, (name, i): Option.Option<string> => {
@@ -323,7 +342,12 @@ const headerError = (
         : Option.none();
     }),
     ([reason, column]) =>
-      new ParseError({ format: "csv", reason, code: "MalformedText", position: { row, column } }),
+      new ParseError({
+        format: "csv",
+        reason,
+        code: "MalformedText",
+        position: { row: Option.getOrUndefined(row), column },
+      }),
   );
 
 /** Fail with a header check's error, if it found one. */
@@ -347,28 +371,33 @@ interface Records {
 
 const splitHeaders = (
   { fields, rowOf, first }: Records,
-  options: CsvScanOptions,
+  options: ScanSettings,
 ): Effect.Effect<ScannedTable, ParseError> =>
   Option.match(first, {
     onNone: () => splitAll(fields, rowOf, options),
     onSome: (header) => splitAfterHeader(header, fields, rowOf, options),
   });
 
+/** The source row the headers came from, when they were read rather than `provided`. */
+const headerRow = (
+  provided: Option.Option<ReadonlyArray<string>>,
+  rowOf: (i: number) => number,
+): Option.Option<number> => (Option.isSome(provided) ? Option.none() : Option.some(rowOf(0)));
+
 /** {@link splitHeaders} of the records after a header row the scan held apart. */
 const splitAfterHeader = (
   header: ReadonlyArray<string>,
   fields: ReadonlyArray<ReadonlyArray<string>>,
   rowOf: (i: number) => number,
-  options: CsvScanOptions,
+  options: ScanSettings,
 ): Effect.Effect<ScannedTable, ParseError> => {
-  const provided = options.providedHeaders;
-  const headers = provided ?? header;
+  const headers = Option.getOrElse(options.providedHeaders, () => header);
   const validated = options.validateHeaders
-    ? checkHeaders(headerError(headers, provided ? undefined : rowOf(0)))
+    ? checkHeaders(headerError(headers, headerRow(options.providedHeaders, rowOf)))
     : Effect.void;
   // record `i` of `fields` is record `i + 1` of the text
   return Effect.flatMap(validated, () =>
-    splitRows(headers, fields, 0, (i) => rowOf(i + 1), options),
+    splitRows(Option.some(headers), fields, 0, (i) => rowOf(i + 1), options),
   );
 };
 
@@ -376,28 +405,33 @@ const splitAfterHeader = (
 const splitAll = (
   fields: ReadonlyArray<ReadonlyArray<string>>,
   rowOf: (i: number) => number,
-  options: CsvScanOptions,
+  options: ScanSettings,
 ): Effect.Effect<ScannedTable, ParseError> => {
-  if (Arr.isReadonlyArrayEmpty(fields)) return Effect.succeed({ headers: null, rows: [] });
-  const dropFirst = !!options.treatFirstRowAsHeader;
-  const headers = options.providedHeaders ?? (dropFirst ? fields[0]! : null);
+  if (Arr.isReadonlyArrayEmpty(fields)) return Effect.succeed({ headers: Option.none(), rows: [] });
+  const dropFirst = options.treatFirstRowAsHeader;
+  const headers = Option.orElse(options.providedHeaders, () =>
+    dropFirst ? Arr.head(fields) : Option.none(),
+  );
   const skip = dropFirst ? 1 : 0;
   const validated =
-    options.validateHeaders && headers !== null
-      ? checkHeaders(headerError(headers, options.providedHeaders ? undefined : rowOf(0)))
+    options.validateHeaders && Option.isSome(headers)
+      ? checkHeaders(headerError(headers.value, headerRow(options.providedHeaders, rowOf)))
       : Effect.void;
   return Effect.flatMap(validated, () => splitRows(headers, fields, skip, rowOf, options));
 };
 
 const splitRows = (
-  headers: ReadonlyArray<string> | null,
+  headers: Option.Option<ReadonlyArray<string>>,
   fields: ReadonlyArray<ReadonlyArray<string>>,
   skip: number,
   rowOf: (i: number) => number,
-  options: CsvScanOptions,
+  options: ScanSettings,
 ): Effect.Effect<ScannedTable, ParseError> => {
   if (!options.allowVariableColumns) {
-    const width = headers?.length ?? fields[skip]?.length ?? 0;
+    const width = Option.match(headers, {
+      onNone: () => fields[skip]?.length ?? 0,
+      onSome: (names) => names.length,
+    });
     const bad = fields.findIndex((record, i) => i >= skip && record.length !== width);
     if (bad !== -1)
       return Effect.fail(columnCountError(rowOf(bad), fields[bad]?.length ?? 0, width));
@@ -420,15 +454,15 @@ const maxCachedParsers = 32;
  * a dialect character or a comment marker, so joining on it keys every
  * distinct option set apart.
  */
-const rowKey = (dialect: CsvDialect, options: CsvScanOptions): string =>
+const rowKey = (dialect: CsvDialect, options: ScanSettings): string =>
   [
     dialect.separator,
     dialect.wrapper,
     dialect.doubleWrapper,
-    !!options.filterEmpty,
-    !!options.trimWhitespace,
-    options.lineCommentMarker ?? "",
-    !!options.quoteAnywhere,
+    options.filterEmpty,
+    options.trimWhitespace,
+    Option.getOrElse(options.lineCommentMarker, () => ""),
+    options.quoteAnywhere,
   ].join("\u0000");
 
 /**
@@ -437,9 +471,9 @@ const rowKey = (dialect: CsvDialect, options: CsvScanOptions): string =>
  * used.
  */
 const memoized = <P>(
-  key: (dialect: CsvDialect, options: CsvScanOptions) => string,
-  build: (dialect: CsvDialect, options: CsvScanOptions) => P,
-): ((dialect: CsvDialect, options: CsvScanOptions) => P) => {
+  key: (dialect: CsvDialect, options: ScanSettings) => string,
+  build: (dialect: CsvDialect, options: ScanSettings) => P,
+): ((dialect: CsvDialect, options: ScanSettings) => P) => {
   // least recently used first
   const cache = new Map<string, P>();
   return (dialect, options) => {
@@ -456,26 +490,26 @@ const memoized = <P>(
   };
 };
 
-const tableKey = (dialect: CsvDialect, options: CsvScanOptions): string =>
-  `${options.skipRows ?? 0}\u0000${rowKey(dialect, options)}`;
+const tableKey = (dialect: CsvDialect, options: ScanSettings): string =>
+  `${options.skipRows}\u0000${rowKey(dialect, options)}`;
 
 /**
  * The compiled whole-text grammar, memoized by everything that shapes it. It
  * records no positions, so a row costs only its fields; a failure that needs
  * one re-scans with {@link locatedTableParser}.
  */
-const tableParser: (dialect: CsvDialect, options: CsvScanOptions) => TableParser =
+const tableParser: (dialect: CsvDialect, options: ScanSettings) => TableParser =
   /*#__PURE__*/ memoized(tableKey, (dialect, options) =>
     Compiler.jit(
-      Parser.preceded(skipLines(options.skipRows ?? 0), Parser.repeat(makeRow(dialect, options))),
+      Parser.preceded(skipLines(options.skipRows), Parser.repeat(makeRow(dialect, options))),
     ),
   );
 
 /** {@link tableParser} with each row's start offset, for error positions. */
-const locatedTableParser: (dialect: CsvDialect, options: CsvScanOptions) => LocatedTableParser =
+const locatedTableParser: (dialect: CsvDialect, options: ScanSettings) => LocatedTableParser =
   /*#__PURE__*/ memoized(tableKey, (dialect, options) =>
     Parser.preceded(
-      skipLines(options.skipRows ?? 0),
+      skipLines(options.skipRows),
       Parser.repeat(Parser.seq(Parser.location, makeRow(dialect, options))),
     ),
   );
@@ -487,7 +521,7 @@ const locatedTableParser: (dialect: CsvDialect, options: CsvScanOptions) => Loca
 const recordRows = (
   source: string,
   dialect: CsvDialect,
-  options: CsvScanOptions,
+  options: ScanSettings,
 ): ReadonlyArray<number> => {
   const located = Parser.parse(locatedTableParser(dialect, options), source);
   // the same grammar accepted this text, so the located one does too
@@ -515,8 +549,10 @@ const recordRows = (
  * `ParserStream.parseMany` runs a compiled parser compiled and re-runs a row
  * that fails interpreted, so errors are the interpreter's.
  */
-const rowParser: (dialect: CsvDialect, options: CsvScanOptions) => RowParser =
-  /*#__PURE__*/ memoized(rowKey, (dialect, options) => Compiler.jit(makeRow(dialect, options)));
+const rowParser: (dialect: CsvDialect, options: ScanSettings) => RowParser = /*#__PURE__*/ memoized(
+  rowKey,
+  (dialect, options) => Compiler.jit(makeRow(dialect, options)),
+);
 
 /**
  * Scan CSV text into headers and raw string rows. A leading byte order mark is
@@ -526,12 +562,18 @@ export const scanCsv = (
   text: string,
   dialect: CsvDialect = StandardDialect,
   options?: CsvScanOptions,
+): Effect.Effect<ScannedTable, ParseError> => scanWith(text, dialect, scanSettings(options));
+
+/** {@link scanCsv} under resolved options. */
+export const scanWith = (
+  text: string,
+  dialect: CsvDialect,
+  opts: ScanSettings,
 ): Effect.Effect<ScannedTable, ParseError> => {
-  const opts = defaults(options);
   const source = stripBom(text);
   // the hand-written scan for the common dialects (fast.ts), else the grammar
   // a header row is held apart as it is scanned, so the data rows need no copy
-  const holdFirst = !!opts.treatFirstRowAsHeader;
+  const holdFirst = opts.treatFirstRowAsHeader;
   const fast = Option.flatMap(fastPlan(dialect, opts), (plan) => fastScan(source, plan, holdFirst));
   if (Option.isSome(fast)) {
     const { first, rows } = fast.value;
@@ -569,12 +611,12 @@ const PREFIX_WINDOW = 64 * 1024;
 const grammarPrefix = (
   text: string,
   dialect: CsvDialect,
-  options: CsvScanOptions,
+  options: ScanSettings,
   records: number,
   whole: boolean,
 ): Option.Option<RecordPrefix> => {
   const state = new Input.State(text);
-  if (Parser.run(skipLines(options.skipRows ?? 0), state) === Input.Fail) return Option.none();
+  if (Parser.run(skipLines(options.skipRows), state) === Input.Fail) return Option.none();
   const row = rowParser(dialect, options);
   let seen = 0;
   let end = state.pos;
@@ -605,10 +647,9 @@ const grammarPrefix = (
 export const csvPrefix = (
   window: (size: number) => TextWindow,
   dialect: CsvDialect,
-  options: CsvScanOptions | undefined,
+  opts: ScanSettings,
   records: number,
 ): CsvPrefix => {
-  const opts = defaults(options);
   const plan = fastPlan(dialect, opts);
   // oxlint-disable-next-line effect/imperative-loops -- a window grown until the records fit, a handful of turns at most
   for (let size = PREFIX_WINDOW; ; size *= 4) {
@@ -636,7 +677,7 @@ export const csvPrefix = (
 const rowsOf = (
   source: string,
   dialect: CsvDialect,
-  opts: CsvScanOptions,
+  opts: ScanSettings,
 ): ((i: number) => number) => {
   let rows = Option.none<ReadonlyArray<number>>();
   return (i) => {
@@ -654,34 +695,37 @@ const rowsOf = (
 class RowChecks {
   /** Records seen so far, including the header row. */
   private index = 0;
-  private headers: ReadonlyArray<string> | null;
-  /** The width every data row must have, once known. */
-  private width: number | null;
+  private headers: Option.Option<ReadonlyArray<string>>;
+  /** The width every data row must have, or -1 until it is known. */
+  private width: number;
 
-  private readonly opts: CsvScanOptions;
+  private readonly opts: ScanSettings;
 
-  constructor(opts: CsvScanOptions, provided: ReadonlyArray<string> | null) {
+  constructor(opts: ScanSettings) {
     this.opts = opts;
-    this.headers = provided;
-    this.width = provided?.length ?? null;
+    this.headers = opts.providedHeaders;
+    this.width = Option.match(this.headers, { onNone: () => -1, onSome: (names) => names.length });
   }
 
   /** `"header"` for a header row, else the failure the row hits, if any. */
   next({ row, fields }: Located): "header" | Option.Option<ParseError> {
     if (this.opts.treatFirstRowAsHeader && this.index === 0) {
       this.index = 1;
-      const named = this.headers ?? fields;
+      const named = Option.getOrElse(this.headers, () => fields);
       const failure = this.opts.validateHeaders
-        ? headerError(named, this.headers ? undefined : row)
+        ? headerError(
+            named,
+            headerRow(this.headers, () => row),
+          )
         : Option.none();
-      this.headers = named;
+      this.headers = Option.some(named);
       this.width = named.length;
       return Option.isSome(failure) ? failure : "header";
     }
     this.index++;
-    const width = (this.width ??= fields.length);
-    return !this.opts.allowVariableColumns && fields.length !== width
-      ? Option.some(columnCountError(row, fields.length, width))
+    if (this.width === -1) this.width = fields.length;
+    return !this.opts.allowVariableColumns && fields.length !== this.width
+      ? Option.some(columnCountError(row, fields.length, this.width))
       : Option.none();
   }
 }
@@ -746,21 +790,27 @@ export const scanCsvStream = <E, R>(
   dialect: CsvDialect = StandardDialect,
   options?: CsvScanOptions,
 ): Stream.Stream<ReadonlyArray<string>, E | ParseError, R> =>
+  scanStreamWith(chunks, dialect, scanSettings(options));
+
+/** {@link scanCsvStream} under resolved options. */
+export const scanStreamWith = <E, R>(
+  chunks: Stream.Stream<string, E, R>,
+  dialect: CsvDialect,
+  opts: ScanSettings,
+): Stream.Stream<ReadonlyArray<string>, E | ParseError, R> =>
   Stream.suspend(() => {
-    const opts = defaults(options);
-    const provided = opts.providedHeaders ?? null;
     const validated =
-      opts.validateHeaders && provided !== null
-        ? checkHeaders(headerError(provided, undefined))
+      opts.validateHeaders && Option.isSome(opts.providedHeaders)
+        ? checkHeaders(headerError(opts.providedHeaders.value, Option.none()))
         : Effect.void;
     // the source row the next scanned row starts on
-    let nextRow = opts.skipRows ?? 0;
+    let nextRow = opts.skipRows;
     // a header or column-count failure, raised after the rows before it
     let failure = Option.none<ParseError>();
     const rows = pipe(
       chunks,
       dropBom,
-      dropLines(opts.skipRows ?? 0),
+      dropLines(opts.skipRows),
       ParserStream.parseMany(rowParser(dialect, opts)),
       Stream.map((fields) => {
         const row = nextRow;
@@ -789,7 +839,7 @@ export const scanCsvStream = <E, R>(
       // once), as pure code: a row that fails ends its chunk with `halt`,
       // after the rows before it, and the failure is raised after them.
       Stream.mapAccumArray(
-        () => new RowChecks(opts, provided),
+        () => new RowChecks(opts),
         (checks, chunk): readonly [RowChecks, ReadonlyArray<ReadonlyArray<string> | Halt>] => {
           const out: Array<ReadonlyArray<string> | Halt> = [];
           // oxlint-disable-next-line effect/imperative-loops -- once per row of the stream, where an Effect per row was most of its time (bench/csv.bench.ts)

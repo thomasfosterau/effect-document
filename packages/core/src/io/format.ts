@@ -5,6 +5,7 @@
  * keeps conversions tree-shakeable and free of import side effects.
  */
 
+import * as Option from "effect/Option";
 import { type Profile } from "../profile/profile.ts";
 import type { Feature } from "../schema/feature.ts";
 import type { Reader } from "./reader.ts";
@@ -24,19 +25,19 @@ export interface Format<R extends Feature, W extends Feature = R> {
    */
   readonly writeProfile: Profile<W>;
   /** Reader implementation, if this format supports reading. */
-  readonly reader?: Reader<R> | undefined;
+  readonly reader: Option.Option<Reader<R>>;
   /** Writer implementation, if this format supports writing. */
-  readonly writer?: Writer<W> | undefined;
+  readonly writer: Option.Option<Writer<W>>;
   /**
    * How to recognise this format's content, for `detect`: a pure
    * check of the bytes or text, never the file name. A format without one is
    * never a `detect` candidate.
    */
-  readonly sniff?: Sniffer | undefined;
-  /** File extensions without the dot (`"xlsx"`, `"xlsm"`), lower case; `detect`'s tie-breaker only. */
-  readonly extensions?: ReadonlyArray<string> | undefined;
-  /** MIME types; `detect`'s tie-breaker only. */
-  readonly mimeTypes?: ReadonlyArray<string> | undefined;
+  readonly sniff: Option.Option<Sniffer>;
+  /** File extensions without the dot (`"xlsx"`, `"xlsm"`), lower case; `detect`'s tie-breaker only, empty when there are none. */
+  readonly extensions: ReadonlyArray<string>;
+  /** MIME types; `detect`'s tie-breaker only, empty when there are none. */
+  readonly mimeTypes: ReadonlyArray<string>;
 }
 
 /** A `Format` for some (existentially-quantified) profiles. */

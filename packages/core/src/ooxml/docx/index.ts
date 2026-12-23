@@ -6,6 +6,7 @@
  * super/sub/small-caps), hyperlinks, bullet/ordered lists and tables.
  */
 
+import * as Option from "effect/Option";
 import { type Format } from "../../index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { makeDocxReader, sniffDocx, type DocxReaderOptions } from "./reader.ts";
@@ -27,13 +28,13 @@ export interface DocxFormatOptions {
 /** Create a DOCX Format bundle with custom reader/writer options. */
 export const makeFormat = (options?: DocxFormatOptions): Format<DocxFeature> => ({
   id: "docx",
-  sniff: sniffDocx,
+  sniff: Option.some(sniffDocx),
   extensions: ["docx", "docm", "dotx", "dotm"],
   mimeTypes: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
   readProfile: Docx,
   writeProfile: Docx,
-  reader: makeDocxReader(options?.reader),
-  writer: makeDocxWriter(options?.writer),
+  reader: Option.some(makeDocxReader(options?.reader)),
+  writer: Option.some(makeDocxWriter(options?.writer)),
 });
 
 /** The DOCX format bundle with default options, for use with `convert`. */

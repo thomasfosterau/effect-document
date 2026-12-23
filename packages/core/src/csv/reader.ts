@@ -33,12 +33,16 @@ import {
   worksheetOfTrustedRows,
 } from "../index.ts";
 import { Csv } from "../profile/profiles.ts";
+import { optionOf, settingOr } from "../io/settings.ts";
 import { StandardDialect, type CsvDialect } from "./dialect.ts";
 import {
   csvPrefix,
-  scanCsv,
-  scanCsvStream,
+  scanSettings,
+  scanStreamWith,
+  scanWith,
   type CsvScanOptions,
+  type ScannedTable,
+  type ScanSettings,
   type TextWindow,
 } from "./scanner.ts";
 import { decimalAt, decimalInText, exactDigits } from "./decimal.ts";
@@ -67,25 +71,25 @@ export interface CsvInferenceOptions {
    * a column may mix types. A header row is left out of inference (see
    * `treatFirstRowAsHeader` on the reader options for how it is found).
    */
-  readonly inference?: "column" | "cell" | undefined;
+  readonly inference?: Option.Option<"column" | "cell">;
   /**
    * The spellings of true and false, matched case-insensitively unless
    * `booleansCaseSensitive` is set (defaults to `["true", "false"]`). `false`
    * turns boolean inference off.
    */
-  readonly booleans?: readonly [truthy: string, falsy: string] | false | undefined;
-  readonly booleansCaseSensitive?: boolean | undefined;
+  readonly booleans?: Option.Option<readonly [truthy: string, falsy: string] | false>;
+  readonly booleansCaseSensitive?: Option.Option<boolean>;
   /** The decimal separator of numbers (defaults to "."). */
-  readonly decimalChar?: string | undefined;
+  readonly decimalChar?: Option.Option<string>;
   /**
    * The digit-group separator of numbers, such as "," for `1,234.56` (none by
    * default). Groups must be three digits; ungrouped numbers still parse.
    */
-  readonly groupChar?: string | undefined;
+  readonly groupChar?: Option.Option<string>;
   /** Read a trailing `%` as a percentage: `12%` becomes 0.12. Off by default. */
-  readonly percent?: boolean | undefined;
+  readonly percent?: Option.Option<boolean>;
   /** Values read as blank cells, matched exactly (defaults to `[""]`). */
-  readonly nullValues?: ReadonlyArray<string> | undefined;
+  readonly nullValues?: Option.Option<ReadonlyArray<string>>;
   /**
    * Whether a number must hold the digits it is written with (the default,
    * `true`): a decimal a double cannot hold, such as a 20-digit ID or
@@ -94,7 +98,7 @@ export interface CsvInferenceOptions {
    * its digits, as d3-dsv's `autoType` and uDSV do: faster on full-precision
    * floats, which then need no check, and lossy for digits past a double's.
    */
-  readonly exactNumbers?: boolean | undefined;
+  readonly exactNumbers?: Option.Option<boolean>;
 }
 
 /** Options for the CSV reader: the dialect, the scan options and type inference. */
@@ -109,9 +113,9 @@ export interface CsvReaderOptions extends CsvScanOptions, CsvInferenceOptions {
    * header row is read as text cells and left out of inference. (`readStream`
    * does not infer types, so it does not sniff: unset means no header there.)
    */
-  readonly treatFirstRowAsHeader?: boolean | undefined;
+  readonly treatFirstRowAsHeader?: Option.Option<boolean>;
   /** The CSV dialect to parse with (defaults to StandardDialect). */
-  readonly dialect?: CsvDialect | undefined;
+  readonly dialect?: Option.Option<CsvDialect>;
   /**
    * Infer cell types from string values: numbers, booleans and null values
    * (-> blank cells), shaped by the {@link CsvInferenceOptions}. Set to false to
@@ -124,9 +128,9 @@ export interface CsvReaderOptions extends CsvScanOptions, CsvInferenceOptions {
    * still lose their written form: `1.10` reads as 1.1 and `1e3` as 1000.
    * With `treatFirstRowAsHeader: false`, a numeric first row is read as numbers.
    */
-  readonly inferTypes?: boolean | undefined;
+  readonly inferTypes?: Option.Option<boolean>;
   /** Name of the produced worksheet (defaults to "Sheet1"). */
-  readonly sheetName?: string | undefined;
+  readonly sheetName?: Option.Option<string>;
   /**
    * A preview read: read at most this many records after `skipRows`,
    * a header row counting as one, and none of the rest of the input. When
@@ -134,8 +138,61 @@ export interface CsvReaderOptions extends CsvScanOptions, CsvInferenceOptions {
    * `isTruncated`), so a preview never passes for the whole file. Types are
    * inferred, and the header sniffed, from the rows read. Unset reads all.
    */
-  readonly maxRows?: number | undefined;
+  readonly maxRows?: Option.Option<number>;
 }
+
+/** {@link CsvInferenceOptions} with every default filled in. */
+interface InferenceSettings {
+  /** Whether each value is inferred on its own, rather than by column. */
+  readonly byCell: boolean;
+  /** The spellings of true and false, or none when booleans are not inferred. */
+  readonly booleans: Option.Option<readonly [truthy: string, falsy: string]>;
+  readonly booleansCaseSensitive: boolean;
+  readonly decimalChar: string;
+  /** The digit-group separator; an empty one is none. */
+  readonly groupChar: Option.Option<string>;
+  readonly percent: boolean;
+  readonly nullValues: ReadonlyArray<string>;
+  readonly exactNumbers: boolean;
+}
+
+/** Resolve inference options to {@link InferenceSettings}. */
+const inferenceSettings = (options: CsvInferenceOptions): InferenceSettings => ({
+  byCell: settingOr(options.inference, "column") === "cell",
+  booleans: Option.liftPredicate(
+    settingOr<readonly [string, string] | false>(options.booleans, ["true", "false"]),
+    (b): b is readonly [string, string] => b !== false,
+  ),
+  booleansCaseSensitive: settingOr(options.booleansCaseSensitive, false),
+  decimalChar: settingOr(options.decimalChar, "."),
+  groupChar: Option.filter(optionOf(options.groupChar), (g) => g !== ""),
+  percent: settingOr(options.percent, false),
+  nullValues: settingOr(options.nullValues, [""]),
+  exactNumbers: settingOr(options.exactNumbers, true),
+});
+
+/** {@link CsvReaderOptions} with every default filled in, resolved once per reader. */
+interface ReaderSettings extends ScanSettings, InferenceSettings {
+  readonly dialect: CsvDialect;
+  /** How the header is found: sniffed when the options neither say nor provide one. */
+  readonly header: FusedOptions["header"];
+  readonly inferTypes: boolean;
+}
+
+/** Resolve reader options to {@link ReaderSettings}. */
+const readerSettings = (options: CsvReaderOptions): ReaderSettings => {
+  const scan = scanSettings(options);
+  return {
+    ...scan,
+    ...inferenceSettings(options),
+    dialect: settingOr(options.dialect, StandardDialect),
+    header: Option.match(optionOf(options.treatFirstRowAsHeader), {
+      onNone: () => (Option.isSome(scan.providedHeaders) ? "data" : "sniff"),
+      onSome: (first) => (first ? "first" : "data"),
+    }),
+    inferTypes: settingOr(options.inferTypes, true),
+  };
+};
 
 /**
  * The first characters of `input`, about `size` of them. Bytes are decoded only
@@ -156,6 +213,7 @@ const windowOf =
 // ============================================================================
 
 /** A raw value's inferred type: a number, a boolean, `null` for blank, or `undefined` for text. */
+// oxlint-disable-next-line effect/prefer-option-over-null -- one per cell of the file: the measured hot path (bench/csv.bench.ts)
 type Inferred = number | boolean | null | undefined;
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -231,12 +289,13 @@ interface Classifier extends NumberTest {
   /** Whether a value is one of the null spellings. */
   readonly isNull: (raw: string) => boolean;
   /** The boolean a (non-null) value spells, if any. */
+  // oxlint-disable-next-line effect/prefer-option-over-null -- called per cell of the file (bench/csv.bench.ts)
   readonly asBoolean: (raw: string) => boolean | undefined;
 }
 
 /** The null test for a set of inference options. */
-const makeNullTest = (options: CsvInferenceOptions): ((raw: string) => boolean) => {
-  const nulls = new Set(options.nullValues ?? [""]);
+const makeNullTest = (options: InferenceSettings): ((raw: string) => boolean) => {
+  const nulls = new Set(options.nullValues);
   // A set lookup hashes the string, and each scanned value is a fresh one:
   // look up only a value as long as some null spelling.
   const nullLengths = Array.from(nulls, (n) => n.length);
@@ -244,11 +303,14 @@ const makeNullTest = (options: CsvInferenceOptions): ((raw: string) => boolean) 
 };
 
 /** The boolean a value spells, or `undefined` for any other value. */
-const makeBooleanTest = (options: CsvInferenceOptions): ((raw: string) => boolean | undefined) => {
-  const caseSensitive = !!options.booleansCaseSensitive;
+// oxlint-disable-next-line effect/prefer-option-over-null -- called per cell of the file (bench/csv.bench.ts)
+const makeBooleanTest = (options: InferenceSettings): ((raw: string) => boolean | undefined) => {
+  const caseSensitive = options.booleansCaseSensitive;
   const fold = (s: string) => (caseSensitive ? s : s.toLowerCase());
-  const [truthy, falsy] =
-    options.booleans === false ? [] : (options.booleans ?? ["true", "false"]).map(fold);
+  const [truthy, falsy] = Option.match(options.booleans, {
+    onNone: (): ReadonlyArray<string> => [],
+    onSome: (spellings) => spellings.map(fold),
+  });
   // only a value as long as a spelling can be one, so most skip the fold
   const truthyLength = truthy?.length ?? -1;
   const falsyLength = falsy?.length ?? -1;
@@ -278,26 +340,34 @@ const mayBeNumber = (raw: string): boolean => {
 };
 
 /** How a set of inference options reads numbers. */
-const makeNumberTest = (options: CsvInferenceOptions): NumberTest => {
-  const decimalChar = options.decimalChar ?? ".";
-  const group = options.groupChar ? escapeRegExp(options.groupChar) : undefined;
-  const integer =
-    group === undefined ? "0|[1-9]\\d*" : `0|[1-9]\\d{0,2}(?:${group}\\d{3})+|[1-9]\\d*`;
+const makeNumberTest = (options: InferenceSettings): NumberTest => {
+  const { decimalChar, exactNumbers } = options;
+  const group = Option.map(options.groupChar, escapeRegExp);
+  const integer = Option.match(group, {
+    onNone: () => "0|[1-9]\\d*",
+    onSome: (g) => `0|[1-9]\\d{0,2}(?:${g}\\d{3})+|[1-9]\\d*`,
+  });
   const number = new RegExp(
     `^(-?)(${integer})(?:${escapeRegExp(decimalChar)}(\\d+))?(?:[eE]([+-]?\\d+))?${options.percent ? "(%?)" : "()"}$`,
   );
-  const groups = group === undefined ? undefined : new RegExp(group, "g");
+  const ungroup = Option.match(group, {
+    onNone: () => (digits: string) => digits,
+    onSome: (g) => {
+      const groups = new RegExp(g, "g");
+      return (digits: string) => digits.replace(groups, "");
+    },
+  });
   // Without a group or decimal character of its own or a percent sign, a
   // matched value is a JavaScript numeric literal, so `Number` reads it as is.
-  const plain = groups === undefined && decimalChar === ".";
+  const plain = Option.isNone(group) && decimalChar === ".";
   const fast = plain && !options.percent;
-  const exactNumbers = options.exactNumbers ?? true;
   /** The general path: the grammar as a regular expression, then the digits check. */
+  // oxlint-disable-next-line effect/prefer-option-over-null -- called per cell under any non-default number option (bench/csv.bench.ts)
   const general = (raw: string): number | undefined => {
     const m = number.exec(raw);
     if (m === null) return undefined;
     const [, sign, grouped = "", frac = "", exp, pct] = m;
-    const int = groups === undefined ? grouped : grouped.replace(groups, "");
+    const int = ungroup(grouped);
     // a percentage shifts the exponent, so `7%` parses exactly as 0.07
     const value =
       plain && !pct
@@ -341,7 +411,7 @@ const makeNumberTest = (options: CsvInferenceOptions): NumberTest => {
 };
 
 /** Build the value classifier for a set of inference options. */
-const makeClassifier = (options: CsvInferenceOptions): Classifier => {
+const makeClassifier = (options: InferenceSettings): Classifier => {
   const isNull = makeNullTest(options);
   const asBoolean = makeBooleanTest(options);
   const numbers = makeNumberTest(options);
@@ -363,8 +433,8 @@ const makeClassifier = (options: CsvInferenceOptions): Classifier => {
   // a number read in place must not be a null or boolean spelling, which
   // take precedence; with digits among those, every value goes by its string
   const spellings = [
-    ...(options.nullValues ?? [""]),
-    ...(options.booleans === false ? [] : (options.booleans ?? [])),
+    ...options.nullValues,
+    ...Option.getOrElse(options.booleans, (): ReadonlyArray<string> => []),
   ];
   const numberAt = spellings.every((s) => Number.isNaN(decimalAt(s, 0, s.length)))
     ? numbers.numberAt
@@ -394,11 +464,17 @@ const toRowCell = (raw: string, value: Inferred): RowCell =>
 /** A value typed on its own: what {@link toCell}'s cell holds (`null` for a blank, the text for text). */
 const valueOf = (raw: string, value: Inferred): CsvValue => (value === undefined ? raw : value);
 
-const defaultClassifier = makeClassifier({});
+const defaultClassifier = makeClassifier(inferenceSettings({}));
 
 /** Infer a typed cell from a raw CSV string value, on its own. */
 export const inferCell = (raw: string, options?: CsvInferenceOptions): SheetCell =>
-  toCell(raw, (options === undefined ? defaultClassifier : makeClassifier(options)).classify(raw));
+  toCell(
+    raw,
+    (options === undefined
+      ? defaultClassifier
+      : makeClassifier(inferenceSettings(options))
+    ).classify(raw),
+  );
 
 /**
  * Whether the first row looks like a header: at least two rows, every
@@ -446,12 +522,12 @@ const plainRows = (
 /** How each value becomes a cell: typed by column or by cell, or (off) text as written. */
 const cellMaker = (
   rows: ReadonlyArray<ReadonlyArray<string>>,
-  options: CsvReaderOptions,
+  options: ReaderSettings,
   classifier: Classifier,
 ): ((raw: string, col: number) => RowCell) => {
-  if (options.inferTypes === false) return (raw) => raw;
+  if (!options.inferTypes) return (raw) => raw;
   const { classify } = classifier;
-  if (options.inference === "cell") return (raw) => toRowCell(raw, classify(raw));
+  if (options.byCell) return (raw) => toRowCell(raw, classify(raw));
   // By column: a first pass finds each column's kind, and a value's cell then
   // follows from its column's kind alone (a null spelling is blank, anything
   // else is read as its column's type), so no value is kept between passes.
@@ -525,17 +601,15 @@ const stripBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text
  * the grammar, provided headers, or header validation.
  */
 const fusedRead = <A>(
-  dialect: CsvDialect,
-  options: CsvReaderOptions,
+  options: ReaderSettings,
   classifier: Classifier,
   pass: (text: string, plan: FastPlan, options: FusedOptions, typing: Typing) => Option.Option<A>,
 ): Option.Option<(text: string) => Option.Option<A>> => {
-  if (options.providedHeaders !== undefined || options.validateHeaders) return Option.none();
-  const header = options.treatFirstRowAsHeader;
+  if (Option.isSome(options.providedHeaders) || options.validateHeaders) return Option.none();
   const fusedOptions: FusedOptions = {
-    header: header === undefined ? "sniff" : header ? "first" : "data",
-    inferTypes: options.inferTypes ?? true,
-    byCell: options.inference === "cell",
+    header: options.header,
+    inferTypes: options.inferTypes,
+    byCell: options.byCell,
     checkWidths: !options.allowVariableColumns,
   };
   const typing: Typing = {
@@ -546,7 +620,7 @@ const fusedRead = <A>(
     isBoolean: (raw) => classifier.asBoolean(raw) !== undefined,
   };
   return Option.map(
-    fastPlan(dialect, options),
+    fastPlan(options.dialect, options),
     (plan) => (text: string) => pass(text, plan, fusedOptions, typing),
   );
 };
@@ -557,50 +631,48 @@ const fusedRead = <A>(
  */
 const scanTable = (
   text: string,
-  dialect: CsvDialect,
-  options: CsvReaderOptions,
+  options: ReaderSettings,
   classifier: Classifier,
-): Effect.Effect<
-  { headers: ReadonlyArray<string> | null; rows: ReadonlyArray<ReadonlyArray<string>> },
-  ParseError
-> => {
-  // unset with no provided headers: scan headerless, then sniff from the types
-  const sniff =
-    options.treatFirstRowAsHeader === undefined && options.providedHeaders === undefined;
-  return Effect.map(scanCsv(text, dialect, options), (scanned) => {
+): Effect.Effect<ScannedTable, ParseError> =>
+  // a header to sniff: scan headerless, then sniff from the types
+  Effect.map(scanWith(text, options.dialect, options), (scanned) => {
     const first = scanned.rows[0];
     // the rest copied out only when the sniff takes the first row
-    return sniff && first !== undefined && sniffHeader(scanned.rows, classifier.classify)
-      ? { headers: first, rows: scanned.rows.slice(1) }
+    return options.header === "sniff" &&
+      first !== undefined &&
+      sniffHeader(scanned.rows, classifier.classify)
+      ? { headers: Option.some(first), rows: scanned.rows.slice(1) }
       : scanned;
   });
-};
 
 /** Create a CSV Reader with the given options baked in. */
-export const makeCsvReader = (options?: CsvReaderOptions): Reader<CsvFeature> => {
-  const dialect = options?.dialect ?? StandardDialect;
-  const inferTypes = options?.inferTypes ?? true;
-  const sheetName = options?.sheetName ?? "Sheet1";
-  const classifier = makeClassifier(options ?? {});
+export const makeCsvReader = (options: CsvReaderOptions = {}): Reader<CsvFeature> => {
+  const settings = readerSettings(options);
+  const sheetName = settingOr(options.sheetName, "Sheet1");
+  const classifier = makeClassifier(settings);
 
   // the one-pass read (fused.ts), for the options it covers
-  const fused = fusedRead(dialect, options ?? {}, classifier, fusedRows);
+  const fused = fusedRead(settings, classifier, fusedRows);
   // the reader typed every cell itself (plain cells, finite numbers, blanks
   // as nodes): its rows are taken unchecked, as its profile is by `trustAs`
   const asDocument = (rows: ReadonlyArray<PlainRow>): Doc<CsvFeature> =>
     trustAs<CsvFeature>(document([worksheetOfTrustedRows(sheetName, rows)]));
 
-  const maxRows = options?.maxRows;
   /** A preview read: the first `maxRows` records only, the document marked when more followed. */
-  const read = (input: Content): Effect.Effect<Doc<CsvFeature>, ParseError> => {
-    if (maxRows === undefined) return readAll(input);
-    return Effect.suspend(() => {
-      const prefix = csvPrefix(windowOf(input), dialect, options, Math.max(0, Math.floor(maxRows)));
+  const readFirst = (input: Content, maxRows: number): Effect.Effect<Doc<CsvFeature>, ParseError> =>
+    Effect.suspend(() => {
+      const records = Math.max(0, Math.floor(maxRows));
+      const prefix = csvPrefix(windowOf(input), settings.dialect, settings, records);
       return Effect.map(readAll(textContent(prefix.text)), (doc) =>
         prefix.more ? markTruncated(doc, { maxRows, sheets: [sheetName] }) : doc,
       );
     });
-  };
+
+  const read = (input: Content): Effect.Effect<Doc<CsvFeature>, ParseError> =>
+    Option.match(optionOf(options.maxRows), {
+      onNone: () => readAll(input),
+      onSome: (maxRows) => readFirst(input, maxRows),
+    });
 
   const readAll = (input: Content): Effect.Effect<Doc<CsvFeature>, ParseError> =>
     Effect.suspend(() => {
@@ -617,30 +689,31 @@ export const makeCsvReader = (options?: CsvReaderOptions): Reader<CsvFeature> =>
   /** The general path: scan, then type by column, then build. */
   const generalRead = (source: string): Effect.Effect<Doc<CsvFeature>, ParseError> =>
     pipe(
-      scanTable(source, dialect, options ?? {}, classifier),
+      scanTable(source, settings, classifier),
       Effect.map(({ headers, rows }) => {
-        const header = headers === null ? [] : [headers.slice()];
-        const body = plainRows(rows, cellMaker(rows, { ...options, inferTypes }, classifier));
-        return trustAs<CsvFeature>(
-          document([
-            worksheetOfTrustedRows(sheetName, headers === null ? body : [...header, ...body]),
-          ]),
+        const body = plainRows(rows, cellMaker(rows, settings, classifier));
+        return asDocument(
+          Option.match(headers, {
+            onNone: () => body,
+            onSome: (names) => [names.slice(), ...body],
+          }),
         );
       }),
     );
 
   const readStream = (input: Content): Stream.Stream<ReadonlyArray<string>, ParseError> =>
-    scanCsvStream(Stream.make(contentToText(input)), dialect, options);
+    scanStreamWith(Stream.make(contentToText(input)), settings.dialect, settings);
 
-  return { format: "csv", profile: Csv, read, readStream };
+  return { format: "csv", profile: Csv, read, readStream: Option.some(readStream) };
 };
 
 /** A typed CSV value, as {@link readCsvRows} returns it: `null` for a null spelling. */
+// oxlint-disable-next-line effect/prefer-option-over-null -- one per cell of the file, and the plain value a caller asks for: an `Option` each would cost more than the read (bench/csv.bench.ts)
 export type CsvValue = string | number | boolean | null;
 
-/** A CSV table of typed values: its header row (or `null`) and its data rows. */
+/** A CSV table of typed values: its header row, if it has one, and its data rows. */
 export interface CsvRows {
-  readonly headers: ReadonlyArray<string> | null;
+  readonly headers: Option.Option<ReadonlyArray<string>>;
   readonly rows: ReadonlyArray<ReadonlyArray<CsvValue>>;
 }
 
@@ -660,23 +733,22 @@ export interface CsvRows {
  * import * as Effect from "effect/Effect"
  *
  * Effect.runSync(readCsvRows("name,age\nada,36\n"))
- * // { headers: ["name", "age"], rows: [["ada", 36]] }
+ * // { headers: Option.some(["name", "age"]), rows: [["ada", 36]] }
  * ```
  */
 export const readCsvRows = (
   text: string,
-  options?: CsvReaderOptions,
+  options: CsvReaderOptions = {},
 ): Effect.Effect<CsvRows, ParseError> =>
   Effect.suspend(() => {
-    const opts = options ?? {};
-    const classifier = makeClassifier(opts);
+    const settings = readerSettings(options);
+    const classifier = makeClassifier(settings);
     const source = stripBom(text);
-    const dialect = opts.dialect ?? StandardDialect;
     return Option.match(
-      Option.flatMap(fusedRead(dialect, opts, classifier, fusedValues), (one) => one(source)),
+      Option.flatMap(fusedRead(settings, classifier, fusedValues), (one) => one(source)),
       {
         onSome: (table) => Effect.succeed(table),
-        onNone: () => generalRows(source, dialect, opts, classifier),
+        onNone: () => generalRows(source, settings, classifier),
       },
     );
   });
@@ -684,11 +756,10 @@ export const readCsvRows = (
 /** {@link readCsvRows} by the general path: scan, find the header and column kinds, then type. */
 const generalRows = (
   text: string,
-  dialect: CsvDialect,
-  options: CsvReaderOptions,
+  options: ReaderSettings,
   classifier: Classifier,
 ): Effect.Effect<CsvRows, ParseError> =>
-  Effect.map(scanTable(text, dialect, options, classifier), ({ headers, rows }) => ({
+  Effect.map(scanTable(text, options, classifier), ({ headers, rows }) => ({
     headers,
     rows: typedValues(rows, options, classifier),
   }));
@@ -696,13 +767,12 @@ const generalRows = (
 /** The rows' values typed as the reader types its cells. */
 const typedValues = (
   rows: ReadonlyArray<ReadonlyArray<string>>,
-  options: CsvReaderOptions,
+  options: ReaderSettings,
   classifier: Classifier,
 ): ReadonlyArray<ReadonlyArray<CsvValue>> => {
-  if (options.inferTypes === false) return rows;
+  if (!options.inferTypes) return rows;
   const { classify } = classifier;
-  if (options.inference === "cell")
-    return rows.map((row) => row.map((raw) => valueOf(raw, classify(raw))));
+  if (options.byCell) return rows.map((row) => row.map((raw) => valueOf(raw, classify(raw))));
   const kinds = columnKinds(rows, classifier);
   const columnValue = kinds.map((kind) => columnOf(kind, classifier, asValues));
   const asText = columnOf("text", classifier, asValues);

@@ -729,7 +729,7 @@ export const makeDocxReader = (options?: DocxReaderOptions): Reader<DocxFeature>
       Effect.tap(({ diagnostics }) => logDiagnostics(diagnostics)),
       Effect.flatMap(({ doc }) => limitNestingDepth("docx", doc, maxDepth)),
     );
-  return { format: "docx", profile: Docx, read };
+  return { format: "docx", profile: Docx, read, readStream: Option.none() };
 };
 
 /** The Context tag for the DOCX reader, so a program can depend on a DOCX reader and have one provided. */

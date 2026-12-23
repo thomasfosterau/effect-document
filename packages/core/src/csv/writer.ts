@@ -36,6 +36,7 @@ import {
   type Writer,
 } from "../index.ts";
 import { Csv } from "../profile/profiles.ts";
+import { optionOf, settingOr } from "../io/settings.ts";
 import { StandardDialect, type CsvDialect } from "./dialect.ts";
 
 type CsvFeature = FeaturesOf<typeof Csv>;
@@ -52,11 +53,11 @@ export type CsvQuoting = "minimal" | "all" | "nonNumeric" | "none";
 /** Options for the CSV writer. */
 export interface CsvWriterOptions {
   /** The CSV dialect to render with (defaults to StandardDialect). */
-  readonly dialect?: CsvDialect | undefined;
+  readonly dialect?: Option.Option<CsvDialect>;
   /** When to quote fields (defaults to `minimal`). */
-  readonly quoting?: CsvQuoting | undefined;
+  readonly quoting?: Option.Option<CsvQuoting>;
   /** Render number cells (defaults to {@link formatCsvNumber}). */
-  readonly formatNumber?: ((value: number) => string) | undefined;
+  readonly formatNumber?: Option.Option<(value: number) => string>;
   /**
    * Escape a wrapper inside a quoted field with this character instead of
    * doubling it, as Python's `escapechar` with `doublequote=False` does:
@@ -71,12 +72,12 @@ export interface CsvWriterOptions {
    * character other than the separator, the wrapper or a line break; anything
    * else fails the write. The CSV reader has no escape-character option yet.
    */
-  readonly escapeChar?: string | undefined;
+  readonly escapeChar?: Option.Option<string>;
   /**
    * Quote fields that start with this marker, so a reader with the same
    * `lineCommentMarker` doesn't skip their row as a comment.
    */
-  readonly lineCommentMarker?: string | undefined;
+  readonly lineCommentMarker?: Option.Option<string>;
   /**
    * Guard against CSV (formula) injection: prefix `'` to non-number fields that
    * start with `=`, `+`, `-`, `@`, a tab or a CR, and quote them. Spreadsheet
@@ -85,16 +86,16 @@ export interface CsvWriterOptions {
    * open in Excel, Numbers or Google Sheets. It changes the values, so leave it
    * off for files read by programs. Off by default.
    */
-  readonly escapeFormulae?: boolean | undefined;
+  readonly escapeFormulae?: Option.Option<boolean>;
   /** Start the output with a byte order mark, which Excel needs to detect UTF-8. */
-  readonly bom?: boolean | undefined;
+  readonly bom?: Option.Option<boolean>;
   /** A header row to write before the worksheet's rows. */
-  readonly headers?: ReadonlyArray<string> | undefined;
+  readonly headers?: Option.Option<ReadonlyArray<string>>;
   /**
    * Pad short rows with empty fields. A table is padded to its widest row; a
    * stream to the header row, or to its first row without headers.
    */
-  readonly padRows?: boolean | undefined;
+  readonly padRows?: Option.Option<boolean>;
   /**
    * The most fields (counting one per line) a worksheet may expand to. A
    * worksheet is sparse and CSV is not: every gap between cells is written as
@@ -103,7 +104,22 @@ export interface CsvWriterOptions {
    * WriteError before rendering anything; a streamed row fails past it on its
    * own. Defaults to {@link DEFAULT_MAX_FIELDS}.
    */
-  readonly maxFields?: number | undefined;
+  readonly maxFields?: Option.Option<number>;
+}
+
+/** {@link CsvWriterOptions} with every default filled in, resolved once per writer. */
+interface WriterSettings {
+  readonly dialect: CsvDialect;
+  readonly quoting: CsvQuoting;
+  readonly formatNumber: (value: number) => string;
+  readonly escapeChar: Option.Option<string>;
+  /** The comment marker; an empty one is none. */
+  readonly lineCommentMarker: Option.Option<string>;
+  readonly escapeFormulae: boolean;
+  readonly bom: boolean;
+  readonly headers: Option.Option<ReadonlyArray<string>>;
+  readonly padRows: boolean;
+  readonly maxFields: number;
 }
 
 /** The default {@link CsvWriterOptions.maxFields}: core's dense-grid budget, five million. */
@@ -133,11 +149,19 @@ export const formatCsvNumber = (value: number): string => {
   return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 };
 
-/** The writer options that shape each row. */
-type RowOptions = Omit<
-  CsvWriterOptions,
-  "dialect" | "formatNumber" | "bom" | "headers" | "padRows"
->;
+/** Resolve writer options to {@link WriterSettings}. */
+const writerSettings = (options: CsvWriterOptions): WriterSettings => ({
+  dialect: settingOr(options.dialect, StandardDialect),
+  quoting: settingOr(options.quoting, "minimal"),
+  formatNumber: settingOr(options.formatNumber, formatCsvNumber),
+  escapeChar: optionOf(options.escapeChar),
+  lineCommentMarker: Option.filter(optionOf(options.lineCommentMarker), (m) => m !== ""),
+  escapeFormulae: settingOr(options.escapeFormulae, false),
+  bom: settingOr(options.bom, false),
+  headers: optionOf(options.headers),
+  padRows: settingOr(options.padRows, false),
+  maxFields: settingOr(options.maxFields, DEFAULT_MAX_FIELDS),
+});
 
 /** Whether a character code is one `\s` matches in a regular expression. */
 const isSpace = (c: number): boolean =>
@@ -189,9 +213,9 @@ const syntaxTest = (dialect: CsvDialect): ((value: string) => boolean) => {
 };
 
 /** Fields that read back changed without quotes, by a reader that trims or skips comments. */
-const changesMeaning = (value: string, options: RowOptions): boolean =>
+const changesMeaning = (value: string, options: WriterSettings): boolean =>
   hasEdgeSpace(value) ||
-  (!!options.lineCommentMarker && value.startsWith(options.lineCommentMarker));
+  (Option.isSome(options.lineCommentMarker) && value.startsWith(options.lineCommentMarker.value));
 
 /**
  * A field quoted, each wrapper in it doubled. Most quoted fields hold no
@@ -261,22 +285,18 @@ interface RowContext {
    * its quoting depends on its text alone (the fast path of `renderSheetRow`).
    */
   readonly plain: boolean;
-  readonly options: RowOptions;
-  readonly escapeChar: Option.Option<string>;
-  readonly formatNumber: (value: number) => string;
+  readonly options: WriterSettings;
 }
 
-const rowContext = (options: CsvWriterOptions): RowContext => ({
-  dialect: options.dialect ?? StandardDialect,
-  breaks: syntaxTest(options.dialect ?? StandardDialect),
+const rowContext = (options: WriterSettings): RowContext => ({
+  dialect: options.dialect,
+  breaks: syntaxTest(options.dialect),
   options,
-  escapeChar: Option.fromNullishOr(options.escapeChar),
-  formatNumber: options.formatNumber ?? formatCsvNumber,
   plain:
-    (options.quoting ?? "minimal") === "minimal" &&
-    options.escapeChar === undefined &&
+    options.quoting === "minimal" &&
+    Option.isNone(options.escapeChar) &&
     !options.escapeFormulae &&
-    !options.lineCommentMarker,
+    Option.isNone(options.lineCommentMarker),
 });
 
 /**
@@ -311,8 +331,9 @@ const renderOneField = (
   index: number,
   ctx: RowContext,
 ): string | WriteError => {
-  const { dialect, options, escapeChar, breaks } = ctx;
-  const formula = !!options.escapeFormulae && !numeric && startsFormula(raw);
+  const { dialect, options, breaks } = ctx;
+  const { escapeChar } = options;
+  const formula = options.escapeFormulae && !numeric && startsFormula(raw);
   const value = formula ? `'${raw}` : raw;
   if (Option.isSome(escapeChar) && value.includes(escapeChar.value))
     return new WriteError({
@@ -407,7 +428,7 @@ const cellField = (c: Exclude<RowCell, undefined>, ctx: RowContext): string =>
   Predicate.isString(c)
     ? c
     : Predicate.isNumber(c)
-      ? ctx.formatNumber(c)
+      ? ctx.options.formatNumber(c)
       : Predicate.isBoolean(c)
         ? String(c)
         : nodeField(c, ctx);
@@ -417,7 +438,7 @@ const nodeField = (c: SheetCell, ctx: RowContext): string =>
   Predicate.isTagged(c, "CellText")
     ? c.value
     : Predicate.isTagged(c, "CellNumber")
-      ? ctx.formatNumber(c.value)
+      ? ctx.options.formatNumber(c.value)
       : cellToText(c);
 
 const tooManyFields = (fields: number, max: number) =>
@@ -429,13 +450,8 @@ const tooManyFields = (fields: number, max: number) =>
   });
 
 /** Fail when the options can't be used with the dialect. */
-const checkOptions = (
-  options: CsvWriterOptions,
-  dialect: CsvDialect,
-): Effect.Effect<void, WriteError> => {
-  const reason = Option.flatMap(Option.fromNullishOr(options.escapeChar), (e) =>
-    badEscape(e, dialect),
-  );
+const checkOptions = ({ escapeChar, dialect }: WriterSettings): Effect.Effect<void, WriteError> => {
+  const reason = Option.flatMap(escapeChar, (e) => badEscape(e, dialect));
   return Option.match(reason, {
     onNone: () => Effect.void,
     onSome: (r) => Effect.fail(new WriteError({ format: "csv", reason: `escapeChar ${r}` })),
@@ -474,6 +490,12 @@ const renderRows = (
   return lines;
 };
 
+/** How many columns the header row has: none without one. */
+const headerWidth = Option.match<number, ReadonlyArray<string>, number>({
+  onNone: () => 0,
+  onSome: (names) => names.length,
+});
+
 /**
  * Render a worksheet (or none) to CSV text: one line per row from 0 to its
  * last, after the BOM and header row the options ask for, within the field
@@ -481,36 +503,34 @@ const renderRows = (
  */
 const renderSheet = (
   ws: Option.Option<Worksheet>,
-  options: CsvWriterOptions,
+  options: WriterSettings,
 ): Effect.Effect<string, WriteError> =>
   Effect.suspend(() => {
     const ctx = rowContext(options);
-    const { dialect } = ctx;
-    const max = options.maxFields ?? DEFAULT_MAX_FIELDS;
+    const { dialect, headers, maxFields: max, padRows } = options;
     const fields = Option.match(ws, {
       onNone: () => 0,
-      onSome: (sheet) => denseSize(sheet, { rectangular: options.padRows ?? false }),
+      onSome: (sheet) => denseSize(sheet, { rectangular: padRows }),
     });
     if (fields > max) return Effect.fail(tooManyFields(fields, max));
-    return Effect.flatMap(checkOptions(options, dialect), () => {
-      const headers = options.headers;
+    return Effect.flatMap(checkOptions(options), () => {
       const rows = Option.match(ws, { onNone: () => [], onSome: (sheet) => sheet.rows });
       // a loop, not `Math.max(...widths)`: a spread of every row overflows
       // the stack on a large sheet
       let width = 0;
-      if (options.padRows) {
-        width = headers?.length ?? 0;
+      if (padRows) {
+        width = headerWidth(headers);
         width = rows.reduce((w, row) => Math.max(w, rowWidth(rowCellsOf(row))), width);
       }
       const lines: Array<string> = [];
-      if (headers) {
-        const line = renderTextRow(headers, 0, width, ctx);
+      if (Option.isSome(headers)) {
+        const line = renderTextRow(headers.value, 0, width, ctx);
         if (!Predicate.isString(line)) return Effect.fail(line);
         lines.push(line);
       }
       const failed = Option.match(ws, {
         onNone: () => lines,
-        onSome: (sheet) => renderRows(sheet, headers ? 1 : 0, width, ctx, lines),
+        onSome: (sheet) => renderRows(sheet, lines.length, width, ctx, lines),
       });
       if (failed instanceof WriteError) return Effect.fail(failed);
       const body = Arr.isReadonlyArrayNonEmpty(lines)
@@ -539,7 +559,7 @@ export const renderTable = (
 /** Where a streamed render is: the next row's index and the width rows are padded to. */
 interface RowState {
   readonly index: number;
-  readonly width: number | null;
+  readonly width: Option.Option<number>;
 }
 
 /**
@@ -555,37 +575,43 @@ export const renderCsvStream = <E, R>(
   rows: Stream.Stream<SheetRow, E, R>,
   options: CsvWriterOptions = {},
 ): Stream.Stream<string, E | WriteError, R> => {
-  const ctx = rowContext(options);
-  const { dialect } = ctx;
-  const headers = options.headers;
-  const start = headers ? 1 : 0;
+  const settings = writerSettings(options);
+  const ctx = rowContext(settings);
+  const { dialect, headers, maxFields: max, padRows } = settings;
   const body = Stream.mapAccumEffect(
     rows,
-    (): RowState => ({ index: start, width: headers?.length ?? null }),
+    (): RowState => ({
+      index: Option.isSome(headers) ? 1 : 0,
+      width: Option.map(headers, (names) => names.length),
+    }),
     (state, row) => {
-      const max = options.maxFields ?? DEFAULT_MAX_FIELDS;
       const fields = rowWidth(row.cells);
       if (fields > max) return Effect.fail(tooManyFields(fields, max));
-      const width = state.width ?? fields;
-      const line = renderSheetRow(row.cells, state.index, options.padRows ? width : 0, ctx);
+      const width = Option.getOrElse(state.width, () => fields);
+      const line = renderSheetRow(row.cells, state.index, padRows ? width : 0, ctx);
       return Predicate.isString(line)
-        ? Effect.succeed([{ index: state.index + 1, width }, [line + dialect.linebreak]] as const)
+        ? Effect.succeed([
+            { index: state.index + 1, width: Option.some(width) },
+            [line + dialect.linebreak],
+          ] as const)
         : Effect.fail(line);
     },
   );
-  const head = headers
-    ? Stream.fromEffect(
+  const head = Option.match(headers, {
+    onNone: () => Stream.empty,
+    onSome: (names) =>
+      Stream.fromEffect(
         Effect.suspend(() => {
-          const line = renderTextRow(headers, 0, 0, ctx);
+          const line = renderTextRow(names, 0, 0, ctx);
           return Predicate.isString(line)
             ? Effect.succeed(line + dialect.linebreak)
             : Effect.fail(line);
         }),
-      )
-    : Stream.empty;
-  const all = Stream.concat(options.bom ? Stream.concat(Stream.make("\ufeff"), head) : head, body);
+      ),
+  });
+  const all = Stream.concat(settings.bom ? Stream.concat(Stream.make("\ufeff"), head) : head, body);
   // invalid options fail the stream before its first chunk
-  return Stream.unwrap(Effect.as(checkOptions(options, dialect), all));
+  return Stream.unwrap(Effect.as(checkOptions(settings), all));
 };
 
 // ============================================================================
@@ -593,15 +619,15 @@ export const renderCsvStream = <E, R>(
 // ============================================================================
 
 /** Create a CSV Writer with the given options baked in. */
-export const makeCsvWriter = (options?: CsvWriterOptions): Writer<CsvFeature> => {
-  const opts = options ?? {};
+export const makeCsvWriter = (options: CsvWriterOptions = {}): Writer<CsvFeature> => {
+  const settings = writerSettings(options);
 
   const write = (doc: Doc<CsvFeature>): Effect.Effect<Content, WriteError> =>
     Effect.suspend(() => {
       const ws = doc.blocks.find((b): b is Worksheet => Predicate.isTagged(b, "Worksheet"));
       // one line per row from the first to the last, each up to its own last
       // cell; a row the sheet does not hold is an empty line
-      return Effect.map(renderSheet(Option.fromNullishOr(ws), opts), text);
+      return Effect.map(renderSheet(Option.fromNullishOr(ws), settings), text);
     });
 
   return makeWriter("csv", Csv, write);

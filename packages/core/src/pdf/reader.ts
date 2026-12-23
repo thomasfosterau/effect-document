@@ -212,7 +212,7 @@ export const makePdfReader = (options?: PdfReaderOptions): Reader<PdfFeature> =>
       );
       return yield* limitNestingDepth("pdf", doc, options?.maxDepth);
     });
-  return { format: "pdf", profile: Pdf, read };
+  return { format: "pdf", profile: Pdf, read, readStream: Option.none() };
 };
 
 /**

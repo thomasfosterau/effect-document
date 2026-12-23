@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -128,7 +129,7 @@ describe("XLSX hyperlinks", () => {
         ]);
         // unchecked, it refuses the link rather than widen it silently
         const error = yield* Effect.flip(
-          makeXlsxWriter().write(trustAs<XlsxFeature>(doc), { trusted: true }),
+          makeXlsxWriter().write(trustAs<XlsxFeature>(doc), { trusted: Option.some(true) }),
         );
         expect(error.reason).toContain("S!A1 link only part of their text");
       }),

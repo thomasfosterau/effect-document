@@ -108,7 +108,7 @@ export const makeKeynoteReader = (options?: IworkReaderOptions): Reader<KeynoteF
       if (Arr.isReadonlyArrayEmpty(slides)) slides.push(new Slide({ shapes: [] }));
       return trustAs<KeynoteFeature>(document([new SlideShow({ slides })]));
     });
-  return { format: "keynote", profile: Keynote, read };
+  return { format: "keynote", profile: Keynote, read, readStream: Option.none() };
 };
 
 /** The Keynote profile (alias of {@link Keynote}). */
@@ -117,12 +117,13 @@ export const profile = Keynote;
 /** The Keynote format bundle (read-only) for use with `convert`. */
 export const format: Format<KeynoteFeature> = {
   id: "keynote",
-  sniff: sniffKeynote,
+  sniff: Option.some(sniffKeynote),
   extensions: ["key"],
   mimeTypes: ["application/vnd.apple.keynote"],
   readProfile: Keynote,
   writeProfile: Keynote,
-  reader: makeKeynoteReader(),
+  reader: Option.some(makeKeynoteReader()),
+  writer: Option.none(),
 };
 
 /** The Context tag for the Keynote reader, so a program can depend on a Keynote reader and have one provided. */

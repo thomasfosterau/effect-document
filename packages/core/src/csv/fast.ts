@@ -20,7 +20,7 @@
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import type { CsvDialect } from "./dialect.ts";
-import type { CsvScanOptions } from "./scanner.ts";
+import type { ScanSettings } from "./scanner.ts";
 import { copyRow } from "./row.ts";
 
 /** What the fast path needs of a dialect, resolved to character codes. */
@@ -43,7 +43,7 @@ const LF = 10;
  * need the grammar: a separator or wrapper of more than one character, an
  * escape other than a doubled wrapper, or an option that reshapes fields.
  */
-export const fastPlan = (dialect: CsvDialect, options: CsvScanOptions): Option.Option<FastPlan> => {
+export const fastPlan = (dialect: CsvDialect, options: ScanSettings): Option.Option<FastPlan> => {
   const { separator, wrapper, doubleWrapper } = dialect;
   const simple =
     separator.length === 1 &&
@@ -54,9 +54,9 @@ export const fastPlan = (dialect: CsvDialect, options: CsvScanOptions): Option.O
     (wrapper === "" || doubleWrapper === wrapper + wrapper);
   const plain =
     !options.trimWhitespace &&
-    !options.lineCommentMarker &&
+    Option.isNone(options.lineCommentMarker) &&
     !options.quoteAnywhere &&
-    (options.skipRows ?? 0) === 0;
+    options.skipRows === 0;
   if (!simple || !plain) return Option.none();
   return Option.some({
     separator: separator.charCodeAt(0),
@@ -64,8 +64,7 @@ export const fastPlan = (dialect: CsvDialect, options: CsvScanOptions): Option.O
     wrapper,
     doubledWrapper: wrapper + wrapper,
     quote: wrapper === "" ? -1 : wrapper.charCodeAt(0),
-    // the scan's default, for callers that pass options as given
-    filterEmpty: options.filterEmpty ?? true,
+    filterEmpty: options.filterEmpty,
   });
 };
 

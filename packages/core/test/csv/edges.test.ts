@@ -4,6 +4,7 @@
  * synthesis seeds outside the generator's range.
  */
 
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -23,7 +24,7 @@ const CR: CsvDialect = { separator: ",", linebreak: "\r", wrapper: '"', doubleWr
 /** The rows of a synthesized table. */
 const synthesized = (seed: number) =>
   Effect.gen(function* () {
-    return (yield* synthesizeTable({ columns: 2, quantity: 3, seed })).rows;
+    return (yield* synthesizeTable({ columns: 2, quantity: 3, seed: Option.some(seed) })).rows;
   });
 
 describe("CSV edge cases", () => {
@@ -33,8 +34,8 @@ describe("CSV edge cases", () => {
       const [ws] = doc.blocks;
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
       expect(ws.rows).toEqual([]);
-      expect(yield* readCsvRows("", { treatFirstRowAsHeader: true })).toEqual({
-        headers: null,
+      expect(yield* readCsvRows("", { treatFirstRowAsHeader: Option.some(true) })).toEqual({
+        headers: Option.none(),
         rows: [],
       });
     }),
@@ -51,9 +52,11 @@ describe("CSV edge cases", () => {
 
   it.effect("a UTF-8 BOM at the start of text input is not part of the first header", () =>
     Effect.gen(function* () {
-      const read = yield* readCsvRows("﻿a,b\n1,2\n", { treatFirstRowAsHeader: true });
-      expect(read.headers).toEqual(["a", "b"]);
-      const doc = yield* makeCsvReader({ treatFirstRowAsHeader: true }).read(text("﻿a,b\n1,2\n"));
+      const read = yield* readCsvRows("﻿a,b\n1,2\n", { treatFirstRowAsHeader: Option.some(true) });
+      expect(read.headers).toEqual(Option.some(["a", "b"]));
+      const doc = yield* makeCsvReader({ treatFirstRowAsHeader: Option.some(true) }).read(
+        text("﻿a,b\n1,2\n"),
+      );
       const [ws] = doc.blocks;
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
       const [header] = ws.rows;
@@ -66,20 +69,19 @@ describe("CSV edge cases", () => {
     Effect.gen(function* () {
       expect(
         yield* readCsvRows("preamble\rname,qty\r1,2\r", {
-          dialect: CR,
-          skipRows: 1,
-          treatFirstRowAsHeader: true,
+          dialect: Option.some(CR),
+          skipRows: Option.some(1),
+          treatFirstRowAsHeader: Option.some(true),
         }),
-      ).toEqual({ headers: ["name", "qty"], rows: [[1, 2]] });
+      ).toEqual({ headers: Option.some(["name", "qty"]), rows: [[1, 2]] });
     }),
   );
 
   it.effect("TSV round-trips a field holding a tab, quoted", () =>
     Effect.gen(function* () {
       const tsv = 'a\tb\nx y\t"q\tz"\n';
-      const reader = tsvFormat.reader;
-      const writer = tsvFormat.writer;
-      assert(reader !== undefined && writer !== undefined);
+      const reader = yield* Effect.fromOption(tsvFormat.reader);
+      const writer = yield* Effect.fromOption(tsvFormat.writer);
       const doc = yield* reader.read(text(tsv));
       expect(yield* writer.write(doc)).toEqual(text(tsv));
       expect(yield* Effect.flip(reader.read(text('"open')))).toMatchObject({ format: "tsv" });
@@ -91,7 +93,9 @@ describe("synthesis seeds", () => {
   it.effect("a seed in the generator's range keeps its table", () =>
     Effect.gen(function* () {
       // recorded before seeds were normalised: valid seeds must not change
-      expect((yield* synthesizeTable({ columns: 2, quantity: 2, seed: 42 })).rows).toEqual([
+      expect(
+        (yield* synthesizeTable({ columns: 2, quantity: 2, seed: Option.some(42) })).rows,
+      ).toEqual([
         ["JpBO7", "ScoVHCa1EYXFLD3"],
         ["A1x4cfvtz7MLk6125", "jlEQCadyWGM3ud"],
       ]);

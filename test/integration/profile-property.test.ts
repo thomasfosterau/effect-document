@@ -239,7 +239,11 @@ describe("every write-profile document round-trips", () => {
     const normal = (doc: Document): string =>
       normalJson(limits.reduce((n, l) => l.erase(n), normalize(doc)));
     const roundTrip = (doc: Document) =>
-      Effect.flatMap(format.writer!.write(trustAs(doc)), (content) => format.reader!.read(content));
+      Effect.gen(function* () {
+        const reader = yield* Effect.fromOption(format.reader);
+        const writer = yield* Effect.fromOption(format.writer);
+        return yield* reader.read(yield* writer.write(trustAs(doc)));
+      });
     /** Both normal forms of a falsified check's shrunk document. */
     const explain = (result: Arbitrary.CheckResult<Document, unknown>) =>
       Effect.gen(function* () {

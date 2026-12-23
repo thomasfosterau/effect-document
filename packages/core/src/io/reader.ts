@@ -6,6 +6,7 @@
 
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { type Doc, type Profile } from "../profile/profile.ts";
 import { DEFAULT_MAX_NESTING_DEPTH, nestingDepth } from "../schema/depth.ts";
@@ -24,9 +25,11 @@ export interface Reader<F extends Feature> {
   readonly read: (input: Content) => Effect.Effect<Doc<F>, ParseError>;
   /**
    * Stream raw rows without materializing the whole document (tabular formats
-   * where streaming is natural, e.g. CSV).
+   * where streaming is natural, e.g. CSV), if this reader can.
    */
-  readonly readStream?: (input: Content) => Stream.Stream<ReadonlyArray<string>, ParseError>;
+  readonly readStream: Option.Option<
+    (input: Content) => Stream.Stream<ReadonlyArray<string>, ParseError>
+  >;
 }
 
 /** A `Reader` for some (existentially-quantified) profile. */
