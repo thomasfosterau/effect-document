@@ -110,7 +110,7 @@ describe("Worksheet comments", () => {
       ),
     );
     // merges that are not instances take the checking path, which carries them too
-    const plainMerge = [{ fromRow: 0, fromCol: 0, toRow: 0, toCol: 1 }];
+    const plainMerge: ReadonlyArray<any> = [{ fromRow: 0, fromCol: 0, toRow: 0, toCol: 1 }];
     expect(withSheetLayout(fast, [], plainMerge).comments).toEqual(Option.some([c]));
   });
 

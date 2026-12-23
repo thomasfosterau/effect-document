@@ -445,67 +445,101 @@ const BlockArray = Schema.Array(Schema.suspend((): Schema.Codec<Block, BlockEnco
 // ============================================================================
 
 /** A run of literal text. */
-export class Str extends Schema.TaggedClass<Str>()("Str", {
+export class Str extends Schema.TaggedClass<Str, { readonly brand: unique symbol }>()("Str", {
   text: Schema.String,
 }) {}
 /** Inter-word space. */
-export class Space extends Schema.TaggedClass<Space>()("Space", {}) {}
+export class Space extends Schema.TaggedClass<Space, { readonly brand: unique symbol }>()(
+  "Space",
+  {},
+) {}
 /** A soft line break (a newline that may be re-wrapped). */
-export class SoftBreak extends Schema.TaggedClass<SoftBreak>()("SoftBreak", {}) {}
+export class SoftBreak extends Schema.TaggedClass<SoftBreak, { readonly brand: unique symbol }>()(
+  "SoftBreak",
+  {},
+) {}
 /** A hard line break. */
-export class LineBreak extends Schema.TaggedClass<LineBreak>()("LineBreak", {}) {}
+export class LineBreak extends Schema.TaggedClass<LineBreak, { readonly brand: unique symbol }>()(
+  "LineBreak",
+  {},
+) {}
 /** Emphasized (italic) content. */
-export class Emph extends Schema.TaggedClass<Emph>()("Emph", { content: InlineArray }) {}
+export class Emph extends Schema.TaggedClass<Emph, { readonly brand: unique symbol }>()("Emph", {
+  content: InlineArray,
+}) {}
 /** Strongly emphasized (bold) content. */
-export class Strong extends Schema.TaggedClass<Strong>()("Strong", { content: InlineArray }) {}
+export class Strong extends Schema.TaggedClass<Strong, { readonly brand: unique symbol }>()(
+  "Strong",
+  { content: InlineArray },
+) {}
 /** Underlined content. */
-export class Underline extends Schema.TaggedClass<Underline>()("Underline", {
-  content: InlineArray,
-}) {}
+export class Underline extends Schema.TaggedClass<Underline, { readonly brand: unique symbol }>()(
+  "Underline",
+  {
+    content: InlineArray,
+  },
+) {}
 /** Struck-out content. */
-export class Strikeout extends Schema.TaggedClass<Strikeout>()("Strikeout", {
-  content: InlineArray,
-}) {}
+export class Strikeout extends Schema.TaggedClass<Strikeout, { readonly brand: unique symbol }>()(
+  "Strikeout",
+  {
+    content: InlineArray,
+  },
+) {}
 /** Superscripted content. */
-export class Superscript extends Schema.TaggedClass<Superscript>()("Superscript", {
+export class Superscript extends Schema.TaggedClass<
+  Superscript,
+  { readonly brand: unique symbol }
+>()("Superscript", {
   content: InlineArray,
 }) {}
 /** Subscripted content. */
-export class Subscript extends Schema.TaggedClass<Subscript>()("Subscript", {
-  content: InlineArray,
-}) {}
+export class Subscript extends Schema.TaggedClass<Subscript, { readonly brand: unique symbol }>()(
+  "Subscript",
+  {
+    content: InlineArray,
+  },
+) {}
 /** Small-caps content. */
-export class SmallCaps extends Schema.TaggedClass<SmallCaps>()("SmallCaps", {
-  content: InlineArray,
-}) {}
+export class SmallCaps extends Schema.TaggedClass<SmallCaps, { readonly brand: unique symbol }>()(
+  "SmallCaps",
+  {
+    content: InlineArray,
+  },
+) {}
 
 /** Which quotation marks a `Quoted` inline uses. */
 export const QuoteType = Schema.Literals(["single", "double"]);
 export type QuoteType = Schema.Schema.Type<typeof QuoteType>;
 /** Quoted content (rendered with locale-appropriate quotation marks). */
-export class Quoted extends Schema.TaggedClass<Quoted>()("Quoted", {
-  quoteType: QuoteType,
-  content: InlineArray,
-}) {}
+export class Quoted extends Schema.TaggedClass<Quoted, { readonly brand: unique symbol }>()(
+  "Quoted",
+  {
+    quoteType: QuoteType,
+    content: InlineArray,
+  },
+) {}
 
 /** How a citation renders: author in the text, author suppressed, or the normal form (Pandoc `CitationMode`). */
 export const CitationMode = Schema.Literals(["author-in-text", "suppress-author", "normal"]);
 export type CitationMode = Schema.Schema.Type<typeof CitationMode>;
 /** A single citation within a `Cite`. */
-export class Citation extends Schema.Class<Citation>("Citation")({
-  id: Schema.String,
-  mode: CitationMode,
-  prefix: InlineArray,
-  suffix: InlineArray,
-}) {}
+export class Citation extends Schema.Class<Citation, { readonly brand: unique symbol }>("Citation")(
+  {
+    id: Schema.String,
+    mode: CitationMode,
+    prefix: InlineArray,
+    suffix: InlineArray,
+  },
+) {}
 /** A citation cluster. */
-export class Cite extends Schema.TaggedClass<Cite>()("Cite", {
+export class Cite extends Schema.TaggedClass<Cite, { readonly brand: unique symbol }>()("Cite", {
   citations: Schema.Array(Citation),
   content: InlineArray,
 }) {}
 
 /** Inline code span. */
-export class Code extends Schema.TaggedClass<Code>()("Code", {
+export class Code extends Schema.TaggedClass<Code, { readonly brand: unique symbol }>()("Code", {
   attr: attrField,
   text: Schema.String,
 }) {}
@@ -514,16 +548,19 @@ export class Code extends Schema.TaggedClass<Code>()("Code", {
 export const MathType = Schema.Literals(["inline", "display"]);
 export type MathType = Schema.Schema.Type<typeof MathType>;
 /** Inline or display math (TeX). */
-export class Math extends Schema.TaggedClass<Math>()("Math", {
+export class Math extends Schema.TaggedClass<Math, { readonly brand: unique symbol }>()("Math", {
   mathType: MathType,
   text: Schema.String,
 }) {}
 
 /** Raw inline content in a named target format (e.g. "html", "latex"). */
-export class RawInline extends Schema.TaggedClass<RawInline>()("RawInline", {
-  format: Schema.String,
-  text: Schema.String,
-}) {}
+export class RawInline extends Schema.TaggedClass<RawInline, { readonly brand: unique symbol }>()(
+  "RawInline",
+  {
+    format: Schema.String,
+    text: Schema.String,
+  },
+) {}
 
 /** A link target: URL plus optional title. */
 export const Target = Schema.Struct({
@@ -533,23 +570,23 @@ export const Target = Schema.Struct({
 export type Target = Schema.Schema.Type<typeof Target>;
 
 /** A hyperlink. */
-export class Link extends Schema.TaggedClass<Link>()("Link", {
+export class Link extends Schema.TaggedClass<Link, { readonly brand: unique symbol }>()("Link", {
   attr: attrField,
   content: InlineArray,
   target: Target,
 }) {}
 /** An image; `alt` is its alternate-text inlines. */
-export class Image extends Schema.TaggedClass<Image>()("Image", {
+export class Image extends Schema.TaggedClass<Image, { readonly brand: unique symbol }>()("Image", {
   attr: attrField,
   alt: InlineArray,
   target: Target,
 }) {}
 /** A footnote/endnote, containing block content. */
-export class Note extends Schema.TaggedClass<Note>()("Note", {
+export class Note extends Schema.TaggedClass<Note, { readonly brand: unique symbol }>()("Note", {
   content: BlockArray,
 }) {}
 /** A generic inline container carrying attributes. */
-export class Span extends Schema.TaggedClass<Span>()("Span", {
+export class Span extends Schema.TaggedClass<Span, { readonly brand: unique symbol }>()("Span", {
   attr: attrField,
   content: InlineArray,
 }) {}
@@ -605,28 +642,44 @@ export const Inline: Schema.Codec<Inline, InlineEncoded> = Schema.Union([
 // ============================================================================
 
 /** Inline content without paragraph semantics (used in tight contexts). */
-export class Plain extends Schema.TaggedClass<Plain>()("Plain", { content: InlineArray }) {}
+export class Plain extends Schema.TaggedClass<Plain, { readonly brand: unique symbol }>()("Plain", {
+  content: InlineArray,
+}) {}
 /** A paragraph. */
-export class Para extends Schema.TaggedClass<Para>()("Para", { content: InlineArray }) {}
+export class Para extends Schema.TaggedClass<Para, { readonly brand: unique symbol }>()("Para", {
+  content: InlineArray,
+}) {}
 /** Lines whose breaks are significant (verse, addresses). */
-export class LineBlock extends Schema.TaggedClass<LineBlock>()("LineBlock", {
-  lines: Schema.Array(InlineArray),
-}) {}
+export class LineBlock extends Schema.TaggedClass<LineBlock, { readonly brand: unique symbol }>()(
+  "LineBlock",
+  {
+    lines: Schema.Array(InlineArray),
+  },
+) {}
 /** A block of preformatted code. */
-export class CodeBlock extends Schema.TaggedClass<CodeBlock>()("CodeBlock", {
-  attr: attrField,
-  text: Schema.String,
-  language: optionField(Schema.String),
-}) {}
+export class CodeBlock extends Schema.TaggedClass<CodeBlock, { readonly brand: unique symbol }>()(
+  "CodeBlock",
+  {
+    attr: attrField,
+    text: Schema.String,
+    language: optionField(Schema.String),
+  },
+) {}
 /** Raw block content in a named target format. */
-export class RawBlock extends Schema.TaggedClass<RawBlock>()("RawBlock", {
-  format: Schema.String,
-  text: Schema.String,
-}) {}
+export class RawBlock extends Schema.TaggedClass<RawBlock, { readonly brand: unique symbol }>()(
+  "RawBlock",
+  {
+    format: Schema.String,
+    text: Schema.String,
+  },
+) {}
 /** A block quotation. */
-export class BlockQuote extends Schema.TaggedClass<BlockQuote>()("BlockQuote", {
-  content: BlockArray,
-}) {}
+export class BlockQuote extends Schema.TaggedClass<BlockQuote, { readonly brand: unique symbol }>()(
+  "BlockQuote",
+  {
+    content: BlockArray,
+  },
+) {}
 
 /** The numbering style of an ordered list (Pandoc `ListNumberStyle`). */
 export const ListNumberStyle = Schema.Literals([
@@ -644,46 +697,66 @@ export const ListNumberDelim = Schema.Literals(["default", "period", "one-paren"
 export type ListNumberDelim = Schema.Schema.Type<typeof ListNumberDelim>;
 
 /** An ordered (numbered) list; each item is a sequence of blocks. */
-export class OrderedList extends Schema.TaggedClass<OrderedList>()("OrderedList", {
+export class OrderedList extends Schema.TaggedClass<
+  OrderedList,
+  { readonly brand: unique symbol }
+>()("OrderedList", {
   attr: attrField,
-  start: optionField(Schema.Number),
+  start: optionField(Schema.Finite),
   numberStyle: optionField(ListNumberStyle),
   numberDelim: optionField(ListNumberDelim),
   items: Schema.Array(BlockArray),
 }) {}
 /** A bullet (unordered) list. */
-export class BulletList extends Schema.TaggedClass<BulletList>()("BulletList", {
-  attr: attrField,
-  items: Schema.Array(BlockArray),
-}) {}
+export class BulletList extends Schema.TaggedClass<BulletList, { readonly brand: unique symbol }>()(
+  "BulletList",
+  {
+    attr: attrField,
+    items: Schema.Array(BlockArray),
+  },
+) {}
 
 /** A term-with-definitions entry in a definition list. */
-export class DefinitionItem extends Schema.Class<DefinitionItem>("DefinitionItem")({
+export class DefinitionItem extends Schema.Class<DefinitionItem, { readonly brand: unique symbol }>(
+  "DefinitionItem",
+)({
   term: InlineArray,
   definitions: Schema.Array(BlockArray),
 }) {}
 /** A definition list. */
-export class DefinitionList extends Schema.TaggedClass<DefinitionList>()("DefinitionList", {
+export class DefinitionList extends Schema.TaggedClass<
+  DefinitionList,
+  { readonly brand: unique symbol }
+>()("DefinitionList", {
   attr: attrField,
   items: Schema.Array(DefinitionItem),
 }) {}
 
 /** A section heading (level 1-6). */
-export class Header extends Schema.TaggedClass<Header>()("Header", {
-  level: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 6 })),
-  attr: attrField,
-  content: InlineArray,
-}) {}
+export class Header extends Schema.TaggedClass<Header, { readonly brand: unique symbol }>()(
+  "Header",
+  {
+    level: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 6 })),
+    attr: attrField,
+    content: InlineArray,
+  },
+) {}
 /** A horizontal rule / thematic break. */
-export class HorizontalRule extends Schema.TaggedClass<HorizontalRule>()("HorizontalRule", {}) {}
+export class HorizontalRule extends Schema.TaggedClass<
+  HorizontalRule,
+  { readonly brand: unique symbol }
+>()("HorizontalRule", {}) {}
 /** A figure: block content plus a caption. */
-export class Figure extends Schema.TaggedClass<Figure>()("Figure", {
-  attr: attrField,
-  caption: BlockArray,
-  content: BlockArray,
-}) {}
+export class Figure extends Schema.TaggedClass<Figure, { readonly brand: unique symbol }>()(
+  "Figure",
+  {
+    attr: attrField,
+    caption: BlockArray,
+    content: BlockArray,
+  },
+) {}
 /** A generic block container carrying attributes. */
-export class Div extends Schema.TaggedClass<Div>()("Div", {
+export class Div extends Schema.TaggedClass<Div, { readonly brand: unique symbol }>()("Div", {
   attr: attrField,
   content: BlockArray,
 }) {}
@@ -691,30 +764,34 @@ export class Div extends Schema.TaggedClass<Div>()("Div", {
 // ---- prose table ----------------------------------------------------------
 
 /** A table column width as a fraction of the text width. */
-export const ColWidth = Schema.Number;
+export const ColWidth = Schema.Finite;
 /** A table column width as a fraction of the text width. */
 export type ColWidth = typeof ColWidth.Type;
 /** A column specification: alignment and relative width (none for the default; the JSON form may also be `null`). */
-export class ColSpec extends Schema.Class<ColSpec>("ColSpec")({
+export class ColSpec extends Schema.Class<ColSpec, { readonly brand: unique symbol }>("ColSpec")({
   align: optionField(Schema.Literals(["left", "right", "center", "default"])),
   width: Schema.OptionFromOptionalNullOr(ColWidth).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<number>())),
   ),
 }) {}
 /** A prose table cell, holding block content (Pandoc style). */
-export class TableCell extends Schema.Class<TableCell>("TableCell")({
+export class TableCell extends Schema.Class<TableCell, { readonly brand: unique symbol }>(
+  "TableCell",
+)({
   attr: attrField,
   align: optionField(Schema.Literals(["left", "right", "center", "default"])),
-  rowSpan: optionField(Schema.Number),
-  colSpan: optionField(Schema.Number),
+  rowSpan: optionField(Schema.Finite),
+  colSpan: optionField(Schema.Finite),
   content: BlockArray,
 }) {}
 /** A row of prose-table cells. */
-export class TableRow extends Schema.Class<TableRow>("TableRow")({
-  cells: Schema.Array(TableCell),
-}) {}
+export class TableRow extends Schema.Class<TableRow, { readonly brand: unique symbol }>("TableRow")(
+  {
+    cells: Schema.Array(TableCell),
+  },
+) {}
 /** A prose table: caption, column specs, and head/body/foot rows. */
-export class Table extends Schema.TaggedClass<Table>()("Table", {
+export class Table extends Schema.TaggedClass<Table, { readonly brand: unique symbol }>()("Table", {
   attr: attrField,
   caption: optionField(InlineArray),
   colSpecs: Schema.Array(ColSpec),
@@ -730,46 +807,71 @@ export class Table extends Schema.TaggedClass<Table>()("Table", {
 const styleField = optionField(Style);
 
 /** A text cell. */
-export class CellText extends Schema.TaggedClass<CellText>()("CellText", {
-  value: Schema.String,
-  style: styleField,
-}) {}
+export class CellText extends Schema.TaggedClass<CellText, { readonly brand: unique symbol }>()(
+  "CellText",
+  {
+    value: Schema.String,
+    style: styleField,
+  },
+) {}
 /** A numeric cell. */
-export class CellNumber extends Schema.TaggedClass<CellNumber>()("CellNumber", {
-  value: Schema.Number,
-  style: styleField,
-}) {}
+export class CellNumber extends Schema.TaggedClass<CellNumber, { readonly brand: unique symbol }>()(
+  "CellNumber",
+  {
+    // oxlint-disable-next-line effecttsgo/schema-number -- a computed cell can be NaN or infinite; writers say what they do with it
+    value: Schema.Number,
+    style: styleField,
+  },
+) {}
 /** A boolean cell. */
-export class CellBoolean extends Schema.TaggedClass<CellBoolean>()("CellBoolean", {
+export class CellBoolean extends Schema.TaggedClass<
+  CellBoolean,
+  { readonly brand: unique symbol }
+>()("CellBoolean", {
   value: Schema.Boolean,
   style: styleField,
 }) {}
 /** A date/time cell (a genuine date value, distinct from a number). */
-export class CellDate extends Schema.TaggedClass<CellDate>()("CellDate", {
-  value: Schema.DateFromString,
-  style: styleField,
-}) {}
+export class CellDate extends Schema.TaggedClass<CellDate, { readonly brand: unique symbol }>()(
+  "CellDate",
+  {
+    value: Schema.DateFromString,
+    style: styleField,
+  },
+) {}
 /** An error cell (carries the error literal, e.g. "#DIV/0!"). */
-export class CellError extends Schema.TaggedClass<CellError>()("CellError", {
-  value: Schema.String,
-  style: styleField,
-}) {}
+export class CellError extends Schema.TaggedClass<CellError, { readonly brand: unique symbol }>()(
+  "CellError",
+  {
+    value: Schema.String,
+    style: styleField,
+  },
+) {}
 /** An empty cell. */
-export class CellBlank extends Schema.TaggedClass<CellBlank>()("CellBlank", {
-  style: styleField,
-}) {}
+export class CellBlank extends Schema.TaggedClass<CellBlank, { readonly brand: unique symbol }>()(
+  "CellBlank",
+  {
+    style: styleField,
+  },
+) {}
 /**
  * A formula cell: the expression plus an optional cached result string. The
  * formula is stored without a leading `=` ("A1+1"); writers strip one if
  * present.
  */
-export class CellFormula extends Schema.TaggedClass<CellFormula>()("CellFormula", {
+export class CellFormula extends Schema.TaggedClass<
+  CellFormula,
+  { readonly brand: unique symbol }
+>()("CellFormula", {
   formula: Schema.String,
   result: optionField(Schema.String),
   style: styleField,
 }) {}
 /** A rich-text cell with character-level formatting (inline runs). */
-export class CellRichText extends Schema.TaggedClass<CellRichText>()("CellRichText", {
+export class CellRichText extends Schema.TaggedClass<
+  CellRichText,
+  { readonly brand: unique symbol }
+>()("CellRichText", {
   runs: InlineArray,
   style: styleField,
 }) {}
@@ -799,8 +901,10 @@ export const SheetCell: Schema.Codec<SheetCell, SheetCellEncoded> = Schema.Union
  * A column definition: its width (in characters of the default font), its
  * default style, and whether it is hidden (`Option.some(true)`; none is shown).
  */
-export class SheetColumn extends Schema.Class<SheetColumn>("SheetColumn")({
-  width: optionField(Schema.Number),
+export class SheetColumn extends Schema.Class<SheetColumn, { readonly brand: unique symbol }>(
+  "SheetColumn",
+)({
+  width: optionField(Schema.Finite),
   style: styleField,
   hidden: optionField(Schema.Boolean),
 }) {}
@@ -893,12 +997,14 @@ const endsWithCell = Schema.makeFilter<ReadonlyArray<RowCell>>(
  * points; a true `hidden` hides the row (none is shown). See `denseRows` for a grid and
  * `rowEntries` for the cells a row holds with their columns.
  */
-export class SheetRow extends Schema.Class<SheetRow>("SheetRow")({
-  index: SheetIndex,
-  cells: Schema.Array(RowCell).check(endsWithCell),
-  height: optionField(Schema.Number),
-  hidden: optionField(Schema.Boolean),
-}) {}
+export class SheetRow extends Schema.Class<SheetRow, { readonly brand: unique symbol }>("SheetRow")(
+  {
+    index: SheetIndex,
+    cells: Schema.Array(RowCell).check(endsWithCell),
+    height: optionField(Schema.Finite),
+    hidden: optionField(Schema.Boolean),
+  },
+) {}
 /**
  * A plain row: a row's cells by position, as {@link SheetRow}'s `cells` are,
  * standing in a worksheet's `rows` for the unstyled `SheetRow` one past the
@@ -967,11 +1073,13 @@ export const SheetVisibility = Schema.Literals(["hidden", "veryHidden"]);
 export type SheetVisibility = typeof SheetVisibility.Type;
 
 /** A rectangular merged-cell range (0-based, inclusive). */
-export class MergeRange extends Schema.Class<MergeRange>("MergeRange")({
-  fromRow: Schema.Number,
-  fromCol: Schema.Number,
-  toRow: Schema.Number,
-  toCol: Schema.Number,
+export class MergeRange extends Schema.Class<MergeRange, { readonly brand: unique symbol }>(
+  "MergeRange",
+)({
+  fromRow: Schema.Finite,
+  fromCol: Schema.Finite,
+  toRow: Schema.Finite,
+  toCol: Schema.Finite,
 }) {}
 /**
  * A review comment: a note a reviewer attached to something, with who
@@ -1016,41 +1124,56 @@ export class CellComment extends Schema.Class<CellComment, { readonly brand: uni
  * `comments`, one {@link CellComment} per commented cell; none for a sheet
  * without any.
  */
-export class Worksheet extends Schema.TaggedClass<Worksheet>()("Worksheet", {
-  attr: attrField,
-  name: Schema.String,
-  columns: Schema.Array(SheetColumn),
-  rows: Schema.Array(WorksheetRow).check(rowsAscending),
-  merges: Schema.Array(MergeRange),
-  visibility: optionField(SheetVisibility),
-  comments: optionField(Schema.Array(CellComment)),
-}) {}
+export class Worksheet extends Schema.TaggedClass<Worksheet, { readonly brand: unique symbol }>()(
+  "Worksheet",
+  {
+    attr: attrField,
+    name: Schema.String,
+    columns: Schema.Array(SheetColumn),
+    rows: Schema.Array(WorksheetRow).check(rowsAscending),
+    merges: Schema.Array(MergeRange),
+    visibility: optionField(SheetVisibility),
+    comments: optionField(Schema.Array(CellComment)),
+  },
+) {}
 
 // ============================================================================
 // Presentation nodes
 // ============================================================================
 
 /** A text box shape. */
-export class TextBox extends Schema.TaggedClass<TextBox>()("TextBox", {
-  attr: attrField,
-  content: BlockArray,
-}) {}
+export class TextBox extends Schema.TaggedClass<TextBox, { readonly brand: unique symbol }>()(
+  "TextBox",
+  {
+    attr: attrField,
+    content: BlockArray,
+  },
+) {}
 /** A picture shape. */
-export class Picture extends Schema.TaggedClass<Picture>()("Picture", {
-  attr: attrField,
-  src: Schema.String,
-  alt: optionField(Schema.String),
-}) {}
+export class Picture extends Schema.TaggedClass<Picture, { readonly brand: unique symbol }>()(
+  "Picture",
+  {
+    attr: attrField,
+    src: Schema.String,
+    alt: optionField(Schema.String),
+  },
+) {}
 /** A table shape (wraps a prose `Table`). */
-export class TableShape extends Schema.TaggedClass<TableShape>()("TableShape", {
-  attr: attrField,
-  table: Schema.suspend((): Schema.Codec<Table, TableEncoded> => Table),
-}) {}
+export class TableShape extends Schema.TaggedClass<TableShape, { readonly brand: unique symbol }>()(
+  "TableShape",
+  {
+    attr: attrField,
+    table: Schema.suspend((): Schema.Codec<Table, TableEncoded> => Table),
+  },
+) {}
 /** A layout placeholder shape (title, body, ...). */
-export class Placeholder extends Schema.TaggedClass<Placeholder>()("Placeholder", {
+export class Placeholder extends Schema.TaggedClass<
+  Placeholder,
+  { readonly brand: unique symbol }
+>()("Placeholder", {
   attr: attrField,
   placeholderType: Schema.String,
-  idx: optionField(Schema.Number),
+  idx: optionField(Schema.Finite),
   content: BlockArray,
 }) {}
 
@@ -1064,23 +1187,28 @@ export const Shape: Schema.Codec<Shape, ShapeEncoded> = Schema.Union([
 ]);
 
 /** A single slide: shapes plus optional speaker notes. */
-export class Slide extends Schema.Class<Slide>("Slide")({
+export class Slide extends Schema.Class<Slide, { readonly brand: unique symbol }>("Slide")({
   attr: attrField,
   layout: optionField(Schema.String),
   shapes: Schema.Array(Shape),
   notes: optionField(BlockArray),
 }) {}
 /** Deck-level geometry (EMU or px, by convention of the producing format). */
-export class SlideSize extends Schema.Class<SlideSize>("SlideSize")({
-  width: Schema.Number,
-  height: Schema.Number,
+export class SlideSize extends Schema.Class<SlideSize, { readonly brand: unique symbol }>(
+  "SlideSize",
+)({
+  width: Schema.Finite,
+  height: Schema.Finite,
 }) {}
 /** A presentation deck: ordered slides plus deck geometry. */
-export class SlideShow extends Schema.TaggedClass<SlideShow>()("SlideShow", {
-  attr: attrField,
-  size: optionField(SlideSize),
-  slides: Schema.Array(Slide),
-}) {}
+export class SlideShow extends Schema.TaggedClass<SlideShow, { readonly brand: unique symbol }>()(
+  "SlideShow",
+  {
+    attr: attrField,
+    size: optionField(SlideSize),
+    slides: Schema.Array(Slide),
+  },
+) {}
 
 // ============================================================================
 // Block union

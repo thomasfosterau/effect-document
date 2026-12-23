@@ -119,16 +119,14 @@ export const openPdf = (
         cause,
       }),
   }).pipe(
-    Effect.flatMap((file) =>
-      file.encrypted
-        ? Effect.fail(
-            new ParseError({
-              format: "pdf",
-              reason: "encrypted PDFs are not supported",
-              code: Option.some("Encrypted"),
-            }),
-          )
-        : Effect.succeed(file),
+    Effect.filterOrFail(
+      (file) => !file.encrypted,
+      () =>
+        new ParseError({
+          format: "pdf",
+          reason: "encrypted PDFs are not supported",
+          code: Option.some("Encrypted"),
+        }),
     ),
   );
 

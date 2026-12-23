@@ -173,7 +173,7 @@ describe("the stack-safe Document codec", () => {
     ]);
     expect(toJson(encoded(doc))).toBe(schemaJson(doc));
     const json = Schema.encodeUnknownSync(Document)(doc);
-    expect(ok(decodeDocumentResult(json))).toEqual(Schema.decodeUnknownSync(Document)(json));
+    expect(ok(decodeDocumentResult(json))).toEqual(Schema.decodeSync(Document)(json));
     // a non-finite plain number fails both codecs
     const bad = {
       meta: {},
@@ -196,7 +196,7 @@ describe("the stack-safe Document codec", () => {
     expect(toJson(encoded(doc))).toBe(schemaJson(doc));
     const json = Schema.encodeUnknownSync(Document)(doc);
     const back = ok(decodeDocumentResult(json));
-    expect(back).toEqual(Schema.decodeUnknownSync(Document)(json));
+    expect(back).toEqual(Schema.decodeSync(Document)(json));
     expect(back).toEqual(doc);
     expect(back).toBeInstanceOf(Document);
   });

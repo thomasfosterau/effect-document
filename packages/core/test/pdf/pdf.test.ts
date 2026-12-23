@@ -64,10 +64,7 @@ const write = (blocks: ReadonlyArray<Block>, meta?: Meta, options?: PdfWriterOpt
     assert(Predicate.isTagged(c, "Bytes"), "expected bytes");
     return c.bytes;
   });
-const read = (data: Uint8Array) =>
-  Effect.gen(function* () {
-    return yield* makePdfReader().read(bytes(data));
-  });
+const read = (data: Uint8Array) => makePdfReader().read(bytes(data));
 const roundTrip = (blocks: ReadonlyArray<Block>, meta?: Meta) =>
   Effect.gen(function* () {
     return yield* read(yield* write(blocks, meta));
@@ -245,7 +242,7 @@ layer(NodeServices.layer)((it) => {
         const back = yield* roundTrip([para([str(long)]), para([str("Second.")])]);
         expect(back.blocks.length).toBe(2);
         expect(
-          back.blocks[0]!._tag === "Para" &&
+          Predicate.isTagged(back.blocks[0], "Para") &&
             back.blocks[0].content.some((i: Inline) => Predicate.isTagged(i, "SoftBreak")),
         ).toBe(true);
         expect(blocksToText([back.blocks[0]!])).toBe(long);
@@ -525,20 +522,18 @@ layer(NodeServices.layer)((it) => {
 
   describe("PDF paragraph separation", () => {
     it.effect("one-line paragraphs stay separate paragraphs", () =>
-      Effect.gen(function* () {
-        yield* Effect.forEach(
-          [
-            ["First para.", "Second para."],
-            ["Intro text.", "x", "Outro text."],
-          ],
-          (texts) =>
-            Effect.map(roundTrip(texts.map((t) => para([str(t)]))), (back) => {
-              expect(back.blocks.map((b) => b._tag)).toEqual(texts.map(() => "Para"));
-              expect(blocksToText(back.blocks)).toBe(texts.join("\n"));
-            }),
-          { concurrency: 1, discard: true },
-        );
-      }),
+      Effect.forEach(
+        [
+          ["First para.", "Second para."],
+          ["Intro text.", "x", "Outro text."],
+        ],
+        (texts) =>
+          Effect.map(roundTrip(texts.map((t) => para([str(t)]))), (back) => {
+            expect(back.blocks.map((b) => b._tag)).toEqual(texts.map(() => "Para"));
+            expect(blocksToText(back.blocks)).toBe(texts.join("\n"));
+          }),
+        { concurrency: 1, discard: true },
+      ),
     );
 
     it.effect("a mix of one-line and wrapped paragraphs keeps every boundary", () =>

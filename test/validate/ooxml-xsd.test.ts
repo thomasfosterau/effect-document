@@ -85,7 +85,7 @@ const environment = Effect.fn("environment")(function* () {
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const root = yield* path.fromFileUrl(new URL("../../", import.meta.url));
-  const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))(
+  const manifest = yield* Schema.decodeEffect(Schema.fromJsonString(Manifest))(
     yield* fs.readFileString(path.join(root, "corpora.json")),
   );
   const pin = Arr.findFirst(manifest.corpora, (c) => c.id === "ecma-376-schemas");

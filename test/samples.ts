@@ -21,6 +21,7 @@ import {
   Comment,
   Code,
   CodeBlock,
+  DefinitionItem,
   DefinitionList,
   Div,
   document,
@@ -122,7 +123,7 @@ const BLOCK: Partial<Record<Feature, Block>> = {
   "block.orderedList": orderedList([[para([s("a")])], [para([s("b")])]]),
   "block.bulletList": bulletList([[para([s("a")])], [para([s("b")])]]),
   "block.definitionList": new DefinitionList({
-    items: [{ term: [s("t")], definitions: [[para([s("d")])]] }],
+    items: [new DefinitionItem({ term: [s("t")], definitions: [[para([s("d")])]] })],
   }),
   "block.header": header(1, [s("x")]),
   "block.horizontalRule": new HorizontalRule(),

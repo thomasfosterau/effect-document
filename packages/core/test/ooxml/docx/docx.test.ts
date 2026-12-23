@@ -236,10 +236,7 @@ const deepTables = (depth: number) => {
 };
 
 /** A DOCX of a paragraph inside `n` nested tables, written by our writer. */
-const nestedDocx = (n: number) =>
-  Effect.gen(function* () {
-    return yield* makeDocxWriter().write(doc([nestedTables(n)]));
-  });
+const nestedDocx = (n: number) => makeDocxWriter().write(doc([nestedTables(n)]));
 
 describe("DOCX nesting limit", () => {
   it.effect("tables nested past maxDepth fail with a LimitExceeded ParseError", () =>
@@ -343,9 +340,7 @@ describe("DOCX correctness", () => {
     );
   };
   const read = (body: string, numbering?: string, rels?: string) =>
-    Effect.gen(function* () {
-      return yield* makeDocxReader().read(docxWith(body, numbering, rels));
-    });
+    makeDocxReader().read(docxWith(body, numbering, rels));
 
   // ---- writer
 

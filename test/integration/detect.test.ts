@@ -41,7 +41,7 @@ import * as Pdf from "@thomasfosterau/effect-document/pdf";
 import * as Rtf from "@thomasfosterau/effect-document/rtf";
 
 /** What the throwing sniffer throws. */
-class Boom extends Schema.TaggedError<Boom>()("Boom", {}) {}
+class Boom extends Schema.TaggedError<Boom, { readonly brand: unique symbol }>()("Boom", {}) {}
 
 const FORMATS = [
   Csv.format,

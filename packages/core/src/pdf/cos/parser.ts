@@ -30,10 +30,13 @@ import {
 import { optionField } from "../../schema/attributes.ts";
 
 /** A syntax error at a byte offset in the input. */
-export class PdfSyntaxError extends Schema.TaggedError<PdfSyntaxError>()("PdfSyntaxError", {
+export class PdfSyntaxError extends Schema.TaggedError<
+  PdfSyntaxError,
+  { readonly brand: unique symbol }
+>()("PdfSyntaxError", {
   reason: Schema.String,
   /** The byte offset the error was found at. */
-  offset: Schema.Number,
+  offset: Schema.Finite,
   /**
    * A machine-readable failure class. `"LimitExceeded"`: arrays and
    * dictionaries nest deeper than {@link MAX_OBJECT_NESTING}.

@@ -92,16 +92,14 @@ describe("convert", () => {
 
 /** A two-sheet workbook: CSV keeps only the first, a loss. */
 const twoSheets = () =>
-  Effect.gen(function* () {
-    return yield* makeXlsxWriter().write(
-      trustAs<SpreadsheetF>(
-        document([
-          worksheet("Jan", [[cell.text("a"), cell.number(1)]]),
-          worksheet("Feb", [[cell.text("b"), cell.number(2)]]),
-        ]),
-      ),
-    );
-  });
+  makeXlsxWriter().write(
+    trustAs<SpreadsheetF>(
+      document([
+        worksheet("Jan", [[cell.text("a"), cell.number(1)]]),
+        worksheet("Feb", [[cell.text("b"), cell.number(2)]]),
+      ]),
+    ),
+  );
 
 describe("convert onLoss", () => {
   it.effect('"fail" refuses a lossy conversion with the report on the ConversionError', () =>

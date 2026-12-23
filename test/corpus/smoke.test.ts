@@ -175,6 +175,62 @@ interface Tallies {
   };
 }
 
+/** The fetched corpora's files, with a finalizer that reports on the run. */
+const loadCorpus = Effect.fn("Corpus.layer")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* path.fromFileUrl(new URL("../../", import.meta.url));
+  const manifest = yield* Schema.decodeEffect(Schema.fromJsonString(Manifest))(
+    yield* fs.readFileString(path.join(root, "corpora.json")),
+  );
+  const perCorpus = yield* Effect.forEach(
+    manifest.corpora,
+    (corpus) => {
+      const dir = path.join(root, ".corpora", corpus.id, corpus.commit);
+      return Effect.flatMap(fs.exists(path.join(dir, ".fetched")), (fetched) =>
+        fetched ? filesIn(corpus.id, dir) : Effect.succeed([]),
+      );
+    },
+    { concurrency: 1 },
+  );
+  const files = Arr.flatten(perCorpus);
+  const tallies: Tallies = {
+    counts: {},
+    detected: {},
+    misdetections: [],
+    rejections: [],
+    dialects: { agreed: 0, disagreements: [] },
+  };
+  const report = Effect.fn("Corpus.report")(function* () {
+    const formats = Rec.map(tallies.counts, ({ read, rejected }, format) => ({
+      files: read + rejected,
+      read,
+      rejected,
+      readRate: Math.round((read / (read + rejected)) * 1000) / 1000,
+      detectRate: Math.round(((tallies.detected[format] ?? 0) / (read + rejected)) * 1000) / 1000,
+    }));
+    yield* Console.table(formats);
+    const json = yield* Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))({
+      formats,
+      rejections: Arr.sort(
+        tallies.rejections,
+        Order.mapInput(Order.String, (r: { readonly file: string }) => r.file),
+      ),
+      misdetections: Arr.sort(
+        tallies.misdetections,
+        Order.mapInput(Order.String, (r: { readonly file: string }) => r.file),
+      ),
+      dialects: tallies.dialects,
+    });
+    yield* fs.writeFileString(path.join(root, ".corpora", "report.json"), `${json}\n`);
+  });
+  yield* Effect.addFinalizer(() =>
+    Arr.isReadonlyArrayEmpty(files) ? Effect.void : Effect.orDie(report()),
+  );
+  const patterns = manifest.corpora.flatMap((corpus) => corpus.paths);
+  return { patterns, files, tallies };
+});
+
 /**
  * Every corpus file, from the corpora fetched at their pins, with the tallies
  * of the run. Releasing the layer (the end of the suite) prints the read rates
@@ -189,64 +245,7 @@ class Corpus extends Context.Service<
     readonly tallies: Tallies;
   }
 >()("test/Corpus") {
-  static readonly layer = Layer.effect(
-    Corpus,
-    Effect.fn("Corpus.layer")(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* path.fromFileUrl(new URL("../../", import.meta.url));
-      const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))(
-        yield* fs.readFileString(path.join(root, "corpora.json")),
-      );
-      const perCorpus = yield* Effect.forEach(
-        manifest.corpora,
-        (corpus) => {
-          const dir = path.join(root, ".corpora", corpus.id, corpus.commit);
-          return Effect.flatMap(fs.exists(path.join(dir, ".fetched")), (fetched) =>
-            fetched ? filesIn(corpus.id, dir) : Effect.succeed([]),
-          );
-        },
-        { concurrency: 1 },
-      );
-      const files = Arr.flatten(perCorpus);
-      const tallies: Tallies = {
-        counts: {},
-        detected: {},
-        misdetections: [],
-        rejections: [],
-        dialects: { agreed: 0, disagreements: [] },
-      };
-      const report = Effect.fn("Corpus.report")(function* () {
-        const formats = Rec.map(tallies.counts, ({ read, rejected }, format) => ({
-          files: read + rejected,
-          read,
-          rejected,
-          readRate: Math.round((read / (read + rejected)) * 1000) / 1000,
-          detectRate:
-            Math.round(((tallies.detected[format] ?? 0) / (read + rejected)) * 1000) / 1000,
-        }));
-        yield* Console.table(formats);
-        const json = yield* Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))({
-          formats,
-          rejections: Arr.sort(
-            tallies.rejections,
-            Order.mapInput(Order.String, (r: { readonly file: string }) => r.file),
-          ),
-          misdetections: Arr.sort(
-            tallies.misdetections,
-            Order.mapInput(Order.String, (r: { readonly file: string }) => r.file),
-          ),
-          dialects: tallies.dialects,
-        });
-        yield* fs.writeFileString(path.join(root, ".corpora", "report.json"), `${json}\n`);
-      });
-      yield* Effect.addFinalizer(() =>
-        Arr.isReadonlyArrayEmpty(files) ? Effect.void : Effect.orDie(report()),
-      );
-      const patterns = manifest.corpora.flatMap((corpus) => corpus.paths);
-      return { patterns, files, tallies };
-    })(),
-  );
+  static readonly layer = Layer.effect(Corpus, loadCorpus());
 }
 
 const reasonOf = (cause: Cause.Cause<unknown>): string =>

@@ -33,10 +33,13 @@ import {
 import type { PageImage, TextGlyph } from "./text/extract.ts";
 
 /** An OCR engine could not recognise an image: why, and the engine's own failure if any. */
-export class OcrError extends Schema.TaggedError<OcrError>()("OcrError", {
-  reason: Schema.String,
-  cause: Schema.optional(Schema.Unknown),
-}) {}
+export class OcrError extends Schema.TaggedError<OcrError, { readonly brand: unique symbol }>()(
+  "OcrError",
+  {
+    reason: Schema.String,
+    cause: Schema.optional(Schema.Unknown),
+  },
+) {}
 
 /** The image codecs passed to an {@link OcrEngine} still encoded. */
 export type OcrCodec = "jpeg" | "jpeg2000" | "ccitt" | "jbig2";

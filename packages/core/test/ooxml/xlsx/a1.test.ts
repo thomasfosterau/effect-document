@@ -13,6 +13,16 @@ import {
   toA1,
 } from "../../../src/ooxml/xlsx/index.ts";
 
+test("a row or column too long to be a finite number is not a reference", () => {
+  const row = `A${"9".repeat(400)}`;
+  const column = `${"Z".repeat(400)}1`;
+  expect([parseA1(row), parseA1Absolute(column), parseA1Range(`A1:${row}`)]).toEqual([
+    Option.none(),
+    Option.none(),
+    Option.none(),
+  ]);
+});
+
 describe("indexToCol / colToIndex", () => {
   test("converts single-letter columns", () => {
     expect(indexToCol(0)).toBe("A");

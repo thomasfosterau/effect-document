@@ -35,10 +35,7 @@ const report = trustAs<FeaturesOf<typeof Docx.profile>>(
     table({ headers: Option.some(["A", "B"]), rows: [[[plainText("1")], [plainText("2")]]] }),
   ]),
 );
-const docxBytes = () =>
-  Effect.gen(function* () {
-    return yield* Docx.makeDocxWriter().write(report);
-  });
+const docxBytes = () => Docx.makeDocxWriter().write(report);
 
 describe("DOCX -> PDF (narrowing)", () => {
   it.effect(

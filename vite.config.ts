@@ -85,6 +85,13 @@ export default defineConfig({
       // Name-based; every `make*` here is a plain factory, not a service.
       "effect/no-service-constructor-imports": "off",
       "effect/prefer-option-over-null": "error",
+      "effecttsgo/effect-fn-iife": "error",
+      "effecttsgo/flat-map-conditional-to-filter-or-fail": "error",
+      "effecttsgo/option-match-to-from-option": "error",
+      "effecttsgo/prefer-typed-schema-decoder": "error",
+      "effecttsgo/schema-class-missing-brand": "error",
+      "effecttsgo/schema-number": "error",
+      "effecttsgo/unnecessary-effect-gen": "error",
 
       // Allowances for code that predates the Effect preset: every site stays
       // reported, and a new one is a defect. Delete a line once its count is 0.

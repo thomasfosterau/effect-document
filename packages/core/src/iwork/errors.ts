@@ -44,18 +44,21 @@ export const IworkErrorReason = Schema.Literals([
 export type IworkErrorReason = typeof IworkErrorReason.Type;
 
 /** The codec's one failure: a reason, what went wrong, and where (see `message`). */
-export class IworkError extends Schema.TaggedError<IworkError>()("IworkError", {
-  reason: IworkErrorReason,
-  /** What went wrong, without the location (see `message` for both). */
-  detail: Schema.String,
-  /** The component (e.g. "Index/Document.iwa") being decoded. */
-  component: optionField(Schema.String),
-  /** The archived object being decoded. */
-  objectId: optionField(Schema.BigInt),
-  /** The byte offset of the problem, relative to the innermost input decoded. */
-  offset: optionField(Schema.Number),
-  cause: Schema.optional(Schema.Unknown),
-}) {
+export class IworkError extends Schema.TaggedError<IworkError, { readonly brand: unique symbol }>()(
+  "IworkError",
+  {
+    reason: IworkErrorReason,
+    /** What went wrong, without the location (see `message` for both). */
+    detail: Schema.String,
+    /** The component (e.g. "Index/Document.iwa") being decoded. */
+    component: optionField(Schema.String),
+    /** The archived object being decoded. */
+    objectId: optionField(Schema.BigInt),
+    /** The byte offset of the problem, relative to the innermost input decoded. */
+    offset: optionField(Schema.Finite),
+    cause: Schema.optional(Schema.Unknown),
+  },
+) {
   override get message(): string {
     const where = Arr.getSomes([
       this.component,

@@ -105,10 +105,7 @@ const checkLoss = (
 
 /** A format's reader or writer, or a `ConversionError` for `reason` when it has none. */
 const supported = <A>(part: Option.Option<A>, reason: string): Effect.Effect<A, ConversionError> =>
-  Option.match(part, {
-    onNone: () => Effect.fail(new ConversionError({ reason })),
-    onSome: Effect.succeed,
-  });
+  Effect.fromOption(part, () => new ConversionError({ reason }));
 
 /** Every way `convert` can fail: reading the input, rendering the output, or a format with no reader/writer. */
 export type ConvertError = ParseError | WriteError | ConversionError;

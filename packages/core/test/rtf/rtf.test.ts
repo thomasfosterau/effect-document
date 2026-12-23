@@ -310,16 +310,14 @@ describe("RTF reader: character decoding", () => {
   );
 
   it.effect("an out-of-range \\u parameter fails with a ParseError, not a defect", () =>
-    Effect.gen(function* () {
-      yield* Effect.forEach(
-        ["-99999", "-32769", "65536", "99999999999"],
-        (param) =>
-          Effect.map(readError(text(`{\\rtf1 \\u${param}?\\par}`)), (error) =>
-            expect(error._tag).toBe("ParseError"),
-          ),
-        { concurrency: 1, discard: true },
-      );
-    }),
+    Effect.forEach(
+      ["-99999", "-32769", "65536", "99999999999"],
+      (param) =>
+        Effect.map(readError(text(`{\\rtf1 \\u${param}?\\par}`)), (error) =>
+          expect(error._tag).toBe("ParseError"),
+        ),
+      { concurrency: 1, discard: true },
+    ),
   );
 });
 

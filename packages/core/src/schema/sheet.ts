@@ -117,15 +117,15 @@ export const sheetExtent = (ws: Worksheet): SheetExtent => {
 export const DEFAULT_MAX_DENSE_CELLS = 5_000_000;
 
 /** A worksheet's dense grid would be larger than the budget it was asked for under. */
-export class DenseGridTooLarge extends Schema.TaggedError<DenseGridTooLarge>()(
-  "DenseGridTooLarge",
-  {
-    /** The cells (plus one per row) the dense grid would allocate. */
-    cells: Schema.Number,
-    /** The budget it exceeded. */
-    maxCells: Schema.Number,
-  },
-) {
+export class DenseGridTooLarge extends Schema.TaggedError<
+  DenseGridTooLarge,
+  { readonly brand: unique symbol }
+>()("DenseGridTooLarge", {
+  /** The cells (plus one per row) the dense grid would allocate. */
+  cells: Schema.Finite,
+  /** The budget it exceeded. */
+  maxCells: Schema.Finite,
+}) {
   override get message(): string {
     return `A dense grid of ${this.cells} cells exceeds the ${this.maxCells}-cell budget`;
   }
@@ -201,8 +201,8 @@ export const denseRows = (
 /** Whether a value is a row or column position: a non-negative safe integer. */
 const isPosition = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 
-/** Whether a height is absent or a number, as `SheetRow` accepts. */
-const isHeight = (height?: number): boolean => height === undefined || Predicate.isNumber(height);
+/** Whether a height is absent or a finite number, as `SheetRow` accepts. */
+const isHeight = (height?: number): boolean => height === undefined || Number.isFinite(height);
 
 /** Whether a value is a plain cell: a finite number, a string or a boolean. */
 const isPlainCell = (value: unknown): boolean =>
