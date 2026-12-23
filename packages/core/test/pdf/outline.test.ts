@@ -3,6 +3,7 @@
  * headings, and the layout reader takes heading levels from it.
  */
 
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
@@ -32,6 +33,7 @@ import {
   pdfTextString,
 } from "../../src/pdf/cos/index.ts";
 import { readOutline } from "../../src/pdf/text/outline.ts";
+import { dictAt, itemsAt } from "./lookup.ts";
 
 const write = (blocks: ReadonlyArray<Block>) =>
   Effect.gen(function* () {
@@ -62,18 +64,20 @@ describe("the writer's outline", () => {
         { title: "One.b", depth: 2 },
         { title: "Two", depth: 1 },
       ]);
-      const outlines = file.lookupDict(file.catalog, "Outlines");
-      expect(file.lookupNumber(outlines, "Count")).toBe(4);
-      const one = file.lookupDict(outlines, "First");
-      expect(file.lookupNumber(one, "Count")).toBe(2);
+      const outlines = dictAt(file, file.catalog, "Outlines");
+      expect(file.lookupNumber(outlines, "Count")).toEqual(Option.some(4));
+      const one = dictAt(file, outlines, "First");
+      expect(file.lookupNumber(one, "Count")).toEqual(Option.some(2));
       // "Two" is on the second page, after the filler
-      const two = file.lookupDict(outlines, "Last");
-      const dest = file.lookupArray(two, "Dest")?.items ?? [];
+      const two = dictAt(file, outlines, "Last");
+      const dest = itemsAt(file, two, "Dest");
       const pages = file.pages();
       expect(pages.length).toBeGreaterThan(1);
       const target = dest[0];
       assert(isRef(target));
-      expect(pages.findIndex((p) => p.ref?.num === target.num)).toBe(pages.length - 1);
+      expect(pages.findIndex((p) => Option.exists(p.ref, (ref) => ref.num === target.num))).toBe(
+        pages.length - 1,
+      );
       expect(dest[1]).toEqual(pdfName("XYZ"));
     }),
   );

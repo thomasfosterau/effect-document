@@ -23,11 +23,11 @@ import {
   getBigInt,
   getBytes,
   getPacked,
-  getVarint,
   parseMessage,
 } from "./protobuf.ts";
 import { TSP_PACKAGE_METADATA } from "./registry.ts";
 import { FIELDS } from "./schema.generated.ts";
+import { isVarint } from "./varint.ts";
 
 /** The component holding the package metadata. */
 export const METADATA_COMPONENT = "Index/Metadata.iwa";
@@ -106,20 +106,20 @@ const DATA_FILE_NAME = DATA.file_name;
 /** A required `uint64` field, or a `Malformed` failure naming it. */
 const required = (fields: ReadonlyArray<Field>, n: number, what: string): bigint => {
   const value = getBigInt(fields, n);
-  if (value === undefined) throw codecError("Malformed", `${what} has no identifier`, 0);
-  return value;
+  if (Option.isNone(value)) throw codecError("Malformed", `${what} has no identifier`, 0);
+  return value.value;
 };
 
 /** A string field, if present. */
 const stringField = (fields: ReadonlyArray<Field>, n: number): Option.Option<string> =>
-  Option.map(Option.fromUndefinedOr(getBytes(fields, n)), decodeUtf8);
+  Option.map(getBytes(fields, n), decodeUtf8);
 
 const componentReference = (bytes: Uint8Array): ComponentReference => {
   const f = parseMessage(bytes);
   return {
     component: required(f, EXTERNAL_COMPONENT, "ComponentExternalReference"),
-    object: Option.fromUndefinedOr(getBigInt(f, EXTERNAL_OBJECT)),
-    weak: getVarint(f, EXTERNAL_WEAK) === 1,
+    object: getBigInt(f, EXTERNAL_OBJECT),
+    weak: isVarint(f, EXTERNAL_WEAK, 1),
   };
 };
 
@@ -182,7 +182,8 @@ export const readPackageMetadata = (
       onSome: (payload) =>
         Result.try({
           try: () => Option.some(packageMetadata(payload)),
-          catch: (e) => withLocation(toIworkError(e), { component: METADATA_COMPONENT }),
+          catch: (e) =>
+            withLocation(toIworkError(e), { component: Option.some(METADATA_COMPONENT) }),
         }),
     }),
   );

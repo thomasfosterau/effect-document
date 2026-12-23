@@ -18,6 +18,7 @@
  * majority of generators; text that is not upright (rotated) is skipped.
  */
 
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
 import * as HashSet from "effect/HashSet";
@@ -671,14 +672,14 @@ const contentOf = (node: StructNode): MarkedContent[] =>
  * Blocks from a tagged PDF's structure tree: headings at their tagged level,
  * paragraphs, lists (ordered or not by their `/ListNumbering`), block code
  * and block quotes, each made of the text its marked content shows (styled
- * and linked as the layout reader does). `undefined` when the tree owns too
+ * and linked as the layout reader does). None when the tree owns too
  * little of the visible text to trust (an inconsistent or partial tree), so
  * the caller falls back to {@link layoutBlocks}.
  */
 export const structureBlocks = (
   pages: ReadonlyArray<PageText>,
   root: StructElement,
-): Block[] | undefined => {
+): Option.Option<Block[]> => {
   // Each page's glyphs by MCID, in content order, and how much of the
   // visible text the tree owns: one pass over the glyphs, which go by in runs
   // of one MCID, so a key is built (and looked up) once per run, not per
@@ -693,20 +694,20 @@ export const structureBlocks = (
     let run: Array<TextGlyph> = [];
     let runOwned = false;
     page.glyphs.forEach((g) => {
-      if (g.mcid !== undefined && g.mcid !== runMcid) {
-        runMcid = g.mcid;
-        const key = contentKey(p, g.mcid);
+      if (Option.isSome(g.mcid) && g.mcid.value !== runMcid) {
+        runMcid = g.mcid.value;
+        const key = contentKey(p, runMcid);
         run = byContent[key] ??= [];
         runOwned = HashSet.has(owned, key);
       }
-      if (g.artifact === true) return;
-      if (g.mcid !== undefined) run.push(g);
+      if (g.artifact) return;
+      if (Option.isSome(g.mcid)) run.push(g);
       if (!g.upright || (!isPrintableAscii(g.text) && g.text.trim() === "")) return;
       visible++;
-      if (g.mcid !== undefined && runOwned) covered++;
+      if (Option.isSome(g.mcid) && runOwned) covered++;
     });
   });
-  if (visible === 0 || covered < visible * TREE_COVERAGE) return undefined;
+  if (visible === 0 || covered < visible * TREE_COVERAGE) return Option.none();
 
   /** The lines the marked content shows: its glyphs, laid out page by page. */
   const linesOf = (content: ReadonlyArray<MarkedContent>): Line[] =>
@@ -734,7 +735,7 @@ export const structureBlocks = (
     };
     elem.kids.forEach((kid) => {
       if (!isElement(kid)) pending.push(kid);
-      else if (INLINE_TYPES.includes(kid.type) && kid.placement !== "Block")
+      else if (INLINE_TYPES.includes(kid.type) && !Option.contains(kid.placement, "Block"))
         pending.push(...contentOf(kid));
       else {
         flush();
@@ -793,12 +794,11 @@ export const structureBlocks = (
     const numbering = elem.listNumbering;
     const firstLabel = labels[0] ?? "";
     const marker = markerOf({ text: `${firstLabel} x` });
-    const ordered =
-      numbering !== undefined && ORDERED_NUMBERING.includes(numbering)
-        ? true
-        : numbering !== undefined && BULLET_NUMBERING.includes(numbering)
-          ? false
-          : marker?.ordered === true;
+    const ordered = Option.exists(numbering, (n) => ORDERED_NUMBERING.includes(n))
+      ? true
+      : Option.exists(numbering, (n) => BULLET_NUMBERING.includes(n))
+        ? false
+        : marker?.ordered === true;
     if (!ordered) return [new BulletList({ items })];
     const start = /\d+/.exec(firstLabel);
     return [
@@ -831,5 +831,5 @@ export const structureBlocks = (
     return blocksOf(elem);
   };
 
-  return blocksOf(root);
+  return Option.some(blocksOf(root));
 };

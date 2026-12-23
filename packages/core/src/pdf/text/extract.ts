@@ -24,7 +24,6 @@ import {
   type PdfStream,
   dictOf,
   isArray,
-  isDict,
   isName,
   isStream,
   isString,
@@ -54,9 +53,9 @@ export interface TextGlyph {
    * The marked-content id (`/MCID`) of the innermost sequence the glyph is
    * shown in, if any: what ties it to the structure tree of a tagged PDF.
    */
-  readonly mcid?: number | undefined;
+  readonly mcid: Option.Option<number>;
   /** Whether the glyph is shown inside an `/Artifact` sequence (page furniture, not content). */
-  readonly artifact?: boolean | undefined;
+  readonly artifact: boolean;
 }
 
 /** A URI link annotation. */
@@ -87,24 +86,28 @@ export interface PageText {
   readonly height: number;
   readonly glyphs: ReadonlyArray<TextGlyph>;
   readonly links: ReadonlyArray<PageLink>;
-  /** The images the page paints, in painting order; absent means none were recorded. */
-  readonly images?: ReadonlyArray<PageImage> | undefined;
+  /** The images the page paints, in painting order. */
+  readonly images: ReadonlyArray<PageImage>;
 }
 
 type Matrix = readonly [number, number, number, number, number, number];
 
 /** Which marked content glyphs are shown in: the innermost MCID, and whether any enclosing sequence is an artifact. */
 interface Marking {
-  readonly mcid?: number | undefined;
-  readonly artifact?: boolean | undefined;
+  readonly mcid: Option.Option<number>;
+  readonly artifact: boolean;
 }
 
-const NOT_MARKED: Marking = {};
+const NOT_MARKED: Marking = { mcid: Option.none(), artifact: false };
 
 /** The marking inside a sequence tagged `tag` (with `mcid`, if it has one) opened within `outer`. */
-const enter = (outer: Marking, tag: PdfObject | undefined, mcid: number | undefined): Marking => ({
-  mcid: mcid ?? outer.mcid,
-  artifact: outer.artifact === true || isName(tag, "Artifact") ? true : undefined,
+const enter = (
+  outer: Marking,
+  tag: PdfObject | undefined,
+  mcid: Option.Option<number>,
+): Marking => ({
+  mcid: Option.isSome(mcid) ? mcid : outer.mcid,
+  artifact: outer.artifact || isName(tag, "Artifact"),
 });
 
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
@@ -124,7 +127,7 @@ const apply = (m: Matrix, x: number, y: number): [number, number] => [
   m[1] * x + m[3] * y + m[5],
 ];
 
-const toMatrix = (operands: ReadonlyArray<PdfObject>): Matrix | undefined => {
+const toMatrix = (operands: ReadonlyArray<PdfObject>): Option.Option<Matrix> => {
   const [a, b, c, d, e, f] = operands;
   return Predicate.isNumber(a) &&
     Predicate.isNumber(b) &&
@@ -132,8 +135,8 @@ const toMatrix = (operands: ReadonlyArray<PdfObject>): Matrix | undefined => {
     Predicate.isNumber(d) &&
     Predicate.isNumber(e) &&
     Predicate.isNumber(f)
-    ? [a, b, c, d, e, f]
-    : undefined;
+    ? Option.some([a, b, c, d, e, f])
+    : Option.none();
 };
 
 /** The matrix taking user space to an upright page with its origin at the bottom-left. */
@@ -159,7 +162,7 @@ const pageMatrix = (page: PdfPage): { matrix: Matrix; width: number; height: num
 };
 
 interface TextState {
-  font: PdfFont | undefined;
+  font: Option.Option<PdfFont>;
   size: number;
   charSpace: number;
   wordSpace: number;
@@ -184,14 +187,17 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
   const glyphs: TextGlyph[] = [];
   const images: PageImage[] = [];
 
-  const fontFor = (resources: PdfDict | undefined, name: string): PdfFont | undefined => {
-    const ref = file.lookupDict(resources, "Font")?.entries.get(name);
-    return ref === undefined ? undefined : sharedFont(file, ref);
-  };
+  const fontFor = (resources: PdfDict, name: string): Option.Option<PdfFont> =>
+    Option.map(
+      Option.flatMapNullishOr(file.lookupDict(resources, "Font"), (fonts) =>
+        fonts.entries.get(name),
+      ),
+      (ref) => sharedFont(file, ref),
+    );
 
   const run = (
     ops: ReadonlyArray<Operation>,
-    resources: PdfDict | undefined,
+    resources: PdfDict,
     initial: Matrix,
     depth: number,
     forms: Set<PdfStream>,
@@ -200,20 +206,28 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
   ): void => {
     let gs: GState = {
       ctm: initial,
-      text: { font: undefined, size: 0, charSpace: 0, wordSpace: 0, scale: 1, leading: 0, rise: 0 },
+      text: {
+        font: Option.none(),
+        size: 0,
+        charSpace: 0,
+        wordSpace: 0,
+        scale: 1,
+        leading: 0,
+        rise: 0,
+      },
     };
     const stack: GState[] = [];
     let tm: Matrix = IDENTITY;
     let tlm: Matrix = IDENTITY;
     // /ActualText replacement: the glyphs shown inside the marked span
-    const marked: Array<{ actual?: string | undefined; start: number; marking: Marking }> = [];
+    const marked: Array<{ actual: Option.Option<string>; start: number; marking: Marking }> = [];
     /** The MCID and artifact flag of the content being shown now. */
     const marking = (): Marking => marked[marked.length - 1]?.marking ?? outer;
 
     const show = (bytes: Uint8Array): void => {
       const ts = gs.text;
-      const font = ts.font;
-      if (font === undefined) return;
+      if (Option.isNone(ts.font)) return;
+      const font = ts.font.value;
       // This runs once per glyph, so the matrix products below are `mul` and
       // `apply` written out on scalars, without an array per step. Each term
       // is kept as `mul` and `apply` compute it, multiplications by zero
@@ -289,7 +303,7 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
         },
         cm: (operands) => {
           const m = toMatrix(operands);
-          if (m !== undefined) gs = { ...gs, ctm: mul(m, gs.ctm) };
+          if (Option.isSome(m)) gs = { ...gs, ctm: mul(m.value, gs.ctm) };
         },
         BT: () => {
           tm = IDENTITY;
@@ -324,9 +338,9 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
         },
         Tm: (operands) => {
           const m = toMatrix(operands);
-          if (m !== undefined) {
-            tm = m;
-            tlm = m;
+          if (Option.isSome(m)) {
+            tm = m.value;
+            tlm = m.value;
           }
         },
         "T*": () => {
@@ -361,35 +375,41 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
         },
         gs: (operands) => {
           const name = operands[0];
-          const ext = isName(name)
-            ? file.lookupDict(file.lookupDict(resources, "ExtGState"), name.name)
-            : undefined;
-          const f = file.lookupArray(ext, "Font");
-          if (f !== undefined) {
-            const size = file.resolve(f.items[1]);
-            gs.text.font = sharedFont(file, f.items[0]);
+          if (!isName(name)) return;
+          const font = file.lookupDict(resources, "ExtGState").pipe(
+            Option.flatMap((states) => file.lookupDict(states, name.name)),
+            Option.flatMap((state) => file.lookupArray(state, "Font")),
+          );
+          if (Option.isSome(font)) {
+            const [ref, sizeRef] = font.value.items;
+            const size = file.resolve(sizeRef);
+            gs.text.font = Option.some(sharedFont(file, ref));
             if (Predicate.isNumber(size)) gs.text.size = size;
           }
         },
         Do: (operands) => {
           const name = operands[0];
           if (!isName(name) || depth >= MAX_FORM_DEPTH) return;
-          const xobj = file.lookup(file.lookupDict(resources, "XObject"), name.name);
-          if (!isStream(xobj)) return;
+          const found = Option.filter(
+            Option.map(file.lookupDict(resources, "XObject"), (d) => file.lookup(d, name.name)),
+            isStream,
+          );
+          if (Option.isNone(found)) return;
+          const xobj = found.value;
           const subtype = file.lookupName(xobj.dict, "Subtype");
-          if (subtype === "Image") images.push({ matrix: gs.ctm, stream: xobj });
-          if (subtype !== "Form" || forms.has(xobj)) return;
+          if (Option.contains(subtype, "Image")) images.push({ matrix: gs.ctm, stream: xobj });
+          if (!Option.contains(subtype, "Form") || forms.has(xobj)) return;
           const parsed = attemptRepairable(() => formContent(file, xobj));
           if (Result.isFailure(parsed)) return;
           const contents = parsed.success;
-          const m =
-            toMatrix(
-              file.lookupArray(xobj.dict, "Matrix")?.items.map((x) => file.resolve(x) ?? 0) ?? [],
-            ) ?? IDENTITY;
+          const m = file.lookupArray(xobj.dict, "Matrix").pipe(
+            Option.flatMap((a) => toMatrix(a.items.map((x) => file.resolve(x)))),
+            Option.getOrElse(() => IDENTITY),
+          );
           forms.add(xobj);
           run(
             contents,
-            file.lookupDict(xobj.dict, "Resources") ?? resources,
+            Option.getOrElse(file.lookupDict(xobj.dict, "Resources"), () => resources),
             mul(m, gs.ctm),
             depth + 1,
             forms,
@@ -402,26 +422,36 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           if (isStream(image)) images.push({ matrix: gs.ctm, stream: image });
         },
         BMC: (operands) => {
-          marked.push({ start: glyphs.length, marking: enter(marking(), operands[0], undefined) });
-        },
-        BDC: (operands) => {
-          let props = operands[1];
-          if (isName(props))
-            props = file.lookup(file.lookupDict(resources, "Properties"), props.name);
-          const actual = isDict(props) ? file.resolve(props.entries.get("ActualText")) : undefined;
-          const mcid = isDict(props) ? file.resolve(props.entries.get("MCID")) : undefined;
           marked.push({
             start: glyphs.length,
-            actual: isString(actual) ? decodeTextString(actual.bytes) : undefined,
-            marking: enter(marking(), operands[0], Predicate.isNumber(mcid) ? mcid : undefined),
+            actual: Option.none(),
+            marking: enter(marking(), operands[0], Option.none()),
+          });
+        },
+        BDC: (operands) => {
+          const [tag, named] = operands;
+          const props = isName(named)
+            ? Option.flatMap(file.lookupDict(resources, "Properties"), (d) =>
+                file.lookupDict(d, named.name),
+              )
+            : dictOf(named);
+          const actual = Option.map(props, (d) => file.lookup(d, "ActualText"));
+          marked.push({
+            start: glyphs.length,
+            actual: Option.map(Option.filter(actual, isString), (s) => decodeTextString(s.bytes)),
+            marking: enter(
+              marking(),
+              tag,
+              Option.flatMap(props, (d) => file.lookupNumber(d, "MCID")),
+            ),
           });
         },
         EMC: () => {
           const m = marked.pop();
-          if (m?.actual === undefined || m.start >= glyphs.length) return;
+          if (m === undefined || Option.isNone(m.actual) || m.start >= glyphs.length) return;
           // the replacement text goes on the first glyph; the rest are silenced
           const first = glyphs[m.start]!;
-          glyphs[m.start] = { ...first, text: m.actual };
+          glyphs[m.start] = { ...first, text: m.actual.value };
           for (let i = m.start + 1; i < glyphs.length; i++) glyphs[i] = { ...glyphs[i]!, text: "" };
         },
       }),
@@ -474,30 +504,43 @@ const contentOf = (file: PdfFile, page: PdfPage): Operation[] => {
   return parseContentStream(all);
 };
 
-const linksOf = (file: PdfFile, page: PdfPage, base: Matrix): PageLink[] => {
-  const links: PageLink[] = [];
-  for (const a of file.lookupArray(page.dict, "Annots")?.items ?? []) {
-    const annot = dictOf(file.resolve(a));
-    if (annot === undefined || file.lookupName(annot, "Subtype") !== "Link") continue;
-    const action = file.lookupDict(annot, "A");
-    const uri = file.lookup(action, "URI");
-    if (file.lookupName(action, "S") !== "URI" || !isString(uri)) continue;
-    const r = file.lookupArray(annot, "Rect")?.items.map((x) => file.resolve(x));
-    if (r === undefined || !r.every((x) => Predicate.isNumber(x))) continue;
-    const [x0, y0, x1, y1] = r;
-    if (
-      !Predicate.isNumber(x0) ||
-      !Predicate.isNumber(y0) ||
-      !Predicate.isNumber(x1) ||
-      !Predicate.isNumber(y1)
-    )
-      continue; // fewer than four numbers
+/** An annotation's `/Rect` on the page, its corners in order; none when it isn't four numbers. */
+const rectOf = (file: PdfFile, annot: PdfDict, base: Matrix): Option.Option<PageLink["rect"]> =>
+  Option.flatMap(file.lookupArray(annot, "Rect"), (a) => {
+    const r = a.items.map((x) => file.resolve(x));
+    if (!r.every((x) => Predicate.isNumber(x)) || r.length < 4) return Option.none();
+    // at least four numbers, checked above
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = r;
     const [ax, ay] = apply(base, x0, y0);
     const [bx, by] = apply(base, x1, y1);
-    links.push({
-      rect: [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)],
-      url: decodeTextString(uri.bytes),
-    });
-  }
-  return links;
+    return Option.some([
+      Math.min(ax, bx),
+      Math.min(ay, by),
+      Math.max(ax, bx),
+      Math.max(ay, by),
+    ] as const);
+  });
+
+/** The address a link annotation opens; none for any other annotation or action. */
+const urlOf = (file: PdfFile, annot: PdfDict): Option.Option<string> => {
+  if (!Option.contains(file.lookupName(annot, "Subtype"), "Link")) return Option.none();
+  return file.lookupDict(annot, "A").pipe(
+    Option.filter((action) => Option.contains(file.lookupName(action, "S"), "URI")),
+    Option.map((action) => file.lookup(action, "URI")),
+    Option.filter(isString),
+    Option.map((uri) => decodeTextString(uri.bytes)),
+  );
 };
+
+const linksOf = (file: PdfFile, page: PdfPage, base: Matrix): PageLink[] =>
+  Option.match(file.lookupArray(page.dict, "Annots"), {
+    onNone: () => [],
+    onSome: (annots) =>
+      annots.items.flatMap((a) =>
+        Option.toArray(
+          Option.flatMap(dictOf(file.resolve(a)), (annot) =>
+            Option.all({ rect: rectOf(file, annot, base), url: urlOf(file, annot) }),
+          ),
+        ),
+      ),
+  });

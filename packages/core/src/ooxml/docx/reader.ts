@@ -69,17 +69,18 @@ import {
   ooxmlParseError,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
+import { settingOr } from "../../io/settings.ts";
 
 /** Options for the DOCX reader: zip resource limits and the nesting-depth limit. */
 export interface DocxReaderOptions {
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  readonly limits?: OpcLimits | undefined;
+  readonly limits?: Option.Option<OpcLimits>;
   /**
    * The deepest nesting (e.g. tables inside tables) the reader accepts before
    * failing with a `"LimitExceeded"` ParseError. Defaults to
    * `DEFAULT_MAX_NESTING_DEPTH` (128).
    */
-  readonly maxDepth?: number | undefined;
+  readonly maxDepth?: Option.Option<number>;
 }
 
 /** Main-part content types this reader accepts. */
@@ -683,12 +684,12 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
 };
 
 /** Create a DOCX Reader. */
-export const makeDocxReader = (options?: DocxReaderOptions): Reader<DocxFeature> => {
-  const maxDepth = options?.maxDepth ?? DEFAULT_MAX_NESTING_DEPTH;
+export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeature> => {
+  const maxDepth = settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH);
   const read = (input: Content): Effect.Effect<Doc<DocxFeature>, ParseError> =>
     Effect.try({
       try: () => {
-        const pkg = new OpcReader(contentToBytes(input), options?.limits);
+        const pkg = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
         const docPath = pkg.rootTarget("/officeDocument", "word/document.xml");
         pkg.expectMainPart(docPath, "docx", MAIN_CONTENT_TYPES);
         const xml = pkg.text(docPath);

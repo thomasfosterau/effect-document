@@ -30,27 +30,28 @@ export const outlineTitle = (text: string): string => text.replace(/\s+/g, " ").
 /** The document's outline items, in document order (empty when it has none). */
 export const readOutline = (file: PdfFile): ReadonlyArray<OutlineItem> => {
   const root = file.lookupDict(file.catalog, "Outlines");
-  const first = root?.entries.get("First");
-  if (root === undefined || first === undefined) return [];
+  const first = Option.flatMapNullishOr(root, (r) => r.entries.get("First"));
+  if (Option.isNone(first)) return [];
   const seen = MutableHashSet.empty<string>();
   /** The item a `/First` or `/Next` points at, unless it was seen already. */
-  const item = (ref: PdfObject | undefined): PdfDict | undefined => {
+  const item = (ref: PdfObject | undefined): Option.Option<PdfDict> => {
     if (isRef(ref)) {
       const key = `${ref.num} ${ref.gen}`;
-      if (MutableHashSet.has(seen, key)) return undefined;
+      if (MutableHashSet.has(seen, key)) return Option.none();
       MutableHashSet.add(seen, key);
     }
     const d = file.resolve(ref);
-    return isDict(d) ? d : undefined;
+    return isDict(d) ? Option.some(d) : Option.none();
   };
   // the work list holds each next item to visit and its depth, in reverse document order
-  const work: Array<readonly [PdfObject | undefined, number]> = [[first, 1]];
+  const work: Array<readonly [PdfObject | undefined, number]> = [[first.value, 1]];
   return Arr.unfold(0, (count): Option.Option<readonly [ReadonlyArray<OutlineItem>, number]> => {
     const next = work.pop();
     if (next === undefined || count >= MAX_ITEMS) return Option.none();
     const [ref, depth] = next;
-    const d = item(ref);
-    if (d === undefined) return Option.some([[], count + 1] as const);
+    const found = item(ref);
+    if (Option.isNone(found)) return Option.some([[], count + 1] as const);
+    const d = found.value;
     // the next sibling comes after this item's children
     work.push([d.entries.get("Next"), depth], [d.entries.get("First"), depth + 1]);
     const title = file.resolve(d.entries.get("Title"));

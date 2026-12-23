@@ -27,6 +27,7 @@ import {
   withLocation,
 } from "./errors.ts";
 import { readPackageMetadata } from "./metadata.ts";
+import { settingOr } from "../io/settings.ts";
 
 /** Options shared by the Pages, Numbers and Keynote readers. */
 export interface IworkReaderOptions {
@@ -35,9 +36,9 @@ export interface IworkReaderOptions {
    * reporting it as an `iwork.componentSkipped` diagnostic (a warning
    * log record that `convert` collects into its report). Defaults to false.
    */
-  readonly lenient?: boolean | undefined;
+  readonly lenient?: Option.Option<boolean>;
   /** Zip-bomb limits for opening the bundle (see `BundleLimits`). */
-  readonly limits?: BundleLimits | undefined;
+  readonly limits?: Option.Option<BundleLimits>;
 }
 
 /** The `ParseError` code of each codec failure; an I/O failure has none. */
@@ -104,17 +105,13 @@ const checkApp = (
 export const openInput = (
   format: IworkApp,
   input: Content,
-  options?: IworkReaderOptions,
+  options: IworkReaderOptions = {},
 ): Effect.Effect<IworkBundle, ParseError> =>
   Effect.suspend(() =>
     Effect.fromResult(
       Result.mapError(
-        Result.flatMap(
-          openBundle(
-            contentToBytes(input),
-            options?.limits === undefined ? undefined : { limits: options.limits },
-          ),
-          (bundle) => checkApp(format, bundle),
+        Result.flatMap(openBundle(contentToBytes(input), options), (bundle) =>
+          checkApp(format, bundle),
         ),
         (e) => toParseError(format, e),
       ),
@@ -189,7 +186,7 @@ export const eachComponent = <A>(
   format: string,
   bundle: IworkBundle,
   names: ReadonlyArray<string>,
-  options: IworkReaderOptions | undefined,
+  options: IworkReaderOptions,
   visit: (obj: IworkObject) => ReadonlyArray<A>,
 ): Effect.Effect<Array<ComponentItems<A>>, ParseError> =>
   Effect.forEach(
@@ -197,7 +194,7 @@ export const eachComponent = <A>(
     (name): Effect.Effect<ReadonlyArray<ComponentItems<A>>, ParseError> => {
       const result = visitComponent(bundle, name, visit);
       if (Result.isSuccess(result)) return Effect.succeed([{ name, items: result.success }]);
-      if (options?.lenient === true)
+      if (settingOr(options.lenient, false))
         return Effect.as(
           logDiagnostic({
             format,
@@ -234,7 +231,10 @@ const visitComponent = <A>(
       // only codec failures are expected here; anything else is a bug (a defect)
       if (!isIworkError(visited.failure)) throw visited.failure;
       return Result.fail(
-        withLocation(visited.failure, { component: name, objectId: obj.identifier }),
+        withLocation(visited.failure, {
+          component: Option.some(name),
+          objectId: Option.some(obj.identifier),
+        }),
       );
     }
     for (const item of visited.success) items.push(item);

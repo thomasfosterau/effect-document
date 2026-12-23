@@ -76,15 +76,15 @@ export const a1Range: Parser.Parser<CellRange> = Compiler.jit(
   ),
 );
 
-const parseOrNull = <A>(parser: Parser.Parser<A>, ref: string): A | null =>
-  Result.getOrNull(Parser.parse(parser, ref));
+const parseRef = <A>(parser: Parser.Parser<A>, ref: string): Option.Option<A> =>
+  Result.getSuccess(Parser.parse(parser, ref));
 
-/** Parse an A1 reference into a 0-indexed (col, row) pair, or null if invalid */
-export const parseA1 = (ref: string): CellRef | null => parseOrNull(a1Cell, ref);
+/** Parse an A1 reference into a 0-indexed (col, row) pair, if it is one */
+export const parseA1 = (ref: string): Option.Option<CellRef> => parseRef(a1Cell, ref);
 
-/** Parse an A1 reference that may carry `$` markers, or null if invalid */
-export const parseA1Absolute = (ref: string): AbsoluteCellRef | null =>
-  parseOrNull(a1AbsoluteCell, ref);
+/** Parse an A1 reference that may carry `$` markers, if it is one */
+export const parseA1Absolute = (ref: string): Option.Option<AbsoluteCellRef> =>
+  parseRef(a1AbsoluteCell, ref);
 
-/** Parse an A1 range ("A1:B2", "$A$1:$B$2", or a single cell), or null if invalid */
-export const parseA1Range = (ref: string): CellRange | null => parseOrNull(a1Range, ref);
+/** Parse an A1 range ("A1:B2", "$A$1:$B$2", or a single cell), if it is one */
+export const parseA1Range = (ref: string): Option.Option<CellRange> => parseRef(a1Range, ref);

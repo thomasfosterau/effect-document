@@ -18,7 +18,7 @@ import {
   type Worksheet,
 } from "../../index.ts";
 import { parseA1Range, toA1 } from "./a1.ts";
-import { findChild, findChildren, getAttr, type XmlElement } from "./xml.ts";
+import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
 /** The most columns a worksheet has (`XFD`): a `<col>` range is cut there. */
 export const MAX_COLUMNS = 16_384;
@@ -102,17 +102,18 @@ const readMerges = (root: XmlElement): Result.Result<ReadonlyArray<MergeRange>, 
   return Result.all(
     refs.map((el) => {
       const ref = getAttr(el, "ref") ?? "";
-      const range = parseA1Range(ref);
-      return range === null
-        ? Result.fail(`a merged range whose ref is not an A1 range: "${ref}"`)
-        : Result.succeed(
+      return Option.match(parseA1Range(ref), {
+        onNone: () => Result.fail(`a merged range whose ref is not an A1 range: "${ref}"`),
+        onSome: ({ start, end }) =>
+          Result.succeed(
             new MergeRange({
-              fromRow: Math.min(range.start.row, range.end.row),
-              fromCol: Math.min(range.start.col, range.end.col),
-              toRow: Math.max(range.start.row, range.end.row),
-              toCol: Math.max(range.start.col, range.end.col),
+              fromRow: Math.min(start.row, end.row),
+              fromCol: Math.min(start.col, end.col),
+              toRow: Math.max(start.row, end.row),
+              toCol: Math.max(start.col, end.col),
             }),
-          );
+          ),
+      });
     }),
   );
 };

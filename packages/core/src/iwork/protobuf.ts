@@ -5,6 +5,7 @@
  * pick apart by the field numbers in the reverse-engineered schemas.
  */
 
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { ProtobufReader } from "effect/protobuf";
 import { type Input, Parser } from "@thomasfosterau/effect-parse";
@@ -161,15 +162,22 @@ export const parseMessage = (buf: Uint8Array): Field[] =>
   }, readError(0));
 
 /** The first varint/fixed value for a field number, if present. */
-export const getVarint = (fields: ReadonlyArray<Field>, fieldNumber: number): number | undefined =>
-  fields.find((f) => f.field === fieldNumber && f.value !== undefined)?.value;
+export const getVarint = (
+  fields: ReadonlyArray<Field>,
+  fieldNumber: number,
+): Option.Option<number> =>
+  Option.fromUndefinedOr(
+    fields.find((f) => f.field === fieldNumber && f.value !== undefined)?.value,
+  );
 
 /** The first length-delimited payload for a field number, if present. */
 export const getBytes = (
   fields: ReadonlyArray<Field>,
   fieldNumber: number,
-): Uint8Array | undefined =>
-  fields.find((f) => f.field === fieldNumber && f.bytes !== undefined)?.bytes;
+): Option.Option<Uint8Array> =>
+  Option.fromUndefinedOr(
+    fields.find((f) => f.field === fieldNumber && f.bytes !== undefined)?.bytes,
+  );
 
 /** All length-delimited payloads for a field number (e.g. repeated fields). */
 export const getAllBytes = (fields: ReadonlyArray<Field>, fieldNumber: number): Uint8Array[] =>
@@ -184,10 +192,12 @@ const firstScalar = (
   fields: ReadonlyArray<Field>,
   fieldNumber: number,
   wire?: number,
-): Field | undefined =>
-  fields.find(
-    (f) =>
-      f.field === fieldNumber && f.value !== undefined && (wire === undefined || f.wire === wire),
+): Option.Option<Field> =>
+  Option.fromUndefinedOr(
+    fields.find(
+      (f) =>
+        f.field === fieldNumber && f.value !== undefined && (wire === undefined || f.wire === wire),
+    ),
   );
 
 const viewOf = (bytes: Uint8Array): DataView =>
@@ -212,34 +222,31 @@ export const getBigInt = (
   fields: ReadonlyArray<Field>,
   fieldNumber: number,
   type: "uint64" | "int64" | "sint64" = "uint64",
-): bigint | undefined => {
-  const f = firstScalar(fields, fieldNumber);
-  if (f === undefined) return undefined;
-  const u = toUint64(f);
-  return type === "int64" ? BigInt.asIntN(64, u) : type === "sint64" ? unzigzag(u) : u;
-};
+): Option.Option<bigint> =>
+  Option.map(firstScalar(fields, fieldNumber), (f) => {
+    const u = toUint64(f);
+    return type === "int64" ? BigInt.asIntN(64, u) : type === "sint64" ? unzigzag(u) : u;
+  });
 
 /** The first zigzag (`sint32`/`sint64`) varint for a field number. */
-export const getSint = (fields: ReadonlyArray<Field>, fieldNumber: number): number | undefined => {
-  const f = firstScalar(fields, fieldNumber, WIRE_VARINT);
-  if (f === undefined) return undefined;
-  return f.big !== undefined ? Number(unzigzag(f.big)) : unzigzagNumber(f.value!);
-};
+export const getSint = (fields: ReadonlyArray<Field>, fieldNumber: number): Option.Option<number> =>
+  Option.map(firstScalar(fields, fieldNumber, WIRE_VARINT), (f) =>
+    f.big !== undefined ? Number(unzigzag(f.big)) : unzigzagNumber(f.value!),
+  );
 
 /** The first `double` (64-bit) for a field number. */
 export const getDouble = (
   fields: ReadonlyArray<Field>,
   fieldNumber: number,
-): number | undefined => {
-  const f = firstScalar(fields, fieldNumber, WIRE_I64);
-  return f === undefined ? undefined : viewOf(f.raw!).getFloat64(0, true);
-};
+): Option.Option<number> =>
+  Option.map(firstScalar(fields, fieldNumber, WIRE_I64), (f) => viewOf(f.raw!).getFloat64(0, true));
 
 /** The first `float` (32-bit) for a field number. */
-export const getFloat = (fields: ReadonlyArray<Field>, fieldNumber: number): number | undefined => {
-  const f = firstScalar(fields, fieldNumber, WIRE_I32);
-  return f === undefined ? undefined : viewOf(f.raw!).getFloat32(0, true);
-};
+export const getFloat = (
+  fields: ReadonlyArray<Field>,
+  fieldNumber: number,
+): Option.Option<number> =>
+  Option.map(firstScalar(fields, fieldNumber, WIRE_I32), (f) => viewOf(f.raw!).getFloat32(0, true));
 
 /** How the elements of a repeated scalar field are encoded. */
 export type PackedType = "varint" | "sint" | "fixed32" | "fixed64" | "float" | "double";

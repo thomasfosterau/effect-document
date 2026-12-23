@@ -40,7 +40,7 @@ import { decodeXstring } from "./cellText.ts";
 import { escapeXstring } from "./cellTypes.ts";
 import { MAX_COLUMNS } from "./layout.ts";
 import { inlinesOfText, linesOfRichText, richTextRunsXml } from "./richText.ts";
-import { escapeAttr, findChild, findChildren, getAttr, type XmlElement } from "./xml.ts";
+import { escapeAttr, findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
 /** The relationship type of a sheet's legacy comments part. */
 export const REL_COMMENTS =
@@ -274,10 +274,12 @@ export const readSheetComments = (
     at: parseA1(found.ref),
   }));
   const unplaced = anchored.flatMap(({ found, at }) =>
-    at === null ? [`comment on "${found.ref}", which is not a cell`] : [],
+    Option.isNone(at) ? [`comment on "${found.ref}", which is not a cell`] : [],
   );
   const comments = anchored.flatMap(({ found, at }) =>
-    at === null ? [] : [new CellComment({ row: at.row, col: at.col, comment: found.comment })],
+    Option.isNone(at)
+      ? []
+      : [new CellComment({ row: at.value.row, col: at.value.col, comment: found.comment })],
   );
   return {
     comments: Arr.sort(comments, byPosition),

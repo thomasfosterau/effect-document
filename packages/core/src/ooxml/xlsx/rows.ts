@@ -22,7 +22,7 @@ import { parseA1 } from "./a1.ts";
 import type { SharedString } from "./cellText.ts";
 import { spreadsheetMlToCell } from "./cellTypes.ts";
 import { translateFormula } from "./formula.ts";
-import { findChild, findChildren, type XmlElement } from "./xml.ts";
+import { findChild, findChildren, type XmlElement } from "../shared/xml.ts";
 
 /** A worksheet's rows, or how many cell positions it holds once it is over its budget. */
 export type WorksheetRows =
@@ -104,9 +104,9 @@ export const parseWorksheetRows = (
     let colIndex = -1;
     for (const cellEl of findChildren(rowEl, "c")) {
       const ref = cellEl.attrs["r"];
-      const parsed = ref === undefined ? null : parseA1(ref);
-      colIndex = parsed === null ? colIndex + 1 : parsed.col;
-      const row = parsed === null ? rowIndex : parsed.row;
+      const parsed = ref === undefined ? Option.none() : parseA1(ref);
+      colIndex = Option.isNone(parsed) ? colIndex + 1 : parsed.value.col;
+      const row = Option.isNone(parsed) ? rowIndex : parsed.value.row;
       if (Number.isSafeInteger(row) && row >= 0 && Number.isSafeInteger(colIndex))
         positioned.push({ el: cellEl, row, col: colIndex });
     }

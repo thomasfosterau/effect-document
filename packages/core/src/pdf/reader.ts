@@ -26,6 +26,7 @@ import {
   type Content,
   type Doc,
   document,
+  DEFAULT_MAX_NESTING_DEPTH,
   limitNestingDepth,
   makeReaderTag,
   type Meta,
@@ -47,6 +48,7 @@ import { readStructure } from "./text/structure.ts";
 import { readOutline } from "./text/outline.ts";
 import { OcrEngine, type OcrEngineShape, ocrGlyphs, toOcrImage } from "./ocr.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
+import { optionOf, settingOr } from "../io/settings.ts";
 
 /** PDF bytes from content; text is taken one byte per character (Latin-1). */
 export const pdfBytes = (input: Content): Uint8Array =>
@@ -66,8 +68,13 @@ export const readMeta = (file: PdfFile): Meta => {
   const info = file.info;
   return Rec.fromEntries(
     META_KEYS.flatMap(([key, name]) => {
-      const v = file.lookup(info, key);
-      const text = isString(v) ? decodeTextString(v.bytes).trim() : "";
+      const text = Option.match(
+        Option.filter(
+          Option.map(info, (d) => file.lookup(d, key)),
+          isString,
+        ),
+        { onNone: () => "", onSome: (s) => decodeTextString(s.bytes).trim() },
+      );
       return text === "" ? [] : [[name, text] as const];
     }),
   );
@@ -92,7 +99,10 @@ const pdfCode = (cause: unknown): ParseErrorCode | undefined =>
  * Open a PDF, failing with a `ParseError` if it can't be read or is encrypted,
  * or if its streams decode past `limits`.
  */
-export const openPdf = (input: Content, limits?: PdfLimits): Effect.Effect<PdfFile, ParseError> =>
+export const openPdf = (
+  input: Content,
+  limits: PdfLimits = {},
+): Effect.Effect<PdfFile, ParseError> =>
   Effect.try({
     try: () => PdfFile.open(pdfBytes(input), limits),
     catch: (cause) =>
@@ -131,7 +141,7 @@ const hasText = (page: PageText): boolean => page.glyphs.some((g) => g.text.trim
  */
 export const pagesWithoutText = (pages: ReadonlyArray<PageText>): number[] =>
   pages.flatMap((page, i) =>
-    !hasText(page) && Arr.isReadonlyArrayNonEmpty(page.images ?? []) ? [i + 1] : [],
+    !hasText(page) && Arr.isReadonlyArrayNonEmpty(page.images) ? [i + 1] : [],
   );
 
 /**
@@ -144,7 +154,7 @@ const recognizePage = (
   page: PageText,
   index: number,
 ): Effect.Effect<PageText, ParseError> => {
-  if (hasText(page) || page.images === undefined) return Effect.succeed(page);
+  if (hasText(page) || Arr.isReadonlyArrayEmpty(page.images)) return Effect.succeed(page);
   // one image at a time: OCR engines are heavy, and the order is the reading order
   return Effect.forEach(
     page.images,
@@ -172,13 +182,13 @@ const recognizePage = (
 /** Options for the PDF reader: the decompression and nesting-depth limits, and the OCR engine. */
 export interface PdfReaderOptions {
   /** Decompression-bomb limits (stream size, total size, filters); see `PdfLimits`. */
-  readonly limits?: PdfLimits | undefined;
+  readonly limits?: Option.Option<PdfLimits>;
   /**
    * The deepest nesting (e.g. lists inside lists) the reader accepts before
    * failing with a `"LimitExceeded"` ParseError. Defaults to
    * `DEFAULT_MAX_NESTING_DEPTH` (128).
    */
-  readonly maxDepth?: number | undefined;
+  readonly maxDepth?: Option.Option<number>;
   /**
    * The OCR engine for pages that paint images but have no text layer: each
    * image such a page paints is recognised, in painting order, and the words
@@ -187,22 +197,21 @@ export interface PdfReaderOptions {
    * are listed in the document's `pagesWithoutText` metadata (1-based page
    * numbers), which is absent when there are none.
    */
-  readonly ocr?: OcrEngineShape | undefined;
+  readonly ocr?: Option.Option<OcrEngineShape>;
 }
 
 /** Create a PDF Reader. */
-export const makePdfReader = (options?: PdfReaderOptions): Reader<PdfFeature> => {
-  const ocr = options?.ocr;
+export const makePdfReader = (options: PdfReaderOptions = {}): Reader<PdfFeature> => {
+  const ocr = optionOf(options.ocr);
   const read = (input: Content): Effect.Effect<Doc<PdfFeature>, ParseError> =>
     Effect.gen(function* () {
-      const file = yield* openPdf(input, options?.limits);
+      const file = yield* openPdf(input, settingOr(options.limits, {}));
       const extracted = yield* attempt(() => readPages(file));
-      const pages =
-        ocr === undefined
-          ? extracted
-          : yield* Effect.forEach(extracted, (page, i) => recognizePage(file, ocr, page, i), {
-              concurrency: 1,
-            });
+      const pages = Option.isNone(ocr)
+        ? extracted
+        : yield* Effect.forEach(extracted, (page, i) => recognizePage(file, ocr.value, page, i), {
+            concurrency: 1,
+          });
       const meta = Arr.match(pagesWithoutText(pages), {
         onEmpty: () => readMeta(file),
         onNonEmpty: (missing) => ({ ...readMeta(file), pagesWithoutText: missing }),
@@ -210,7 +219,11 @@ export const makePdfReader = (options?: PdfReaderOptions): Reader<PdfFeature> =>
       const doc = yield* attempt(() =>
         trustAs<PdfFeature>(document(readBlocks(file, pages), meta)),
       );
-      return yield* limitNestingDepth("pdf", doc, options?.maxDepth);
+      return yield* limitNestingDepth(
+        "pdf",
+        doc,
+        settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH),
+      );
     });
   return { format: "pdf", profile: Pdf, read, readStream: Option.none() };
 };
@@ -221,20 +234,26 @@ export const makePdfReader = (options?: PdfReaderOptions): Reader<PdfFeature> =>
  */
 export const readBlocks = (file: PdfFile, pages: ReadonlyArray<PageText>): Block[] =>
   // a tree the reader trips over is no worse than no tree: the layout still reads
-  Result.getOrUndefined(
-    attemptRepairable(() => {
-      const tree = readStructure(
-        file,
-        file.pages().map((page) => page.ref),
-      );
-      return tree === undefined ? undefined : structureBlocks(pages, tree);
-    }),
-  ) ??
-  layoutBlocks(
-    pages,
-    Result.getOrElse(
-      attemptRepairable(() => readOutline(file)),
-      () => [],
+  Result.getSuccess(
+    attemptRepairable(() =>
+      Option.flatMap(
+        readStructure(
+          file,
+          file.pages().map((page) => page.ref),
+        ),
+        (tree) => structureBlocks(pages, tree),
+      ),
+    ),
+  ).pipe(
+    Option.flatten,
+    Option.getOrElse(() =>
+      layoutBlocks(
+        pages,
+        Result.getOrElse(
+          attemptRepairable(() => readOutline(file)),
+          () => [],
+        ),
+      ),
     ),
   );
 
@@ -262,5 +281,5 @@ export const PdfReaderLive = Layer.succeed(PdfReaderTag, makePdfReader());
  */
 export const PdfOcrReaderLive = Layer.effect(
   PdfReaderTag,
-  Effect.map(OcrEngine, (ocr) => makePdfReader({ ocr })),
+  Effect.map(OcrEngine, (ocr) => makePdfReader({ ocr: Option.some(ocr) })),
 );

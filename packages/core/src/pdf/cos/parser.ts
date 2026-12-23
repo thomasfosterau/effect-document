@@ -13,6 +13,7 @@
  * (see `parseContentStream`).
  */
 
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import {
@@ -310,7 +311,7 @@ export class Lexer {
 // ============================================================================
 
 /** Resolves an indirect `/Length` while reading a stream. */
-export type LengthResolver = (length: PdfObject) => number | undefined;
+export type LengthResolver = (length: PdfObject) => Option.Option<number>;
 
 /** A parsed object, or a keyword where an object was expected. */
 type Item = PdfObject | Keyword;
@@ -552,19 +553,19 @@ export class Parser {
     if (buf[start] === 0x0a) start++;
 
     const declared = dict.entries.get("Length");
-    let length = Predicate.isNumber(declared)
-      ? declared
-      : declared === undefined
-        ? undefined
-        : this.resolveLength?.(declared);
-    if (
-      length !== undefined &&
-      (length < 0 || !Number.isFinite(length) || !this.endstreamAt(start + length))
-    )
-      length = undefined;
+    const resolved = Predicate.isNumber(declared)
+      ? Option.some(declared)
+      : Option.flatMap(
+          Option.fromUndefinedOr(declared),
+          (d) => this.resolveLength?.(d) ?? Option.none(),
+        );
+    const length = Option.filter(
+      resolved,
+      (n) => n >= 0 && Number.isFinite(n) && this.endstreamAt(start + n),
+    );
 
     let end: number;
-    if (length !== undefined) end = start + length;
+    if (Option.isSome(length)) end = start + length.value;
     else {
       // scan for `endstream` and trim the EOL in front of it
       const at = indexOf(buf, ENDSTREAM, start);

@@ -14,6 +14,7 @@ import type { ParseError as XmlSyntaxError } from "@thomasfosterau/effect-parse"
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import { findChildren, getAttr, parseXmlResult, type XmlElement } from "./xml.ts";
+import { settingOr } from "../../io/settings.ts";
 
 /** A resolved relationship from a `.rels` file. */
 export interface Relationship {
@@ -62,21 +63,25 @@ export const relsPartOf = (partPath: string): string => {
 };
 
 /**
- * Zip-bomb limits for reading a package; any left out (or `undefined`) take the
+ * Zip-bomb limits for reading a package; any left out (or `none`) take the
  * {@link DEFAULT_OPC_LIMITS} value. The names and defaults match iWork's
  * `BundleLimits`, so every zip-based format is configured the same way.
  */
 export interface OpcLimits {
   /** The most entries the zip may list. Defaults to 10,000. */
-  readonly maxEntries?: number | undefined;
+  readonly maxEntries?: Option.Option<number>;
   /** The largest uncompressed size of any one part read. Defaults to 256 MiB. */
-  readonly maxEntrySize?: number | undefined;
+  readonly maxEntrySize?: Option.Option<number>;
   /** The most uncompressed bytes inflated for the parts read, in total. Defaults to 512 MiB. */
-  readonly maxTotalSize?: number | undefined;
+  readonly maxTotalSize?: Option.Option<number>;
 }
 
 /** {@link OpcLimits} with every limit filled in. */
-export type ResolvedOpcLimits = { readonly [K in keyof OpcLimits]-?: NonNullable<OpcLimits[K]> };
+export interface ResolvedOpcLimits {
+  readonly maxEntries: number;
+  readonly maxEntrySize: number;
+  readonly maxTotalSize: number;
+}
 
 /** The default {@link OpcLimits}. */
 export const DEFAULT_OPC_LIMITS: ResolvedOpcLimits = {
@@ -85,11 +90,11 @@ export const DEFAULT_OPC_LIMITS: ResolvedOpcLimits = {
   maxTotalSize: 512 * 1024 * 1024,
 };
 
-/** Fill in every limit left out, or explicitly `undefined`, with its default. */
-const resolveLimits = (limits: OpcLimits | undefined): ResolvedOpcLimits => ({
-  maxEntries: limits?.maxEntries ?? DEFAULT_OPC_LIMITS.maxEntries,
-  maxEntrySize: limits?.maxEntrySize ?? DEFAULT_OPC_LIMITS.maxEntrySize,
-  maxTotalSize: limits?.maxTotalSize ?? DEFAULT_OPC_LIMITS.maxTotalSize,
+/** Fill in every limit left out with its default. */
+const resolveLimits = (limits: OpcLimits): ResolvedOpcLimits => ({
+  maxEntries: settingOr(limits.maxEntries, DEFAULT_OPC_LIMITS.maxEntries),
+  maxEntrySize: settingOr(limits.maxEntrySize, DEFAULT_OPC_LIMITS.maxEntrySize),
+  maxTotalSize: settingOr(limits.maxTotalSize, DEFAULT_OPC_LIMITS.maxTotalSize),
 });
 
 /**
@@ -215,7 +220,7 @@ export class OpcReader {
 
   private readonly data: Uint8Array;
 
-  constructor(data: Uint8Array, limits?: OpcLimits) {
+  constructor(data: Uint8Array, limits: OpcLimits = {}) {
     this.data = data;
     this.limits = resolveLimits(limits);
     const notZip = containerProblem(data);

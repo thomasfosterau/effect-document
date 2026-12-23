@@ -13,7 +13,9 @@
  * keeps the encoder trivial.
  */
 
+import * as Option from "effect/Option";
 import { codecError, type IworkError } from "./errors.ts";
+import { settingOr } from "../io/settings.ts";
 
 /** Options for {@link decompressBlock}: the block size limit. */
 export interface DecompressOptions {
@@ -22,7 +24,7 @@ export interface DecompressOptions {
    * fails with `LimitExceeded` before anything is allocated. Defaults to
    * {@link DEFAULT_MAX_BLOCK_LENGTH}.
    */
-  readonly maxLength?: number | undefined;
+  readonly maxLength?: Option.Option<number>;
 }
 
 /** The default {@link DecompressOptions.maxLength}: 64 MiB. */
@@ -80,10 +82,10 @@ const readPreamble = (input: Uint8Array, maxLength: number): Preamble => {
  * on malformed input: every length and copy offset is checked, and the output
  * must be exactly the length the preamble declares.
  */
-export const decompressBlock = (input: Uint8Array, options?: DecompressOptions): Uint8Array => {
+export const decompressBlock = (input: Uint8Array, options: DecompressOptions = {}): Uint8Array => {
   const { length: outLen, start } = readPreamble(
     input,
-    options?.maxLength ?? DEFAULT_MAX_BLOCK_LENGTH,
+    settingOr(options.maxLength, DEFAULT_MAX_BLOCK_LENGTH),
   );
   let pos = start;
 

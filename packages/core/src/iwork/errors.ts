@@ -8,11 +8,13 @@
  * so a reader can report it, or skip just that component.
  */
 
+import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { ParseError } from "@thomasfosterau/effect-parse";
+import { optionOf } from "../io/settings.ts";
 
 /**
  * Why the codec failed:
@@ -76,10 +78,13 @@ export const shiftOffset = (e: IworkError, by: number): IworkError =>
 /** Fill in the component / object an error happened in, keeping any already set. */
 export const withLocation = (
   e: IworkError,
-  location: { readonly component?: string | undefined; readonly objectId?: bigint | undefined },
+  location: {
+    readonly component?: Option.Option<string>;
+    readonly objectId?: Option.Option<bigint>;
+  },
 ): IworkError => {
-  const component = e.component ?? location.component;
-  const objectId = e.objectId ?? location.objectId;
+  const component = e.component ?? Option.getOrUndefined(optionOf(location.component));
+  const objectId = e.objectId ?? Option.getOrUndefined(optionOf(location.objectId));
   if (component === e.component && objectId === e.objectId) return e;
   return new IworkError({ ...fields(e), component, objectId });
 };

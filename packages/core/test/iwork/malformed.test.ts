@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { layer } from "@effect/vitest";
 import { assert, describe, expect, test } from "vite-plus/test";
@@ -103,7 +104,7 @@ layer(NodeServices.layer)((it) => {
       // under a raised limit it is still more than the input can expand to
       const lying = failure(() =>
         decompressBlock(new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x0f, 0x00, 0x61]), {
-          maxLength: 2 ** 32,
+          maxLength: Option.some(2 ** 32),
         }),
       );
       expect(lying.reason).toBe("Malformed");
@@ -168,8 +169,10 @@ layer(NodeServices.layer)((it) => {
       const e = failure(() => dechunk(iwa));
       expect(e.offset).toBe(4 + 3);
       const big = chunk(new Uint8Array(1000));
-      expect(failure(() => dechunk(big, { maxLength: 999 })).reason).toBe("LimitExceeded");
-      expect(dechunk(big, { maxLength: 1000 }).length).toBe(1000);
+      expect(failure(() => dechunk(big, { maxLength: Option.some(999) })).reason).toBe(
+        "LimitExceeded",
+      );
+      expect(dechunk(big, { maxLength: Option.some(1000) }).length).toBe(1000);
     });
   });
 
@@ -221,9 +224,9 @@ layer(NodeServices.layer)((it) => {
       const fields = parseMessage(
         new Uint8Array([...fixedField(1, 1, f64(-1234.5678)), ...fixedField(2, 5, f32(0.25))]),
       );
-      expect(getDouble(fields, 1)).toBe(-1234.5678);
-      expect(getFloat(fields, 2)).toBe(0.25);
-      expect(getDouble(fields, 2)).toBeUndefined();
+      expect(getDouble(fields, 1)).toEqual(Option.some(-1234.5678));
+      expect(getFloat(fields, 2)).toEqual(Option.some(0.25));
+      expect(getDouble(fields, 2)).toEqual(Option.none());
     });
 
     test("64-bit integers are exact as bigints", () => {
@@ -237,14 +240,14 @@ layer(NodeServices.layer)((it) => {
           ...varintField(5, 2n ** 53n + 1n),
         ]),
       );
-      expect(getBigInt(fields, 1)).toBe(max);
-      expect(getBigInt(fields, 2, "int64")).toBe(-5n);
-      expect(getBigInt(fields, 3, "sint64")).toBe(-5n);
-      expect(getSint(fields, 3)).toBe(-5);
-      expect(getBigInt(fields, 4, "int64")).toBe(-(2n ** 62n));
-      expect(getBigInt(fields, 5)).toBe(2n ** 53n + 1n);
+      expect(getBigInt(fields, 1)).toEqual(Option.some(max));
+      expect(getBigInt(fields, 2, "int64")).toEqual(Option.some(-5n));
+      expect(getBigInt(fields, 3, "sint64")).toEqual(Option.some(-5n));
+      expect(getSint(fields, 3)).toEqual(Option.some(-5));
+      expect(getBigInt(fields, 4, "int64")).toEqual(Option.some(-(2n ** 62n)));
+      expect(getBigInt(fields, 5)).toEqual(Option.some(2n ** 53n + 1n));
       // the number view is still there (inexact above 2^53)
-      expect(getVarint(fields, 3)).toBe(9);
+      expect(getVarint(fields, 3)).toEqual(Option.some(9));
     });
 
     test("packed and unpacked repeated fields", () => {
@@ -298,7 +301,7 @@ layer(NodeServices.layer)((it) => {
           "Index/Document.iwa": chunk(new Uint8Array(record(1, []))),
           "Data/big.bin": new Uint8Array(100_000),
         });
-        const r = openBundle(zip, { limits: { maxEntrySize: 1000 } });
+        const r = openBundle(zip, { limits: Option.some({ maxEntrySize: Option.some(1000) }) });
         assert(Result.isSuccess(r), "expected the bundle to open");
         const bundle = r.success;
         expect(Object.keys(bundle.components)).toEqual(["Index/Document.iwa"]);
@@ -317,13 +320,13 @@ layer(NodeServices.layer)((it) => {
         "Index/B.iwa": new Uint8Array(600),
       });
       const reason = (limits: BundleLimits) => {
-        const r = openBundle(zip, { limits });
+        const r = openBundle(zip, { limits: Option.some(limits) });
         return Result.isFailure(r) ? r.failure.reason : "ok";
       };
       expect(reason({})).toBe("ok");
-      expect(reason({ maxEntries: 1 })).toBe("LimitExceeded");
-      expect(reason({ maxEntrySize: 500 })).toBe("LimitExceeded");
-      expect(reason({ maxTotalSize: 1000 })).toBe("LimitExceeded");
+      expect(reason({ maxEntries: Option.some(1) })).toBe("LimitExceeded");
+      expect(reason({ maxEntrySize: Option.some(500) })).toBe("LimitExceeded");
+      expect(reason({ maxTotalSize: Option.some(1000) })).toBe("LimitExceeded");
       // the inner Index.zip of older documents shares the budget
       const nested = zipSync({
         "Index.zip": zipSync({
@@ -331,7 +334,7 @@ layer(NodeServices.layer)((it) => {
           "Index/B.iwa": new Uint8Array(600),
         }),
       });
-      const r = openBundle(nested, { limits: { maxTotalSize: 1000 } });
+      const r = openBundle(nested, { limits: Option.some({ maxTotalSize: Option.some(1000) }) });
       expect(Result.isFailure(r) && r.failure.reason).toBe("LimitExceeded");
     });
 
@@ -346,26 +349,26 @@ layer(NodeServices.layer)((it) => {
         "Index/B.iwa": new Uint8Array(600),
       });
       const detail = (limits: BundleLimits) => {
-        const r = openBundle(zip, { limits });
+        const r = openBundle(zip, { limits: Option.some(limits) });
         return Result.isFailure(r) ? r.failure.detail : "ok";
       };
-      expect(detail({ maxEntries: 1 })).toBe("more than 1 zip entries");
-      expect(detail({ maxEntrySize: 500 })).toBe(
+      expect(detail({ maxEntries: Option.some(1) })).toBe("more than 1 zip entries");
+      expect(detail({ maxEntrySize: Option.some(500) })).toBe(
         "Index/A.iwa is 600 bytes uncompressed, over the 500-byte limit",
       );
-      expect(detail({ maxTotalSize: 1000 })).toBe(
+      expect(detail({ maxTotalSize: Option.some(1000) })).toBe(
         "the parts read exceed the 1000-byte total limit",
       );
-      // an explicitly undefined limit keeps its default
-      expect(detail({ maxEntrySize: undefined })).toBe("ok");
+      // a limit given as none keeps its default
+      expect(detail({ maxEntrySize: Option.none() })).toBe("ok");
     });
 
     it.effect("a reader's limit failure is a ParseError with code LimitExceeded", () =>
       Effect.gen(function* () {
         const r = yield* Effect.result(
-          Keynote.makeKeynoteReader({ limits: { maxEntrySize: 10 } }).read(
-            bytes(yield* fixture("simple-oneslide.key")),
-          ),
+          Keynote.makeKeynoteReader({
+            limits: Option.some({ maxEntrySize: Option.some(10) }),
+          }).read(bytes(yield* fixture("simple-oneslide.key"))),
         );
         assert(Result.isFailure(r), "expected a failure");
         expect(r.failure).toMatchObject({
@@ -437,7 +440,9 @@ layer(NodeServices.layer)((it) => {
     it.effect("lenient mode skips the component with a warning", () =>
       Effect.gen(function* () {
         const deck = yield* corrupted("Index/Slide-8060.iwa", new Uint8Array([0x00, 5, 0, 0, 1]));
-        const doc = yield* Keynote.makeKeynoteReader({ lenient: true }).read(bytes(deck));
+        const doc = yield* Keynote.makeKeynoteReader({ lenient: Option.some(true) }).read(
+          bytes(deck),
+        );
         expect(Keynote.Keynote.is(doc)).toBe(true);
       }),
     );

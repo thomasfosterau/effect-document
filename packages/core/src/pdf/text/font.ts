@@ -10,12 +10,21 @@
  * and descriptor.
  */
 
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Arr from "effect/Array";
 import type { PdfFile } from "../cos/file.ts";
 import { attemptRepairable } from "../cos/limits.ts";
-import { type PdfDict, type PdfObject, isArray, isName, isRef, isStream } from "../cos/objects.ts";
+import {
+  type PdfDict,
+  type PdfObject,
+  isArray,
+  isDict,
+  isName,
+  isRef,
+  isStream,
+} from "../cos/objects.ts";
 import { CMap, parseCMap } from "./cmap.ts";
 import {
   type BaseEncodingName,
@@ -66,11 +75,27 @@ const numbers = (file: PdfFile, o: PdfObject | undefined): number[] => {
     : [];
 };
 
+/** A number in a dictionary that may be missing itself, or `fallback`. */
+const numberOr = (
+  file: PdfFile,
+  dict: Option.Option<PdfDict>,
+  key: string,
+  fallback: number,
+): number =>
+  Option.getOrElse(
+    Option.flatMap(dict, (d) => file.lookupNumber(d, key)),
+    () => fallback,
+  );
+
+/** The `/BaseFont` name without its subset tag, or `""`. */
+const baseFontName = (file: PdfFile, dict: PdfDict): string =>
+  Option.getOrElse(file.lookupName(dict, "BaseFont"), () => "").replace(/^[A-Z]{6}\+/, "");
+
 /** Style hints from the font name and descriptor. */
-const style = (file: PdfFile, name: string, descriptor: PdfDict | undefined) => {
-  const flags = file.lookupNumber(descriptor, "Flags") ?? 0;
-  const weight = file.lookupNumber(descriptor, "FontWeight") ?? 0;
-  const angle = file.lookupNumber(descriptor, "ItalicAngle") ?? 0;
+const style = (file: PdfFile, name: string, descriptor: Option.Option<PdfDict>) => {
+  const flags = numberOr(file, descriptor, "Flags", 0);
+  const weight = numberOr(file, descriptor, "FontWeight", 0);
+  const angle = numberOr(file, descriptor, "ItalicAngle", 0);
   return {
     bold: BOLD_NAME.test(name) || (flags & FORCE_BOLD) !== 0 || weight >= 600,
     italic: ITALIC_NAME.test(name) || (flags & ITALIC) !== 0 || angle !== 0,
@@ -78,15 +103,16 @@ const style = (file: PdfFile, name: string, descriptor: PdfDict | undefined) => 
   };
 };
 
-const loadToUnicode = (file: PdfFile, dict: PdfDict): CMap | undefined => {
+const loadToUnicode = (file: PdfFile, dict: PdfDict): Option.Option<CMap> => {
   const tu = file.lookup(dict, "ToUnicode");
-  if (!isStream(tu)) return undefined;
-  return Result.getOrElse(
-    attemptRepairable(() => {
-      const cmap = parseCMap(file.decode(tu).data, glyphToUnicode);
-      return cmap.hasUnicode ? cmap : undefined;
-    }),
-    () => undefined,
+  if (!isStream(tu)) return Option.none();
+  return Option.filter(
+    Result.getSuccess(
+      attemptRepairable(() =>
+        parseCMap(file.decode(tu).data, (name) => Option.getOrUndefined(glyphToUnicode(name))),
+      ),
+    ),
+    (cmap) => cmap.hasUnicode,
   );
 };
 
@@ -95,9 +121,9 @@ const loadToUnicode = (file: PdfFile, dict: PdfDict): CMap | undefined => {
 // ============================================================================
 
 const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont => {
-  const baseFont = (file.lookupName(dict, "BaseFont") ?? "").replace(/^[A-Z]{6}\+/, "");
+  const baseFont = baseFontName(file, dict);
   const descriptor = file.lookupDict(dict, "FontDescriptor");
-  const flags = file.lookupNumber(descriptor, "Flags") ?? 0;
+  const flags = numberOr(file, descriptor, "Flags", 0);
   const standard = standardFont(baseFont);
 
   // the encoding: a base encoding, then /Differences
@@ -117,10 +143,11 @@ const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont 
     explicit = true;
   } else if (Predicate.isTagged(encoding, "Dict")) {
     const b = file.lookupName(encoding, "BaseEncoding");
-    if (b !== undefined && isBaseEncodingName(b)) base = b;
+    if (Option.isSome(b) && isBaseEncodingName(b.value)) base = b.value;
     explicit = true;
     let code = 0;
-    for (const item of file.lookupArray(encoding, "Differences")?.items ?? []) {
+    const differences = file.lookupArray(encoding, "Differences");
+    for (const item of Option.isSome(differences) ? differences.value.items : []) {
       const x = file.resolve(item);
       if (Predicate.isNumber(x)) code = x;
       else if (isName(x)) names[code++] = x.name;
@@ -131,23 +158,25 @@ const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont 
   // symbolic TrueType fonts without an encoding index their glyphs by code directly
   const symbolicTrueType = subtype === "TrueType" && !explicit && (flags & SYMBOLIC) !== 0;
 
-  const toUnicode = loadToUnicode(file, dict);
+  const toUnicode = Option.getOrUndefined(loadToUnicode(file, dict));
   const unicode = (code: number): string => {
     const tu = toUnicode?.toUnicode(code, 1);
     if (tu !== undefined) return tu;
     if (symbolicTrueType) return code >= 0x20 ? String.fromCharCode(code) : "";
     const name = glyphName(code);
-    const fromName = name === undefined ? undefined : glyphToUnicode(name);
-    if (fromName !== undefined) return fromName;
+    const fromName = Option.flatMap(Option.fromUndefinedOr(name), glyphToUnicode);
+    if (Option.isSome(fromName)) return fromName.value;
     // an unknown glyph name (`g12`, `cid42`): fall back to the base encoding
-    const baseName = baseNames[code];
-    return baseName === undefined ? "" : (glyphToUnicode(baseName) ?? "");
+    return Option.getOrElse(
+      Option.flatMap(Option.fromUndefinedOr(baseNames[code]), glyphToUnicode),
+      () => "",
+    );
   };
 
   // widths
-  const firstChar = file.lookupNumber(dict, "FirstChar") ?? 0;
+  const firstChar = Option.getOrElse(file.lookupNumber(dict, "FirstChar"), () => 0);
   const widths = numbers(file, dict.entries.get("Widths"));
-  const missing = file.lookupNumber(descriptor, "MissingWidth");
+  const missing = numberOr(file, descriptor, "MissingWidth", 0);
   const matrix = numbers(file, dict.entries.get("FontMatrix"));
   const scale = subtype === "Type3" && Arr.isReadonlyArrayNonEmpty(matrix) ? matrix[0] : 0.001;
   const stdWidth = standard === undefined ? undefined : standardWidths(standard);
@@ -156,7 +185,7 @@ const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont 
     if (w !== undefined && w > 0) return w * scale;
     const sw = stdWidth?.(glyphName(code) ?? "");
     if (sw !== undefined) return sw * 0.001;
-    if (missing !== undefined && missing > 0) return missing * scale;
+    if (missing > 0) return missing * scale;
     return w !== undefined ? 0 : 0.5;
   };
 
@@ -188,11 +217,12 @@ const identity = (): CMap => {
 };
 
 const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
-  const baseFont = (file.lookupName(dict, "BaseFont") ?? "").replace(/^[A-Z]{6}\+/, "");
-  const descendants = file.lookupArray(dict, "DescendantFonts");
-  const cidFont = descendants === undefined ? undefined : file.resolve(descendants.items[0]);
-  const cid = Predicate.isTagged(cidFont, "Dict") ? cidFont : undefined;
-  const descriptor = file.lookupDict(cid, "FontDescriptor");
+  const baseFont = baseFontName(file, dict);
+  const cid = Option.filter(
+    Option.map(file.lookupArray(dict, "DescendantFonts"), (fonts) => file.resolve(fonts.items[0])),
+    isDict,
+  );
+  const descriptor = Option.flatMap(cid, (d) => file.lookupDict(d, "FontDescriptor"));
 
   // the encoding CMap: codes -> CIDs
   const encoding = file.lookup(dict, "Encoding");
@@ -215,7 +245,7 @@ const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
   }
   const toCid = (code: number, len: number): number => cmap.toCid(code, len) ?? code;
 
-  const toUnicode = loadToUnicode(file, dict);
+  const toUnicode = Option.getOrUndefined(loadToUnicode(file, dict));
   const unicode = (code: number, len: number): string => {
     const tu = toUnicode?.toUnicode(code, len);
     if (tu !== undefined) return tu;
@@ -224,9 +254,12 @@ const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
   };
 
   // widths: /DW and /W
-  const defaultWidth = (file.lookupNumber(cid, "DW") ?? 1000) * 0.001;
+  const defaultWidth = numberOr(file, cid, "DW", 1000) * 0.001;
   const widths = new Map<number, number>();
-  const w = file.lookupArray(cid, "W")?.items.map((x) => file.resolve(x)) ?? [];
+  const w = Option.match(
+    Option.flatMap(cid, (d) => file.lookupArray(d, "W")),
+    { onNone: () => [], onSome: (a) => a.items.map((x) => file.resolve(x)) },
+  );
   for (let i = 0; i < w.length;) {
     const first = w[i];
     const next = w[i + 1];
@@ -297,7 +330,7 @@ export const loadFont = (file: PdfFile, font: PdfObject | undefined): PdfFont =>
   if (!Predicate.isTagged(dict, "Dict")) return FALLBACK_FONT;
   return Result.getOrElse(
     attemptRepairable(() => {
-      const subtype = file.lookupName(dict, "Subtype") ?? "Type1";
+      const subtype = Option.getOrElse(file.lookupName(dict, "Subtype"), () => "Type1");
       return subtype === "Type0" ? loadType0Font(file, dict) : loadSimpleFont(file, dict, subtype);
     }),
     () => FALLBACK_FONT,

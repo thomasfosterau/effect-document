@@ -2,6 +2,7 @@
  * Tests for the minimal XML utilities
  */
 
+import * as Option from "effect/Option";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as Result from "effect/Result";
 import {
@@ -89,8 +90,8 @@ describe("parseXml", () => {
     );
 
     const sheetData = findChild(root, "sheetData");
-    expect(sheetData).toBeDefined();
-    const rows = findChildren(sheetData!, "row");
+    assert(Option.isSome(sheetData));
+    const rows = findChildren(sheetData.value, "row");
     expect(rows.length).toBe(2);
 
     const cells = findAll(root, "c");
@@ -141,9 +142,9 @@ describe("getAttr", () => {
   test("matches attributes with or without namespace prefixes", () => {
     const root = parseXml('<sheet name="S" r:id="rId1"/>');
 
-    expect(getAttr(root, "name")).toBe("S");
-    expect(getAttr(root, "r:id")).toBe("rId1");
-    expect(getAttr(root, "id")).toBe("rId1");
-    expect(getAttr(root, "missing")).toBeUndefined();
+    expect(getAttr(root, "name")).toEqual(Option.some("S"));
+    expect(getAttr(root, "r:id")).toEqual(Option.some("rId1"));
+    expect(getAttr(root, "id")).toEqual(Option.some("rId1"));
+    expect(getAttr(root, "missing")).toEqual(Option.none());
   });
 });

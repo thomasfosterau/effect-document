@@ -9,6 +9,7 @@
  * groups (`{\b ...}`), which keeps the on/off bookkeeping trivial.
  */
 
+import * as Option from "effect/Option";
 import * as Match from "effect/Match";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,23 +27,24 @@ import {
   type Writer,
 } from "../index.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
+import { optionOf, settingOr } from "../io/settings.ts";
 
 /** Options for the RTF writer. Lengths are in twips (1/1440 inch). */
 export interface RtfWriterOptions {
   /** The line ending written after the header and each paragraph. Default `"\n"`. */
-  readonly lineEnding?: "\n" | "\r\n" | undefined;
+  readonly lineEnding?: Option.Option<"\n" | "\r\n">;
   /** The default (body) font's name. Default `"Helvetica"`. */
-  readonly font?: string | undefined;
+  readonly font?: Option.Option<string>;
   /** The default font size, in points. Default 12. */
-  readonly fontSize?: number | undefined;
+  readonly fontSize?: Option.Option<number>;
   /** Paper size (`\paperw`, `\paperh`); omitted, the reader's default applies. */
-  readonly paperWidth?: number | undefined;
-  readonly paperHeight?: number | undefined;
+  readonly paperWidth?: Option.Option<number>;
+  readonly paperHeight?: Option.Option<number>;
   /** Page margins (`\margl`, `\margr`, `\margt`, `\margb`). */
-  readonly marginLeft?: number | undefined;
-  readonly marginRight?: number | undefined;
-  readonly marginTop?: number | undefined;
-  readonly marginBottom?: number | undefined;
+  readonly marginLeft?: Option.Option<number>;
+  readonly marginRight?: Option.Option<number>;
+  readonly marginTop?: Option.Option<number>;
+  readonly marginBottom?: Option.Option<number>;
 }
 
 // The node types the profile allows. Branches over these use the exhaustive
@@ -114,7 +116,7 @@ const fontName = (name: string): string => escapeRtf(name.replaceAll(";", ""));
 /** The RTF header: code page, fonts, colours, styles and page setup. */
 const renderHeader = (options: RtfWriterOptions, bodySize: number, eol: string): string => {
   const fonts =
-    `{\\fonttbl{\\f0\\fswiss\\fcharset0 ${fontName(options.font ?? "Helvetica")};}` +
+    `{\\fonttbl{\\f0\\fswiss\\fcharset0 ${fontName(settingOr(options.font, "Helvetica"))};}` +
     `{\\f1\\fmodern\\fcharset0 Courier New;}}`;
   const styles =
     `{\\stylesheet{\\s0\\fs${bodySize} Normal;}` +
@@ -124,16 +126,17 @@ const renderHeader = (options: RtfWriterOptions, bodySize: number, eol: string):
     "}";
   const page = (
     [
-      ["paperw", options.paperWidth],
-      ["paperh", options.paperHeight],
-      ["margl", options.marginLeft],
-      ["margr", options.marginRight],
-      ["margt", options.marginTop],
-      ["margb", options.marginBottom],
+      ["paperw", optionOf(options.paperWidth)],
+      ["paperh", optionOf(options.paperHeight)],
+      ["margl", optionOf(options.marginLeft)],
+      ["margr", optionOf(options.marginRight)],
+      ["margt", optionOf(options.marginTop)],
+      ["margb", optionOf(options.marginBottom)],
     ] as const
   )
-    .filter(([, value]) => value !== undefined)
-    .map(([word, value]) => `\\${word}${Math.round(value!)}`)
+    .map(([word, value]) =>
+      Option.match(value, { onNone: () => "", onSome: (twips) => `\\${word}${Math.round(twips)}` }),
+    )
     .join("");
   return (
     `{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1${eol}${fonts}${eol}{\\colortbl;}${eol}${styles}${eol}` +
@@ -143,8 +146,8 @@ const renderHeader = (options: RtfWriterOptions, bodySize: number, eol: string):
 
 /** Create an RTF Writer. */
 export const makeRtfWriter = (options: RtfWriterOptions = {}): Writer<RtfFeature> => {
-  const eol = options.lineEnding ?? "\n";
-  const bodySize = Math.round((options.fontSize ?? 12) * 2);
+  const eol = settingOr(options.lineEnding, "\n");
+  const bodySize = Math.round(settingOr(options.fontSize, 12) * 2);
   const write = (doc: Doc<RtfFeature>): Effect.Effect<Content, WriteError> =>
     Effect.sync(() => {
       const body = doc.blocks

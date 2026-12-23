@@ -7,11 +7,12 @@
  * objects), expanding object streams into plain objects.
  */
 
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
-import type { PdfFile } from "./file.ts";
+import type { PdfFile, XrefEntry } from "./file.ts";
 import { flateEncode } from "./filters.ts";
 import {
   type PdfObject,
@@ -28,6 +29,7 @@ import {
   pdfStream,
   pdfString,
 } from "./objects.ts";
+import { optionOf, settingOr } from "../../io/settings.ts";
 
 const NAME_SAFE = /^[!-~]$/;
 const NAME_ESCAPE = new Set("()<>[]{}/%#");
@@ -145,11 +147,11 @@ export interface TrailerOptions {
   /** The document catalog. */
   readonly root: PdfRef;
   /** The document information dictionary. */
-  readonly info?: PdfRef | undefined;
+  readonly info?: Option.Option<PdfRef>;
   /** Extra trailer entries (e.g. `/ID`, `/Encrypt`). */
-  readonly extra?: Record<string, PdfObject> | undefined;
+  readonly extra?: Option.Option<Record<string, PdfObject>>;
   /** The header version (default `1.7`). */
-  readonly version?: string | undefined;
+  readonly version?: Option.Option<string>;
 }
 
 /**
@@ -167,7 +169,7 @@ export const serializeFile = (
     pos += b.length;
   };
   // the binary comment marks the file as binary for transfer tools
-  push(latin1ToBytes(`%PDF-${options.version ?? "1.7"}\n%\xe2\xe3\xcf\xd3\n`));
+  push(latin1ToBytes(`%PDF-${settingOr(options.version, "1.7")}\n%\xe2\xe3\xcf\xd3\n`));
 
   const nums = Arr.sort(Array.from(objects.keys()), Order.Number);
   const size = (nums[nums.length - 1] ?? 0) + 1;
@@ -190,7 +192,12 @@ export const serializeFile = (
         : `${String(e.offset).padStart(10, "0")} ${String(e.gen).padStart(5, "0")} n\r\n`;
   }
   push(latin1ToBytes(xref));
-  const trailer = pdfDict({ Size: size, Root: options.root, Info: options.info, ...options.extra });
+  const trailer = pdfDict({
+    Size: size,
+    Root: options.root,
+    Info: Option.getOrUndefined(optionOf(options.info)),
+    ...settingOr(options.extra, {}),
+  });
   push(latin1ToBytes("trailer\n"));
   push(serializeObject(trailer));
   push(latin1ToBytes(`\nstartxref\n${xrefAt}\n%%EOF\n`));
@@ -248,6 +255,10 @@ export class PdfEncryptedError extends Schema.TaggedError<PdfEncryptedError>()(
   }
 }
 
+/** The generation an object is stored under: only one written in place has its own. */
+const generationOf = (entry: XrefEntry): number =>
+  Predicate.isTagged(entry, "Offset") ? entry.gen : 0;
+
 /**
  * Save a parsed file as a new, self-contained PDF: every object keeps its
  * number, members of object streams become plain objects, and the
@@ -265,7 +276,7 @@ export const rewritePdf = (
   const objects = new Map<number, { object: PdfObject; gen: number }>();
   for (const num of file.objectNumbers()) {
     if (num === 0) continue;
-    const e = file.entry(num);
+    const gen = Option.match(file.entry(num), { onNone: () => 0, onSome: generationOf });
     const object = overrides.has(num) ? overrides.get(num)! : file.get(num);
     if (object === null) continue;
     if (
@@ -274,7 +285,7 @@ export const rewritePdf = (
         isName(object.dict.entries.get("Type"), "ObjStm"))
     )
       continue;
-    objects.set(num, { object, gen: e?._tag === "Offset" ? e.gen : 0 });
+    objects.set(num, { object, gen });
   }
   for (const [num, object] of overrides) {
     if (!objects.has(num) && object !== null) objects.set(num, { object, gen: 0 });
@@ -283,20 +294,20 @@ export const rewritePdf = (
   // a fold, not `Math.max(...keys)`: a spread of every object number
   // overflows the stack on a file with that many objects
   let free = Arr.reduce(objects.keys(), 0, (m, num) => Math.max(m, num)) + 1;
-  const indirect = (o: PdfObject | undefined): PdfRef | undefined => {
-    if (o === undefined || o === null) return undefined;
+  const indirect = (o: PdfObject): PdfRef => {
     if (isRef(o)) return o;
     const ref = pdfRef(free++);
     objects.set(ref.num, { object: o, gen: 0 });
     return ref;
   };
-  const root = indirect(file.trailer.entries.get("Root"))!;
-  const info = indirect(file.trailer.entries.get("Info"));
+  // a parsed file always has a root: opening one without a catalog fails
+  const root = indirect(file.trailer.entries.get("Root") ?? null);
+  const info = Option.map(Option.fromNullishOr(file.trailer.entries.get("Info")), indirect);
   const id = file.trailer.entries.get("ID");
   return serializeFile(objects, {
     root,
     info,
-    extra: id === undefined ? {} : { ID: id },
-    version: file.version,
+    extra: Option.map(Option.fromUndefinedOr(id), (ID) => ({ ID })),
+    version: Option.some(file.version),
   });
 };

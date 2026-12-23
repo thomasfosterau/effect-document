@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import { cell, type SheetCell } from "../../index.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
 import { richTextRunsXml } from "./richText.ts";
-import { escapeXml, findChild, type XmlElement } from "./xml.ts";
+import { escapeXml, findChild, type XmlElement } from "../shared/xml.ts";
 
 // ============================================================================
 // Writing: SheetCell -> SpreadsheetML <c> fragment
@@ -80,9 +80,9 @@ export class SharedStrings {
   }
 }
 
-/** A cell as SpreadsheetML: its `t` attribute (`null` for the default, a number) and its inner XML. */
+/** A cell as SpreadsheetML: its `t` attribute (`none` for the default, a number) and its inner XML. */
 export interface RenderedCell {
-  readonly type: string | null;
+  readonly type: Option.Option<string>;
   readonly inner: string;
 }
 
@@ -92,43 +92,44 @@ export interface RenderedCell {
  * identity (and report it) without a per-cell check.
  */
 export const NON_FINITE_CELL: RenderedCell = {
-  type: "e",
+  type: Option.some("e"),
   inner: "<v>#NUM!</v>",
 };
 
+/** A cell with an explicit type. */
+const rendered = (type: string, inner: string): Option.Option<RenderedCell> =>
+  Option.some({ type: Option.some(type), inner });
+
 /**
- * Render a cell as a SpreadsheetML `<c>` element body, or null for a blank cell
- * (blank cells are omitted entirely). Returns the `t` attribute (or null for the
- * default numeric type) and the inner XML.
+ * Render a cell as a SpreadsheetML `<c>` element body: none for a blank cell, which
+ * SpreadsheetML omits entirely.
  */
 export const cellToSpreadsheetMl = (
   c: SheetCell,
   sharedStrings: SharedStrings,
-): RenderedCell | null => {
+): Option.Option<RenderedCell> => {
   // a branch per cell type; `Match.valueTags` keeps the mapping exhaustive
-  const shared = (text: string) => ({ type: "s", inner: `<v>${sharedStrings.intern(text)}</v>` });
+  const shared = (text: string) => rendered("s", `<v>${sharedStrings.intern(text)}</v>`);
   return Match.valueTags(c, {
-    CellBlank: () => null,
+    CellBlank: () => Option.none(),
     // SpreadsheetML numbers are finite; NaN and ±Infinity become #NUM!.
     CellNumber: (n) =>
       Number.isFinite(n.value)
-        ? { type: null, inner: `<v>${String(n.value)}</v>` }
-        : NON_FINITE_CELL,
-    CellBoolean: (n) => ({ type: "b", inner: `<v>${n.value ? "1" : "0"}</v>` }),
-    CellError: (n) => ({ type: "e", inner: `<v>${escapeXstring(n.value)}</v>` }),
+        ? Option.some({ type: Option.none(), inner: `<v>${String(n.value)}</v>` })
+        : Option.some(NON_FINITE_CELL),
+    CellBoolean: (n) => rendered("b", `<v>${n.value ? "1" : "0"}</v>`),
+    CellError: (n) => rendered("e", `<v>${escapeXstring(n.value)}</v>`),
     // SpreadsheetML stores formulas without the leading "=".
-    CellFormula: (n) => ({
-      type: "str",
-      inner:
+    CellFormula: (n) =>
+      rendered(
+        "str",
         `<f>${escapeXstring(n.formula.replace(/^=/, ""))}</f>` +
-        `<v>${escapeXstring(n.result ?? "")}</v>`,
-    }),
+          `<v>${escapeXstring(n.result ?? "")}</v>`,
+      ),
     CellText: (n) => shared(n.value),
     CellDate: (n) => shared(n.value.toISOString()),
-    CellRichText: (n) => ({
-      type: "s",
-      inner: `<v>${sharedStrings.internRich(richTextRunsXml(n.runs, escapeXstring))}</v>`,
-    }),
+    CellRichText: (n) =>
+      rendered("s", `<v>${sharedStrings.internRich(richTextRunsXml(n.runs, escapeXstring))}</v>`),
   });
 };
 

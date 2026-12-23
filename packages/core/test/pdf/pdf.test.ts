@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { layer } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
@@ -36,6 +37,7 @@ import {
 import {
   Pdf,
   type PdfFeature,
+  type PdfWriterOptions,
   extractPageText,
   makePdfReader,
   makePdfWriter,
@@ -56,7 +58,7 @@ import {
 
 const doc = (blocks: ReadonlyArray<Block>, meta: Meta = {}) =>
   trustAs<PdfFeature>(document(blocks, meta));
-const write = (blocks: ReadonlyArray<Block>, meta?: Meta, options = {}) =>
+const write = (blocks: ReadonlyArray<Block>, meta?: Meta, options?: PdfWriterOptions) =>
   Effect.gen(function* () {
     const c = yield* makePdfWriter(options).write(doc(blocks, meta));
     assert(Predicate.isTagged(c, "Bytes"), "expected bytes");
@@ -137,12 +139,16 @@ layer(NodeServices.layer)((it) => {
 
     it.effect("page size, margin and compression options", () =>
       Effect.gen(function* () {
-        const data = yield* write([para([str("x")])], {}, { pageSize: "letter", compress: false });
+        const data = yield* write(
+          [para([str("x")])],
+          {},
+          { pageSize: Option.some("letter"), compress: Option.some(false) },
+        );
         const page = PdfFile.open(data).pages()[0]!;
         expect(page.mediaBox).toEqual([0, 0, 612, 792]);
         expect(bytesToLatin1(data)).toContain("(x) Tj");
         const custom = PdfFile.open(
-          yield* write([para([str("x")])], {}, { pageSize: [300, 400] }),
+          yield* write([para([str("x")])], {}, { pageSize: Option.some([300, 400]) }),
         ).pages()[0]!;
         expect(custom.mediaBox).toEqual([0, 0, 300, 400]);
       }),
@@ -170,7 +176,7 @@ layer(NodeServices.layer)((it) => {
     it.effect("a paragraph broken across pages is read as one", () =>
       Effect.gen(function* () {
         const long = "word ".repeat(400) + "end.";
-        const data = yield* write([para([str(long)])], {}, { pageSize: "a5" });
+        const data = yield* write([para([str(long)])], {}, { pageSize: Option.some("a5") });
         expect(PdfFile.open(data).pages().length).toBeGreaterThan(1);
         const back = yield* read(data);
         expect(back.blocks.length).toBe(1);
@@ -287,7 +293,7 @@ layer(NodeServices.layer)((it) => {
         const data = yield* write(
           [para([str("x ".repeat(60) + "well-known")])],
           {},
-          { pageSize: [200, 400], margin: 20 },
+          { pageSize: Option.some([200, 400]), margin: Option.some(20) },
         );
         expect(yield* textOf(data)).toContain("well-known");
       }),
@@ -426,7 +432,7 @@ layer(NodeServices.layer)((it) => {
         const info = pdf.add(
           pdfDict({ Title: pdfTextString("Ελληνικά"), Author: pdfString(latin1ToBytes("Plain")) }),
         );
-        const back = yield* read(pdf.build({ root, info }));
+        const back = yield* read(pdf.build({ root, info: Option.some(info) }));
         expect(back.meta).toEqual({ title: "Ελληνικά", author: "Plain" });
         expect(back.blocks).toEqual([]);
       }),
@@ -490,7 +496,9 @@ layer(NodeServices.layer)((it) => {
           bulletList([[plainText("a")], [bulletList([[plainText("b")]])]]),
         ]);
         expect(blocksToText((yield* read(pdf)).blocks)).toContain("b");
-        const error = yield* Effect.flip(makePdfReader({ maxDepth: 2 }).read(bytes(pdf)));
+        const error = yield* Effect.flip(
+          makePdfReader({ maxDepth: Option.some(2) }).read(bytes(pdf)),
+        );
         expect(error).toMatchObject({ _tag: "ParseError", format: "pdf", code: "LimitExceeded" });
       }),
     );

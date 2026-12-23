@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
@@ -56,11 +57,13 @@ describe("OpcReader", () => {
 
   test("enforces entry-count, per-part and total limits", () => {
     const data = zip({ "a.xml": "x".repeat(100), "b.xml": "y".repeat(100), "c.xml": "z" });
-    expect(() => new OpcReader(data, { maxEntries: 2 })).toThrow(/more than 2 zip entries/);
-    expect(() => new OpcReader(data, { maxEntrySize: 50 }).bytes("a.xml")).toThrow(
+    expect(() => new OpcReader(data, { maxEntries: Option.some(2) })).toThrow(
+      /more than 2 zip entries/,
+    );
+    expect(() => new OpcReader(data, { maxEntrySize: Option.some(50) }).bytes("a.xml")).toThrow(
       /a\.xml is 100 bytes uncompressed, over the 50-byte limit/,
     );
-    const pkg = new OpcReader(data, { maxTotalSize: 150 });
+    const pkg = new OpcReader(data, { maxTotalSize: Option.some(150) });
     pkg.bytes("a.xml");
     expect(() => pkg.bytes("b.xml")).toThrow(/exceed the 150-byte total limit/);
     expect(pkg.bytes("c.xml")).not.toBeNull();
@@ -69,9 +72,9 @@ describe("OpcReader", () => {
   test("a zip bomb part is refused before inflating", () => {
     const bomb = zipSync({ "x.xml": new Uint8Array(20 * 1024 * 1024) }, { level: 9 });
     expect(bomb.length).toBeLessThan(100 * 1024);
-    expect(() => new OpcReader(bomb, { maxEntrySize: 1024 * 1024 }).bytes("x.xml")).toThrow(
-      OpcError,
-    );
+    expect(() =>
+      new OpcReader(bomb, { maxEntrySize: Option.some(1024 * 1024) }).bytes("x.xml"),
+    ).toThrow(OpcError);
   });
 
   test("percent-decodes relationship targets and keeps external ones as-is", () => {
@@ -152,21 +155,23 @@ describe("readers", () => {
   it.effect("reader limits apply and fail with a ParseError", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
-        makeDocxReader({ limits: { maxEntrySize: 10 } }).read(yield* docx()),
+        makeDocxReader({ limits: Option.some({ maxEntrySize: Option.some(10) }) }).read(
+          yield* docx(),
+        ),
       );
       expect(error).toMatchObject({ _tag: "ParseError", format: "docx", code: "LimitExceeded" });
       expect(error.reason).toContain("LimitExceeded");
     }),
   );
 
-  test("a limit given as undefined keeps its default", () => {
+  test("a limit given as none keeps its default", () => {
     const data = zip({ "a.xml": "x".repeat(100) });
     expect(DEFAULT_OPC_LIMITS).toEqual({
       maxEntries: 10_000,
       maxEntrySize: 256 * 1024 * 1024,
       maxTotalSize: 512 * 1024 * 1024,
     });
-    expect(new OpcReader(data, { maxEntrySize: undefined }).text("a.xml")).toHaveLength(100);
+    expect(new OpcReader(data, { maxEntrySize: Option.none() }).text("a.xml")).toHaveLength(100);
   });
 
   it.effect("malformed XML in a part carries its position", () =>

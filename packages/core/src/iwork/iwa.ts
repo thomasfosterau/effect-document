@@ -7,10 +7,12 @@
  * yields the Protobuf object stream (objects may span chunk boundaries).
  */
 
+import * as Option from "effect/Option";
 import { Binary, Compiler, Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Result from "effect/Result";
 import { fromParseError, rethrowing, shiftOffset, toIworkError } from "./errors.ts";
 import { compressBlock, DEFAULT_MAX_BLOCK_LENGTH, decompressBlock } from "./snappy.ts";
+import { settingOr } from "../io/settings.ts";
 
 const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   let total = 0;
@@ -38,7 +40,7 @@ export interface DechunkOptions {
    * The most decompressed bytes one `.iwa` may produce, across all its chunks.
    * Defaults to {@link DEFAULT_MAX_STREAM_LENGTH}.
    */
-  readonly maxLength?: number | undefined;
+  readonly maxLength?: Option.Option<number>;
 }
 
 /** The default {@link DechunkOptions.maxLength}: 256 MiB. */
@@ -49,8 +51,8 @@ export const DEFAULT_MAX_STREAM_LENGTH = 256 * 1024 * 1024;
  * Throws an `IworkError` on a bad chunk header, a truncated chunk or a bad
  * Snappy block, with the offset in the `.iwa` file.
  */
-export const dechunk = (data: Uint8Array, options?: DechunkOptions): Uint8Array => {
-  const maxLength = options?.maxLength ?? DEFAULT_MAX_STREAM_LENGTH;
+export const dechunk = (data: Uint8Array, options: DechunkOptions = {}): Uint8Array => {
+  const maxLength = settingOr(options.maxLength, DEFAULT_MAX_STREAM_LENGTH);
   const parsed = Parser.parse(chunks, data);
   if (Result.isFailure(parsed)) throw fromParseError(parsed.failure);
   const blocks: Uint8Array[] = [];
@@ -62,7 +64,7 @@ export const dechunk = (data: Uint8Array, options?: DechunkOptions): Uint8Array 
     const out = rethrowing(
       () =>
         decompressBlock(block, {
-          maxLength: Math.min(DEFAULT_MAX_BLOCK_LENGTH, maxLength - total),
+          maxLength: Option.some(Math.min(DEFAULT_MAX_BLOCK_LENGTH, maxLength - total)),
         }),
       (e) => shiftOffset(toIworkError(e), at),
     );

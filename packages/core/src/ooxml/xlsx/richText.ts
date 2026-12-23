@@ -22,7 +22,7 @@ import {
   Underline,
 } from "../../index.ts";
 import { decodeXstring } from "./cellText.ts";
-import { findChild, findChildren, type XmlElement } from "./xml.ts";
+import { findChild, findChildren, type XmlElement } from "../shared/xml.ts";
 
 /** A run's marks: what its `<rPr>` sets that the schema has a mark for. */
 interface Marks {

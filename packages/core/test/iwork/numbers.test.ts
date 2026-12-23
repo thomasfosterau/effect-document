@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, layer } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -304,7 +305,7 @@ describe("Numbers cells", () => {
       const error = yield* Effect.flip(Numbers.makeNumbersReader().read(input));
       expect(error.reason).toContain("Truncated");
       const [doc, found] = yield* collectDiagnostics(
-        Numbers.makeNumbersReader({ lenient: true }).read(input),
+        Numbers.makeNumbersReader({ lenient: Option.some(true) }).read(input),
       );
       expect(sheetsOf(doc).map((s) => s.cells)).toEqual([[], [[0, 0, "one"]]]);
       expect(found.map((d) => d.code)).toEqual(["numbers.tableMalformed"]);

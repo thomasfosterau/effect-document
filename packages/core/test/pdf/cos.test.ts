@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test, vi } from "vite-plus/test";
@@ -44,6 +45,9 @@ const enc = latin1ToBytes;
 const parse = (s: string): PdfObject => parseObject(enc(s));
 const text = (o: PdfObject): string =>
   Predicate.isTagged(o, "String") ? bytesToLatin1(o.bytes) : "?";
+
+/** Where the file says object `num` is. */
+const tagOf = (file: PdfFile, num: number) => Option.map(file.entry(num), (e) => e._tag);
 
 const concat = (parts: ReadonlyArray<Uint8Array | string>): Uint8Array => {
   const bufs = parts.map((p) => (Predicate.isString(p) ? enc(p) : p));
@@ -208,7 +212,7 @@ describe("filters", () => {
 
   test("image filters are reported, not decoded", () => {
     const d = decodeFilters(pdfDict({ Filter: pdfName("DCTDecode") }), Uint8Array.of(0xff, 0xd8));
-    expect(d.imageFilter).toBe("DCTDecode");
+    expect(d.imageFilter).toEqual(Option.some("DCTDecode"));
     expect(Array.from(d.data)).toEqual([0xff, 0xd8]);
   });
 });
@@ -316,7 +320,7 @@ describe("PdfFile", () => {
       const data = xrefStreamPdf();
       const file = PdfFile.open(data);
       expect(file.repaired).toBe(false);
-      expect(file.entry(3)?._tag).toBe("Compressed");
+      expect(tagOf(file, 3)).toEqual(Option.some("Compressed"));
       expect(file.pages().length).toBe(1);
       const doc = yield* makePdfReader().read(bytes(data));
       expect(blocksToText(doc.blocks)).toBe("Packed objects");
@@ -340,7 +344,7 @@ describe("PdfFile", () => {
       const s = bytesToLatin1(xrefStreamPdf()).replace(/startxref\n\d+/, "startxref\n999999");
       const file = PdfFile.open(enc(s));
       expect(file.repaired).toBe(true);
-      expect(file.entry(3)?._tag).toBe("Compressed");
+      expect(tagOf(file, 3)).toEqual(Option.some("Compressed"));
       expect(blocksToText((yield* makePdfReader().read(bytes(enc(s)))).blocks)).toBe(
         "Packed objects",
       );
@@ -412,8 +416,8 @@ describe("PdfFile", () => {
       const out = rewritePdf(file);
       const again = PdfFile.open(out);
       expect(again.repaired).toBe(false);
-      expect(again.entry(3)?._tag).toBe("Offset");
-      expect(again.entry(6)?._tag ?? "Free").toBe("Free"); // the object stream itself is gone
+      expect(tagOf(again, 3)).toEqual(Option.some("Offset"));
+      expect(["Free", undefined]).toContain(Option.getOrUndefined(tagOf(again, 6))); // the object stream itself is gone
       expect(blocksToText((yield* makePdfReader().read(bytes(out))).blocks)).toBe("Packed objects");
     }),
   );
@@ -499,7 +503,10 @@ const onePage = (
   ]);
 
 const refused = (data: Uint8Array, given: PdfLimits) =>
-  Effect.map(Effect.flip(makePdfReader({ limits: given }).read(bytes(data))), (e) => e.code);
+  Effect.map(
+    Effect.flip(makePdfReader({ limits: Option.some(given) }).read(bytes(data))),
+    (e) => e.code,
+  );
 
 const inflated = (d: Uint8Array, max: number) => applyFilter("FlateDecode", d, undefined, max);
 
@@ -512,7 +519,7 @@ describe("decompression limits", () => {
       pdfDict({ ...dict, Filter: pdfArray([flate, flate]) }),
       flateEncode(flateEncode(zeros)),
     );
-  const limits = { maxStreamSize: MiB };
+  const limits = { maxStreamSize: Option.some(MiB) };
 
   it.effect("a stream past the limit fails the read, wherever the file needs it", () =>
     Effect.gen(function* () {
@@ -554,9 +561,11 @@ describe("decompression limits", () => {
         [5, half],
         [6, half],
       ]);
-      expect(yield* refused(twice, { maxTotalSize: MiB - 1 })).toBe("LimitExceeded");
-      yield* makePdfReader({ limits: { maxTotalSize: MiB } }).read(bytes(twice));
-      expect(yield* refused(onePage(bomb()), { maxFilters: 1 })).toBe("LimitExceeded");
+      expect(yield* refused(twice, { maxTotalSize: Option.some(MiB - 1) })).toBe("LimitExceeded");
+      yield* makePdfReader({ limits: Option.some({ maxTotalSize: Option.some(MiB) }) }).read(
+        bytes(twice),
+      );
+      expect(yield* refused(onePage(bomb()), { maxFilters: Option.some(1) })).toBe("LimitExceeded");
     }),
   );
 
@@ -638,8 +647,7 @@ describe("repair after incremental updates", () => {
       enc(`${base}${updates}trailer\n<< /Root 1 0 R /Info 3 0 R >>\n%%EOF\n`),
     );
     expect(file.repaired).toBe(true);
-    const value = file.lookup(file.info, "Title");
-    return value === undefined ? undefined : text(value);
+    return Option.map(file.info, (info) => text(file.lookup(info, "Title")));
   };
 
   test.each([
@@ -653,7 +661,7 @@ describe("repair after incremental updates", () => {
       packed(5, 3, "<</Title (old)>>") + packed(4, 3, "<</Title (new)>>"),
     ],
   ])("the last definition of an object wins: %s", (_, updates) => {
-    expect(title(updates)).toBe("new");
+    expect(title(updates)).toEqual(Option.some("new"));
   });
 });
 

@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect } from "vite-plus/test";
@@ -219,7 +220,7 @@ describe("DOCX nesting limit", () => {
   it.effect("tables nested past maxDepth fail with a LimitExceeded ParseError", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
-        makeDocxReader({ maxDepth: 10 }).read(yield* nestedDocx(10)),
+        makeDocxReader({ maxDepth: Option.some(10) }).read(yield* nestedDocx(10)),
       );
       expect(error).toMatchObject({ _tag: "ParseError", format: "docx", code: "LimitExceeded" });
     }),
@@ -227,7 +228,7 @@ describe("DOCX nesting limit", () => {
 
   it.effect("tables nested within maxDepth read normally", () =>
     Effect.gen(function* () {
-      const back = yield* makeDocxReader({ maxDepth: 10 }).read(yield* nestedDocx(8));
+      const back = yield* makeDocxReader({ maxDepth: Option.some(10) }).read(yield* nestedDocx(8));
       expect(blocksToText(back.blocks)).toBe("x");
     }),
   );

@@ -9,6 +9,7 @@
  * to inferring structure from the layout.
  */
 
+import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Predicate from "effect/Predicate";
@@ -39,9 +40,9 @@ export interface StructElement {
   readonly ownType: string;
   readonly kids: ReadonlyArray<StructElement | MarkedContent>;
   /** The list attribute `/ListNumbering` (`Decimal`, `Disc`, …), for an `L`. */
-  readonly listNumbering?: string | undefined;
+  readonly listNumbering: Option.Option<string>;
   /** The layout attribute `/Placement` (`Block`, `Inline`, …). */
-  readonly placement?: string | undefined;
+  readonly placement: Option.Option<string>;
 }
 
 /** How deep the tree may nest before it is treated as unreadable. */
@@ -50,36 +51,41 @@ const MAX_DEPTH = 256;
 const MAX_ELEMENTS = 1_000_000;
 
 /** An attribute's value, from an element's `/A` (a dictionary, or an array of them and revision numbers). */
-const attribute = (file: PdfFile, elem: PdfDict, key: string): string | undefined => {
+const attribute = (file: PdfFile, elem: PdfDict, key: string): Option.Option<string> => {
   const a = file.resolve(elem.entries.get("A"));
   const dicts = isArray(a) ? a.items.map((x) => file.resolve(x)) : [a];
-  return dicts.flatMap((d) => {
-    const name = isDict(d) ? file.lookupName(d, key) : undefined;
-    return name === undefined ? [] : [name];
-  })[0];
+  return Arr.head(dicts.flatMap((d) => (isDict(d) ? Option.toArray(file.lookupName(d, key)) : [])));
 };
 
 /**
- * The document's structure tree, or `undefined` when it has none, or one
- * that is too deep, too large or not a tree. `pages` are the pages' object
+ * The document's structure tree; none when it has none, or one that is too
+ * deep, too large or not a tree. `pages` are the pages' object
  * references, in document order, to place each element's content.
  */
 export const readStructure = (
   file: PdfFile,
-  pages: ReadonlyArray<PdfRef | undefined>,
-): StructElement | undefined => {
-  const root = file.lookupDict(file.catalog, "StructTreeRoot");
-  if (root === undefined) return undefined;
+  pages: ReadonlyArray<Option.Option<PdfRef>>,
+): Option.Option<StructElement> => {
+  const found = file.lookupDict(file.catalog, "StructTreeRoot");
+  if (Option.isNone(found)) return Option.none();
+  const root = found.value;
   const roleMap = file.lookupDict(root, "RoleMap");
   /** A type through the role map (a few steps, to a standard type or a dead end). */
   const role = (type: string): string =>
     // at most 8 steps, so a cycle in the map ends
-    Arr.reduce(Arr.range(1, 8), type, (t) => file.lookupName(roleMap, t) ?? t);
-  const pageOf = (ref: PdfObject | undefined): number | undefined => {
-    if (!isRef(ref)) return undefined;
-    const i = pages.findIndex((p) => p !== undefined && p.num === ref.num && p.gen === ref.gen);
-    return i < 0 ? undefined : i;
-  };
+    Arr.reduce(Arr.range(1, 8), type, (t) =>
+      Option.getOrElse(
+        Option.flatMap(roleMap, (map) => file.lookupName(map, t)),
+        () => t,
+      ),
+    );
+  const pageOf = (ref: PdfObject | undefined): Option.Option<number> =>
+    isRef(ref)
+      ? Arr.findFirstIndex(
+          pages,
+          Option.exists((p) => p.num === ref.num && p.gen === ref.gen),
+        )
+      : Option.none();
 
   const seen = MutableHashSet.empty<string>();
   let elements = 0;
@@ -98,67 +104,71 @@ export const readStructure = (
   };
 
   /** A marked-content reference's content (none for content in a Form XObject's stream, `/Stm`). */
-  const markedRef = (d: PdfDict, ownPage: number | undefined): MarkedContent[] => {
+  const markedRef = (d: PdfDict, ownPage: Option.Option<number>): MarkedContent[] => {
     const mcid = file.lookupNumber(d, "MCID");
-    const p = pageOf(d.entries.get("Pg")) ?? ownPage;
-    return mcid === undefined || p === undefined || d.entries.has("Stm")
+    const p = Option.orElse(pageOf(d.entries.get("Pg")), () => ownPage);
+    return Option.isNone(mcid) || Option.isNone(p) || d.entries.has("Stm")
       ? []
-      : [{ _tag: "Content", page: p, mcid }];
+      : [{ _tag: "Content", page: p.value, mcid: mcid.value }];
   };
 
   /** One kid of an element on `ownPage`: content, a marked-content reference, or an element. */
   const kidOf = (
     kid: PdfObject | undefined,
-    ownPage: number | undefined,
+    ownPage: Option.Option<number>,
     depth: number,
   ): Array<StructElement | MarkedContent> => {
     if (Predicate.isNumber(kid))
-      return ownPage === undefined ? [] : [{ _tag: "Content", page: ownPage, mcid: kid }];
+      return Option.isNone(ownPage) ? [] : [{ _tag: "Content", page: ownPage.value, mcid: kid }];
     if (!firstVisit(kid)) return [];
     const d = file.resolve(kid);
     if (!isDict(d)) return [];
     const type = file.lookupName(d, "Type");
-    if (type === "MCR") return markedRef(d, ownPage);
+    if (Option.contains(type, "MCR")) return markedRef(d, ownPage);
     // an annotation (OBJR) adds nothing: links are placed by their rectangles
-    if (type === "OBJR" || file.lookupName(d, "S") === undefined) return [];
-    const child = element(d, ownPage, depth + 1);
-    return child === undefined ? [] : [child];
+    if (Option.contains(type, "OBJR") || Option.isNone(file.lookupName(d, "S"))) return [];
+    return Option.toArray(element(d, ownPage, depth + 1));
   };
 
   const element = (
     elem: PdfDict,
-    page: number | undefined,
+    page: Option.Option<number>,
     depth: number,
-  ): StructElement | undefined => {
+  ): Option.Option<StructElement> => {
     elements += 1;
     if (depth > MAX_DEPTH || elements > MAX_ELEMENTS) {
       broken = true;
-      return undefined;
+      return Option.none();
     }
-    const ownPage = pageOf(elem.entries.get("Pg")) ?? page;
+    const ownPage = Option.orElse(pageOf(elem.entries.get("Pg")), () => page);
     const k = file.resolve(elem.entries.get("K"));
-    const raw = isArray(k) ? k.items : k === undefined ? [] : [elem.entries.get("K")];
+    const raw = isArray(k) ? k.items : k === null ? [] : [elem.entries.get("K")];
     const kids = raw.flatMap((kid) => (broken ? [] : kidOf(kid, ownPage, depth)));
-    return {
+    const ownType = Option.getOrElse(file.lookupName(elem, "S"), () => "");
+    return Option.some({
       _tag: "Element",
-      type: role(file.lookupName(elem, "S") ?? ""),
-      ownType: file.lookupName(elem, "S") ?? "",
+      type: role(ownType),
+      ownType,
       kids,
       listNumbering: attribute(file, elem, "ListNumbering"),
       placement: attribute(file, elem, "Placement"),
-    };
+    });
   };
 
   // the root's kids are the top-level elements; wrap them in one `Document`
   const k = file.resolve(root.entries.get("K"));
-  const tops = (isArray(k) ? k.items : k === undefined ? [] : [root.entries.get("K")]).flatMap(
-    (kid) => {
-      const d = file.resolve(kid);
-      if (!isDict(d) || file.lookupName(d, "S") === undefined) return [];
-      const e = element(d, undefined, 1);
-      return e === undefined ? [] : [e];
-    },
-  );
-  if (broken) return undefined;
-  return { _tag: "Element", type: "Document", ownType: "Document", kids: tops };
+  const tops = (isArray(k) ? k.items : k === null ? [] : [root.entries.get("K")]).flatMap((kid) => {
+    const d = file.resolve(kid);
+    if (!isDict(d) || Option.isNone(file.lookupName(d, "S"))) return [];
+    return Option.toArray(element(d, Option.none(), 1));
+  });
+  if (broken) return Option.none();
+  return Option.some({
+    _tag: "Element",
+    type: "Document",
+    ownType: "Document",
+    kids: tops,
+    listNumbering: Option.none(),
+    placement: Option.none(),
+  });
 };

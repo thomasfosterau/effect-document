@@ -23,6 +23,7 @@ import { TSWP_STORAGE_ARCHIVE } from "./registry.ts";
 import { referenceAt, referencesAt } from "./resolver.ts";
 import { ENUMS, FIELDS, TYPE_IDS } from "./schema.generated.ts";
 import { storageText } from "./text.ts";
+import { isVarint, varintOr0 } from "./varint.ts";
 
 const INFO = FIELDS["TST.TableInfoArchive"];
 const MODEL = FIELDS["TST.TableModelArchive"];
@@ -123,8 +124,7 @@ const referenced = (
 
 /** An embedded message's fields, or none. */
 const embedded = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<Field> => {
-  const bytes = getBytes(fields, n);
-  return bytes === undefined ? [] : parseMessage(bytes);
+  return Option.match(getBytes(fields, n), { onNone: () => [], onSome: parseMessage });
 };
 
 /** Every repeated embedded message's fields. */
@@ -148,7 +148,7 @@ const dataList = <A>(
   for (const holder of [list, ...segments]) {
     for (const entry of embeddedAll(holder, LIST.entries)) {
       const key = getVarint(entry, ENTRY.key);
-      if (key !== undefined) out.set(key, read(entry));
+      if (Option.isSome(key)) out.set(key.value, read(entry));
     }
   }
   return out;
@@ -356,10 +356,10 @@ const readRow = (
 ): RowCells => {
   const buffer = getBytes(row, ROW.cell_storage_buffer);
   const offsets = getBytes(row, ROW.cell_offsets);
-  if (buffer === undefined || offsets === undefined) return [];
-  const cells = viewOf(buffer);
-  const starts = viewOf(offsets);
-  const unit = getVarint(row, ROW.has_wide_offsets) === 1 ? 4 : 1;
+  if (Option.isNone(buffer) || Option.isNone(offsets)) return [];
+  const cells = viewOf(buffer.value);
+  const starts = viewOf(offsets.value);
+  const unit = isVarint(row, ROW.has_wide_offsets, 1) ? 4 : 1;
   const count = Math.min(columns, starts.byteLength >> 1);
   const entries: Array<readonly [number, CellValue]> = [];
   for (let col = 0; col < count; col++) {
@@ -375,8 +375,7 @@ const readRow = (
 const DEFAULT_TILE_SIZE = 256;
 
 /** Whether a tile was last saved before Numbers 5, whose cell layout is not read. */
-const isOld = (tile: ReadonlyArray<Field>): boolean =>
-  getVarint(tile, TILE.last_saved_in_BNC) !== 1;
+const isOld = (tile: ReadonlyArray<Field>): boolean => !isVarint(tile, TILE.last_saved_in_BNC, 1);
 
 /** The rows of the table's tiles that have cells, by index. */
 const readTiles = (
@@ -385,20 +384,19 @@ const readTiles = (
   store: ReadonlyArray<Field>,
   losses: TableLosses,
 ): ReadonlyMap<number, RowCells> => {
-  const rowCount = getVarint(model, MODEL.number_of_rows) ?? 0;
-  const columns = getVarint(model, MODEL.number_of_columns) ?? 0;
+  const rowCount = varintOr0(model, MODEL.number_of_rows);
+  const columns = varintOr0(model, MODEL.number_of_columns);
   const lists: Lists = {
     strings: dataList(objects, store, STORE.stringTable, (entry) => {
-      const text = getBytes(entry, ENTRY.string);
-      return text === undefined ? "" : decodeUtf8(text);
+      return Option.match(getBytes(entry, ENTRY.string), { onNone: () => "", onSome: decodeUtf8 });
     }),
     richTexts: dataList(objects, store, STORE.rich_text_table, richText(objects)),
   };
   const storage = embedded(store, STORE.tiles);
-  const tileSize = getVarint(storage, TILES.tile_size) || DEFAULT_TILE_SIZE;
+  const tileSize = varintOr0(storage, TILES.tile_size) || DEFAULT_TILE_SIZE;
   const tiles = embeddedAll(storage, TILES.tiles)
     .map((ref) => ({
-      first: (getVarint(ref, TILE_REF.tileid) ?? 0) * tileSize,
+      first: varintOr0(ref, TILE_REF.tileid) * tileSize,
       tile: referenced(objects, ref, TILE_REF.tile, TILE_TYPE),
     }))
     .filter(({ tile }) => Arr.isReadonlyArrayNonEmpty(tile));
@@ -406,7 +404,7 @@ const readTiles = (
   const rows = new Map<number, RowCells>();
   for (const { first, tile } of tiles) {
     for (const row of isOld(tile) ? [] : embeddedAll(tile, TILE.rowInfos)) {
-      const index = first + (getVarint(row, ROW.tile_row_index) ?? 0);
+      const index = first + varintOr0(row, ROW.tile_row_index);
       if (index < rowCount) rows.set(index, readRow(row, columns, lists, losses));
     }
   }
@@ -433,8 +431,8 @@ const mergeOf = (
   fromRow <= toRow &&
   fromCol <= toCol &&
   (fromRow < toRow || fromCol < toCol) &&
-  toRow < (getVarint(model, MODEL.number_of_rows) ?? 0) &&
-  toCol < (getVarint(model, MODEL.number_of_columns) ?? 0)
+  toRow < varintOr0(model, MODEL.number_of_rows) &&
+  toCol < varintOr0(model, MODEL.number_of_columns)
     ? [new MergeRange({ fromRow, fromCol, toRow, toCol })]
     : [];
 
@@ -451,16 +449,19 @@ const formulaMerges = (model: ReadonlyArray<Field>): ReadonlyArray<MergeRange> =
       FIELDS["TSCE.ASTNodeArrayArchive"].AST_node,
     );
     if (
-      getVarint(node, NODE.AST_node_type) !==
-      ENUMS["TSCE.ASTNodeArrayArchive.ASTNodeType"].COLON_TRACT_NODE
+      !isVarint(
+        node,
+        NODE.AST_node_type,
+        ENUMS["TSCE.ASTNodeArrayArchive.ASTNodeType"].COLON_TRACT_NODE,
+      )
     )
       return [];
     const tract = embedded(node, NODE.AST_colon_tract);
     /** The first and last index of a range; one index alone is both. */
     const span = (n: number): readonly [number, number] => {
       const range = embedded(tract, n);
-      const begin = getVarint(range, RANGE.range_begin) ?? 0;
-      return [begin, getVarint(range, RANGE.range_end) ?? begin];
+      const begin = varintOr0(range, RANGE.range_begin);
+      return [begin, Option.getOrElse(getVarint(range, RANGE.range_end), () => begin)];
     };
     return mergeOf(model, span(TRACT.absolute_row), span(TRACT.absolute_column));
   });
@@ -472,11 +473,11 @@ const OWNER_MERGES = 5;
 const OWNER_HAUNTED = 35;
 
 /** An embedded `TSP.UUID` as a comparable string. */
-const uuidAt = (fields: ReadonlyArray<Field>, n: number): string | undefined => {
+const uuidAt = (fields: ReadonlyArray<Field>, n: number): Option.Option<string> => {
   const uuid = embedded(fields, n);
   const lower = getBigInt(uuid, FIELDS["TSP.UUID"].lower);
   const upper = getBigInt(uuid, FIELDS["TSP.UUID"].upper);
-  return lower === undefined || upper === undefined ? undefined : `${upper}:${lower}`;
+  return Option.zipWith(upper, lower, (hi, lo) => `${hi}:${lo}`);
 };
 
 /**
@@ -496,15 +497,15 @@ const engineMerges = (objects: Objects): EngineMerges => {
   /** The archives of one kind of owner, with their base owner. */
   const ofKind = (kind: number) =>
     archives
-      .filter((archive) => getVarint(archive, DEPENDENCY.owner_kind) === kind)
+      .filter((archive) => isVarint(archive, DEPENDENCY.owner_kind, kind))
       .flatMap((archive) => {
         const base = uuidAt(archive, DEPENDENCY.base_owner_uid);
-        return base === undefined ? [] : [{ archive, base }];
+        return Option.isNone(base) ? [] : [{ archive, base: base.value }];
       });
   const baseOf = new Map<string, string>();
   for (const { archive, base } of ofKind(OWNER_HAUNTED)) {
     const owner = uuidAt(archive, DEPENDENCY.formula_owner_uid);
-    if (owner !== undefined) baseOf.set(owner, base);
+    if (Option.isSome(owner)) baseOf.set(owner.value, base);
   }
   const dependencies = new Map<string, ReadonlyArray<ReadonlyArray<Field>>>();
   for (const { archive, base } of ofKind(OWNER_MERGES)) {
@@ -526,16 +527,16 @@ const dependencyMerges = (
     embedded(model, MODEL.haunted_owner),
     FIELDS["TSCE.HauntedOwnerArchive"].owner_uid,
   );
-  const base = owner === undefined ? undefined : engine.baseOf.get(owner);
-  if (base === undefined) return [];
+  const base = Option.flatMapNullishOr(owner, (id) => engine.baseOf.get(id));
+  if (Option.isNone(base)) return [];
   const CORNER = FIELDS["TSCE.RangeCoordinateArchive"];
-  return (engine.dependencies.get(base) ?? []).flatMap((dependency) => {
+  return (engine.dependencies.get(base.value) ?? []).flatMap((dependency) => {
     const reference = embedded(
       dependency,
       FIELDS["TSCE.RangeBackDependencyArchive"].internal_range_reference,
     );
     const range = embedded(reference, FIELDS["TSCE.InternalRangeReferenceArchive"].range);
-    const at = (n: number): number => getVarint(range, n) ?? 0;
+    const at = (n: number): number => varintOr0(range, n);
     return mergeOf(
       model,
       [at(CORNER.top_left_row), at(CORNER.bottom_right_row)],
@@ -562,10 +563,14 @@ const regionMerges = (
       embedded(range, FIELDS["TST.CellRange"].size),
       FIELDS["TST.TableSize"].packedData,
     );
-    if (origin === undefined || size === undefined) return [];
-    const row = origin & 0xffff;
-    const col = origin >>> 16;
-    return mergeOf(model, [row, row + (size & 0xffff) - 1], [col, col + (size >>> 16) - 1]);
+    if (Option.isNone(origin) || Option.isNone(size)) return [];
+    const row = origin.value & 0xffff;
+    const col = origin.value >>> 16;
+    return mergeOf(
+      model,
+      [row, row + (size.value & 0xffff) - 1],
+      [col, col + (size.value >>> 16) - 1],
+    );
   });
 
 /**
@@ -596,9 +601,11 @@ export const makeTableReader = (
     Option.map(payloadOf(objects, Option.some(id), TABLE_INFO), (info) => {
       const model = referenced(objects, parseMessage(info), INFO.tableModel, TABLE_MODEL);
       const store = embedded(model, MODEL.base_data_store);
-      const name = getBytes(model, MODEL.table_name);
       return {
-        name: name === undefined ? "" : decodeUtf8(name),
+        name: Option.match(getBytes(model, MODEL.table_name), {
+          onNone: () => "",
+          onSome: decodeUtf8,
+        }),
         rows: readRows(objects, model, store, losses),
         merges: mergesOf(model, store),
       };

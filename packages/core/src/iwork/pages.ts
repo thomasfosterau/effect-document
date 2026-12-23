@@ -50,6 +50,7 @@ import {
   TSWP_STORAGE_ARCHIVE,
 } from "./registry.ts";
 import { attachmentCount, storageKind, storageParagraphs } from "./text.ts";
+import { settingOr } from "../io/settings.ts";
 
 export type { IworkReaderOptions } from "./read.ts";
 
@@ -73,7 +74,7 @@ const storageBlocks = (payload: Uint8Array): Block[] =>
   storageParagraphs(payload).map((line) => new Para({ content: [new Str({ text: line })] }));
 
 /** The storages of a document that say they aren't body text: the fallback leaves them out. */
-const NOT_BODY: ReadonlySet<number | undefined> = new Set([
+const NOT_BODY: ReadonlySet<number> = new Set([
   STORAGE_KIND.HEADER,
   STORAGE_KIND.FOOTNOTE,
   STORAGE_KIND.NOTE,
@@ -124,7 +125,7 @@ const reportAttachments = (payload: Uint8Array): Effect.Effect<void> =>
  * read as the text of its text boxes, template text included, and reported.
  * A component that fails to decode fails the read unless `lenient`.
  */
-export const makePagesReader = (options?: IworkReaderOptions): Reader<PagesFeature> => {
+export const makePagesReader = (options: IworkReaderOptions = {}): Reader<PagesFeature> => {
   /** Every storage that may be body text, in component order. */
   const readTextBoxes = (bundle: IworkBundle) =>
     Effect.andThen(
@@ -144,7 +145,8 @@ export const makePagesReader = (options?: IworkReaderOptions): Reader<PagesFeatu
         options,
         (obj) =>
           obj.messages.flatMap((msg) =>
-            TSWP_STORAGE_ARCHIVE.has(msg.type) && !NOT_BODY.has(storageKind(msg.payload))
+            TSWP_STORAGE_ARCHIVE.has(msg.type) &&
+            !Option.exists(storageKind(msg.payload), (kind) => NOT_BODY.has(kind))
               ? storageBlocks(msg.payload)
               : [],
           ),
@@ -156,7 +158,7 @@ export const makePagesReader = (options?: IworkReaderOptions): Reader<PagesFeatu
       const bundle = yield* openInput("pages", input, options);
       yield* reportFormatVersion("pages", bundle);
       const body = bodyStorage(bundle);
-      if (Result.isFailure(body) && options?.lenient !== true)
+      if (Result.isFailure(body) && !settingOr(options.lenient, false))
         return yield* toParseError("pages", body.failure);
       const storage = Option.flatten(Result.getSuccess(body));
       if (Option.isNone(storage))

@@ -85,7 +85,7 @@ const workbook = () =>
 describe("XLSX preview reads", () => {
   it.effect("keeps maxRows rows of each sheet and names the sheets it cut", () =>
     Effect.gen(function* () {
-      const doc = yield* makeXlsxReader({ maxRows: 2 }).read(yield* workbook());
+      const doc = yield* makeXlsxReader({ maxRows: Option.some(2) }).read(yield* workbook());
       expect(
         sheets(doc).map((ws) => (Predicate.isTagged(ws, "Worksheet") ? ws.rows.length : -1)),
       ).toEqual([2, 1]);
@@ -95,9 +95,9 @@ describe("XLSX preview reads", () => {
 
   it.effect("without a sheet over the limit, the document is unmarked", () =>
     Effect.gen(function* () {
-      expect(isTruncated(yield* makeXlsxReader({ maxRows: 10 }).read(yield* workbook()))).toBe(
-        false,
-      );
+      expect(
+        isTruncated(yield* makeXlsxReader({ maxRows: Option.some(10) }).read(yield* workbook())),
+      ).toBe(false);
     }),
   );
 });

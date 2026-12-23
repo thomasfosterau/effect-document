@@ -116,14 +116,12 @@ export const referenceAt = (
   fields: ReadonlyArray<Field>,
   fieldNumber: number,
 ): Option.Option<bigint> =>
-  Option.flatMap(Option.fromUndefinedOr(getBytes(fields, fieldNumber)), (ref) =>
-    Option.fromUndefinedOr(getBigInt(parseMessage(ref), REFERENCE_IDENTIFIER_FIELD)),
+  Option.flatMap(getBytes(fields, fieldNumber), (ref) =>
+    getBigInt(parseMessage(ref), REFERENCE_IDENTIFIER_FIELD),
   );
 
 /** The identifiers every `TSP.Reference` of a repeated field names. */
 export const referencesAt = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<bigint> =>
   getAllBytes(fields, n).flatMap((ref) =>
-    Option.toArray(
-      Option.fromUndefinedOr(getBigInt(parseMessage(ref), REFERENCE_IDENTIFIER_FIELD)),
-    ),
+    Option.toArray(getBigInt(parseMessage(ref), REFERENCE_IDENTIFIER_FIELD)),
   );

@@ -6,6 +6,7 @@ PDF: a reader and writer for the `Pdf` profile, on top of a self-contained PDF o
 
 ```ts
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import {
   blocksToText,
   document,
@@ -20,7 +21,7 @@ const program = Effect.gen(function* () {
   const doc = trustAs<Pdf.PdfFeature>(
     document([header(1, [str("Title")]), para([str("Body text.")])]),
   );
-  const pdf = yield* Pdf.makePdfWriter({ pageSize: "letter" }).write(doc); // Bytes
+  const pdf = yield* Pdf.makePdfWriter({ pageSize: Option.some("letter") }).write(doc); // Bytes
   const back = yield* Pdf.makePdfReader().read(pdf); // Doc<PdfFeature>
   return blocksToText(back.blocks); // "Title\nBody text."
 });
@@ -33,11 +34,12 @@ const program = Effect.gen(function* () {
 ```ts
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Pdf from "@thomasfosterau/effect-document/pdf";
 
 declare const myEngine: Pdf.OcrEngineShape; // recognize(image) => Effect<ReadonlyArray<OcrWord>, OcrError>
 
-const reader = Pdf.makePdfReader({ ocr: myEngine });
+const reader = Pdf.makePdfReader({ ocr: Option.some(myEngine) });
 // or, as a service:
 const ReaderLive = Pdf.PdfOcrReaderLive.pipe(Layer.provide(Layer.succeed(Pdf.OcrEngine, myEngine)));
 ```
@@ -56,9 +58,11 @@ import { PdfFile, rewritePdf } from "@thomasfosterau/effect-document/pdf/cos";
 declare const data: Uint8Array;
 const file = PdfFile.open(data); // xref tables and streams, object streams, incremental updates, repair
 file.pages().length;
-file.lookupDict(file.catalog, "Pages");
+file.lookupDict(file.catalog, "Pages"); // Option<PdfDict>
 const saved = rewritePdf(file); // re-serialize (optionally with replaced objects)
 ```
+
+`lookup` and `resolve` return `null` for an entry that is absent, which PDF makes equivalent to one that is null; the typed lookups (`lookupDict`, `lookupArray`, `lookupNumber`, `lookupName`) return an `Option`.
 
 The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `offset`, and `code: "LimitExceeded"` when arrays and dictionaries nest deeper than `MAX_OBJECT_NESTING`), `PdfFilterError` (with the `filter`, and `code: "LimitExceeded"` when a stream decodes past the `PdfLimits` given to `PdfFile.open`) and `PdfEncryptedError`. The reader and writer turn those into a `ParseError` / `WriteError` in the error channel.
 
@@ -69,7 +73,7 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 | Export | Kind | Description |
 | --- | --- | --- |
 | `decodeTextString` | function | Decode a text string. |
-| `glyphToUnicode` | function | The Unicode text for a glyph name. |
+| `glyphToUnicode` | function | The Unicode text for a glyph name, if it has one. |
 | `PageImage` | interface | An image the page paints: an Image XObject drawn with `Do`, or an inline image. |
 | `PageLink` | interface | A URI link annotation. |
 | `PageText` | interface | A page's positioned text, links and images. |

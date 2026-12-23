@@ -4,6 +4,7 @@
  * conventions), standard-14 font metrics, and text strings (§7.9.2.2).
  */
 
+import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
@@ -46,15 +47,13 @@ const isHex = (s: string): boolean => /^[0-9A-Fa-f]+$/.test(s);
  * (possibly several code units), `uXXXX`-`uXXXXXX`, ligatures written with `_`,
  * and variant suffixes after `.` (`a.sc`).
  */
-export const glyphToUnicode = (name: string): string | undefined => {
+export const glyphToUnicode = (name: string): Option.Option<string> => {
   const known = glyphTable().get(name);
-  if (known !== undefined) return String.fromCodePoint(known);
+  if (known !== undefined) return Option.some(String.fromCodePoint(known));
   const dot = name.indexOf(".");
   if (dot > 0) return glyphToUnicode(name.slice(0, dot));
-  if (name.includes("_")) {
-    const parts = name.split("_").map(glyphToUnicode);
-    return parts.every((p) => p !== undefined) ? parts.join("") : undefined;
-  }
+  if (name.includes("_"))
+    return Option.map(Option.all(name.split("_").map(glyphToUnicode)), Arr.join(""));
   if (
     name.startsWith("uni") &&
     name.length >= 7 &&
@@ -64,13 +63,13 @@ export const glyphToUnicode = (name: string): string | undefined => {
     let out = "";
     for (let i = 3; i < name.length; i += 4)
       out += String.fromCharCode(Number.parseInt(name.slice(i, i + 4), 16));
-    return out;
+    return Option.some(out);
   }
   if (name.startsWith("u") && name.length >= 5 && name.length <= 7 && isHex(name.slice(1))) {
     const cp = Number.parseInt(name.slice(1), 16);
-    return cp <= 0x10ffff ? String.fromCodePoint(cp) : undefined;
+    return cp <= 0x10ffff ? Option.some(String.fromCodePoint(cp)) : Option.none();
   }
-  return undefined;
+  return Option.none();
 };
 
 // ============================================================================
@@ -96,7 +95,11 @@ export const decodeTextString = (bytes: Uint8Array): string => {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
     return new TextDecoder().decode(bytes.subarray(3));
   pdfDoc ??= baseEncoding("PDFDocEncoding").map((n, code) =>
-    n === undefined ? (code < 0x20 ? String.fromCharCode(code) : "") : (glyphToUnicode(n) ?? ""),
+    n === undefined
+      ? code < 0x20
+        ? String.fromCharCode(code)
+        : ""
+      : Option.getOrElse(glyphToUnicode(n), () => ""),
   );
   let out = "";
   for (const b of bytes) out += pdfDoc[b] ?? "";
@@ -115,9 +118,8 @@ export const winAnsiCode = (ch: string): number | undefined => {
     winAnsi = new Map();
     baseEncoding("WinAnsiEncoding").forEach((name, code) => {
       if (name === undefined || code < 0x20) return;
-      const u = glyphToUnicode(name);
-      if (u !== undefined && !winAnsi!.has(u.codePointAt(0)!))
-        winAnsi!.set(u.codePointAt(0)!, code);
+      const point = Option.flatMapNullishOr(glyphToUnicode(name), (u) => u.codePointAt(0));
+      if (Option.isSome(point) && !winAnsi!.has(point.value)) winAnsi!.set(point.value, code);
     });
     winAnsi.set(0xa0, 0xa0); // no-break space
     winAnsi.set(0xad, 0xad); // soft hyphen

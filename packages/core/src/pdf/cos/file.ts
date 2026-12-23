@@ -15,6 +15,7 @@
  * their strings and streams are not decrypted.
  */
 
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
@@ -22,7 +23,7 @@ import * as Arr from "effect/Array";
 import { type Decoded, decodeFilters } from "./filters.ts";
 import {
   attemptRepairable,
-  DEFAULT_PDF_LIMITS,
+  resolvePdfLimits,
   isLimitError,
   type PdfLimits,
   type ResolvedPdfLimits,
@@ -63,7 +64,7 @@ export interface PdfPage {
   /** The page dictionary. */
   readonly dict: PdfDict;
   /** The page's indirect reference, when it has one. */
-  readonly ref?: PdfRef | undefined;
+  readonly ref: Option.Option<PdfRef>;
   /** The (possibly inherited) resource dictionary. */
   readonly resources: PdfDict;
   /** The (possibly inherited) media box `[llx lly urx ury]`. */
@@ -125,13 +126,9 @@ export class PdfFile {
 
   readonly bytes: Uint8Array;
 
-  private constructor(bytes: Uint8Array, limits: PdfLimits | undefined) {
+  private constructor(bytes: Uint8Array, limits: PdfLimits) {
     this.bytes = bytes;
-    this.limits = {
-      maxStreamSize: limits?.maxStreamSize ?? DEFAULT_PDF_LIMITS.maxStreamSize,
-      maxTotalSize: limits?.maxTotalSize ?? DEFAULT_PDF_LIMITS.maxTotalSize,
-      maxFilters: limits?.maxFilters ?? DEFAULT_PDF_LIMITS.maxFilters,
-    };
+    this.limits = resolvePdfLimits(limits);
     const header = indexOf(bytes.subarray(0, 1024), ascii("%PDF-"));
     const vm =
       header >= 0
@@ -177,7 +174,7 @@ export class PdfFile {
    * Open a PDF from its bytes. Throws `PdfSyntaxError` if it is not a readable
    * PDF, and `PdfFilterError` if a stream it needs decodes past `limits`.
    */
-  static open(bytes: Uint8Array, limits?: PdfLimits): PdfFile {
+  static open(bytes: Uint8Array, limits: PdfLimits = {}): PdfFile {
     // A file without its header is still read when an object definition
     // starts it (as pdf.js does): the catalog check that follows
     // rejects anything that isn't a PDF after all.
@@ -202,9 +199,9 @@ export class PdfFile {
   }
 
   /** The document information dictionary (`/Info`), if any. */
-  get info(): PdfDict | undefined {
+  get info(): Option.Option<PdfDict> {
     const info = this.resolve(this.trailer.entries.get("Info"));
-    return isDict(info) ? info : undefined;
+    return isDict(info) ? Option.some(info) : Option.none();
   }
 
   /** The numbers of every object in the cross-reference data (free entries excluded). */
@@ -218,8 +215,8 @@ export class PdfFile {
   }
 
   /** Where an object lives, according to the cross-reference data. */
-  entry(num: number): XrefEntry | undefined {
-    return this.xref.get(num);
+  entry(num: number): Option.Option<XrefEntry> {
+    return Option.fromUndefinedOr(this.xref.get(num));
   }
 
   // ==========================================================================
@@ -249,39 +246,39 @@ export class PdfFile {
     return loaded.success;
   }
 
-  /** Follow references until a direct object. */
-  resolve(o: PdfObject | undefined): PdfObject | undefined {
-    let x = o;
+  /** Follow references until a direct object; `null` when there is none, as the spec says. */
+  resolve(o: PdfObject | undefined): PdfObject {
+    let x = o ?? null;
     for (let hops = 0; isRef(x) && hops < 32; hops++) x = this.get(x.num);
     return isRef(x) ? null : x;
   }
 
-  /** A dictionary entry, dereferenced. */
-  lookup(dict: PdfDict | undefined, key: string): PdfObject | undefined {
-    return dict === undefined ? undefined : this.resolve(dict.entries.get(key));
+  /** A dictionary entry, dereferenced; an absent entry is `null`, which the spec makes equivalent. */
+  lookup(dict: PdfDict, key: string): PdfObject {
+    return this.resolve(dict.entries.get(key));
   }
 
   /** A dictionary entry that is (or refers to) a dictionary, or a stream's dictionary. */
-  lookupDict(dict: PdfDict | undefined, key: string): PdfDict | undefined {
+  lookupDict(dict: PdfDict, key: string): Option.Option<PdfDict> {
     return dictOf(this.lookup(dict, key));
   }
 
   /** A dictionary entry that is (or refers to) an array. */
-  lookupArray(dict: PdfDict | undefined, key: string): PdfArray | undefined {
+  lookupArray(dict: PdfDict, key: string): Option.Option<PdfArray> {
     const v = this.lookup(dict, key);
-    return isArray(v) ? v : undefined;
+    return isArray(v) ? Option.some(v) : Option.none();
   }
 
   /** A dictionary entry that is (or refers to) a number. */
-  lookupNumber(dict: PdfDict | undefined, key: string): number | undefined {
+  lookupNumber(dict: PdfDict, key: string): Option.Option<number> {
     const v = this.lookup(dict, key);
-    return Predicate.isNumber(v) ? v : undefined;
+    return Predicate.isNumber(v) ? Option.some(v) : Option.none();
   }
 
   /** A dictionary entry that is (or refers to) a name. */
-  lookupName(dict: PdfDict | undefined, key: string): string | undefined {
+  lookupName(dict: PdfDict, key: string): Option.Option<string> {
     const v = this.lookup(dict, key);
-    return isName(v) ? v.name : undefined;
+    return isName(v) ? Option.some(v.name) : Option.none();
   }
 
   /**
@@ -302,11 +299,12 @@ export class PdfFile {
 
   private decodeWithin(
     stream: PdfStream,
-    resolve: (o: PdfObject | undefined) => PdfObject | undefined,
+    resolve: (o: PdfObject | undefined) => PdfObject,
   ): Decoded {
     const { maxStreamSize, maxTotalSize, maxFilters } = this.limits;
     const decoded = decodeFilters(stream.dict, stream.data, resolve, {
       maxStreamSize: Math.min(maxStreamSize, maxTotalSize - this.decoded),
+      maxTotalSize,
       maxFilters,
     });
     // data with no filter is the file's own bytes
@@ -332,7 +330,7 @@ export class PdfFile {
   private parserAt(offset: number): Parser {
     return new Parser(new Lexer(this.bytes, offset), (length) => {
       const v = this.resolve(length);
-      return Predicate.isNumber(v) ? v : undefined;
+      return Predicate.isNumber(v) ? Option.some(v) : Option.none();
     });
   }
 
@@ -345,8 +343,8 @@ export class PdfFile {
     const stream = this.get(streamNum);
     if (isStream(stream)) {
       const members = Result.try(() => {
-        const n = this.lookupNumber(stream.dict, "N") ?? 0;
-        const first = this.lookupNumber(stream.dict, "First") ?? 0;
+        const n = Option.getOrElse(this.lookupNumber(stream.dict, "N"), () => 0);
+        const first = Option.getOrElse(this.lookupNumber(stream.dict, "First"), () => 0);
         const data = this.decode(stream).data;
         const header = new Parser(new Lexer(data));
         const offsets: Array<[number, number]> = [];
@@ -472,7 +470,7 @@ export class PdfFile {
     const index = isArray(indexObj)
       ? indexObj.items.map((x) => (Predicate.isNumber(x) ? x : 0))
       : [0, size];
-    const { data } = this.decodeWithin(object, (o) => o);
+    const { data } = this.decodeWithin(object, (o) => o ?? null);
     const rowLength = widths[0]! + widths[1]! + widths[2]!;
     // rows of no width would never run out
     if (rowLength <= 0)
@@ -633,39 +631,54 @@ export class PdfFile {
     const walk = (
       node: PdfObject | undefined,
       inherited: {
-        resources?: PdfDict | undefined;
-        mediaBox?: PdfObject | undefined;
-        rotate?: number | undefined;
+        resources: Option.Option<PdfDict>;
+        mediaBox: Option.Option<PdfObject>;
+        rotate: Option.Option<number>;
       },
       depth: number,
     ): void => {
-      const ref = isRef(node) ? node : undefined;
-      const dict = dictOf(this.resolve(node));
-      if (dict === undefined || visited.has(dict) || depth > 64) return;
+      const found = dictOf(this.resolve(node));
+      if (Option.isNone(found) || visited.has(found.value) || depth > 64) return;
+      const dict = found.value;
       visited.add(dict);
-      const resources = this.lookupDict(dict, "Resources") ?? inherited.resources;
-      const mediaBox = dict.entries.get("MediaBox") ?? inherited.mediaBox;
-      const rotate = this.lookupNumber(dict, "Rotate") ?? inherited.rotate;
+      const resources = Option.orElse(
+        this.lookupDict(dict, "Resources"),
+        () => inherited.resources,
+      );
+      const mediaBox = Option.orElse(
+        Option.fromNullishOr(dict.entries.get("MediaBox")),
+        () => inherited.mediaBox,
+      );
+      const rotate = Option.orElse(this.lookupNumber(dict, "Rotate"), () => inherited.rotate);
       const kids = this.lookupArray(dict, "Kids");
       const type = this.lookupName(dict, "Type");
-      if (type === "Pages" || (type !== "Page" && kids !== undefined)) {
-        for (const kid of kids?.items ?? []) walk(kid, { resources, mediaBox, rotate }, depth + 1);
+      const isNode = Option.match(type, {
+        onNone: () => Option.isSome(kids),
+        onSome: (name) => name === "Pages" || (name !== "Page" && Option.isSome(kids)),
+      });
+      if (isNode) {
+        for (const kid of Option.isSome(kids) ? kids.value.items : [])
+          walk(kid, { resources, mediaBox, rotate }, depth + 1);
         return;
       }
       out.push({
         dict,
-        ref,
-        resources: resources ?? pdfDict(),
+        ref: isRef(node) ? Option.some(node) : Option.none(),
+        resources: Option.getOrElse(resources, () => pdfDict()),
         mediaBox: this.box(mediaBox),
-        rotate: (((rotate ?? 0) % 360) + 360) % 360,
+        rotate: ((Option.getOrElse(rotate, () => 0) % 360) + 360) % 360,
       });
     };
-    walk(this.catalog.entries.get("Pages"), {}, 0);
+    walk(
+      this.catalog.entries.get("Pages"),
+      { resources: Option.none(), mediaBox: Option.none(), rotate: Option.none() },
+      0,
+    );
     return out;
   }
 
-  private box(o: PdfObject | undefined): readonly [number, number, number, number] {
-    const a = this.resolve(o);
+  private box(o: Option.Option<PdfObject>): readonly [number, number, number, number] {
+    const a = this.resolve(Option.getOrNull(o));
     if (!isArray(a) || a.items.length < 4) return DEFAULT_MEDIA_BOX;
     // at least four items, checked above
     const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = a.items.slice(0, 4).map((v) => {

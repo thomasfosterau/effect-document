@@ -11,6 +11,7 @@ import { type Format } from "../../index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { makeDocxReader, sniffDocx, type DocxReaderOptions } from "./reader.ts";
 import { makeDocxWriter, type DocxWriterOptions } from "./writer.ts";
+import { settingOr } from "../../io/settings.ts";
 
 export * from "./profile.ts";
 export * from "./reader.ts";
@@ -21,20 +22,20 @@ export const profile = Docx;
 
 /** Options for the DOCX format bundle: its reader's and writer's options. */
 export interface DocxFormatOptions {
-  readonly reader?: DocxReaderOptions | undefined;
-  readonly writer?: DocxWriterOptions | undefined;
+  readonly reader?: Option.Option<DocxReaderOptions>;
+  readonly writer?: Option.Option<DocxWriterOptions>;
 }
 
 /** Create a DOCX Format bundle with custom reader/writer options. */
-export const makeFormat = (options?: DocxFormatOptions): Format<DocxFeature> => ({
+export const makeFormat = (options: DocxFormatOptions = {}): Format<DocxFeature> => ({
   id: "docx",
   sniff: Option.some(sniffDocx),
   extensions: ["docx", "docm", "dotx", "dotm"],
   mimeTypes: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
   readProfile: Docx,
   writeProfile: Docx,
-  reader: Option.some(makeDocxReader(options?.reader)),
-  writer: Option.some(makeDocxWriter(options?.writer)),
+  reader: Option.some(makeDocxReader(settingOr(options.reader, {}))),
+  writer: Option.some(makeDocxWriter(settingOr(options.writer, {}))),
 });
 
 /** The DOCX format bundle with default options, for use with `convert`. */
