@@ -1,10 +1,10 @@
 # Apple iWork (`/iwork`)
 
-Read-only Apple iWork readers: Keynote (`.key`, slide text), Pages (`.pages`, body text) and Numbers (`.numbers`, sheet structure), plus the container codec they are built on.
+Read-only Apple iWork readers: Keynote (`.key`, slide text), Pages (`.pages`, body text) and Numbers (`.numbers`, table cells), plus the container codec they are built on.
 
-> **Experimental.** iWork files are reverse-engineered binary bundles, so these readers are best-effort and read _text_ only: Keynote yields each slide's text in the show's order (its slide tree, nested slides after their parent), Pages its body paragraphs, Numbers its sheets without cell values. Writing needs Apple's proprietary object-graph schemas and is not supported. Password-protected documents are detected and refused.
+> **Experimental.** iWork files are reverse-engineered binary bundles, so these readers are best-effort and read content, not styling: Keynote yields each slide's text in the show's order (its slide tree, nested slides after their parent), Pages the paragraphs of its body text, Numbers the cells of its tables. Writing needs Apple's proprietary object-graph schemas and is not supported. Password-protected documents are detected and refused.
 >
-> Known limits: the Pages reader takes the text of every storage in the file, so headers, footers, footnotes, text boxes, table cells and template text are mixed into the body; a file from another iWork app (a `.key` read as Pages) is read rather than refused; and Numbers reports no loss for the cell values it does not read.
+> Known limits: the Pages reader leaves out headers, footers, footnotes and text boxes without reporting them, and has not been tried on a real Pages file; tables, images and shapes placed in the text are left out with a `pages.attachmentsSkipped` diagnostic; a page-layout document, which has no body, is read as the text of its text boxes, template text included, with a `pages.noBody` diagnostic.
 
 ## Usage
 
@@ -27,6 +27,25 @@ const program = Effect.gen(function* () {
   return { text: blocksToText(doc.blocks), content, loss };
 });
 ```
+
+## Numbers tables
+
+A Numbers sheet is a canvas that can hold several tables, so each table becomes a worksheet: named after its sheet when it is the only one there, or `Sheet::Table` when there are several. (The XLSX writer replaces the colons, which Excel refuses.) A sheet without tables is an empty worksheet.
+
+Cells read as text, numbers (currency included), booleans, dates and errors, and merged ranges are kept. Numbers dates have no time zone and are read as UTC. It keeps no error literal, so every error cell is `#VALUE!`. The rest is reported as a diagnostic, one of each kind with a count:
+
+| Code                         | What happened                                                     |
+| ---------------------------- | ----------------------------------------------------------------- |
+| `numbers.formulasFlattened`  | Formulas are read as their last result.                           |
+| `numbers.durationsConverted` | Durations are read as a number of days, as Excel keeps them.      |
+| `numbers.richTextFlattened`  | Rich text cells are read as plain text, without links or bullets. |
+| `numbers.commentsSkipped`    | Cell comments are not read.                                       |
+| `numbers.drawablesSkipped`   | Charts, images, shapes and text boxes on a sheet are not read.    |
+| `numbers.tablesSkipped`      | A table saved by Numbers before version 5 is left empty.          |
+| `numbers.cellsSkipped`       | A cell of an unknown kind is left empty.                          |
+| `numbers.tableMalformed`     | With `lenient`, a table that fails to decode is left empty.       |
+
+Number and date formats, cell styles, column widths and hidden rows, columns and sheets are not read, and not reported.
 
 Each app has its own subpath (`/iwork/keynote`, `/iwork/pages`, `/iwork/numbers`); `/iwork` exports all three as namespaces plus `Codec`.
 
@@ -68,7 +87,7 @@ The same composition works with `makePagesReader` and `makeNumbersReader`, and w
 
 ## Errors
 
-Malformed input fails with the codec's `IworkError`, a `Schema.TaggedError` whose `reason` is one of `NotZip`, `NotIwork` (a zip without `.iwa` components, such as a `.docx`), `LegacyIwork09Unsupported`, `Encrypted`, `LimitExceeded`, `Truncated`, `Malformed` or `Io`, and which names the component, object and byte offset it happened at. The readers wrap it in a `ParseError` whose `reason` repeats the `IworkError`'s reason and location, whose `cause` is the `IworkError`, and whose `code` is `"LimitExceeded"` when a limit was exceeded.
+Malformed input fails with the codec's `IworkError`, a `Schema.TaggedError` whose `reason` is one of `NotZip`, `NotIwork` (a zip without `.iwa` components, such as a `.docx`), `LegacyIwork09Unsupported`, `WrongIworkApp` (a document of another iWork app than the reader's, such as a `.key` read as Pages), `Encrypted`, `LimitExceeded`, `Truncated`, `Malformed` or `Io`, and which names the component, object and byte offset it happened at. The readers wrap it in a `ParseError` whose `reason` repeats the `IworkError`'s reason and location, whose `cause` is the `IworkError`, and whose `code` is `"LimitExceeded"` when a limit was exceeded.
 
 ## The container codec
 
@@ -113,10 +132,10 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `numbersFeatures` | const | The features the Numbers profile allows, as a list. |
 | `Numbers` | const | The Numbers (read) profile. |
 | `NumbersFeature` | type | The features the Numbers profile allows, as a type. |
-| `makeNumbersReader` | function | Create a Numbers Reader (structure only - sheet names, no cell values yet). |
+| `makeNumbersReader` | function | Create a Numbers Reader. |
 | `sniffNumbers` | const | The Numbers sniffer for `detect`: an iWork package with a Keynote/Numbers root and no slide components. |
 | `profile` | const | The Numbers profile (alias of `Numbers`). |
-| `format` | const | The Numbers format bundle (read-only, structure only) for use with `convert`. |
+| `format` | const | The Numbers format bundle (read-only) for use with `convert`. |
 | `NumbersReaderTag` | const | The Context tag for the Numbers reader, so a program can depend on a Numbers reader and have one provided. |
 | `NumbersReaderLive` | const | A Layer providing the default Numbers reader for `NumbersReaderTag`. |
 

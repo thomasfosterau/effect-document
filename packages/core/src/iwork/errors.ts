@@ -20,6 +20,7 @@ import type { ParseError } from "@thomasfosterau/effect-parse";
  * - `NotZip`: the input is not a zip archive.
  * - `NotIwork`: a zip, but not an iWork package: it has no `Index/*.iwa` components (e.g. a `.docx`).
  * - `LegacyIwork09Unsupported`: an iWork '09 package (`index.apxl` / `index.xml`, XML rather than IWA), not yet supported.
+ * - `WrongIworkApp`: a document of another iWork app than the reader's (a `.key` read as Pages); `detail` names the app.
  * - `Encrypted`: a password-protected document (a top-level `.iwph` marker).
  * - `LimitExceeded`: a size, count or ratio limit was exceeded (a likely zip or Snappy bomb).
  * - `Truncated`: the data ends before a declared length.
@@ -30,6 +31,7 @@ export const IworkErrorReason = Schema.Literals([
   "NotZip",
   "NotIwork",
   "LegacyIwork09Unsupported",
+  "WrongIworkApp",
   "Encrypted",
   "LimitExceeded",
   "Truncated",

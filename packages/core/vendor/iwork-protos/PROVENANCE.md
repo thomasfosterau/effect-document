@@ -1,6 +1,6 @@
 # Provenance of the iWork protobuf snapshot
 
-The `.proto` files and registries here are the input of `scripts/generate-iwork-schema.ts`, which writes `src/iwork/schema.generated.ts` (the type ids, field numbers and enum values the iWork readers use). They are vendored unmodified and are not published (the package's `files` are `dist`, the README, the changelog and the licence).
+The `.proto` files and registries here are the input of `scripts/generate-iwork-schema.ts`, which writes `src/iwork/schema.generated.ts` (the type ids, field numbers and enum values the iWork readers use). They are vendored unmodified, but for the two excerpts named below, and are not published (the package's `files` are `dist`, the README, the changelog and the licence).
 
 The definitions are reverse-engineered by the projects below from Apple's iWork app binaries; Apple publishes no schema. They can differ between iWork versions.
 
@@ -17,6 +17,7 @@ The definitions are reverse-engineered by the projects below from Apple's iWork 
 - Commit: `5cf174d432276bb1651070c9866e8e093a034d19` (2026-11-11)
 - Licence: MIT, `LICENSE.rst` (Copyright 2021 Jon Connell).
 - Files: `src/protos/TNArchives.proto` and `src/numbers_parser/generated/mapping.py` (its `TSPRegistryMapping` literal is the type id map; the generator reads its `"<id>": "<Name>",` lines).
+- Excerpts: `TSTArchives.proto` and `TSCEArchives.proto` hold only the table messages the Numbers reader uses. They were printed from the compiled descriptors (`generated/TSTArchives_pb2.py` and `TSCEArchives_pb2.py`) of the numbers-parser 4.23.2 package on PyPI, under the same licence, field for field.
 
 ## Refreshing
 

@@ -16,9 +16,16 @@ import {
   type ParseErrorCode,
   type SourcePosition,
 } from "../index.ts";
+import { appOf, type IworkApp } from "./app.ts";
 import type { IworkObject } from "./archive.ts";
 import { type BundleLimits, decodeComponent, type IworkBundle, openBundle } from "./bundle.ts";
-import { type IworkError, type IworkErrorReason, isIworkError, withLocation } from "./errors.ts";
+import {
+  codecError,
+  type IworkError,
+  type IworkErrorReason,
+  isIworkError,
+  withLocation,
+} from "./errors.ts";
 import { readPackageMetadata } from "./metadata.ts";
 
 /** Options shared by the Pages, Numbers and Keynote readers. */
@@ -38,6 +45,7 @@ const IWORK_CODE = {
   NotZip: "InvalidContainer",
   NotIwork: "WrongFormat",
   LegacyIwork09Unsupported: "Unsupported",
+  WrongIworkApp: "WrongFormat",
   Encrypted: "Encrypted",
   LimitExceeded: "LimitExceeded",
   Truncated: "MalformedBinary",
@@ -70,26 +78,48 @@ export const toParseError = (format: string, e: IworkError): ParseError =>
     cause: e,
   });
 
-/** Open the input as an iWork bundle. */
+const APP_NAME: Record<IworkApp, string> = {
+  keynote: "Keynote",
+  numbers: "Numbers",
+  pages: "Pages",
+};
+
+/** Fail when the document's root says another app than `format`'s made it. */
+const checkApp = (
+  format: IworkApp,
+  bundle: IworkBundle,
+): Result.Result<IworkBundle, IworkError> => {
+  const found = appOf(bundle);
+  return found.certain && found.app !== format
+    ? Result.fail(
+        codecError(
+          "WrongIworkApp",
+          `this is a ${APP_NAME[found.app]} document, not a ${APP_NAME[format]} one`,
+        ),
+      )
+    : Result.succeed(bundle);
+};
+
+/** Open the input as a bundle of the app `format` reads. */
 export const openInput = (
-  format: string,
+  format: IworkApp,
   input: Content,
   options?: IworkReaderOptions,
 ): Effect.Effect<IworkBundle, ParseError> =>
   Effect.suspend(() =>
     Effect.fromResult(
       Result.mapError(
-        openBundle(
-          contentToBytes(input),
-          options?.limits === undefined ? undefined : { limits: options.limits },
+        Result.flatMap(
+          openBundle(
+            contentToBytes(input),
+            options?.limits === undefined ? undefined : { limits: options.limits },
+          ),
+          (bundle) => checkApp(format, bundle),
         ),
         (e) => toParseError(format, e),
       ),
     ),
   );
-
-/** The three iWork readers' formats. */
-type IworkFormat = "keynote" | "pages" | "numbers";
 
 /** A range of `fileFormatVersion` major versions, inclusive. */
 interface VersionRange {
@@ -109,7 +139,7 @@ const KNOWN_FORMAT_VERSIONS = {
   keynote: Option.some({ min: 3, max: 3 }),
   numbers: Option.some({ min: 11, max: 26 }),
   pages: Option.none(),
-} satisfies Record<IworkFormat, Option.Option<VersionRange>>;
+} satisfies Record<IworkApp, Option.Option<VersionRange>>;
 
 /** The major version of a dotted `fileFormatVersion` (`"11.0.3"` is 11), if it has one. */
 const majorOf = (version: string): Option.Option<number> => {
@@ -126,10 +156,7 @@ const majorOf = (version: string): Option.Option<number> => {
  * version, or metadata that fails to decode (the reader does not need it, and
  * a reader that does, through the resolver, reports that itself).
  */
-export const reportFormatVersion = (
-  format: IworkFormat,
-  bundle: IworkBundle,
-): Effect.Effect<void> =>
+export const reportFormatVersion = (format: IworkApp, bundle: IworkBundle): Effect.Effect<void> =>
   Effect.suspend(() => {
     const range: Option.Option<VersionRange> = KNOWN_FORMAT_VERSIONS[format];
     const metadata = readPackageMetadata(bundle);

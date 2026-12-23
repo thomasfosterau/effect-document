@@ -12,23 +12,20 @@ import * as Result from "effect/Result";
 import type { IworkObject } from "./archive.ts";
 import { decodeComponent, type IworkBundle } from "./bundle.ts";
 import type { IworkError } from "./errors.ts";
-import { type Field, getAllBytes, getBigInt, getBytes, parseMessage } from "./protobuf.ts";
+import { type Field, getBytes, parseMessage } from "./protobuf.ts";
 import {
+  DOCUMENT_COMPONENT,
   DOCUMENT_SHOW_FIELD,
   KN_DOCUMENT_ARCHIVE,
   KN_SHOW_ARCHIVE,
   KN_SLIDE_NODE_ARCHIVE,
-  REFERENCE_IDENTIFIER_FIELD,
   SHOW_SLIDE_TREE_FIELD,
   SLIDE_NODE_CHILDREN_FIELD,
   SLIDE_NODE_SLIDE_FIELD,
   SLIDE_TREE_ROOT_NODE_FIELD,
   SLIDE_TREE_SLIDES_FIELD,
 } from "./registry.ts";
-import { makeObjectResolver, type ObjectResolver, referenceAt } from "./resolver.ts";
-
-/** The component holding a Keynote document's root. */
-const DOCUMENT_COMPONENT = "Index/Document.iwa";
+import { makeObjectResolver, type ObjectResolver, referenceAt, referencesAt } from "./resolver.ts";
 
 /** How deep slide nodes may nest: Keynote nests slides a few levels; anything deeper is a malformed tree. */
 const MAX_SLIDE_DEPTH = 64;
@@ -38,14 +35,6 @@ const messageOf = (obj: IworkObject, type: number): Option.Option<ReadonlyArray<
   Option.map(
     Arr.findFirst(obj.messages, (m) => m.type === type),
     (m) => parseMessage(m.payload),
-  );
-
-/** The identifiers every `TSP.Reference` of a repeated field names. */
-const referencesAt = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<bigint> =>
-  getAllBytes(fields, n).flatMap((ref) =>
-    Option.toArray(
-      Option.fromUndefinedOr(getBigInt(parseMessage(ref), REFERENCE_IDENTIFIER_FIELD)),
-    ),
   );
 
 /** The fields of the object `id`'s message of `type`; `None` when it is absent or of another type. */

@@ -46,14 +46,14 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `block.table`          |  –  |  –  |  –   |  RW  |  –   |  –  |  –  |    –    |   –   |    –    |
 | `sheet.worksheet`      | RW  | RW  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
 | `sheet.multiple`       |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
-| `sheet.merges`         |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    –    |
+| `sheet.merges`         |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
 | `sheet.columns`        |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    –    |
 | `sheet.hidden`         |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    –    |
 | `cell.text`            | RW  | RW  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
 | `cell.number`          | RW  | RW  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
 | `cell.boolean`         | RW  | RW  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
-| `cell.date`            |  –  |  –  |  R   |  –   |  –   |  –  |  –  |    –    |   –   |    –    |
-| `cell.error`           |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    –    |
+| `cell.date`            |  –  |  –  |  R   |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
+| `cell.error`           |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
 | `cell.blank`           | RW  | RW  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    R    |
 | `cell.formula`         |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    –    |
 | `cell.richText`        |  –  |  –  |  RW  |  –   |  –   |  –  |  –  |    –    |   –   |    –    |

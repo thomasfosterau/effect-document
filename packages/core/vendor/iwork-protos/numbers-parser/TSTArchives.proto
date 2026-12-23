@@ -1,0 +1,250 @@
+// An excerpt: the messages the Numbers reader uses, printed from the compiled
+// descriptors of numbers-parser 4.23.2 (see PROVENANCE.md).
+
+syntax = "proto2";
+
+package TST;
+
+message CellID {
+  required fixed32 packedData = 1;
+  optional .TSCE.CellCoordinateArchive expanded_coord = 2;
+}
+
+message TableSize {
+  required fixed32 packedData = 1;
+  optional uint32 num_columns = 2;
+  optional uint32 num_rows = 3;
+}
+
+message CellRange {
+  required .TST.CellID origin = 1;
+  required .TST.TableSize size = 2;
+}
+
+message TileRowInfo {
+  required uint32 tile_row_index = 1;
+  required uint32 cell_count = 2;
+  required bytes cell_storage_buffer_pre_bnc = 3;
+  required bytes cell_offsets_pre_bnc = 4;
+  optional uint32 storage_version = 5;
+  optional bytes cell_storage_buffer = 6;
+  optional bytes cell_offsets = 7;
+  optional bool has_wide_offsets = 8;
+}
+
+message Tile {
+  required uint32 maxColumn = 1;
+  required uint32 maxRow = 2;
+  required uint32 numCells = 3;
+  required uint32 numrows = 4;
+  repeated .TST.TileRowInfo rowInfos = 5;
+  optional uint32 storage_version = 6;
+  optional bool last_saved_in_BNC = 7;
+  optional bool should_use_wide_rows = 8;
+}
+
+message TileStorage {
+  message Tile {
+    required uint32 tileid = 1;
+    required .TSP.Reference tile = 2;
+  }
+  repeated .TST.TileStorage.Tile tiles = 1;
+  optional uint32 tile_size = 2;
+  optional bool should_use_wide_rows = 3;
+}
+
+message TableDataList {
+  enum ListType {
+    STRING = 1;
+    FORMAT = 2;
+    FORMULA = 3;
+    STYLE = 4;
+    FORMULA_ERROR = 5;
+    CUSTOM_FORMAT = 6;
+    MULTIPLE_CHOICE_LIST_FORMAT = 7;
+    RICH_TEXT_PAYLOAD = 8;
+    CONDITIONAL_STYLE = 9;
+    COMMENT_STORAGE = 10;
+    IMPORT_WARNING = 11;
+    CONTROL_CELL_SPEC = 12;
+  }
+  message ListEntry {
+    required uint32 key = 1;
+    required uint32 refcount = 2;
+    optional string string = 3;
+    optional .TSP.Reference reference = 4;
+    optional .TSCE.FormulaArchive formula = 5;
+    optional .TSK.FormatStructArchive format = 6;
+    optional .TSK.CustomFormatArchive custom_format = 8;
+    optional .TSP.Reference rich_text_payload = 9;
+    optional .TSP.Reference comment_storage = 10;
+    optional .TST.ImportWarningSetArchive import_warning_set = 11;
+    optional .TST.CellSpecArchive cell_spec = 12;
+  }
+  required .TST.TableDataList.ListType listType = 1;
+  required uint32 nextListID = 2;
+  repeated .TST.TableDataList.ListEntry entries = 3;
+  repeated .TSP.Reference segments = 4;
+  optional bool is_new_for_bnc = 5;
+}
+
+message TableDataListSegment {
+  required .TST.TableDataList.ListType list_type = 1;
+  required .TSP.Range key_range = 2;
+  repeated .TST.TableDataList.ListEntry entries = 3;
+}
+
+message DataStore {
+  required .TST.HeaderStorage rowHeaders = 1;
+  required .TSP.Reference columnHeaders = 2;
+  required .TST.TileStorage tiles = 3;
+  required .TSP.Reference stringTable = 4;
+  required .TSP.Reference styleTable = 5;
+  required .TSP.Reference formula_table = 6;
+  optional .TSP.Reference formulaErrorTable = 12;
+  required .TSP.Reference format_table_pre_bnc = 11;
+  optional .TSP.Reference multipleChoiceListFormatTable = 16;
+  optional .TSP.Reference merge_region_map = 13;
+  optional .TSP.Reference deprecated_custom_format_table = 15;
+  required uint32 nextRowStripID = 7;
+  required uint32 nextColumnStripID = 8;
+  required .TST.TableRBTree rowTileTree = 9;
+  required .TST.TableRBTree columnTileTree = 10;
+  optional uint32 storage_version_pre_bnc = 14;
+  optional .TSP.Reference rich_text_table = 17;
+  optional .TSP.Reference conditionalstyletable = 18;
+  optional .TSP.Reference commentStorageTable = 19;
+  optional .TSP.Reference importWarningSetTable = 20;
+  optional .TSP.Reference control_cell_spec_table = 21;
+  optional .TSP.Reference format_table = 22;
+}
+
+message TableInfoArchive {
+  required .TSD.DrawableArchive super = 1;
+  required .TSP.Reference tableModel = 2;
+  optional .TSP.Reference editing_state = 3;
+  optional .TSP.Reference summary_model = 4;
+  optional .TSP.Reference category_order = 5;
+  optional .TSP.Reference view_column_row_uids = 6;
+  optional .TSP.UUID group_by_uuid = 7;
+  optional .TSP.UUID hidden_states_uuid = 8;
+  optional uint32 formula_coord_space_in_pre40 = 9;
+  optional uint32 formula_coord_space = 10;
+  optional .TSCE.CoordMapperArchive pasteboard_coord_mapper = 13;
+  optional .TST.LayoutEngineArchive layout_engine = 14;
+  optional .TSP.Reference pivot_data_model = 15;
+  optional bool is_a_pivot_table = 16;
+  optional .TSP.Reference pivot_order = 17;
+}
+
+message TableModelArchive {
+  required string table_id = 1;
+  optional string from_table_id = 43;
+  optional bool was_cut = 50;
+  required .TSP.Reference table_style = 3;
+  required .TSP.Reference body_text_style = 24;
+  required .TSP.Reference header_row_text_style = 25;
+  required .TSP.Reference header_column_text_style = 26;
+  required .TSP.Reference footer_row_text_style = 27;
+  required .TSP.Reference body_cell_style = 18;
+  required .TSP.Reference header_row_style = 19;
+  required .TSP.Reference header_column_style = 20;
+  required .TSP.Reference footer_row_style = 21;
+  optional .TSP.Reference table_name_style = 30;
+  optional .TSP.Reference table_name_shape_style = 36;
+  optional .TSP.Reference table_style_preset = 48;
+  optional uint32 preset_index = 28;
+  required .TST.DataStore base_data_store = 4;
+  optional .TSP.Reference provider = 5;
+  required uint32 number_of_rows = 6;
+  required uint32 number_of_columns = 7;
+  required string table_name = 8;
+  optional bool table_name_enabled = 22;
+  optional double table_name_height = 33;
+  optional bool table_name_border_enabled = 37;
+  optional uint32 number_of_header_rows = 9;
+  optional uint32 number_of_header_columns = 10;
+  optional uint32 number_of_footer_rows = 11;
+  optional bool header_rows_frozen = 12;
+  optional bool header_columns_frozen = 13;
+  optional uint32 number_of_hidden_rows = 14;
+  optional uint32 number_of_hidden_columns = 15;
+  optional uint32 number_of_user_hidden_rows = 41;
+  optional uint32 number_of_user_hidden_columns = 42;
+  optional uint32 number_of_filtered_rows = 40;
+  required double default_row_height = 16;
+  required double default_column_width = 17;
+  optional .TST.CellID origin_offset = 23;
+  optional bool repeating_header_rows_enabled = 29;
+  optional bool style_apply_clears_all = 31;
+  optional bool repeating_header_columns_enabled = 32;
+  optional .TSP.Reference hidden_state_formula_owner_for_columns = 34;
+  optional .TSP.Reference hidden_state_formula_owner_for_rows = 35;
+  optional .TSP.Reference row_filter_set_pre_pivot = 38;
+  optional .TSP.CFUUIDArchive conditional_style_formula_owner_id = 39;
+  optional .TST.TableSortOrderArchive sort_order = 44;
+  optional .TST.SortRuleReferenceTrackerArchive sort_rule_reference_tracker = 45;
+  optional .TSP.Reference base_column_row_uids = 46;
+  optional .TST.MergeOwnerArchive merge_owner = 47;
+  optional .TSP.Reference stroke_sidecar = 49;
+  optional bool preset_needs_strong_ownership = 51;
+  optional .TST.StructuredTextImportRecord text_import_record = 52;
+  optional .TSP.Reference category_level_1_style = 60;
+  optional .TSP.Reference category_level_2_style = 61;
+  optional .TSP.Reference category_level_3_style = 62;
+  optional .TSP.Reference category_level_4_style = 63;
+  optional .TSP.Reference category_level_5_style = 64;
+  optional .TSP.Reference category_level_1_text_style = 65;
+  optional .TSP.Reference category_level_2_text_style = 66;
+  optional .TSP.Reference category_level_3_text_style = 67;
+  optional .TSP.Reference category_level_4_text_style = 68;
+  optional .TSP.Reference category_level_5_text_style = 69;
+  optional .TST.HiddenStatesOwnerArchive hidden_states_owner = 70;
+  optional .TSP.Reference label_level_1_style = 71;
+  optional .TSP.Reference label_level_2_style = 72;
+  optional .TSP.Reference label_level_3_style = 73;
+  optional .TSP.Reference label_level_4_style = 74;
+  optional .TSP.Reference label_level_5_style = 75;
+  optional .TSP.Reference label_level_1_text_style = 76;
+  optional .TSP.Reference label_level_2_text_style = 77;
+  optional .TSP.Reference label_level_3_text_style = 78;
+  optional .TSP.Reference label_level_4_text_style = 79;
+  optional .TSP.Reference label_level_5_text_style = 80;
+  optional .TST.CategoryOwnerArchive category_owner_deprecated = 81;
+  optional .TST.PencilAnnotationOwnerArchive pencil_annotation_owner = 82;
+  optional string from_group_by_uid = 83;
+  optional .TSCE.HauntedOwnerArchive haunted_owner = 84;
+  optional .TSP.Reference pivot_owner = 85;
+  optional .TSP.Reference category_owner = 86;
+  optional .TSP.Reference pivot_body_summary_row_style = 87;
+  optional .TSP.Reference pivot_body_summary_column_style = 88;
+  optional .TSP.Reference pivot_header_column_summary_style = 89;
+  repeated uint32 pivot_value_types_by_col = 90;
+  repeated uint32 pivot_date_grouping_columns = 91;
+  repeated uint32 pivot_date_grouping_types = 92;
+  optional .TSCE.SpillOwnerArchive spill_owner = 93;
+}
+
+message MergeRegionMapArchive {
+  repeated .TST.CellRange cell_range = 1;
+}
+
+message FormulaStoreArchive {
+  message FormulaStorePair {
+    required uint32 formula_index = 1;
+    required .TSCE.FormulaArchive formula = 2;
+  }
+  required uint32 next_formula_index = 2;
+  repeated .TST.FormulaStoreArchive.FormulaStorePair formulas = 3;
+}
+
+message MergeOwnerArchive {
+  required .TSP.CFUUIDArchive owner_id = 1;
+  optional .TST.FormulaStoreArchive formula_store = 2;
+}
+
+message RichTextPayloadArchive {
+  required .TSP.Reference storage = 1;
+  optional .TSP.Range range = 2;
+  required .TST.CellID cellid = 3;
+}

@@ -9,6 +9,9 @@
 
 import { ENUMS, FIELDS, TYPE_IDS } from "./schema.generated.ts";
 
+/** The component holding every iWork document's root object. */
+export const DOCUMENT_COMPONENT = "Index/Document.iwa";
+
 /** `TSWP.StorageArchive` - the word-processing text storage (body/title/cell text). */
 export const TSWP_STORAGE_ARCHIVE: ReadonlySet<number> = new Set(TYPE_IDS["TSWP.StorageArchive"]);
 
@@ -52,6 +55,12 @@ export const SLIDE_NODE_SLIDE_FIELD = FIELDS["KN.SlideNodeArchive"].slide;
  */
 export const TP_DOCUMENT_ARCHIVE = 10000;
 
+/**
+ * `TP.DocumentArchive.body_storage` - the `TSWP.StorageArchive` of the body
+ * text; a page-layout document has none. By hand, for the same reason.
+ */
+export const TP_DOCUMENT_BODY_STORAGE_FIELD = 4;
+
 /** `TN.DocumentArchive` / `TN.SheetArchive` - the Numbers document/sheet roots. */
 export const TN_DOCUMENT_ARCHIVE = TYPE_IDS["TN.DocumentArchive"][0];
 export const TN_SHEET_ARCHIVE = TYPE_IDS["TN.SheetArchive"][0];
@@ -59,6 +68,8 @@ export const TN_SHEET_ARCHIVE = TYPE_IDS["TN.SheetArchive"][0];
 /** `TN.DocumentArchive.sheets` (repeated `TSP.Reference`) and `TN.SheetArchive.name`. */
 export const TN_DOCUMENT_SHEETS_FIELD = FIELDS["TN.DocumentArchive"].sheets;
 export const TN_SHEET_NAME_FIELD = FIELDS["TN.SheetArchive"].name;
+/** `TN.SheetArchive.drawable_infos` (repeated `TSP.Reference`): the tables, charts, images and shapes on a sheet. */
+export const TN_SHEET_DRAWABLES_FIELD = FIELDS["TN.SheetArchive"].drawable_infos;
 
 /**
  * `TSP.PackageMetadata` - the package's component and data-file lists, in
@@ -74,4 +85,4 @@ export const STORAGE_TEXT_FIELD = FIELDS["TSWP.StorageArchive"].text;
 export const STORAGE_KIND_FIELD = FIELDS["TSWP.StorageArchive"].kind;
 
 /** `StorageArchive.KindType` values. */
-export const STORAGE_KIND_NOTE = ENUMS["TSWP.StorageArchive.KindType"].NOTE;
+export const STORAGE_KIND = ENUMS["TSWP.StorageArchive.KindType"];

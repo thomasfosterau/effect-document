@@ -11,7 +11,6 @@ import { chunk, dechunk } from "../../src/iwork/iwa.ts";
 import { parseMessage, readVarint } from "../../src/iwork/protobuf.ts";
 import { openBundle } from "../../src/iwork/bundle.ts";
 import * as Keynote from "../../src/iwork/keynote.ts";
-import * as Numbers from "../../src/iwork/numbers.ts";
 import { fixture } from "./fixture.ts";
 
 layer(NodeServices.layer)((it) => {
@@ -110,21 +109,6 @@ layer(NodeServices.layer)((it) => {
         expect(text).toContain("This is a subtitle.");
         // the inline-image placeholder (U+FFFC) is stripped
         expect(text).not.toContain("￼");
-      }),
-    );
-  });
-
-  describe("Numbers reader (real .numbers fixture, structure only)", () => {
-    it.effect("reads the sheet names into (empty) worksheets", () =>
-      Effect.gen(function* () {
-        const doc = yield* Numbers.makeNumbersReader().read(
-          bytes(yield* fixture("test-1.numbers")),
-        );
-        expect(Numbers.Numbers.is(doc)).toBe(true);
-        const names = doc.blocks.flatMap((b) =>
-          Predicate.isTagged(b, "Worksheet") ? [b.name] : [],
-        );
-        expect(names).toEqual(["ZZZ_Sheet_1", "ZZZ_Sheet_2"]);
       }),
     );
   });

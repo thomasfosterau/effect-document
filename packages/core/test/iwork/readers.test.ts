@@ -5,7 +5,13 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { zipSync } from "fflate";
-import { blocksToText, bytes, type ParseError } from "@thomasfosterau/effect-document";
+import {
+  blocksToText,
+  bytes,
+  collectDiagnostics,
+  type Content,
+  type ParseError,
+} from "@thomasfosterau/effect-document";
 import { ComponentPathOrder, openBundle } from "../../src/iwork/bundle.ts";
 import { isIworkError } from "../../src/iwork/errors.ts";
 import { chunk } from "../../src/iwork/iwa.ts";
@@ -137,6 +143,122 @@ describe("Numbers sheet order", () => {
       expect(
         doc.blocks.map((b) => (Predicate.isTagged(b, "Worksheet") ? b.name : undefined)),
       ).toEqual(["First", "Second", "Unlisted"]);
+    }),
+  );
+});
+
+const packageOf = (components: Record<string, ReadonlyArray<number>>) =>
+  bytes(
+    zipSync(
+      Object.fromEntries(
+        Object.entries(components).map(([name, stream]) => [
+          `Index/${name}.iwa`,
+          chunk(new Uint8Array(stream)),
+        ]),
+      ),
+    ),
+  );
+const root = (type: number, payload: ReadonlyArray<number>) => record(1, [{ type, payload }]);
+
+/** A storage object of `kind`, or without one. */
+const storage = (id: number, text: string, kind?: number) =>
+  record(id, [
+    {
+      type: 2001,
+      payload: [...(kind === undefined ? [] : varintField(1, kind)), ...lenField(3, utf8(text))],
+    },
+  ]);
+
+describe("another iWork app's document", () => {
+  const reference = lenField(2, varintField(1, 7));
+  const packages = {
+    pages: packageOf({ Document: root(10000, []) }),
+    keynote: packageOf({ Document: root(1, reference), "Slide-1": record(9, []) }),
+    // told from Numbers by its show, as it has no slide component
+    slideless: packageOf({ Document: root(1, reference) }),
+    numbers: packageOf({ Document: root(1, lenField(1, varintField(1, 7))) }),
+  };
+
+  const readWith = {
+    pages: (input: Content) => Effect.asVoid(Pages.makePagesReader().read(input)),
+    keynote: (input: Content) => Effect.asVoid(Keynote.makeKeynoteReader().read(input)),
+    numbers: (input: Content) => Effect.asVoid(Numbers.makeNumbersReader().read(input)),
+  };
+
+  it.effect.each([
+    ["pages", "keynote"],
+    ["pages", "slideless"],
+    ["pages", "numbers"],
+    ["keynote", "pages"],
+    ["keynote", "numbers"],
+    ["numbers", "pages"],
+    ["numbers", "keynote"],
+    ["numbers", "slideless"],
+  ] as const)("the %s reader refuses a %s package, naming its app", ([format, other]) =>
+    Effect.gen(function* () {
+      const read = readWith[format](packages[other]);
+      expect(yield* failureReason(read)).toBe("WrongIworkApp");
+      const { reason } = yield* Effect.flip(read);
+      expect(reason.toLowerCase()).toContain(
+        `this is a ${other === "slideless" ? "keynote" : other} document`,
+      );
+    }),
+  );
+
+  it.effect("each reader accepts its own app's package", () =>
+    Effect.gen(function* () {
+      yield* Pages.makePagesReader().read(packages.pages);
+      yield* Keynote.makeKeynoteReader().read(packages.slideless);
+      yield* Numbers.makeNumbersReader().read(packages.numbers);
+    }),
+  );
+});
+
+describe("Pages body text", () => {
+  /** A Pages package whose root refers to body storage 20, unless `body` is false. */
+  const pagesOf = (stream: ReadonlyArray<number>, body = true) =>
+    bytes(
+      zipSync({
+        "Index/Document.iwa": chunk(
+          new Uint8Array(
+            record(1, [{ type: 10000, payload: body ? lenField(4, varintField(1, 20)) : [] }]),
+          ),
+        ),
+        "Index/DocumentStylesheet.iwa": chunk(new Uint8Array(storage(30, "Template", 3))),
+        "Index/Tables/Text.iwa": chunk(new Uint8Array(stream)),
+      }),
+    );
+  const others = [...storage(10, "Header", 1), ...storage(11, "Footnote", 2)];
+
+  it.effect("is the body storage's alone, wherever it is", () =>
+    Effect.gen(function* () {
+      const input = pagesOf([...others, ...storage(20, "One\nTwo\u0005Three", 0)]);
+      const [doc, diagnostics] = yield* collectDiagnostics(Pages.makePagesReader().read(input));
+      expect(doc.blocks.map((b) => blocksToText([b]))).toEqual(["One", "Two", "Three"]);
+      expect(diagnostics).toEqual([]);
+    }),
+  );
+
+  it.effect("reports the objects placed in it", () =>
+    Effect.gen(function* () {
+      const input = pagesOf(storage(20, "Before \uFFFC after\n\uFFFC", 0));
+      const [doc, diagnostics] = yield* collectDiagnostics(Pages.makePagesReader().read(input));
+      expect(doc.blocks).toHaveLength(1);
+      expect(diagnostics.map((d) => [d.code, d.detail])).toEqual([
+        [
+          "pages.attachmentsSkipped",
+          "2 object(s) placed in the text (tables, images, shapes) are not read",
+        ],
+      ]);
+    }),
+  );
+
+  it.effect("without one, falls back to the text boxes and reports it", () =>
+    Effect.gen(function* () {
+      const input = pagesOf([...others, ...storage(21, "In a box", 3)], false);
+      const [doc, diagnostics] = yield* collectDiagnostics(Pages.makePagesReader().read(input));
+      expect(doc.blocks.map((b) => blocksToText([b]))).toEqual(["Template", "In a box"]);
+      expect(diagnostics.map((d) => d.code)).toEqual(["pages.noBody"]);
     }),
   );
 });
