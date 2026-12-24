@@ -1,5 +1,23 @@
 # @thomasfosterau/effect-document
 
+## 0.6.0
+
+### Minor Changes
+
+- [#405](https://github.com/thomasfosterau/effect-document/pull/405) [`ce7b522`](https://github.com/thomasfosterau/effect-document/commit/ce7b522cf597ccb93797fe01f34146f23dae2a02) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - DOCX table cells keep the shading, borders, vertical alignment and wrapping they set themselves, read and written as `attr.style`. The new `attr.style.tableCell` feature is a cell's style; `attr.style` still allows a style on every node. The DOCX writer reports what Word's tables have no place for: a table's foot (`docx.tableFoot`) and a cell's font or number format (`docx.cellStyleSkipped`).
+
+  A worksheet converted to a prose table keeps its merged cells, alignment, shading and borders, and its cells' bold, italic, underline and strikethrough as marks; a prose table converted to a worksheet keeps its cells' styles. These used to be dropped without a report.
+
+- [#409](https://github.com/thomasfosterau/effect-document/pull/409) [`5304bed`](https://github.com/thomasfosterau/effect-document/commit/5304bed8dc013c2ae46a322e7af7a9ba9b10d206) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - DOCX footnotes are read and written as `Note`s, with the paragraphs, lists, tables and links in them. Endnotes are read as notes too, reported as `docx.endnotes`, since they are written back as footnotes. A profile's `notWithin` rules can now name `inline.note`: `narrow` keeps a feature out of a note's content, as `validate` already did.
+
+- [#410](https://github.com/thomasfosterau/effect-document/pull/410) [`908236a`](https://github.com/thomasfosterau/effect-document/commit/908236afbb3e73b6cde445af2471c0cc7af47fac) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - DOCX pictures are read and written: an `Image` with its alternate text, title, size (`width` and `height`) and link, its file in the document's media bag or an address outside it, and a picture with a caption paragraph as a `Figure`. The new `attr.keyValue.image` feature (`KeyValueFeature`) is custom attributes on images only. `narrow` no longer writes an embedded image's `resource:` id into the text it reduces the image to.
+
+- [#404](https://github.com/thomasfosterau/effect-document/pull/404) [`c9ec90e`](https://github.com/thomasfosterau/effect-document/commit/c9ec90ea3f6417139b2016b56838ad833dcfba41) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - DOCX tables keep their merged cells, column widths, alignment and captions, read and written. Cells of a merged table used to be read and written without their spans, so later cells moved to the wrong column. A table nested at a cell's end, or a row without cells, is now written in a form word processors open. Only the leading rows marked as headers are read as a table's head.
+
+  A table converted to a worksheet keeps its merged cells, and reports the caption it loses. One converted to paragraphs starts with its caption, which used to be dropped without a report.
+
+  `tableGrid` places a table's cells on its grid, and `tableText` gives their text by row and column.
+
 ## 0.5.0
 
 ### Minor Changes
