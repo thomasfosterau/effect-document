@@ -5,8 +5,7 @@
  * directly - the only third-party dependency is fflate (for zip).
  *
  * Supported: multiple sheets, shared strings, inline strings, numbers, booleans,
- * errors, dense cell grids. Not yet: styles, real date serials (dates round-trip
- * as ISO-8601 strings), formula evaluation.
+ * errors, dates, dense cell grids. Not yet: styles, formula evaluation.
  */
 
 import * as Option from "effect/Option";

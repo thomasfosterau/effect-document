@@ -2,7 +2,7 @@
  * The XLSX profiles. Following the profile policy, the write profile
  * holds only what survives `read(write(doc))`; the read profile is what the
  * reader produces, which differs where the reader understands more than the
- * writer emits (ISO `t="d"` dates, non-grid sheets tagged `attr.data.kind`).
+ * writer emits (non-grid sheets tagged `attr.data.kind`).
  *
  * Column widths (`<cols>`), merged ranges (`<mergeCells>`), custom row
  * heights (`<row ht customHeight="1">`), hidden rows, columns and worksheets
@@ -13,7 +13,7 @@
  * is paragraphs, and so do threaded comments (replies, a resolved mark, a
  * date), whose text is plain (see `xlsxRules`). Not (yet) preserved, so narrowed away on write with a
  * loss report: per-column styles, cell styles, attributes, run fonts, sizes
- * and colours, and dates (written as ISO text).
+ * and colours. Dates are kept, their number formats not.
  */
 
 import * as Option from "effect/Option";
@@ -32,6 +32,7 @@ export const xlsxFeatures = [
   "cell.boolean",
   "cell.error",
   "cell.blank",
+  "cell.date",
   "cell.formula",
   // a rich shared string: runs of text under bold, italic, underline,
   // strikethrough and superscript / subscript marks
@@ -114,7 +115,7 @@ export type XlsxFeature = FeaturesOf<typeof Xlsx>;
 /** What the XLSX reader produces. */
 export const XlsxRead = defineProfile(
   "xlsx-read",
-  [...xlsxFeatures, "cell.date", "attr.keyValue"] as const,
+  [...xlsxFeatures, "attr.keyValue"] as const,
   xlsxRules,
 );
 /** The features of {@link XlsxRead}, what the XLSX reader produces, as a type. */

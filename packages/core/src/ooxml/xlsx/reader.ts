@@ -48,6 +48,7 @@ import {
   markTruncated,
 } from "../../index.ts";
 import type { SharedString } from "./cellText.ts";
+import { type DateStyles, dateStyles } from "./dates.ts";
 import { sharedStringOf } from "./richText.ts";
 import {
   OpcError,
@@ -97,6 +98,7 @@ const NON_GRID_SHEET_KINDS: ReadonlyArray<readonly [suffix: string, kind: string
   ["/xlIntlMacrosheet", "macrosheet"],
 ];
 const REL_SHARED_STRINGS_SUFFIX = "/sharedStrings";
+const REL_STYLES_SUFFIX = "/styles";
 
 /** Options for the XLSX reader: the cell-count limit and the zip resource limits. */
 export interface XlsxReaderOptions {
@@ -175,6 +177,7 @@ const readWorksheetRows = (
   target: string,
   sharedStrings: ReadonlyArray<SharedString>,
   maxCells: number,
+  dates: DateStyles,
 ): Effect.Effect<
   { readonly rows: WorksheetRows; readonly root: XmlElement; readonly props: RowProps },
   ParseError
@@ -186,7 +189,7 @@ const readWorksheetRows = (
           Option.map(
             Option.filter(
               parseWithScannedContent(text, "sheetData", (xml, from) =>
-                scanSheetData(xml, from, sharedStrings, maxCells),
+                scanSheetData(xml, from, sharedStrings, maxCells, dates),
               ),
               // the rows the tree path reads: the root's first sheetData
               ({ root, target: scanned }) => findChild(root, "sheetData") === scanned,
@@ -205,7 +208,7 @@ const readWorksheetRows = (
       onSome: (part) => Effect.succeed(part),
       onNone: () =>
         Effect.map(parsePart(pkg, target, "sheetData"), (root) => ({
-          rows: parseWorksheetRows(root, sharedStrings, maxCells),
+          rows: parseWorksheetRows(root, sharedStrings, maxCells, dates),
           root,
           props: treeRowProps(root),
         })),
@@ -409,6 +412,19 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
 
       const sources = commentSources(pkg, relationships);
       const workbookRoot = yield* parsePart(pkg, workbookPath);
+      const dates = yield* Effect.try({
+        try: () =>
+          dateStyles(
+            Option.flatMap(
+              Option.fromUndefinedOr(
+                relationships.find((rel) => rel.type.endsWith(REL_STYLES_SUFFIX)),
+              ),
+              (rel) => pkg.xml(rel.target),
+            ),
+            workbookRoot,
+          ),
+        catch: (cause) => ooxmlParseError("xlsx", cause),
+      });
       const sheetsEl = findChild(workbookRoot, "sheets");
       const sheetEntries = sheetsEl === undefined ? [] : findChildren(sheetsEl, "sheet");
 
@@ -462,7 +478,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
             }
 
             const remaining = maxCells - allocated;
-            const part = yield* readWorksheetRows(pkg, target, sharedStrings, remaining);
+            const part = yield* readWorksheetRows(pkg, target, sharedStrings, remaining, dates);
             const parsed = part.rows;
             if (Predicate.isTagged(parsed, "TooLarge"))
               return yield* tooLarge(name, target, remaining, maxCells);

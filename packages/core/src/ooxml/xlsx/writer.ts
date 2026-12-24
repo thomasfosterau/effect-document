@@ -15,6 +15,7 @@ import * as Result from "effect/Result";
 import {
   type SheetRow,
   type CellComment,
+  type CellDate,
   breaksWhole,
   bytes,
   type Content,
@@ -35,6 +36,7 @@ import {
   WriteError,
   type Writer,
 } from "../../index.ts";
+import { stylesXml } from "./dates.ts";
 import { type SheetRenames, sheetRenames } from "./formula.ts";
 import { Xlsx, type XlsxFeature } from "./profile.ts";
 import { toA1 } from "./a1.ts";
@@ -77,12 +79,14 @@ const CT_WORKBOOK = "application/vnd.openxmlformats-officedocument.spreadsheetml
 const CT_WORKSHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
 const CT_SHARED_STRINGS =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml";
+const CT_STYLES = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
 const CT_RELS = "application/vnd.openxmlformats-package.relationships+xml";
 
 const REL_OFFICE_DOCUMENT =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
 const REL_WORKSHEET =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet";
+const REL_STYLES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 const REL_SHARED_STRINGS =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings";
 
@@ -157,6 +161,16 @@ const nonFinite = (sheet: string, address: string, cell: SheetCell): Diagnostic 
   detail: `${Predicate.isTagged(cell, "CellNumber") ? String(cell.value) : "a number"} in ${sheet}!${address} written as #NUM!`,
 });
 
+/** The diagnostic for a date SpreadsheetML cannot hold, written as text. */
+const undatable = (sheet: string, address: string, { value }: CellDate): Diagnostic => ({
+  format: "xlsx",
+  stage: "write",
+  code: "xlsx.dateOutOfRange",
+  severity: "converted",
+  path: [sheet, address],
+  detail: `${value.toISOString()} in ${sheet}!${address} written as text: Excel's dates run from 1900 to 9999`,
+});
+
 // ============================================================================
 // Part generation
 // ============================================================================
@@ -199,6 +213,7 @@ const contentTypesXml = (
     `<Override PartName="/xl/workbook.xml" ContentType="${CT_WORKBOOK}"/>` +
     overrides +
     `<Override PartName="/xl/sharedStrings.xml" ContentType="${CT_SHARED_STRINGS}"/>` +
+    `<Override PartName="/xl/styles.xml" ContentType="${CT_STYLES}"/>` +
     PROPS_CONTENT_TYPES +
     `</Types>`
   );
@@ -259,8 +274,9 @@ const workbookRelsXml = (sheetCount: number, persons: boolean): string => {
     `<Relationships xmlns="${NS_PKG_REL}">` +
     sheetRels +
     `<Relationship Id="rId${sheetCount + 1}" Type="${REL_SHARED_STRINGS}" Target="sharedStrings.xml"/>` +
+    `<Relationship Id="rId${sheetCount + 2}" Type="${REL_STYLES}" Target="styles.xml"/>` +
     (persons
-      ? `<Relationship Id="rId${sheetCount + 2}" Type="${REL_PERSONS}" Target="persons/person.xml"/>`
+      ? `<Relationship Id="rId${sheetCount + 3}" Type="${REL_PERSONS}" Target="persons/person.xml"/>`
       : "") +
     `</Relationships>`
   );
@@ -378,9 +394,11 @@ const worksheetXml = (
       const cells = rowEntries(row).flatMap(([col, cell]) => {
         const rendered = cellToSpreadsheetMl(cell, sharedStrings, renames);
         if (Option.isNone(rendered)) return [];
-        const { type, inner } = rendered.value;
+        const { type, inner, style } = rendered.value;
         if (rendered.value === NON_FINITE_CELL)
           notes.push(nonFinite(ws.name, toA1(col, index), cell));
+        if (Predicate.isTagged(cell, "CellDate") && style === undefined)
+          notes.push(undatable(ws.name, toA1(col, index), cell));
         const link = Predicate.isTagged(cell, "CellRichText")
           ? cellHyperlink(cell, toA1(col, index))
           : Option.none();
@@ -393,7 +411,9 @@ const worksheetXml = (
             partial.push(`${ws.name}!${link.value.ref}`);
         }
         const typeAttr = Option.isNone(type) ? "" : ` t="${type.value}"`;
-        return [`<c r="${toA1(col, index)}"${typeAttr}>${inner}</c>`];
+        return [
+          `<c r="${toA1(col, index)}"${style === undefined ? "" : ` s="${style}"`}${typeAttr}>${inner}</c>`,
+        ];
       });
       return `<row r="${index + 1}"${isPlainRow(row) ? "" : rowProps(row)}>${cells.join("")}</row>`;
     })
@@ -558,6 +578,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
             withThreads.some(Boolean),
           ),
           "xl/sharedStrings.xml": sharedStringsXml(sharedStrings),
+          "xl/styles.xml": XML_DECL + stylesXml(NS_MAIN),
           ...Object.fromEntries([
             ...comments.success.flatMap((part, i) =>
               Option.match(part, {

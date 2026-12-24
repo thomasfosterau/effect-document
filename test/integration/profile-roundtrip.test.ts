@@ -99,8 +99,8 @@ describe("write profiles round-trip", () => {
   );
 });
 
-describe("convert reports what a writer can't preserve", () => {
-  it.effect("XLSX -> XLSX reports a date cell, which the writer stores as text", () =>
+describe("convert keeps what both sides can hold", () => {
+  it.effect("XLSX -> XLSX keeps an ISO date cell, written as a serial", () =>
     Effect.gen(function* () {
       // A workbook whose A1 is an ISO date cell (t="d"), which the reader reads as CellDate.
       const out = yield* Xlsx.makeXlsxWriter().write(
@@ -115,9 +115,10 @@ describe("convert reports what a writer can't preserve", () => {
         ),
       );
       const input = bytes(zipSync(files));
-      const { loss } = yield* convert({ from: Xlsx.format, to: Xlsx.format, input });
-      expect(loss.isLossless).toBe(false);
-      expect(loss.entries.map((e) => e.feature)).toContain("cell.date");
+      const { content, loss } = yield* convert({ from: Xlsx.format, to: Xlsx.format, input });
+      expect(loss.isLossless).toBe(true);
+      const back = yield* Xlsx.makeXlsxReader().read(content);
+      expect(collectFeatures(back).has("cell.date")).toBe(true);
     }),
   );
 
