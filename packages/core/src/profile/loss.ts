@@ -138,6 +138,7 @@ export type LossReport = typeof LossReport.Type;
 /** Features whose drop loses no text, only formatting or arrangement (`dropped-formatting`). */
 const FORMATTING_DROPS: ReadonlyArray<Feature> = [
   "cell.style",
+  "doc.font",
   "sheet.columns",
   "sheet.merges",
   "block.horizontalRule",

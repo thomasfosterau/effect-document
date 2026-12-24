@@ -6,7 +6,7 @@
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { cell, type CellFormula, cellToText, type SheetCell } from "../../index.ts";
+import { cell, type CellFormula, cellToText, type FontProps, type SheetCell } from "../../index.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
 import { serialOf } from "./dates.ts";
 import { renameSheetReferences, type SheetRenames } from "./formula.ts";
@@ -129,12 +129,14 @@ const resultOf = (c: SheetCell): CellFormula["result"] =>
 
 /**
  * Render a cell as a SpreadsheetML `<c>` element body: none for a blank cell, which
- * holds nothing. `renames` are the sheets written under another name.
+ * holds nothing. `renames` are the sheets written under another name, and
+ * `font` is the document's.
  */
 export const cellToSpreadsheetMl = (
   c: SheetCell,
   sharedStrings: SharedStrings,
   renames: SheetRenames,
+  font: Option.Option<FontProps> = Option.none(),
 ): Option.Option<RenderedCell> => {
   // a branch per cell type; `Match.valueTags` keeps the mapping exhaustive
   const shared = (text: string) => rendered("s", `<v>${sharedStrings.intern(text)}</v>`);
@@ -164,7 +166,7 @@ export const cellToSpreadsheetMl = (
     CellRichText: (n) =>
       rendered(
         "s",
-        `<v>${sharedStrings.internRich(richTextRunsXml(n.runs, escapeXstring, runFontXml(n.style)))}</v>`,
+        `<v>${sharedStrings.internRich(richTextRunsXml(n.runs, escapeXstring, runFontXml(n.style, font)))}</v>`,
       ),
   });
 };

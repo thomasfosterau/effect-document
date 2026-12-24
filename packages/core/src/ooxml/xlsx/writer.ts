@@ -425,7 +425,7 @@ const worksheetXml = (
     .map((row, i) => {
       const index = indexes[i] ?? i;
       const cells = rowEntries(row).flatMap(([col, cell]) => {
-        const rendered = cellToSpreadsheetMl(cell, sharedStrings, renames);
+        const rendered = cellToSpreadsheetMl(cell, sharedStrings, renames, styles.font);
         const address = toA1(col, index);
         const { code, mistaken } = cellFormat(cell);
         const style = styles.indexOf(cell.style, code);
@@ -562,7 +562,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
     return Effect.try({
       try: () => {
         const sharedStrings = new SharedStrings();
-        const styles = new StyleSheet();
+        const styles = new StyleSheet(doc.font);
         const names = worksheets.map((w) => w.name);
         const sheetNames = sanitizeSheetNames(names);
         const notes = renamedSheets(names, sheetNames);

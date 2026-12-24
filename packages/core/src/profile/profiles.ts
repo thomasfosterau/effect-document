@@ -47,6 +47,7 @@ export const Spreadsheet = defineProfile(
     ...ALL_REVIEW_FEATURES,
     ...ALL_BLOCK_FEATURES, // comment bodies, see `onlyWithin`
     ...ALL_ATTR_FEATURES,
+    "doc.font",
   ],
   {
     onlyWithin: Option.some(

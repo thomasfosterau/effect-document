@@ -66,6 +66,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `shape.table` | – | – | – | – | – | – | – | – | – | – | – |
 | `shape.placeholder` | – | – | – | – | RW | – | – | – | – | – | – |
 | `doc.resources` | – | – | – | – | – | – | – | – | – | – | – |
+| `doc.font` | – | – | RW | – | – | – | – | – | – | – | – |
 | `review.comments` | – | – | RW | – | – | – | – | – | – | – | – |
 | `review.threads` | – | – | RW | – | – | – | – | – | – | – | – |
 | `attr.id` | – | – | – | R*W* | – | – | – | RW | – | – | – |

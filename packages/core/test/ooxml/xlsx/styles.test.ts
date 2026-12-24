@@ -13,6 +13,7 @@ import {
   collectDiagnostics,
   type Content,
   contentToBytes,
+  Document,
   document,
   FontProps,
   type RowCell,
@@ -216,6 +217,46 @@ describe("XLSX cell styles", () => {
         bordered({ left: edge("dash-dot", 1.5, "#4F81BD"), right: edge("solid", 0.75) }),
         1,
       ]);
+    }),
+  );
+
+  it.effect("start from the document's font, which a cell's own adds to", () =>
+    Effect.gen(function* () {
+      const arial = FontProps.make({
+        family: Option.some("Arial"),
+        size: Option.some(10),
+        bold: Option.some(true),
+      });
+      const cells = [
+        "plain",
+        styledCell(1, font({ color: Option.some("#FF0000"), bold: Option.some(false) })),
+        styledCell(2, font({ family: Option.some("Calibri"), size: Option.some(11) })),
+        cell.richText([str("a"), strong([str("b")])]),
+      ];
+      const sheet = new Worksheet({ name: "S", columns: [], rows: [cells], merges: [] });
+      const content = yield* makeXlsxWriter().write(
+        trustAs<XlsxFeature>(new Document({ meta: {}, blocks: [sheet], font: Option.some(arial) })),
+      );
+      const { font: read, blocks } = yield* makeXlsxReader().read(content);
+      expect(read).toEqual(Option.some(arial));
+      expect(blocks).toMatchObject([{ rows: [cells] }]);
+      expect(partOf(content, "xl/styles.xml")).toContain(
+        `<fonts count="3"><font><b/><sz val="10"/><name val="Arial"/></font>` +
+          `<font><sz val="10"/><color rgb="FFFF0000"/><name val="Arial"/></font>`,
+      );
+      expect(partOf(content, "xl/sharedStrings.xml")).toContain(
+        `<rPr><b/><sz val="10"/><rFont val="Arial"/></rPr>`,
+      );
+      const plain = yield* makeXlsxReader({ cellStyles: Option.some(false) }).read(content);
+      expect(plain.font).toEqual(Option.none());
+    }),
+  );
+
+  it.effect("have no font of the document's for Excel's usual black Calibri 11", () =>
+    Effect.gen(function* () {
+      const fonts = `<fonts><font><sz val="11"/><color theme="1"/><name val="Calibri"/></font></fonts><cellXfs><xf/></cellXfs>`;
+      const doc = yield* makeXlsxReader().read(yield* styledBook(fonts, 1, THEME));
+      expect(doc.font).toEqual(Option.none());
     }),
   );
 

@@ -12,6 +12,7 @@ import {
   emuExtent,
   EMU_PER_INCH,
   encodeDocumentResult,
+  FontProps,
   Image,
   imageInfo,
   para,
@@ -22,7 +23,8 @@ import {
   str,
   withResource,
 } from "../../src/schema/index.ts";
-import { collectFeatures, narrow, Profiles } from "../../src/profile/index.ts";
+import { markTruncated } from "../../src/io/index.ts";
+import { collectFeatures, narrow, Profiles, trustAs } from "../../src/profile/index.ts";
 
 const PIXEL = new Resource({ mediaType: "image/png", bytes: new Uint8Array([1, 2, 3]) });
 
@@ -127,6 +129,35 @@ describe("media bag", () => {
     const kept = narrow(doc, Profiles.Html);
     expect(kept.document.resources).toEqual(doc.resources);
     expect(kept.loss.isLossless).toBe(true);
+  });
+});
+
+describe("a document's font", () => {
+  const font = Option.some(FontProps.make({ family: Option.some("Arial") }));
+  const { blocks, resources } = withPixel();
+  const doc = new Document({ meta: {}, blocks, resources, font });
+
+  test("is dropped, and reported, by a profile without doc.font", () => {
+    expect(collectFeatures(doc).has("doc.font")).toBe(true);
+    const narrowed = narrow(new Document({ meta: {}, blocks: [], font }), Profiles.Markdown);
+    expect(narrowed.document.font).toEqual(Option.none());
+    expect(narrowed.loss.entries).toEqual([
+      expect.objectContaining({ feature: "doc.font", severity: "dropped-formatting", path: [] }),
+    ]);
+    expect(narrow(doc, Profiles.Html).document.font).toEqual(font);
+  });
+
+  test("is kept in JSON", () => {
+    const json = encodeDocumentResult(doc);
+    expect(json).toMatchObject({ success: { font: { family: "Arial" } } });
+    expect(Result.flatMap(json, decodeDocumentResult)).toEqual(Result.succeed(doc));
+  });
+
+  test("and its resources stay when a resource is added or a preview is marked", () => {
+    const added = withResource(doc, PIXEL);
+    expect(added.document).toEqual(doc);
+    const preview = markTruncated(trustAs(doc), { maxRows: 1, sheets: [] });
+    expect([preview.font, preview.resources]).toEqual([font, doc.resources]);
   });
 });
 

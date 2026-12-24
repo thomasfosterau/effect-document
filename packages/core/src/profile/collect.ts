@@ -298,6 +298,7 @@ export const collectFeatures = (doc: Document): Set<Feature> => {
   for (const b of doc.blocks) if (Predicate.isTagged(b, "Worksheet")) worksheetCount += 1;
   if (worksheetCount > 1) acc.add("sheet.multiple");
   if (Option.exists(doc.resources, (bag) => !Rec.isEmptyRecord(bag))) acc.add("doc.resources");
+  if (Option.isSome(doc.font)) acc.add("doc.font");
 
   const stack: Stack = [];
   pushBlocks(doc.blocks, stack);
