@@ -147,6 +147,12 @@ export type IdFeature =
  */
 export type StyleFeature = "attr.style.tableCell";
 
+/**
+ * Per-node custom-attribute facets: an `attr.keyValue` allowed on one kind of
+ * node only (DOCX keeps an image's `width` and `height`).
+ */
+export type KeyValueFeature = "attr.keyValue.image";
+
 /** Any capability the universal document schema can express. */
 export type Feature =
   | InlineFeature
@@ -157,7 +163,8 @@ export type Feature =
   | ReviewFeature
   | AttrFeature
   | IdFeature
-  | StyleFeature;
+  | StyleFeature
+  | KeyValueFeature;
 
 // ============================================================================
 // Tag -> feature map
@@ -289,14 +296,20 @@ export const idFeatureOf = (tag: string): IdFeature | "attr.id" =>
 export const styleFeatureOf = (tag: string): StyleFeature | "attr.style" =>
   tag === "TableCell" ? "attr.style.tableCell" : "attr.style";
 
+/** The custom-attribute facet of a node with the given tag; `attr.keyValue` itself for a tag with none of its own. */
+export const keyValueFeatureOf = (tag: string): KeyValueFeature | "attr.keyValue" =>
+  tag === "Image" ? "attr.keyValue.image" : "attr.keyValue";
+
 /**
- * A feature set with `attr.id` standing for every {@link IdFeature}, and
- * `attr.style` for every {@link StyleFeature}: what a profile listing them allows.
+ * A feature set with `attr.id` standing for every {@link IdFeature},
+ * `attr.style` for every {@link StyleFeature} and `attr.keyValue` for every
+ * {@link KeyValueFeature}: what a profile listing them allows.
  */
 export type WithIdFeatures<F extends Feature> =
   | F
   | ("attr.id" extends F ? IdFeature : never)
-  | ("attr.style" extends F ? StyleFeature : never);
+  | ("attr.style" extends F ? StyleFeature : never)
+  | ("attr.keyValue" extends F ? KeyValueFeature : never);
 
 // ============================================================================
 // Feature groups (handy when assembling profiles)
@@ -388,11 +401,15 @@ export const ALL_ID_FEATURES: ReadonlyArray<IdFeature> = Rec.values(ID_FEATURE);
 /** Every per-node style facet. */
 export const ALL_STYLE_FEATURES: ReadonlyArray<StyleFeature> = ["attr.style.tableCell"];
 
-/** A feature list with `attr.id` and `attr.style` expanded to their per-node facets, as {@link WithIdFeatures} does at the type level. */
+/** Every per-node custom-attribute facet. */
+export const ALL_KEY_VALUE_FEATURES: ReadonlyArray<KeyValueFeature> = ["attr.keyValue.image"];
+
+/** A feature list with `attr.id`, `attr.style` and `attr.keyValue` expanded to their per-node facets, as {@link WithIdFeatures} does at the type level. */
 export const withIdFeatures = (features: ReadonlyArray<Feature>): ReadonlyArray<Feature> => [
   ...features,
   ...(features.includes("attr.id") ? ALL_ID_FEATURES : []),
   ...(features.includes("attr.style") ? ALL_STYLE_FEATURES : []),
+  ...(features.includes("attr.keyValue") ? ALL_KEY_VALUE_FEATURES : []),
 ];
 
 /** Every attribute facet feature, for assembling profiles. */
@@ -414,4 +431,5 @@ export const ALL_FEATURES: ReadonlyArray<Feature> = [
   ...ALL_ATTR_FEATURES,
   ...ALL_ID_FEATURES,
   ...ALL_STYLE_FEATURES,
+  ...ALL_KEY_VALUE_FEATURES,
 ];

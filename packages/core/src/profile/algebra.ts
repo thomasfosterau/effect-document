@@ -103,7 +103,7 @@ export const intersectProfiles = <A extends Feature, B extends Feature>(
 
 /**
  * `p` without `features`, and without the structural rules about
- * them. Removing `attr.id` or `attr.style` removes its per-node facets with it.
+ * them. Removing `attr.id`, `attr.style` or `attr.keyValue` removes its per-node facets with it.
  *
  * ```ts
  * const NoNotes = withoutFeatures("docx-no-notes", Docx, ["inline.note"] as const);

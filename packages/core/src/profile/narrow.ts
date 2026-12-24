@@ -89,11 +89,12 @@ import { Document, blocksToText, cellToText, inlinesToText } from "../schema/doc
 import { tableGrid, tableText } from "../schema/tables.ts";
 import { denseRows, rowCellsOf, rowIndexes, sheetRow } from "../schema/sheet.ts";
 import { cellNode } from "../schema/trusted.ts";
-import { type Resources, resourceUrl } from "../schema/resource.ts";
+import { type Resources, resourceIdOf, resourceUrl } from "../schema/resource.ts";
 import {
   type Feature,
   ID_FEATURE,
   type IdNode,
+  keyValueFeatureOf,
   styleFeatureOf,
   TAG_FEATURE,
 } from "../schema/feature.ts";
@@ -306,7 +307,7 @@ const narrowAttr = (
     style: keepFacet(style, styleFeatureOf(node), "format does not support inline styling", ctx),
     data: keepFacet(
       Option.filter(data, (d) => !Rec.isEmptyReadonlyRecord(d)),
-      "attr.keyValue",
+      keyValueFeatureOf(node),
       "format does not support custom attributes",
       ctx,
     ),
@@ -424,8 +425,13 @@ const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
       ];
     // the alt text, then the URL in parentheses, so where the image was is kept
     const alt = narrowInlines(n.alt, ctx);
-    const url = n.target.url === "" ? [] : [new Str({ text: `(${n.target.url})` })];
-    ctx.rec.convert("inline.image", "Image reduced to its alt text and URL");
+    // (an embedded one's is only an id in the document's media bag)
+    const embedded = Option.isSome(resourceIdOf(n.target.url));
+    const url = n.target.url === "" || embedded ? [] : [new Str({ text: `(${n.target.url})` })];
+    ctx.rec.convert(
+      "inline.image",
+      embedded ? "embedded image reduced to its alt text" : "Image reduced to its alt text and URL",
+    );
     return Arr.isReadonlyArrayNonEmpty(alt) && Arr.isReadonlyArrayNonEmpty(url)
       ? [...alt, ...narrowInlines([new Space({}), ...url], ctx)]
       : [...alt, ...narrowInlines(url, ctx)];

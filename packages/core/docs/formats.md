@@ -27,7 +27,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `inline.math` | – | – | – | – | – | – | – | RW | – | – | – |
 | `inline.rawInline` | – | – | – | – | – | – | – | RW | – | – | – |
 | `inline.link` | – | – | RW | RW | – | – | RW | RW | – | R | R |
-| `inline.image` | – | – | – | – | – | – | – | RW | – | R | – |
+| `inline.image` | – | – | – | RW | – | – | – | RW | – | R | – |
 | `inline.note` | – | – | – | RW | – | – | – | RW | – | R | – |
 | `inline.span` | – | – | – | RW | – | – | – | RW | – | – | – |
 | `block.plain` | – | – | – | RW | RW | RW | RW | RW | R | R | – |
@@ -41,7 +41,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `block.definitionList` | – | – | – | – | – | – | – | RW | – | – | – |
 | `block.header` | – | – | – | RW | RW | RW | RW | RW | – | R | – |
 | `block.horizontalRule` | – | – | – | – | – | – | R | RW | – | – | – |
-| `block.figure` | – | – | – | – | – | – | – | RW | – | – | – |
+| `block.figure` | – | – | – | RW | – | – | – | RW | – | – | – |
 | `block.div` | – | – | – | – | – | – | – | RW | – | – | – |
 | `block.table` | – | – | – | RW | – | – | – | RW | – | R | – |
 | `sheet.worksheet` | RW | RW | RW | – | – | – | – | – | – | – | R |
@@ -65,13 +65,13 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `shape.picture` | – | – | – | – | – | – | – | – | – | – | – |
 | `shape.table` | – | – | – | – | – | – | – | – | – | – | – |
 | `shape.placeholder` | – | – | – | – | RW | – | – | – | – | – | – |
-| `doc.resources` | – | – | – | – | – | – | – | – | – | – | – |
+| `doc.resources` | – | – | – | RW | – | – | – | – | – | – | – |
 | `doc.font` | – | – | RW | – | – | – | – | – | – | – | – |
 | `review.comments` | – | – | RW | – | – | – | – | – | – | – | – |
 | `review.threads` | – | – | RW | – | – | – | – | – | – | – | – |
 | `attr.id` | – | – | – | R*W* | – | – | – | RW | – | – | – |
 | `attr.classes` | – | – | – | – | – | – | – | RW | – | – | – |
-| `attr.keyValue` | – | – | R | – | – | – | – | RW | – | – | – |
+| `attr.keyValue` | – | – | R | R*W* | – | – | – | RW | – | – | – |
 | `attr.style` | – | – | – | R*W* | – | – | – | – | – | – | – |
 
 <!-- feature-matrix:end -->
