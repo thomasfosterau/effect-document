@@ -165,6 +165,9 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `normalizeInlines` | function | Inlines with adjacent `Str`s merged, empty ones dropped and whitespace runs collapsed (shallow). |
 | `inlinesToText` | function | Collapse a sequence of inlines to plain text. |
 | `cellToText` | function | Collapse a single spreadsheet cell to plain text. |
+| `displayText` | function | The text a spreadsheet displays in a cell, by its number format (`25.6%` for 0.256). |
+| `numberFormatter` | function | A function that shows a number, a date's serial or text in an Excel number format, in US English. |
+| `dateSerial` | function | The number of days a spreadsheet keeps a date as. |
 | `shapeToText` | function | Collapse a single slide shape to plain text. |
 | `blocksToText` | function | Collapse a sequence of blocks to plain text (one line per block). |
 | `SheetExtent` | interface | A worksheet's extent: one past its last row index and one past its last column. |

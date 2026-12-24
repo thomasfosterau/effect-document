@@ -13,5 +13,6 @@ export * from "./resource.ts";
 export * from "./image.ts";
 export * from "./sheet.ts";
 export * from "./tables.ts";
+export * from "./numberFormat.ts";
 export * from "./depth.ts";
 export * from "./codec.ts";

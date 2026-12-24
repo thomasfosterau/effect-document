@@ -25,6 +25,7 @@ import {
   makeXlsxReader,
   makeXlsxWriter,
   type XlsxFeature,
+  type XlsxReaderOptions,
 } from "@thomasfosterau/effect-document/ooxml/xlsx";
 import { argbOf, colorOf, paletteOf } from "../../../src/ooxml/xlsx/colors.ts";
 
@@ -221,6 +222,58 @@ describe("XLSX cell styles", () => {
         styledCell(cell.date(new Date("2023-03-15")), format("yyyy")),
         DAY,
       ]);
+    }),
+  );
+
+  it.effect("give the text Excel displays, for a reader that is told to read it", () =>
+    Effect.gen(function* () {
+      const percent = Style.make({
+        numberFormat: Option.some("0.0%"),
+        background: Option.some("#FFFF00"),
+      });
+      const content = yield* written([
+        styledCell(0.256, percent),
+        styledCell(DAY, format("d mmm yyyy")),
+        styledCell(cell.formula("A1*2", 0.512), format("0%")),
+        cell.formula("A1"),
+        0.1 + 0.2,
+        1.5,
+        true,
+        "x",
+        cell.error("#N/A"),
+      ]);
+      const read = (settings: XlsxReaderOptions, input = content) =>
+        Effect.map(
+          makeXlsxReader({ ...settings, formatted: Option.some(true) }).read(input),
+          ({ blocks: [sheet] }) => (Predicate.isTagged(sheet, "Worksheet") ? sheet.rows[0] : []),
+        );
+      const rest = [
+        "2 Jan 2024",
+        "51%",
+        cell.formula("A1"),
+        "0.3",
+        1.5,
+        "TRUE",
+        "x",
+        cell.error("#N/A"),
+      ];
+      const yellow = Style.make({ background: Option.some("#FFFF00") });
+      expect(yield* read({})).toEqual([styledCell("25.6%", yellow), ...rest]);
+      expect(yield* read({ cellStyles: Option.some(false) })).toEqual(["25.6%", ...rest]);
+      // the same serial, counted from 1904
+      const files = partsOf(content);
+      const old = bytes(
+        zipSync({
+          ...files,
+          "xl/workbook.xml": strToU8(
+            partOf(content, "xl/workbook.xml").replace(
+              "<sheets>",
+              `<workbookPr date1904="1"/><sheets>`,
+            ),
+          ),
+        }),
+      );
+      expect(yield* read({}, old)).toContainEqual("3 Jan 2028");
     }),
   );
 

@@ -320,6 +320,12 @@ const inlineText = (scan: Scan): Option.Option<string> => {
   return Option.some(decodeXstring(text));
 };
 
+/** {@link plainOrCell} for a cell that may be plain already. */
+const plainPosition = (value: SheetCell | PlainCell): SheetCell | PlainCell =>
+  Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)
+    ? value
+    : plainOrCell(value);
+
 /** Put a valued cell at (`row`, `col`): false when the sheet goes over its budget. */
 const addCell = (scan: Scan, row: number, col: number, value: SheetCell | PlainCell): boolean => {
   let cells = scan.lastIndex === row ? scan.last : scan.rows.get(row);
@@ -373,7 +379,7 @@ const cellContent = (scan: Scan, row: number, col: number, keep: boolean): boole
   if (value === BLANK || !keep) return true;
   const look = scan.styles.plain
     ? value
-    : lookOf(scan.styles, digitsValue(xml, sStart, sEnd), value);
+    : plainPosition(lookOf(scan.styles, digitsValue(xml, sStart, sEnd), value));
   return addCell(scan, row, col, look);
 };
 

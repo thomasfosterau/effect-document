@@ -129,6 +129,14 @@ export interface XlsxReaderOptions {
    * time and memory; dates are read as dates either way.
    */
   readonly cellStyles?: Option.Option<boolean>;
+  /**
+   * Read each cell as the text Excel displays in it, by its number format
+   * (`false` by default): `25.6%` for 0.256, `2 Jan 2024` for a date, a
+   * formula's last result. A number displayed as its own digits stays a
+   * number. For converting to a format whose readers should see what Excel
+   * shows, such as CSV.
+   */
+  readonly formatted?: Option.Option<boolean>;
 }
 
 /** Main-part content types of spreadsheet packages (workbook, macro-enabled, template). */
@@ -390,7 +398,10 @@ const visibilityOf = (sheetEl: XmlElement): Option.Option<SheetVisibility> => {
 export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxReadFeature> => {
   const maxCells = settingOr(options.maxCells, DEFAULT_MAX_CELLS);
   const maxRows = optionOf(options.maxRows);
-  const keepStyles = settingOr(options.cellStyles, true);
+  const keep = {
+    styles: settingOr(options.cellStyles, true),
+    formatted: settingOr(options.formatted, false),
+  };
 
   const read = (input: Content): Effect.Effect<Doc<XlsxReadFeature>, ParseError> =>
     Effect.gen(function* () {
@@ -429,9 +440,9 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
         try: () =>
           cellStyles(
             partOf(REL_STYLES_SUFFIX),
-            keepStyles ? partOf(REL_THEME_SUFFIX) : Option.none(),
+            keep.styles ? partOf(REL_THEME_SUFFIX) : Option.none(),
             workbookRoot,
-            keepStyles,
+            keep,
           ),
         catch: (cause) => ooxmlParseError("xlsx", cause),
       });

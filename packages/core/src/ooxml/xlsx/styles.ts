@@ -12,9 +12,11 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import {
+  cell,
   cellOf,
   FontProps,
   type HorizontalAlign,
+  numberFormatter,
   type PlainCell,
   type SheetCell,
   Style,
@@ -22,7 +24,7 @@ import {
   type VerticalAlign,
 } from "../../index.ts";
 import { colorOf, type Palette, paletteOf } from "./colors.ts";
-import { dateOfSerial, defaultDateFormat, isDateFormat } from "./dates.ts";
+import { DAYS_1904, dateOfSerial, defaultDateFormat, isDateFormat } from "./dates.ts";
 import { builtInFormat, isBuiltInDate } from "./numberFormats.ts";
 import { findChild, findChildren, type XmlElement } from "../shared/xml.ts";
 
@@ -31,20 +33,26 @@ export interface CellLook {
   /** Whether its number format shows a date. */
   readonly date: boolean;
   readonly style: Option.Option<Style>;
+  /** What its cells display, for a reader that reads that in place of their values. */
+  readonly display: Option.Option<(value: number | string) => string>;
 }
 
 /** What a workbook says of its cells' looks. */
 export interface CellStyles {
   /** By `cellXfs` index. */
   readonly looks: ReadonlyArray<CellLook>;
+  /** The look of a cell whose index has none. */
+  readonly other: CellLook;
   /** Whether no look says anything, so cells need not be looked up. */
   readonly plain: boolean;
   /** Whether serials count from 1904, as old Mac workbooks' do. */
   readonly date1904: boolean;
 }
 
+const NO_LOOK: CellLook = { date: false, style: Option.none(), display: Option.none() };
+
 /** The styles of a workbook without any. */
-export const NO_STYLES: CellStyles = { looks: [], plain: true, date1904: false };
+export const NO_STYLES: CellStyles = { looks: [], other: NO_LOOK, plain: true, date1904: false };
 
 const isTrue = (value: string): boolean => value === "1" || value === "true";
 
@@ -155,13 +163,15 @@ const styleReader = (
 
 /**
  * The cell styles of a workbook, from its styles and theme parts and the date
- * system its `workbookPr` names. Without `keep`, only whether each shows a date.
+ * system its `workbookPr` names. `keep` is what its cells keep of them: their
+ * `styles`, and the text they display in place of their values (`formatted`).
+ * Without either, a style says only whether its cells show a date.
  */
 export const cellStyles = (
   styles: Option.Option<XmlElement>,
   theme: Option.Option<XmlElement>,
   workbook: XmlElement,
-  keep: boolean,
+  keep: { readonly styles: boolean; readonly formatted: boolean },
 ): CellStyles => {
   const custom = new Map(
     listOf(styles, "numFmts", "numFmt").map((el) => [
@@ -170,21 +180,24 @@ export const cellStyles = (
     ]),
   );
   const xfs = listOf(styles, "cellXfs", "xf");
-  const styleOf = keep ? styleReader(styles, theme, xfs) : () => Option.none();
+  const styleOf = keep.styles ? styleReader(styles, theme, xfs) : () => Option.none();
+  const displayOf = (code: string) =>
+    keep.formatted ? Option.some(numberFormatter(code)) : Option.none();
   const looks = xfs.map((xf): CellLook => {
     const id = Number(xf.attrs["numFmtId"] ?? 0);
     const own = Option.fromUndefinedOr(custom.get(id));
+    const code = Option.orElse(own, () => builtInFormat(id));
     return {
       date: Option.match(own, { onNone: () => isBuiltInDate(id), onSome: isDateFormat }),
-      style: styleOf(
-        xf,
-        Option.orElse(own, () => builtInFormat(id)),
-      ),
+      // a cell that is the text its format gives has no use for the format
+      style: styleOf(xf, keep.formatted ? Option.none() : code),
+      display: displayOf(Option.getOrElse(code, () => "General")),
     };
   });
   return {
     looks,
-    plain: looks.every(({ date, style }) => !date && Option.isNone(style)),
+    other: { ...NO_LOOK, display: displayOf("General") },
+    plain: !keep.formatted && looks.every(({ date, style }) => !date && Option.isNone(style)),
     date1904: Option.exists(
       attrOf(childOf(Option.some(workbook), "workbookPr"), "date1904"),
       isTrue,
@@ -211,6 +224,52 @@ const dated = <A extends SheetCell | PlainCell>(value: A, date1904: boolean): A 
   );
 };
 
+const withStyle = <A extends SheetCell | PlainCell>(
+  value: A,
+  style: Option.Option<Style>,
+): A | SheetCell =>
+  Option.match(style, { onNone: () => value, onSome: (s) => styledCell(value, s) });
+
+/**
+ * The text cell of what `value` displays; `value` itself where that is all it
+ * displays (a number in its own digits), and where it displays nothing of its
+ * own (an error, rich text, a formula without a result).
+ */
+const displayed = <A extends SheetCell | PlainCell>(
+  value: A,
+  display: (value: number | string) => string,
+  date1904: boolean,
+): A | SheetCell =>
+  Option.match(
+    Option.flatMap(cellOf(value), (c) =>
+      Predicate.isTagged(c, "CellFormula")
+        ? Option.map(c.result, (result) =>
+            Predicate.isTagged(result, "CellError") ? result.value : result,
+          )
+        : Predicate.isTagged(c, "CellNumber") ||
+            Predicate.isTagged(c, "CellText") ||
+            Predicate.isTagged(c, "CellBoolean")
+          ? Option.some(c.value)
+          : Option.none(),
+    ),
+    {
+      onNone: () => value,
+      onSome: (raw) => {
+        const text = display(
+          Predicate.isNumber(raw)
+            ? raw + (date1904 ? DAYS_1904 : 0)
+            : Predicate.isBoolean(raw)
+              ? String(raw).toUpperCase()
+              : raw,
+        );
+        return !isFormula(value) && text === String(raw) ? value : cell.text(text);
+      },
+    },
+  );
+
+const isFormula = (value: SheetCell | PlainCell): boolean =>
+  Predicate.isObject(value) && Predicate.isTagged(value, "CellFormula");
+
 /**
  * `value` as a cell of style `index` (the first when it names none, -1): the
  * date a number is where the style shows one, and the style itself.
@@ -220,12 +279,18 @@ export const lookOf = <A extends SheetCell | PlainCell>(
   index: number,
   value: A,
 ): A | SheetCell => {
-  const look = styles.looks[index === -1 ? 0 : index];
-  if (look === undefined || (!look.date && Option.isNone(look.style))) return value;
+  const look = styles.looks[index === -1 ? 0 : index] ?? styles.other;
+  if (Option.isSome(look.display))
+    return withStyle(
+      displayed(value, look.display.value, look.date && styles.date1904),
+      look.style,
+    );
+  if (!look.date && Option.isNone(look.style)) return value;
   const typed = look.date ? dated(value, styles.date1904) : value;
-  const style =
+  return withStyle(
+    typed,
     Predicate.isObject(typed) && Predicate.isTagged(typed, "CellDate")
       ? Option.flatMap(look.style, (s) => dateStyle(s, typed.value))
-      : look.style;
-  return Option.match(style, { onNone: () => typed, onSome: (s) => styledCell(typed, s) });
+      : look.style,
+  );
 };
