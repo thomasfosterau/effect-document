@@ -105,10 +105,10 @@ const REL_THEME_SUFFIX = "/theme";
 export interface XlsxReaderOptions {
   /**
    * The most cell positions (summed over every worksheet) the workbook may
-   * hold: each row held costs its width, one past its last valued cell, as
+   * hold: each row held costs its width, one past its last cell, as
    * its cells are positional. A sheet needing more than what the sheets
    * before it left fails the read with a ParseError instead of exhausting
-   * memory. Rows without a valued cell are not kept, so they cost nothing.
+   * memory. Rows without a cell are not kept, so they cost nothing.
    * Defaults to {@link DEFAULT_MAX_CELLS}.
    */
   readonly maxCells?: Option.Option<number>;
@@ -137,6 +137,20 @@ export interface XlsxReaderOptions {
    * shows, such as CSV.
    */
   readonly formatted?: Option.Option<boolean>;
+  /**
+   * Whether a number whose format shows a date reads as a `CellDate` (`true`
+   * by default). Otherwise it stays Excel's serial number for the date: days
+   * from the end of 1899, in a workbook with the 1904 date system too.
+   */
+  readonly cellDates?: Option.Option<boolean>;
+  /**
+   * Whether an empty cell with a style is read, as a `CellBlank` (`false` by
+   * default): the borders and fills of empty cells, and the far edges of a
+   * merged range, which the cells it covers hold. Such cells count toward
+   * `maxCells` and the sheet's extent, and a workbook may have styled far more
+   * rows and columns than it uses. Has no effect without `cellStyles`.
+   */
+  readonly blankCells?: Option.Option<boolean>;
 }
 
 /** Main-part content types of spreadsheet packages (workbook, macro-enabled, template). */
@@ -401,6 +415,8 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
   const keep = {
     styles: settingOr(options.cellStyles, true),
     formatted: settingOr(options.formatted, false),
+    dates: settingOr(options.cellDates, true),
+    blanks: settingOr(options.blankCells, false),
   };
 
   const read = (input: Content): Effect.Effect<Doc<XlsxReadFeature>, ParseError> =>

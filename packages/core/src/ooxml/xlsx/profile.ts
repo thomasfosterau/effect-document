@@ -13,7 +13,7 @@
  * is paragraphs, and so do threaded comments (replies, a resolved mark, a
  * date), whose text is plain (see `xlsxRules`), and cell and column styles
  * (number format, font, background, borders, alignment and wrapping; the look of a blank cell is
- * written but not read back), and the workbook's default font. Not (yet) preserved, so narrowed away on write
+ * read back with `blankCells`), and the workbook's default font. Not (yet) preserved, so narrowed away on write
  * with a loss report: attributes. The fonts, sizes and colours of a rich
  * cell's runs are not read.
  */

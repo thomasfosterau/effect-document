@@ -16,7 +16,7 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import type { PlainCell, SheetCell } from "../../index.ts";
+import { CellBlank, type PlainCell, type SheetCell } from "../../index.ts";
 import { parseA1 } from "./a1.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
 import { type ScannedContent, unescapeXml } from "../shared/xml.ts";
@@ -40,8 +40,11 @@ const AMP = 38;
 /** No index: an attribute absent, or a scan that gave up. */
 const NONE = -1;
 
-/** The value of a blank cell, which no row keeps. */
+/** The value of a blank cell, which a row keeps only for its style. */
 const BLANK: unique symbol = /*#__PURE__*/ Symbol("blank");
+
+/** A blank cell, to be given its style. */
+const NO_VALUE: SheetCell = /*#__PURE__*/ new CellBlank();
 
 /** The row no cell has gone into yet. */
 const NO_ROW: RowCellsSoFar = { cells: [] };
@@ -342,6 +345,13 @@ const addCell = (scan: Scan, row: number, col: number, value: SheetCell | PlainC
   return true;
 };
 
+/** Put a blank cell of style `index` at (`row`, `col`) where the reader keeps it: false when the sheet goes over its budget. */
+const blankCell = (scan: Scan, row: number, col: number, index: number): boolean => {
+  if (!scan.styles.blanks) return true;
+  const blank = lookOf(scan.styles, index, NO_VALUE);
+  return Option.isNone(blank.style) || addCell(scan, row, col, blank);
+};
+
 /**
  * Read the content of a `<c>` whose start tag was just read, and put its
  * value at (`row`, `col`) unless the cell is one the tree path drops (`keep`
@@ -376,7 +386,8 @@ const cellContent = (scan: Scan, row: number, col: number, keep: boolean): boole
   scan.tStart = tStart;
   scan.tEnd = tEnd;
   const value = valueOf(scan, vStart, vEnd, inline);
-  if (value === BLANK || !keep) return true;
+  if (!keep) return true;
+  if (value === BLANK) return blankCell(scan, row, col, digitsValue(xml, sStart, sEnd));
   const look = scan.styles.plain
     ? value
     : plainPosition(lookOf(scan.styles, digitsValue(xml, sStart, sEnd), value));

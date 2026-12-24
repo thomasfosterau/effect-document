@@ -30,6 +30,8 @@ const STYLES = {
   font: Option.none(),
   plain: false,
   date1904: false,
+  dates: true,
+  blanks: true,
 };
 
 const SHARED = ["zero", "one", "two & three", "_x0041_"];
