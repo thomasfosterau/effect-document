@@ -26,6 +26,7 @@ import {
   trustAs,
   Worksheet,
 } from "../index.ts";
+import { BODY_TYPES, makeBodyReader } from "./body.ts";
 import { withLocation } from "./errors.ts";
 import { decodeUtf8, getBytes, parseMessage } from "./protobuf.ts";
 import {
@@ -44,6 +45,7 @@ import {
   TN_DOCUMENT_SHEETS_FIELD,
   TN_SHEET_ARCHIVE,
   TN_SHEET_DRAWABLES_FIELD,
+  TN_SHEET_HIDDEN_FIELD,
   TN_SHEET_NAME_FIELD,
 } from "./registry.ts";
 import { referencesAt } from "./resolver.ts";
@@ -55,7 +57,9 @@ import {
   reportTableLosses,
   TABLE_TYPES,
 } from "./tables.ts";
+import { isVarint } from "./varint.ts";
 import { settingOr } from "../io/settings.ts";
+import { makeRowReader } from "./rows.ts";
 
 export type { IworkReaderOptions } from "./read.ts";
 
@@ -64,12 +68,27 @@ export const numbersFeatures = [
   "sheet.worksheet",
   "sheet.multiple",
   "sheet.merges",
+  "sheet.columns",
+  "sheet.hidden",
   "cell.text",
   "cell.number",
   "cell.boolean",
   "cell.date",
   "cell.error",
   "cell.blank",
+  "cell.formula",
+  "cell.richText",
+  "inline.str",
+  "inline.space",
+  "inline.softBreak",
+  "inline.emph",
+  "inline.strong",
+  "inline.underline",
+  "inline.strikeout",
+  "inline.superscript",
+  "inline.subscript",
+  "inline.smallCaps",
+  "inline.link",
 ] as const;
 
 /** The Numbers (read) profile. */
@@ -82,6 +101,7 @@ interface Sheet {
   readonly id: bigint;
   readonly name: Option.Option<string>;
   readonly drawables: ReadonlyArray<bigint>;
+  readonly hidden: boolean;
 }
 
 /** The message types the reader keeps. */
@@ -89,6 +109,7 @@ const WANTED: ReadonlySet<number> = new Set([
   TN_DOCUMENT_ARCHIVE,
   TN_SHEET_ARCHIVE,
   ...TABLE_TYPES,
+  ...BODY_TYPES,
 ]);
 
 /** The fields of every kept message of `type`, with its object's identifier. */
@@ -109,6 +130,7 @@ const sheetsOf = (objects: Objects): ReadonlyArray<Sheet> => {
       id,
       name: Option.map(getBytes(fields, TN_SHEET_NAME_FIELD), decodeUtf8),
       drawables: referencesAt(fields, TN_SHEET_DRAWABLES_FIELD),
+      hidden: isVarint(fields, TN_SHEET_HIDDEN_FIELD, 1),
     };
   });
   const order = messagesOf(objects, TN_DOCUMENT_ARCHIVE).flatMap(({ fields }) =>
@@ -128,9 +150,13 @@ const sheetsOf = (objects: Objects): ReadonlyArray<Sheet> => {
  * unless `lenient`.
  */
 export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<NumbersFeature> => {
-  /** Table `id`, or none when it isn't a table (or is malformed, and `lenient`). */
-  const tableAt = (readTable: ReturnType<typeof makeTableReader>, id: bigint) => {
-    const table = attempt(() => readTable(id));
+  /** What `decode` makes of table `id`; `fallback` when the table is malformed, and `lenient`. */
+  const decodeTable = <A>(
+    id: bigint,
+    decode: () => A,
+    fallback: A,
+  ): Effect.Effect<A, ParseError> => {
+    const table = attempt(decode);
     if (Result.isSuccess(table)) return Effect.succeed(table.success);
     const failure = withLocation(table.failure, { objectId: Option.some(id) });
     return settingOr(options.lenient, false)
@@ -143,7 +169,7 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
             path: [],
             detail: `leaving out a table, which failed to decode: ${failure.message}`,
           }),
-          Option.some(EMPTY_TABLE),
+          fallback,
         )
       : Effect.fail(toParseError("numbers", failure));
   };
@@ -154,34 +180,58 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
       yield* reportFormatVersion("numbers", bundle);
       const objects = yield* loadObjects("numbers", bundle, options, WANTED);
       const losses = noLosses();
-      const readTable = makeTableReader(objects, losses);
-      const sheets = sheetsOf(objects);
-      const worksheets = yield* Effect.forEach(
-        sheets,
+      const tableOf = makeTableReader(objects, losses);
+      const body = makeBodyReader({ objects, readTable: Option.none, images: new Map() });
+      // every table is read before any is made a worksheet: formulas name the others
+      const sheets = yield* Effect.forEach(
+        sheetsOf(objects),
         (sheet, i) =>
           Effect.gen(function* () {
-            const tables = (yield* Effect.forEach(sheet.drawables, (id) => tableAt(readTable, id), {
-              concurrency: 1,
-            })).flatMap(Option.toArray);
+            const tables = (yield* Effect.forEach(
+              sheet.drawables,
+              (id) =>
+                Effect.map(
+                  decodeTable(id, () => tableOf(id), Option.some(EMPTY_TABLE)),
+                  Option.map((table) => ({ id, table })),
+                ),
+              { concurrency: 1 },
+            )).flatMap(Option.toArray);
             const name = Option.getOrElse(sheet.name, () => `Sheet${i + 1}`);
-            const found = Arr.isReadonlyArrayEmpty(tables) ? [EMPTY_TABLE] : tables;
+            const found = Arr.isReadonlyArrayEmpty(tables)
+              ? [{ id: sheet.id, table: EMPTY_TABLE }]
+              : tables;
             return {
-              drawables: sheet.drawables.length - tables.length,
-              worksheets: found.map(
-                (table) =>
-                  new Worksheet({
-                    name: found.length > 1 ? `${name}::${table.name}` : name,
-                    columns: [],
-                    rows: table.rows,
-                    merges: table.merges,
-                  }),
-              ),
+              skipped: sheet.drawables.length - tables.length,
+              tables: found.map(({ id, table }) => ({
+                id,
+                table,
+                name: found.length > 1 ? `${name}::${table.name}` : name,
+                visibility: sheet.hidden ? Option.some("hidden" as const) : Option.none(),
+              })),
             };
           }),
         { concurrency: 1 },
       );
+      const tables = sheets.flatMap((sheet) => sheet.tables);
+      const rowsOf = makeRowReader(tables, body.cellText, losses);
+      const blocks = yield* Effect.forEach(
+        tables,
+        ({ id, table, name, visibility }) =>
+          Effect.map(
+            decodeTable(id, () => rowsOf(table), []),
+            (rows) =>
+              new Worksheet({
+                name,
+                columns: table.layout.columns,
+                rows,
+                merges: table.merges,
+                visibility,
+              }),
+          ),
+        { concurrency: 1 },
+      );
       yield* reportTableLosses("numbers", losses);
-      const skipped = worksheets.reduce((n, sheet) => n + sheet.drawables, 0);
+      const skipped = sheets.reduce((n, sheet) => n + sheet.skipped, body.skipped());
       if (skipped > 0)
         yield* logDiagnostic({
           format: "numbers",
@@ -191,7 +241,6 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
           path: [],
           detail: `${skipped} chart(s), image(s), shape(s) or text box(es) not read`,
         });
-      const blocks = worksheets.flatMap((sheet) => sheet.worksheets);
       return trustAs<NumbersFeature>(
         document(
           Arr.isReadonlyArrayEmpty(blocks)

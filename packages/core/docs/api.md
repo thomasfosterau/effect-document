@@ -99,7 +99,8 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `CellDate` | class | A date/time cell (a genuine date value, distinct from a number). |
 | `CellError` | class | An error cell (carries the error literal, e.g. |
 | `CellBlank` | class | An empty cell. |
-| `CellFormula` | class | A formula cell. |
+| `CellFormula` | class | A formula cell: its expression and what it last came to. |
+| `FormulaResult` | const | What a formula last came to: a finite number, a string, a boolean or a `CellError`. |
 | `CellRichText` | class | A rich-text cell with character-level formatting (inline runs). |
 | `SheetCell` | const | Any typed spreadsheet cell. |
 | `SheetColumn` | class | A column definition (width / default style). |

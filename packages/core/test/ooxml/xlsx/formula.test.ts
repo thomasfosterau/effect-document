@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
-import { translateFormula } from "../../../src/ooxml/xlsx/formula.ts";
+import {
+  renameSheetReferences,
+  sheetRenames,
+  translateFormula,
+} from "../../../src/ooxml/xlsx/formula.ts";
 
 describe("translateFormula", () => {
   test("shifts relative parts and keeps $-anchored ones", () => {
@@ -22,5 +26,23 @@ describe("translateFormula", () => {
 
   test("names that look like references beyond XFD1048576 are not shifted", () => {
     expect(translateFormula("ABCD1+A2000000", 1, 1)).toBe("ABCD1+A2000000");
+  });
+});
+
+describe("renameSheetReferences", () => {
+  const renames = sheetRenames(
+    ["S::A", "It's/B", "Plain", "plain", "Kept"],
+    ["S__A", "It's_B", "P1", "P2", "Kept"],
+  );
+
+  test("renames quoted and plain sheet names, whatever their case", () => {
+    expect(renameSheetReferences("'s::a'!A1+'It''s/B'!B2:C3+PLAIN!A1+Kept!A1", renames)).toBe(
+      "'S__A'!A1+'It''s_B'!B2:C3+'P1'!A1+Kept!A1",
+    );
+  });
+
+  test("leaves strings, other workbooks and longer names alone", () => {
+    const formula = `"'S::A'!A1 Plain!"&[1]Plain!A1&NotPlain!A1&Plain`;
+    expect(renameSheetReferences(formula, renames)).toBe(formula);
   });
 });

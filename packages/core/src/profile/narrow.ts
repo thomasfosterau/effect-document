@@ -10,6 +10,7 @@
  * e.g. writing an Excel workbook to CSV.
  */
 
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Predicate from "effect/Predicate";
@@ -28,6 +29,7 @@ import {
   CellDate,
   CellError,
   CellFormula,
+  type FormulaResult,
   CellNumber,
   CellRichText,
   CellText,
@@ -519,6 +521,15 @@ const keepWhole = (runs: ReadonlyArray<Inline>, ctx: Ctx): ReadonlyArray<Inline>
       );
     }, runs);
 
+/** The cell a formula's result is on its own. */
+const resultCell = (result: FormulaResult, style: CellStyle): SheetCell =>
+  Match.value(result).pipe(
+    Match.when(Match.number, (value) => new CellNumber({ value, style })),
+    Match.when(Match.boolean, (value) => new CellBoolean({ value, style })),
+    Match.when(Match.string, (value) => new CellText({ value, style })),
+    Match.orElse(({ value }) => new CellError({ value, style })),
+  );
+
 const CELL: TagHandlers<SheetCell, [CellStyle, Ctx], SheetCell> = {
   CellText: (c, style) => new CellText({ value: c.value, style }),
   CellBlank: (_, style) => new CellBlank({ style }),
@@ -550,7 +561,14 @@ const CELL: TagHandlers<SheetCell, [CellStyle, Ctx], SheetCell> = {
     "cell.formula",
     "formula cell converted to its cached result",
     (c, style) => new CellFormula({ formula: c.formula, result: c.result, style }),
-    (c, style) => new CellText({ value: Option.getOrElse(c.result, () => ""), style }),
+    (c, style, ctx) =>
+      narrowCell(
+        resultCell(
+          Option.getOrElse(c.result, () => ""),
+          style,
+        ),
+        ctx,
+      ),
   ),
   CellRichText: typedCell(
     "cell.richText",

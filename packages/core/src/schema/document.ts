@@ -17,6 +17,7 @@ import {
   CellDate,
   CellError,
   CellFormula,
+  type FormulaResult,
   CellNumber,
   CellRichText,
   CellText,
@@ -167,7 +168,7 @@ export const cell = {
   date: (value: Date): CellDate => new CellDate({ value }),
   error: (value: string): CellError => new CellError({ value }),
   blank: (): CellBlank => trustedBlank(),
-  formula: (formula: string, result?: string): CellFormula =>
+  formula: (formula: string, result?: FormulaResult): CellFormula =>
     new CellFormula({ formula, result: Option.fromUndefinedOr(result) }),
   richText: (runs: ReadonlyArray<Inline>): CellRichText => new CellRichText({ runs }),
 } as const;
@@ -332,6 +333,13 @@ const expandInline = (inline: Inline): TextPart[] => {
   });
 };
 
+/** A formula's cached result as text; "" without one. */
+const resultText = (c: CellFormula): string =>
+  Option.match(c.result, {
+    onNone: () => "",
+    onSome: (result) => (Predicate.isTagged(result, "CellError") ? result.value : String(result)),
+  });
+
 const expandCell = (c: SheetCell): TextPart[] => {
   return Match.valueTags(c, {
     CellText: valuePart,
@@ -340,7 +348,7 @@ const expandCell = (c: SheetCell): TextPart[] => {
     CellBoolean: (n) => [n.value ? "true" : "false"],
     CellDate: (n) => [n.value.toISOString()],
     CellBlank: () => [""],
-    CellFormula: (n) => [Option.getOrElse(n.result, () => "")],
+    CellFormula: (n) => [resultText(n)],
     CellRichText: (n) => inlineParts(n.runs),
   });
 };
@@ -448,7 +456,7 @@ export const cellToText = (c: SheetCell): string => {
   if (Predicate.isTagged(c, "CellNumber")) return String(c.value);
   if (Predicate.isTagged(c, "CellBoolean")) return c.value ? "true" : "false";
   if (Predicate.isTagged(c, "CellBlank")) return "";
-  if (Predicate.isTagged(c, "CellFormula")) return Option.getOrElse(c.result, () => "");
+  if (Predicate.isTagged(c, "CellFormula")) return resultText(c);
   if (Predicate.isTagged(c, "CellDate")) return c.value.toISOString();
   return collapse([{ c }]);
 };

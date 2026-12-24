@@ -293,7 +293,7 @@ export interface CellBlankEncoded {
 export interface CellFormulaEncoded {
   readonly _tag: "CellFormula";
   readonly formula: string;
-  readonly result?: string | undefined;
+  readonly result?: number | string | boolean | CellErrorEncoded | undefined;
   readonly style?: StyleE | undefined;
 }
 /** The JSON (encoded) form of {@link CellRichText}. */
@@ -855,7 +855,25 @@ export class CellBlank extends Schema.TaggedClass<CellBlank, { readonly brand: u
   },
 ) {}
 /**
- * A formula cell: the expression plus an optional cached result string. The
+ * A plain cell: a finite number, a string or a boolean, standing in a row for
+ * the unstyled {@link CellNumber}, {@link CellText} or {@link CellBoolean} of
+ * that value. It is how a reader writes the common cell without a node for it
+ * (one object fewer per value); `cellOf` gives the node it stands for.
+ */
+export const PlainCell = Schema.Union([Schema.Finite, Schema.String, Schema.Boolean]);
+/** A plain cell, as a type: a finite number, a string or a boolean. */
+export type PlainCell = typeof PlainCell.Type;
+
+/**
+ * What a formula last came to: a number, a string, a boolean or an error. A
+ * number is finite, as an infinite one is an error to every spreadsheet.
+ */
+export const FormulaResult = Schema.Union([PlainCell, CellError]);
+/** What a formula last came to, as a type. */
+export type FormulaResult = typeof FormulaResult.Type;
+
+/**
+ * A formula cell: the expression plus an optional cached result. The
  * formula is stored without a leading `=` ("A1+1"); writers strip one if
  * present.
  */
@@ -864,7 +882,7 @@ export class CellFormula extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("CellFormula", {
   formula: Schema.String,
-  result: optionField(Schema.String),
+  result: optionField(FormulaResult),
   style: styleField,
 }) {}
 /** A rich-text cell with character-level formatting (inline runs). */
@@ -910,16 +928,6 @@ export class SheetColumn extends Schema.Class<SheetColumn, { readonly brand: uni
 }) {}
 /** A 0-based row or column position in a worksheet. */
 const SheetIndex = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-/**
- * A plain cell: a finite number, a string or a boolean, standing in a row for
- * the unstyled {@link CellNumber}, {@link CellText} or {@link CellBoolean} of
- * that value. It is how a reader writes the common cell without a node for it
- * (one object fewer per value); `cellOf` gives the node it stands for.
- */
-export const PlainCell = Schema.Union([Schema.Finite, Schema.String, Schema.Boolean]);
-/** A plain cell, as a type: a finite number, a string or a boolean. */
-export type PlainCell = typeof PlainCell.Type;
 
 /**
  * One position of a row: its cell (a node, or a {@link PlainCell} standing for

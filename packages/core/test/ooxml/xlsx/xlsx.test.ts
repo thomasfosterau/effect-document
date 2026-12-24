@@ -152,16 +152,18 @@ describe("XLSX round-trip", () => {
     }),
   );
 
-  it.effect("round-trips a formula cell as CellFormula (not flattened text)", () =>
+  it.effect("round-trips a formula cell with its result's type", () =>
     Effect.gen(function* () {
-      const doc = trustAs<SpreadsheetF>(document([worksheet("S", [[cell.formula("A1+1", "42")]])]));
-      const xlsx = yield* makeXlsxWriter().write(doc);
+      const cells = [
+        cell.formula("A1+1", 42),
+        cell.formula("A1&1", "42"),
+        cell.formula("A1=1", false),
+        cell.formula("1/0", cell.error("#DIV/0!")),
+        cell.formula("RAND()"),
+      ];
+      const xlsx = yield* makeXlsxWriter().write(sheetDoc(["S", [cells]]));
       const back = yield* makeXlsxReader().read(xlsx);
-      expect(grid(worksheets(back)[0]!)[0]![0]).toMatchObject({
-        _tag: "CellFormula",
-        formula: "A1+1",
-        result: Option.some("42"),
-      });
+      expect(grid(worksheets(back)[0]!)[0]).toEqual(cells);
     }),
   );
 
@@ -414,7 +416,7 @@ describe("XLSX reader fixes", () => {
       expect(cells[0]![2]).toMatchObject({ formula: `A1+$B1+B$1+SUM(A:A)+LOG10(A1)+"A1"` });
       expect(cells[0]![3]).toMatchObject({
         formula: `B1+$B1+C$1+SUM(B:B)+LOG10(B1)+"A1"`,
-        result: Option.some("2"),
+        result: Option.some(2),
       });
       expect(cells[1]![2]).toMatchObject({ formula: `A2+$B2+B$1+SUM(A:A)+LOG10(A2)+"A1"` });
     }),

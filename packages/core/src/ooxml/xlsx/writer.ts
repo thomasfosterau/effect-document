@@ -35,6 +35,7 @@ import {
   WriteError,
   type Writer,
 } from "../../index.ts";
+import { type SheetRenames, sheetRenames } from "./formula.ts";
 import { Xlsx, type XlsxFeature } from "./profile.ts";
 import { toA1 } from "./a1.ts";
 import { NON_FINITE_CELL, SharedStrings, cellToSpreadsheetMl, escapeXstring } from "./cellTypes.ts";
@@ -359,6 +360,7 @@ const worksheetXml = (
   partial: Array<string>,
   commentPart: number,
   threadedPart: number,
+  renames: SheetRenames,
 ): SheetPart => {
   const links: Array<CellHyperlink> = [];
   // The worksheet is sparse, as SpreadsheetML is: each row and cell goes out
@@ -374,7 +376,7 @@ const worksheetXml = (
     .map((row, i) => {
       const index = indexes[i] ?? i;
       const cells = rowEntries(row).flatMap(([col, cell]) => {
-        const rendered = cellToSpreadsheetMl(cell, sharedStrings);
+        const rendered = cellToSpreadsheetMl(cell, sharedStrings, renames);
         if (Option.isNone(rendered)) return [];
         const { type, inner } = rendered.value;
         if (rendered.value === NON_FINITE_CELL)
@@ -507,6 +509,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
         const names = worksheets.map((w) => w.name);
         const sheetNames = sanitizeSheetNames(names);
         const notes = renamedSheets(names, sheetNames);
+        const renames = sheetRenames(names, sheetNames);
         comments.success.forEach((part, i) => {
           if (Option.isSome(part) && Arr.isReadonlyArrayNonEmpty(part.value.unkept))
             notes.push(unkeptDiagnostic(names[i] ?? "", part.value.unkept));
@@ -523,6 +526,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
             partial,
             commentPart[i] ?? 0,
             threadedPart[i] ?? 0,
+            renames,
           ),
         );
 

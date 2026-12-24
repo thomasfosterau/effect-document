@@ -378,7 +378,10 @@ const normalizeCell = (cell: SheetCell): NormalCell =>
     Match.tag("CellBlank", () => ({ _tag: "CellBlank", value: "" })),
     Match.tag("CellFormula", ({ formula, result }) => ({
       _tag: "CellFormula",
-      value: `${formula} = ${Option.getOrElse(result, () => "")}`,
+      // an error in brackets, so that it isn't its literal as text
+      value: `${formula} = ${encodeJson(
+        Option.getOrNull(Option.map(result, (r) => (Predicate.isObject(r) ? [r.value] : r))),
+      )}`,
     })),
     Match.tag("CellDate", ({ value }) => ({ _tag: "CellDate", value: value.toISOString() })),
     // a rich cell is its runs in normal form; one with no mark says what a text cell does
