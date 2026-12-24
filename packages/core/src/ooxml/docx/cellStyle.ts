@@ -1,13 +1,21 @@
 /**
- * The look a table cell sets itself (`w:tcPr`): its shading, borders, vertical
- * alignment and wrapping. What the table or its style gives every cell is not
- * read. A side a cell turns off is a border of width 0, as leaving it out
- * means the table's own.
+ * The look of a table cell: its shading, borders, vertical alignment and
+ * wrapping, which it sets itself (`w:tcPr`) or has from its table. A plain
+ * grid is the usual look, and says nothing: a side without a line is a border
+ * of width 0, and one left out has the grid's.
  */
 
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
-import { Border, type BorderLine, Borders, Style, type TableCell } from "../../index.ts";
+import {
+  Attributes,
+  Border,
+  type BorderLine,
+  Borders,
+  Style,
+  type TableCell,
+} from "../../index.ts";
 import { rgbOf } from "../shared/colors.ts";
 import { findChild, getAttr, type XmlElement } from "../shared/xml.ts";
 import { OFF } from "./tables.ts";
@@ -58,37 +66,74 @@ const borderOf = (el: XmlElement): Border => {
       });
 };
 
-const bordersOf = (el: XmlElement): Option.Option<Borders> => {
-  // a side's name, and what the strict variant calls it
-  const side = (name: string, strict = name) =>
-    Option.map(
-      Option.orElse(child(el, name), () => child(el, strict)),
-      borderOf,
-    );
+/** The names of a cell's sides, clockwise from the top, with those of the strict variant. */
+export const SIDES: ReadonlyArray<ReadonlyArray<string>> = [
+  ["top"],
+  ["right", "end"],
+  ["bottom"],
+  ["left", "start"],
+];
+
+/** What a table gives a cell. */
+export interface CellLook {
+  /** The border of each of its {@link SIDES}. */
+  readonly sides: ReadonlyArray<Option.Option<XmlElement>>;
+  /** The properties a cell property the cell doesn't set is looked for in, in order. */
+  readonly cell: ReadonlyArray<XmlElement>;
+}
+
+const NO_LINE = Border.make({ line: "solid", width: Option.some(0) });
+
+/** Whether a border is a line of a plain grid, as the writer gives a table. */
+const isGridLine = ({ line, width, color }: Border): boolean =>
+  line === "solid" &&
+  Option.getOrElse(width, () => THIN) === THIN &&
+  Option.getOrElse(color, () => "#000000") === "#000000";
+
+/** A cell's borders: those it sets itself, and those its table gives it that a plain grid doesn't. */
+const bordersOf = (own: Option.Option<XmlElement>, look: CellLook): Option.Option<Borders> => {
+  const [top, right, bottom, left] = SIDES.map((names, i) =>
+    Option.match(
+      Option.flatMapNullishOr(own, (el) => el.children.find((c) => names.includes(c.name))),
+      {
+        onSome: (el) => Option.some(borderOf(el)),
+        onNone: () => {
+          const given = Option.match(look.sides[i] ?? Option.none(), {
+            onNone: () => NO_LINE,
+            onSome: borderOf,
+          });
+          return isGridLine(given) ? Option.none<Border>() : Option.some(given);
+        },
+      },
+    ),
+  );
   const sides = {
-    top: side("top"),
-    right: side("right", "end"),
-    bottom: side("bottom"),
-    left: side("left", "start"),
+    top: top ?? Option.none(),
+    right: right ?? Option.none(),
+    bottom: bottom ?? Option.none(),
+    left: left ?? Option.none(),
   };
   return Record.some(sides, Option.isSome) ? Option.some(Borders.make(sides)) : Option.none();
 };
 
-/** The style a cell sets itself, if any. */
-export const cellStyleOf = (tc: XmlElement): Option.Option<Style> => {
-  const props = findChild(tc, "tcPr");
-  if (props === undefined) return Option.none();
-  const vertical = Option.map(child(props, "vAlign"), (el) => getAttr(el, "val"));
+/** The style of a cell with the properties `own`, in a table that gives it `look`. */
+const resolve = (own: Option.Option<XmlElement>, look: CellLook): Option.Option<Style> => {
+  const props = [...Option.toArray(own), ...look.cell];
+  const prop = (name: string) => Arr.head(props.flatMap((el) => Option.toArray(child(el, name))));
+  const vertical = Option.map(prop("vAlign"), (el) => getAttr(el, "val"));
   const style = {
     // a solid pattern hides the fill behind it
-    background: Option.flatMap(child(props, "shd"), (el) =>
+    background: Option.flatMap(prop("shd"), (el) =>
       colorOf(el, getAttr(el, "val") === "solid" ? "color" : "fill"),
     ),
-    borders: Option.flatMap(child(props, "tcBorders"), bordersOf),
+    borders: bordersOf(
+      Option.flatMap(own, (el) => child(el, "tcBorders")),
+      look,
+    ),
     verticalAlign: Record.findFirst(VERTICAL, (word) => Option.contains(vertical, word)).pipe(
       Option.map(([align]) => align),
     ),
-    wrap: child(props, "noWrap").pipe(
+    wrap: prop("noWrap").pipe(
       Option.filter((el) => !OFF.includes(getAttr(el, "val") ?? "on")),
       Option.as(false),
     ),
@@ -97,6 +142,28 @@ export const cellStyleOf = (tc: XmlElement): Option.Option<Style> => {
     ? Option.some(Style.make(style))
     : Option.none();
 };
+
+const attributesOf = (style: Style): Attributes => Attributes.make({ style: Option.some(style) });
+
+/** The cell properties with a look of their own; a cell with none has its table's. */
+const LOOKS: ReadonlyArray<string> = ["shd", "tcBorders", "vAlign", "noWrap"];
+
+/** The attributes a table gives its cells, by what it gives them: most cells share theirs. */
+export class CellStyles {
+  private readonly given = new Map<CellLook, Option.Option<Attributes>>();
+
+  /** The attributes of a cell, its style, if it has a look other than a plain grid's. */
+  of(tc: XmlElement, look: CellLook): Option.Option<Attributes> {
+    const props = child(tc, "tcPr");
+    if (Option.exists(props, (el) => el.children.some((c) => LOOKS.includes(c.name))))
+      return Option.map(resolve(props, look), attributesOf);
+    const known = this.given.get(look);
+    if (known !== undefined) return known;
+    const attr = Option.map(resolve(Option.none(), look), attributesOf);
+    this.given.set(look, attr);
+    return attr;
+  }
+}
 
 const sideXml = (name: string, border: Option.Option<Border>): string =>
   Option.match(border, {

@@ -73,7 +73,8 @@ import {
   ooxmlParseError,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
-import { cellStyleOf } from "./cellStyle.ts";
+import { CellStyles } from "./cellStyle.ts";
+import { tableLooks, TableStyles } from "./tableStyle.ts";
 import { DocumentNotes, isNoteMark, NOTE_REFERENCES, type NoteKind, targetsOf } from "./notes.ts";
 import { DocumentPictures, figureCaptions, PICTURE_ELEMENTS } from "./pictures.ts";
 import {
@@ -502,6 +503,9 @@ interface Ctx extends References {
   readonly captions: HashSet.HashSet<string>;
   /** The ids of those for a picture's caption. */
   readonly figureCaptions: HashSet.HashSet<string>;
+  /** The document's table styles. */
+  readonly tableStyles: TableStyles;
+  readonly cellStyles: CellStyles;
   /** The width of the text on a page, in twentieths of a point. */
   readonly textWidth: number;
 }
@@ -767,22 +771,28 @@ const tableToBlock = (
   const grid = gridRows(markup);
   const headed = headRows(markup);
   const colSpecs = columnsOf(tbl, grid.slice(0, headed), grid.slice(headed), ctx.textWidth);
+  const columns = grid.reduce(
+    (most, row) => Math.max(most, ...row.slice(-1).map((c) => c.column + c.colSpan)),
+    0,
+  );
+  const lookAt = tableLooks(tbl, ctx.tableStyles.of(tbl), grid.length, columns);
   const rows: TableRow[] = [];
   // loops rather than `map`s, to spend fewer stack frames per nesting level
   for (const placed of grid) {
     const cells: TableCell[] = [];
-    for (const { tc, column, colSpan, rowSpan } of placed)
+    for (const cell of placed) {
+      const { tc, column, colSpan, rowSpan } = cell;
+      const look = lookAt(rows.length, cell);
       cells.push(
         new TableCell({
-          attr: Option.map(Option.flatMap(tc, cellStyleOf), (style) =>
-            Attributes.make({ style: Option.some(style) }),
-          ),
+          attr: Option.flatMap(tc, (el) => ctx.cellStyles.of(el, look)),
           align: ownAlign(Option.flatMap(tc, alignOf), Option.fromUndefinedOr(colSpecs[column])),
           rowSpan: span(rowSpan),
           colSpan: span(colSpan),
           content: Option.isSome(tc) ? bodyToBlocks(tc.value, ctx, inner) : [],
         }),
       );
+    }
     rows.push(new TableRow({ cells }));
   }
   return new Table({
@@ -806,6 +816,19 @@ const closingParagraph = (parent: XmlElement): Option.Option<XmlElement> => {
     parent.children.at(-2)?.name === "tbl"
     ? Option.some(last)
     : Option.none();
+};
+
+/** Whether an element is a paragraph that says nothing, and is in no style or list. */
+const isBlank = (el: XmlElement): boolean =>
+  el.name === "p" &&
+  !el.children.some(isParagraphContent) &&
+  paragraphStyle(el) === "" &&
+  Option.isNone(listInfo(el));
+
+/** Whether a paragraph is the one that keeps two tables apart, which Word would join: the first, where there are only blank ones between them. */
+const isSeparator = (p: XmlElement, i: number, siblings: ReadonlyArray<XmlElement>): boolean => {
+  if (siblings[i - 1]?.name !== "tbl" || !isBlank(p)) return false;
+  return siblings.find((el, at) => at > i && !isBlank(el))?.name === "tbl";
 };
 
 /** The first paragraph of a note that holds the note's number and nothing else, before other content. */
@@ -840,6 +863,8 @@ const isCaption = (p: XmlElement, styles: HashSet.HashSet<string>): boolean =>
 const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
   const lists = new ListStack();
   const structural = [markParagraph(parent), closingParagraph(parent)].flatMap(Option.toArray);
+  const isLeftOut = (p: XmlElement, i: number, siblings: ReadonlyArray<XmlElement>) =>
+    structural.includes(p) || isSeparator(p, i, siblings);
 
   /** A numbered paragraph: a new item, in a new list when its `numId` or kind changes at its level. */
   const listParagraph = (p: XmlElement, li: { numId: string; ilvl: number }): void =>
@@ -872,8 +897,8 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
       (p) => isCaption(p, ctx.figureCaptions),
     );
     const taken = new Set([...captions.values(), ...figures.values()]);
-    for (const child of el.children) {
-      if (taken.has(child) || structural.includes(child)) continue;
+    for (const [i, child] of el.children.entries()) {
+      if (taken.has(child) || isLeftOut(child, i, el.children)) continue;
       const caption = figures.get(child);
       if (caption !== undefined)
         lists.place(leftIndent(child), () =>
@@ -983,6 +1008,8 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
           captions: captionStyles(styles, "table"),
           figureCaptions: captionStyles(styles, "image"),
           pictures,
+          tableStyles: new TableStyles(styles),
+          cellStyles: new CellStyles(),
           textWidth: body === undefined ? TEXT_WIDTH : textWidthOf(body),
         };
         const blocks = body === undefined ? [] : bodyToBlocks(body, ctx, top);
