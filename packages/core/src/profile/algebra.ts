@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 import * as Arr from "effect/Array";
 import { optionOf } from "../io/settings.ts";
 import type { Document } from "../schema/document.ts";
-import type { Feature, WithIdFeatures } from "../schema/feature.ts";
+import { type Feature, type WithIdFeatures, withIdFeatures } from "../schema/feature.ts";
 import { collectFeatures } from "./collect.ts";
 import { defineProfile, type NotWithin, type Profile, type ProfileOptions } from "./profile.ts";
 import type { FieldValues, OnlyWithin, Whole } from "./rules.ts";
@@ -103,7 +103,7 @@ export const intersectProfiles = <A extends Feature, B extends Feature>(
 
 /**
  * `p` without `features`, and without the structural rules about
- * them. Removing `attr.id` removes every per-node id facet with it.
+ * them. Removing `attr.id` or `attr.style` removes its per-node facets with it.
  *
  * ```ts
  * const NoNotes = withoutFeatures("docx-no-notes", Docx, ["inline.note"] as const);
@@ -114,9 +114,7 @@ export const withoutFeatures = <F extends Feature, const R extends ReadonlyArray
   p: Profile<F>,
   features: R,
 ): Profile<WithIdFeatures<Exclude<F, R[number]>>> => {
-  const removed: ReadonlyArray<Feature> = features.includes("attr.id")
-    ? [...features, ...listOf(p).filter((f) => f.startsWith("attr.id."))]
-    : features;
+  const removed = withIdFeatures(features);
   const keeps = (r: { readonly feature: Feature; readonly within?: Feature }) =>
     !removed.includes(r.feature) && (r.within === undefined || !removed.includes(r.within));
   return defineProfile(

@@ -16,8 +16,11 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `ID_FEATURE` | const | Each node's id facet, keyed by its tag (`TableCell` and `Slide` for the untagged ones). |
 | `IdNode` | type | A node tag `ID_FEATURE` keys. |
 | `idFeatureOf` | function | The id facet of a node with the given tag. |
-| `WithIdFeatures` | type | A feature set with `attr.id` standing for every `IdFeature`, as `defineProfile` reads it. |
-| `withIdFeatures` | function | A feature list with `attr.id` expanded to every per-node id facet. |
+| `StyleFeature` | type | A per-node style facet: `attr.style` on one kind of node only (`attr.style.tableCell`). |
+| `styleFeatureOf` | function | The style facet of a node's tag. |
+| `ALL_STYLE_FEATURES` | const | Every per-node style facet. |
+| `WithIdFeatures` | type | A feature set with `attr.id` standing for every `IdFeature` and `attr.style` for every `StyleFeature`, as `defineProfile` reads it. |
+| `withIdFeatures` | function | A feature list with `attr.id` and `attr.style` expanded to their per-node facets. |
 | `Feature` | type | Any capability the universal document schema can express. |
 | `TAG_FEATURE` | const | Maps a node's `_tag` to the feature it represents. |
 | `TaggedNode` | type | Any document node whose tag `TAG_FEATURE` maps to a feature. |

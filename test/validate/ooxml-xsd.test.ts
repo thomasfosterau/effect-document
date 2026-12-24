@@ -27,10 +27,14 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { unzipSync } from "fflate";
 import { describe, expect } from "vite-plus/test";
 import {
+  Attributes,
+  Border,
+  Borders,
   ColSpec,
   document,
   para,
   str,
+  Style,
   Table,
   table,
   TableCell,
@@ -138,6 +142,21 @@ const METADATA = {
   creator: "My Writer 1.0",
 };
 
+/** Every part of a style a table cell keeps. */
+const CELL_STYLE = Style.make({
+  background: Option.some("#FFEE00"),
+  borders: Option.some(
+    Borders.make({
+      top: Option.some(Border.make({ line: "double", color: Option.some("#102030") })),
+      right: Option.some(Border.make({ line: "solid", width: Option.some(0) })),
+      bottom: Option.some(Border.make({ line: "dash-dot-dot", width: Option.some(1.5) })),
+      left: Option.some(Border.make({ line: "dash-dot" })),
+    }),
+  ),
+  verticalAlign: Option.some("middle"),
+  wrap: Option.some(false),
+});
+
 /** A table with all the markup a table gets: merged cells, widths, alignment, a caption and a table at a cell's end. */
 const MERGED_TABLE = new Table({
   caption: Option.some([str("Caption")]),
@@ -150,7 +169,11 @@ const MERGED_TABLE = new Table({
   body: [
     new TableRow({
       cells: [
-        new TableCell({ content: [para([str("a")])], rowSpan: Option.some(2) }),
+        new TableCell({
+          attr: Option.some(Attributes.make({ style: Option.some(CELL_STYLE) })),
+          content: [para([str("a")])],
+          rowSpan: Option.some(2),
+        }),
         new TableCell({ content: [table({ rows: [[[para([str("b")])]]] })] }),
       ],
     }),

@@ -14,6 +14,7 @@ import { describe, expect } from "vite-plus/test";
 import {
   ALL_FEATURES,
   ALL_ID_FEATURES,
+  ALL_STYLE_FEATURES,
   type Feature,
   type Format,
 } from "@thomasfosterau/effect-document";
@@ -59,11 +60,15 @@ const COLUMNS: ReadonlyArray<Column> = [
   columnOf("Numbers", Numbers.format),
 ];
 
-/** Whether `features` include `feature`; for `attr.id`, `"some"` when they allow ids on some kinds of node only. */
+/** The facets that stand for one on some kinds of node only. */
+const PER_NODE = new Map<Feature, ReadonlyArray<Feature>>([
+  ["attr.id", ALL_ID_FEATURES],
+  ["attr.style", ALL_STYLE_FEATURES],
+]);
+
+/** Whether `features` include `feature`; for `attr.id` and `attr.style`, `"some"` when they allow it on some kinds of node only. */
 const allows = (features: ReadonlySet<Feature>, feature: Feature): boolean | "some" =>
-  feature === "attr.id" && !features.has("attr.id")
-    ? ALL_ID_FEATURES.some((f) => features.has(f)) && "some"
-    : features.has(feature);
+  features.has(feature) || ((PER_NODE.get(feature) ?? []).some((f) => features.has(f)) && "some");
 
 /** The letter for one direction: itself, starred for some nodes only, or nothing. */
 const mark = (on: boolean | "some", letter: string): string =>
@@ -77,9 +82,10 @@ const cellFor = (column: Column, feature: Feature): string => {
   return both === "" ? "–" : both;
 };
 
-/** The table, a row per feature (per-node id facets folded into `attr.id`). */
+/** The table, a row per feature (per-node facets folded into `attr.id` and `attr.style`). */
 const renderMatrix = (): string => {
-  const features = ALL_FEATURES.filter((f) => !ALL_ID_FEATURES.some((id) => id === f));
+  const perNode = Array.from(PER_NODE.values()).flat();
+  const features = ALL_FEATURES.filter((f) => !perNode.includes(f));
   const header = `| Feature | ${COLUMNS.map((c) => c.name).join(" | ")} |`;
   const rule = `| --- |${COLUMNS.map(() => " :-: |").join("")}`;
   const rows = features.map(

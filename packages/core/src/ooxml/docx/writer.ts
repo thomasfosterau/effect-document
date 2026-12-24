@@ -21,6 +21,7 @@ import {
   type BlockOf,
   bytes,
   type Content,
+  type Diagnostic,
   type Doc,
   type Header,
   type Inline,
@@ -34,6 +35,7 @@ import {
   makeWriterTag,
   type Quoted,
   type PlacedCell,
+  type Style,
   type Table,
   type TableCell,
   tableGrid,
@@ -54,6 +56,7 @@ import {
   zipParts,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
+import { cellStyleXml, hasUnwrittenStyle, styleOf } from "./cellStyle.ts";
 import { TEXT_WIDTH } from "./tables.ts";
 import { settingOr } from "../../io/settings.ts";
 
@@ -119,6 +122,9 @@ interface Fmt {
 
 /** Collects hyperlink relationships and list numbering while rendering. */
 class RelCollector {
+  /** How many tables have a foot, and how many cells a font or number format. */
+  feet = 0;
+  unstyled = 0;
   private readonly entries: Array<{ id: string; url: string }> = [];
   /** Each list's numbering instance, in numId order: a bullet list, or an ordered list's start. */
   private readonly lists: Array<number | "bullet"> = [];
@@ -316,11 +322,11 @@ interface Column {
 }
 
 /** An alignment as `w:jc` has it, empty for none. */
-const jcOf = (align: TableCell["align"]): string =>
-  Option.getOrElse(
-    Option.filter(align, (a) => a !== "default"),
-    () => "",
-  );
+const jcOf = (align: Style["align"]): string =>
+  Option.match(align, {
+    onNone: () => "",
+    onSome: (a) => (a === "default" ? "" : a === "justify" ? "both" : a),
+  });
 
 /** The width of `columns` together; none unless each has one. */
 const widthOf = (columns: ReadonlyArray<Column>): Option.Option<number> =>
@@ -330,7 +336,7 @@ const widthOf = (columns: ReadonlyArray<Column>): Option.Option<number> =>
 
 /** A cell's element: its first row's holds its `content`, and those below it only continue it. */
 const cellXml = (
-  { column, colSpan, rowSpan }: PlacedCell,
+  { cell, column, colSpan, rowSpan }: PlacedCell,
   columns: ReadonlyArray<Column>,
   content: Option.Option<string>,
 ): string => {
@@ -344,7 +350,7 @@ const cellXml = (
       ? `<w:vMerge w:val="restart"/>`
       : "";
   return (
-    `<w:tc><w:tcPr>${width}${colSpan > 1 ? `<w:gridSpan w:val="${colSpan}"/>` : ""}${merge}</w:tcPr>` +
+    `<w:tc><w:tcPr>${width}${colSpan > 1 ? `<w:gridSpan w:val="${colSpan}"/>` : ""}${merge}${cellStyleXml(cell)}</w:tcPr>` +
     `${Option.getOrElse(content, () => "<w:p/>")}</w:tc>`
   );
 };
@@ -379,8 +385,12 @@ const cellContent = (
 ): string => {
   const place = {
     indent: 0,
-    align: jcOf(cell.align) || jcOf(columns[column]?.align ?? Option.none()),
+    align:
+      jcOf(cell.align) ||
+      jcOf(Option.flatMap(styleOf(cell), (style) => style.align)) ||
+      jcOf(columns[column]?.align ?? Option.none()),
   };
+  if (hasUnwrittenStyle(cell)) rel.unstyled += 1;
   const inner = cell.content.map((b) => renderBlock(b, rel, 0, place)).join("");
   return inner === "" || inner.endsWith("</w:tbl>")
     ? `${inner}<w:p>${pPrXml("", place)}</w:p>`
@@ -389,6 +399,7 @@ const cellContent = (
 
 const renderTable = (t: Table, rel: RelCollector, indent: number): string => {
   const grid = tableGrid(t);
+  if (Arr.isReadonlyArrayNonEmpty(t.foot)) rel.feet += 1;
   const count = grid.reduce(
     (m, row) => Math.max(m, ...row.slice(-1).map((c) => c.column + c.colSpan)),
     0,
@@ -588,13 +599,41 @@ export interface DocxWriterOptions {
   readonly compressionLevel?: Option.Option<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>;
 }
 
+/** What a document's tables hold that Word's don't: a foot, and a cell's font and number format. */
+const tableDiagnostics = ({ feet, unstyled }: RelCollector): ReadonlyArray<Diagnostic> => [
+  ...(feet > 0
+    ? [
+        {
+          format: "docx",
+          stage: "write",
+          code: "docx.tableFoot",
+          severity: "converted",
+          path: [],
+          detail: `the foot of ${feet} table(s) written as body rows: Word's tables have none`,
+        } as const,
+      ]
+    : []),
+  ...(unstyled > 0
+    ? [
+        {
+          format: "docx",
+          stage: "write",
+          code: "docx.cellStyleSkipped",
+          severity: "dropped-formatting",
+          path: [],
+          detail: `the font or number format of ${unstyled} table cell(s) not written`,
+        } as const,
+      ]
+    : []),
+];
+
 /** Create a DOCX Writer. */
 export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeature> => {
   const level = settingOr(options.compressionLevel, 6);
-  const write = (doc: Doc<DocxFeature>): Effect.Effect<Content, WriteError> =>
-    Effect.try({
+  const write = (doc: Doc<DocxFeature>): Effect.Effect<Content, WriteError> => {
+    const rel = new RelCollector();
+    return Effect.try({
       try: () => {
-        const rel = new RelCollector();
         const body = doc.blocks.map((b) => renderBlock(b, rel, 0)).join("");
         const files = {
           "[Content_Types].xml": contentTypesXml(),
@@ -613,7 +652,12 @@ export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeat
           reason: `Failed to generate docx: ${String(cause)}`,
           cause,
         }),
-    }).pipe(Effect.tap(() => logDiagnostics(metadataDiagnostics("docx", doc.meta))));
+    }).pipe(
+      Effect.tap(() =>
+        logDiagnostics([...tableDiagnostics(rel), ...metadataDiagnostics("docx", doc.meta)]),
+      ),
+    );
+  };
   return makeWriter("docx", Docx, write);
 };
 

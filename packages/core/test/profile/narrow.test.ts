@@ -10,7 +10,9 @@ import {
   FontProps,
   cell,
   cellAt,
+  CellText,
   CodeBlock,
+  MergeRange,
   DefinitionItem,
   DefinitionList,
   Header,
@@ -317,6 +319,61 @@ describe("narrow: prose tables", () => {
     const Text = defineProfile("text", ["block.para", "inline.str"]);
     const { document: out } = narrow(merged, Text);
     expect(out.blocks.map((b) => blocksToText([b]))).toEqual(["Sales", "a\t\tb", "\t\tc"]);
+  });
+});
+
+describe("narrow: a worksheet's look in a prose table", () => {
+  const look = Style.make({
+    font: Option.some(FontProps.make({ bold: Option.some(true) })),
+    background: Option.some("#FFEE00"),
+    align: Option.some("right"),
+    wrap: Option.some(true),
+    numberFormat: Option.some("0.0"),
+  });
+  const sheet = document([
+    new Worksheet({
+      name: "S",
+      columns: [],
+      rows: [
+        sheetRow(0, [new CellText({ value: "a", style: Option.some(look) }), cell.text("b")]),
+        sheetRow(1, [cell.text("hidden"), cell.text("c")]),
+      ],
+      merges: [
+        new MergeRange({ fromRow: 0, fromCol: 0, toRow: 1, toCol: 0 }),
+        // over the one before it
+        new MergeRange({ fromRow: 1, fromCol: 0, toRow: 1, toCol: 1 }),
+      ],
+    }),
+  ]);
+
+  test("keeps merged cells, alignment, shading and bold, and reports a covered value", () => {
+    const { document: out, loss } = narrow(sheet, Profiles.Html);
+    const [table] = out.blocks;
+    assert(table !== undefined && Predicate.isTagged(table, "Table"));
+    expect(table.body.map((row) => row.cells.length)).toEqual([2, 1]);
+    expect(table.body[0]?.cells[0]).toMatchObject({
+      rowSpan: Option.some(2),
+      colSpan: Option.none(),
+      align: Option.some("right"),
+      attr: Option.some(
+        Attributes.make({ style: Option.some(Style.make({ background: look.background })) }),
+      ),
+      content: [{ content: [strong([str("a")])] }],
+    });
+    expect(loss.entries.filter((e) => e.action === "dropped")).toMatchObject([
+      { feature: "cell.text", path: [0, "A2"] },
+    ]);
+  });
+
+  test("a cell's style and alignment go back to a worksheet", () => {
+    const { document: prose } = narrow(sheet, Profiles.Html);
+    const [back] = narrow(prose, Profiles.Spreadsheet).document.blocks;
+    assert(back !== undefined && Predicate.isTagged(back, "Worksheet"));
+    const [row] = rowsOf(back);
+    assert(row !== undefined);
+    expect(Option.flatMap(cellAt(row, 0), (c) => c.style)).toEqual(
+      Option.some(Style.make({ background: look.background, align: look.align })),
+    );
   });
 });
 

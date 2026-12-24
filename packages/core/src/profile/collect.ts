@@ -23,7 +23,7 @@ import {
 import { Document } from "../schema/document.ts";
 import { rowCellsOf } from "../schema/sheet.ts";
 import { cellNode } from "../schema/trusted.ts";
-import { type Feature, featureOfTag, idFeatureOf } from "../schema/feature.ts";
+import { type Feature, featureOfTag, idFeatureOf, styleFeatureOf } from "../schema/feature.ts";
 import { dispatchTag, type TagHandlers } from "./dispatch.ts";
 import {
   breaksWhole,
@@ -43,9 +43,11 @@ const addTag = (tag: string, acc: Set<Feature>): void => {
   if (Option.isSome(f)) acc.add(f.value);
 };
 
-/** A node's attribute facets, its id as the id facet of `node` (its tag). */
+/** A node's attribute facets, its id and style as the facets of `node` (its tag). */
 const addAttr = (attr: Option.Option<Attributes>, node: string, acc: Set<Feature>): void => {
-  usedAttrFeatures(attr).forEach((f) => acc.add(f === "attr.id" ? idFeatureOf(node) : f));
+  usedAttrFeatures(attr).forEach((f) =>
+    acc.add(f === "attr.id" ? idFeatureOf(node) : f === "attr.style" ? styleFeatureOf(node) : f),
+  );
 };
 
 // Each walk adds a node's own features and pushes its children onto an

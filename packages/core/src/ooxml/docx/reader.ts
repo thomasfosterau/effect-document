@@ -70,6 +70,7 @@ import {
   ooxmlParseError,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
+import { cellStyleOf } from "./cellStyle.ts";
 import {
   alignOf,
   columnsOf,
@@ -713,6 +714,9 @@ const tableToBlock = (
     for (const { tc, column, colSpan, rowSpan } of placed)
       cells.push(
         new TableCell({
+          attr: Option.map(Option.flatMap(tc, cellStyleOf), (style) =>
+            Attributes.make({ style: Option.some(style) }),
+          ),
           align: ownAlign(Option.flatMap(tc, alignOf), Option.fromUndefinedOr(colSpecs[column])),
           rowSpan: span(rowSpan),
           colSpan: span(colSpan),
