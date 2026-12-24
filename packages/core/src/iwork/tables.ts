@@ -16,9 +16,12 @@ import {
   MergeRange,
   type SheetRow,
   sparseRow,
+  Style,
+  styledCell,
 } from "../index.ts";
 import type { IworkApp } from "./app.ts";
 import { codecError } from "./errors.ts";
+import { type CellFormat, FORMAT_TYPES, makeFormatReader } from "./formats.ts";
 import { type FormulaNodes, formulaNodes } from "./formula.ts";
 import { LAYOUT_TYPES, type TableLayout, tableLayout, uuidOf } from "./layout.ts";
 import { embedded, embeddedAll, type Objects, payloadOf, referenced } from "./objects.ts";
@@ -63,6 +66,7 @@ export const TABLE_TYPES: ReadonlySet<number> = new Set([
   ...MERGE_MAP,
   ...DEPENDENCIES,
   ...LAYOUT_TYPES,
+  ...FORMAT_TYPES,
   ...TSWP_STORAGE_ARCHIVE,
 ]);
 
@@ -76,6 +80,8 @@ export interface TableLosses {
   richText: number;
   /** Cells with a comment, which is not read. */
   comments: number;
+  /** Cells whose format Excel has no equivalent of, or only a near one. */
+  formats: number;
   /** Cells of an unknown layout or type, left empty. */
   unknownCells: number;
   /** Tables stored in the layout of Numbers before version 5, left empty. */
@@ -88,6 +94,7 @@ export const noLosses = (): TableLosses => ({
   durations: 0,
   richText: 0,
   comments: 0,
+  formats: 0,
   unknownCells: 0,
   oldTables: 0,
 });
@@ -193,6 +200,12 @@ const HAS_RICH_TEXT = 0x10;
 // Fields after those, whose presence is all that is used.
 const HAS_FORMULA = 0x200;
 const HAS_COMMENT = 0x80000;
+// The keys of its formats, one for each kind of value it has had.
+const HAS_NUMBER_FORMAT = 0x2000;
+const HAS_CURRENCY_FORMAT = 0x4000;
+const HAS_DATE_FORMAT = 0x8000;
+const HAS_DURATION_FORMAT = 0x10000;
+const HAS_TEXT_FORMAT = 0x20000;
 
 const TYPE_EMPTY = 0;
 const TYPE_NUMBER = 2;
@@ -240,6 +253,10 @@ interface Lists {
   readonly strings: ReadonlyMap<number, string>;
   readonly richTexts: ReadonlyMap<number, RichText>;
   readonly formulas: ReadonlyMap<number, FormulaNodes>;
+  /** The formats that need a number format in Excel. */
+  readonly formats: ReadonlyMap<number, CellFormat>;
+  /** The style of each number format. */
+  readonly styles: Map<string, Style>;
 }
 
 type CellValue = Parameters<typeof sparseRow>[1][number][1];
@@ -350,6 +367,61 @@ const readCell = (
   return value;
 };
 
+/** The key stored for `flag`, after the fields of the lower flags: the first is 16 bytes, two are 8 and the rest 4. */
+const keyAt = (view: DataView, at: number, flag: number): number => {
+  const flags = view.getUint32(at + 8, true);
+  let pos = at + CELL_HEADER;
+  for (let bit = 1; bit < flag; bit <<= 1) {
+    if ((flags & bit) !== 0) pos += bit === HAS_DECIMAL ? 16 : bit < HAS_STRING ? 8 : 4;
+  }
+  checkInside(view, at, pos + 4);
+  return view.getUint32(pos, true);
+};
+
+/** The flag of the format in use for a value of `type`; 0 for a type that has none. */
+const formatFlag = (type: number, flags: number): number => {
+  // oxlint-disable-next-line effect/prefer-match-over-switch -- runs once per cell of a table
+  switch (type) {
+    case TYPE_NUMBER:
+      return (flags & HAS_NUMBER_FORMAT) === 0 ? HAS_CURRENCY_FORMAT : HAS_NUMBER_FORMAT;
+    case TYPE_CURRENCY:
+      return HAS_CURRENCY_FORMAT;
+    case TYPE_DATE:
+      return HAS_DATE_FORMAT;
+    case TYPE_DURATION:
+      return HAS_DURATION_FORMAT;
+    case TYPE_TEXT:
+      return HAS_TEXT_FORMAT;
+    default:
+      return 0;
+  }
+};
+
+/** `value`, the cell stored at `at`, with its format as its style. */
+const withFormat = (
+  view: DataView,
+  at: number,
+  value: CellValue,
+  lists: Lists,
+  losses: TableLosses,
+): CellValue => {
+  const flags = view.getUint32(at + 8, true);
+  const flag = formatFlag(view.getUint8(at + 1), flags);
+  if ((flags & flag) === 0 || lists.formats.size === 0) return value;
+  const format = lists.formats.get(keyAt(view, at, flag));
+  if (format === undefined) return value;
+  const shown = format(Predicate.isNumber(value) ? value : 0);
+  if (!shown.exact) losses.formats++;
+  if (Option.isNone(shown.code)) return value;
+  const code = shown.code.value;
+  let style = lists.styles.get(code);
+  if (style === undefined) {
+    style = Style.make({ numberFormat: Option.some(code) });
+    lists.styles.set(code, style);
+  }
+  return styledCell(value, style);
+};
+
 const viewOf = (bytes: Uint8Array): DataView =>
   new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -375,9 +447,6 @@ const noteRichText = (
   if (Option.isSome(storage)) extras.richText.set(position, storage.value);
 };
 
-/** The sizes of the optional fields stored before a cell's formula, by flag from the lowest. */
-const BEFORE_FORMULA = [16, 8, 8, 4, 4, 4, 4, 4, 4];
-
 /** Note the formula of the cell at `at`. */
 const noteFormula = (
   view: DataView,
@@ -386,13 +455,7 @@ const noteFormula = (
   position: string,
   extras: CellExtras,
 ): void => {
-  const flags = view.getUint32(at + 8, true);
-  const start = BEFORE_FORMULA.reduce(
-    (pos, size, bit) => ((flags & (1 << bit)) === 0 ? pos : pos + size),
-    at + CELL_HEADER,
-  );
-  checkInside(view, at, start + 4);
-  const nodes = lists.formulas.get(view.getUint32(start, true));
+  const nodes = lists.formulas.get(keyAt(view, at, HAS_FORMULA));
   if (nodes !== undefined) extras.formulas.set(position, nodes);
 };
 
@@ -418,7 +481,7 @@ const readRow = (
     if (start < 0) continue;
     const value = readCell(cells, start * unit, lists, losses);
     if (value === undefined) continue;
-    entries.push([col, value]);
+    entries.push([col, withFormat(cells, start * unit, value, lists, losses)]);
     if (cells.getUint8(start * unit + 1) === TYPE_RICH_TEXT)
       noteRichText(cells, start * unit, lists, `${index}:${col}`, extras);
     if ((cells.getUint32(start * unit + 8, true) & HAS_FORMULA) !== 0)
@@ -440,6 +503,7 @@ const readTiles = (
   store: ReadonlyArray<Field>,
   losses: TableLosses,
   extras: CellExtras,
+  formatOf: ReturnType<typeof makeFormatReader>,
 ): ReadonlyMap<number, RowCells> => {
   const rowCount = varintOr0(model, MODEL.number_of_rows);
   const columns = varintOr0(model, MODEL.number_of_columns);
@@ -451,6 +515,16 @@ const readTiles = (
     formulas: dataList(objects, store, STORE.formula_table, (entry) =>
       formulaNodes(embedded(entry, ENTRY.formula)),
     ),
+    formats: new Map(
+      Array.from(
+        dataList(objects, store, STORE.format_table, (entry) =>
+          formatOf(embedded(entry, ENTRY.format)),
+        ),
+      ).flatMap(([key, format]) =>
+        Option.toArray(Option.map(format, (known) => [key, known] as const)),
+      ),
+    ),
+    styles: new Map(),
   };
   const storage = embedded(store, STORE.tiles);
   const tileSize = varintOr0(storage, TILES.tile_size) || DEFAULT_TILE_SIZE;
@@ -635,12 +709,15 @@ const regionMerges = (
  * A reader of the tables in `objects`: given the identifier of a
  * `TST.TableInfoArchive`, the table, counting what it leaves out into
  * `losses`; `None` when that object is not a table. Throws a positioned
- * `IworkError` when the table is malformed.
+ * `IworkError` when the table is malformed. Cells have no styles without
+ * `formats`.
  */
 export const makeTableReader = (
   objects: Objects,
   losses: TableLosses,
+  formats: boolean,
 ): ((id: bigint) => Option.Option<NumbersTable>) => {
+  const formatOf = formats ? makeFormatReader(objects) : Option.none;
   // built for the first table that keeps no merges as formulas, and shared by the rest
   let built: EngineMerges | undefined;
   const engine = (): EngineMerges => (built ??= engineMerges(objects));
@@ -666,7 +743,7 @@ export const makeTableReader = (
           onSome: decodeUtf8,
         }),
         named: isVarint(model, MODEL.table_name_enabled, 1),
-        rows: readRows(objects, model, store, losses, extras),
+        rows: readRows(objects, model, store, losses, extras, formatOf),
         ...extras,
         uuid: () => baseOwner(engine(), model),
         layout: tableLayout(objects, model, store),
@@ -692,6 +769,11 @@ const LOSSES = {
     "rich text cell(s) read without their list labels",
   ],
   comments: ["commentsSkipped", "dropped-content", "cell comment(s) not read"],
+  formats: [
+    "formatsApproximated",
+    "dropped-formatting",
+    "cell(s) shown otherwise, their format having no Excel equivalent",
+  ],
   unknownCells: ["cellsSkipped", "dropped-content", "cell(s) of an unknown kind left empty"],
   oldTables: [
     "tablesSkipped",

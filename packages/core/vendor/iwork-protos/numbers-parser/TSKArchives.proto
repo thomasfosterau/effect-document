@@ -1,0 +1,73 @@
+// An excerpt: the cell format messages the Numbers reader uses, printed from the compiled
+// descriptors of numbers-parser 4.23.2 (see PROVENANCE.md).
+
+syntax = "proto2";
+
+package TSK;
+
+message FormatStructArchive {
+  optional uint32 format_type = 1;
+  optional uint32 decimal_places = 2;
+  optional string currency_code = 3;
+  optional uint32 negative_style = 4;
+  optional bool show_thousands_separator = 5;
+  optional bool use_accounting_style = 6;
+  optional uint32 duration_style = 7;
+  optional uint32 base = 8;
+  optional uint32 base_places = 9;
+  optional bool base_use_minus_sign = 10;
+  optional uint32 fraction_accuracy = 11;
+  optional bool suppress_date_format = 12;
+  optional bool suppress_time_format = 13;
+  optional string date_time_format = 14;
+  optional uint32 duration_unit_largest = 15;
+  optional uint32 duration_unit_smallest = 16;
+  optional uint32 custom_id = 17;
+  optional string custom_format_string = 18;
+  optional double scale_factor = 19;
+  optional bool requires_fraction_replacement = 20;
+  optional double control_minimum = 21;
+  optional double control_maximum = 22;
+  optional double control_increment = 23;
+  optional uint32 control_format_type = 24;
+  optional uint32 slider_orientation = 25;
+  optional uint32 slider_position = 26;
+  optional uint32 decimal_width = 27;
+  optional uint32 min_integer_width = 28;
+  optional uint32 num_nonspace_integer_digits = 29;
+  optional uint32 num_nonspace_decimal_digits = 30;
+  optional uint32 index_from_right_last_integer = 31;
+  repeated string interstitial_strings = 32;
+  optional .TSP.IndexSet inters_str_insertion_indexes = 33;
+  optional uint32 num_hash_decimal_digits = 34;
+  optional uint32 total_num_decimal_digits = 35;
+  optional bool is_complex = 36;
+  optional bool contains_integer_token = 37;
+  optional uint32 multiple_choice_list_initial_value = 38;
+  optional uint32 multiple_choice_list_id = 39;
+  optional bool use_automatic_duration_units = 40;
+  optional .TSP.UUID custom_uid = 41;
+  optional .TSK.CustomFormatArchive custom_format = 42;
+  optional bool uses_plus_sign = 43;
+  optional string bool_true_string = 44;
+  optional string bool_false_string = 45;
+}
+
+message CustomFormatArchive {
+  message Condition {
+    required uint32 condition_type = 1;
+    optional float condition_value = 2;
+    required .TSK.FormatStructArchive condition_format = 3;
+    optional double condition_value_dbl = 4;
+  }
+  required string name = 1;
+  required uint32 format_type_pre_bnc = 2;
+  required .TSK.FormatStructArchive default_format = 3;
+  repeated .TSK.CustomFormatArchive.Condition conditions = 4;
+  optional uint32 format_type = 5;
+}
+
+message CustomFormatListArchive {
+  repeated .TSP.UUID uuids = 1;
+  repeated .TSK.CustomFormatArchive custom_formats = 2;
+}

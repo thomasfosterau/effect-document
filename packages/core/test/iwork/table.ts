@@ -47,6 +47,8 @@ export interface TableSpec {
   readonly text?: (id: number) => ReadonlyArray<number>;
   /** The nodes of its formulas, the first of key 1. */
   readonly formulas?: ReadonlyArray<ReadonlyArray<number>>;
+  /** The `TSK.FormatStructArchive`s of its cells, the first of key 1. */
+  readonly formats?: ReadonlyArray<ReadonlyArray<number>>;
   /** The number of the UUID other tables' formulas know it by. */
   readonly owner?: number;
   readonly rowLayout?: LayoutSpec;
@@ -121,6 +123,7 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...reference(4, id + 3),
     ...reference(17, id + 4),
     ...reference(FIELDS["TST.DataStore"].formula_table, id + 11),
+    ...reference(FIELDS["TST.DataStore"].format_table, id + 13),
   ];
   const model = [
     ...(spec.model ?? []),
@@ -150,6 +153,12 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
       ...lenField(FIELDS["TST.TableDataList.ListEntry"].formula, lenField(1, nodes)),
     ]),
   );
+  const formats = (spec.formats ?? []).flatMap((format, i) =>
+    lenField(3, [
+      ...varintField(1, i + 1),
+      ...lenField(FIELDS["TST.TableDataList.ListEntry"].format, format),
+    ]),
+  );
   const DEPENDENCY = FIELDS["TSCE.FormulaOwnerDependenciesArchive"];
   const rich = lenField(3, [...varintField(1, 1), ...reference(9, id + 6)]);
   return [
@@ -168,6 +177,7 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
       { type: 6267, payload: [...uuidMap(1, 2, columns), ...uuidMap(4, 5, spec.rows.length)] },
     ]),
     ...record(id + 11, [{ type: 6005, payload: formulas }]),
+    ...record(id + 13, [{ type: 6005, payload: formats }]),
     ...record(id + 12, [
       {
         type: TYPE_IDS["TSCE.FormulaOwnerDependenciesArchive"][0],

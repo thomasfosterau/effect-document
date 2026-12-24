@@ -78,6 +78,7 @@ export const numbersFeatures = [
   "cell.blank",
   "cell.formula",
   "cell.richText",
+  "cell.style",
   "inline.str",
   "inline.space",
   "inline.softBreak",
@@ -95,6 +96,15 @@ export const numbersFeatures = [
 export const Numbers = defineProfile("numbers", numbersFeatures);
 /** The features the Numbers profile allows, as a type: the phantom of its documents. */
 export type NumbersFeature = FeaturesOf<typeof Numbers>;
+
+/** Options of the Numbers reader. */
+export interface NumbersReaderOptions extends IworkReaderOptions {
+  /**
+   * Whether cells keep their number formats, as styles (`true` by default).
+   * Without them most cells are plain values, which take less memory.
+   */
+  readonly cellStyles?: Option.Option<boolean>;
+}
 
 /** A sheet: its name and the objects on it. */
 interface Sheet {
@@ -149,7 +159,7 @@ const sheetsOf = (objects: Objects): ReadonlyArray<Sheet> => {
  * empty worksheet. A component or table that fails to decode fails the read
  * unless `lenient`.
  */
-export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<NumbersFeature> => {
+export const makeNumbersReader = (options: NumbersReaderOptions = {}): Reader<NumbersFeature> => {
   /** What `decode` makes of table `id`; `fallback` when the table is malformed, and `lenient`. */
   const decodeTable = <A>(
     id: bigint,
@@ -180,7 +190,7 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
       yield* reportFormatVersion("numbers", bundle);
       const objects = yield* loadObjects("numbers", bundle, options, WANTED);
       const losses = noLosses();
-      const tableOf = makeTableReader(objects, losses);
+      const tableOf = makeTableReader(objects, losses, settingOr(options.cellStyles, true));
       const body = makeBodyReader({ objects, readTable: Option.none, images: new Map() });
       // every table is read before any is made a worksheet: formulas name the others
       const sheets = yield* Effect.forEach(
