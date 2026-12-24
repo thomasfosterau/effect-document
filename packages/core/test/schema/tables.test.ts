@@ -17,7 +17,7 @@ import {
   table,
   worksheet,
 } from "../../src/schema/index.ts";
-import { candidateTables } from "../../src/schema/tables.ts";
+import { candidateTables, tableGrid, tableText } from "../../src/schema/tables.ts";
 
 const cellOf = (t: string, span: { rowSpan?: number; colSpan?: number } = {}) =>
   new TableCell({
@@ -114,5 +114,43 @@ describe("candidateTables", () => {
 
   test("a document without tables has none", () => {
     expect(candidateTables(document([para([str("just text")])]))).toEqual([]);
+  });
+});
+
+const rowsOf = (...rows: ReadonlyArray<ReadonlyArray<TableCell>>) =>
+  new Table({
+    colSpecs: [],
+    head: [],
+    body: rows.map((cells) => new TableRow({ cells })),
+    foot: [],
+  });
+
+const places = (t: Table) =>
+  tableGrid(t).map((row) => row.map((c) => [c.column, c.rowSpan, c.colSpan]));
+
+describe("tableGrid", () => {
+  test("a cell stops at a merged cell from above, and at the last row", () => {
+    const t = rowsOf(
+      [cellOf("a"), cellOf("b", { rowSpan: 2 })],
+      [cellOf("c", { colSpan: 3, rowSpan: 9 }), cellOf("d")],
+    );
+    expect(places(t)).toEqual([
+      [
+        [0, 1, 1],
+        [1, 2, 1],
+      ],
+      [
+        [0, 1, 1],
+        [2, 1, 1],
+      ],
+    ]);
+    expect(tableText(t)).toEqual([
+      ["a", "b"],
+      ["c", "", "d"],
+    ]);
+  });
+
+  test("a span no table could have is cut short", () => {
+    expect(places(rowsOf([cellOf("a", { colSpan: 1e9 })]))).toEqual([[[0, 1, 1000]]]);
   });
 });

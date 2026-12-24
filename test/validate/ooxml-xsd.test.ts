@@ -26,7 +26,17 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { unzipSync } from "fflate";
 import { describe, expect } from "vite-plus/test";
-import { document, trustAs } from "@thomasfosterau/effect-document";
+import {
+  ColSpec,
+  document,
+  para,
+  str,
+  Table,
+  table,
+  TableCell,
+  TableRow,
+  trustAs,
+} from "@thomasfosterau/effect-document";
 import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
 import { type AnyWriter, type Family, writeSamples } from "../samples.ts";
 import { DCTERMS_XSD, DC_XSD, XML_XSD } from "./xsd-stubs.ts";
@@ -128,6 +138,27 @@ const METADATA = {
   creator: "My Writer 1.0",
 };
 
+/** A table with all the markup a table gets: merged cells, widths, alignment, a caption and a table at a cell's end. */
+const MERGED_TABLE = new Table({
+  caption: Option.some([str("Caption")]),
+  colSpecs: [
+    new ColSpec({ width: Option.some(0.25), align: Option.some("right") }),
+    new ColSpec({ width: Option.some(0.5) }),
+    new ColSpec({}),
+  ],
+  head: [new TableRow({ cells: [new TableCell({ content: [], colSpan: Option.some(3) })] })],
+  body: [
+    new TableRow({
+      cells: [
+        new TableCell({ content: [para([str("a")])], rowSpan: Option.some(2) }),
+        new TableCell({ content: [table({ rows: [[[para([str("b")])]]] })] }),
+      ],
+    }),
+    new TableRow({ cells: [] }),
+  ],
+  foot: [],
+});
+
 /**
  * Namespaces of Microsoft extension parts, which ECMA-376 has no schema for
  * (MS-XLSX's threaded comments and person list): their parts are not
@@ -191,7 +222,14 @@ const partsOf = ({ writer, family }: (typeof WRITERS)[number]) =>
           (content) =>
             Predicate.isTagged(content, "Bytes") ? xmlParts("metadata", content.bytes) : [],
         );
+    const merged =
+      family === "prose"
+        ? yield* Effect.map(writer.write(trustAs(document([MERGED_TABLE]))), (content) =>
+            Predicate.isTagged(content, "Bytes") ? xmlParts("merged table", content.bytes) : [],
+          )
+        : [];
     const parts = [
+      ...merged,
       ...samples.flatMap(({ feature, bytes }) => xmlParts(feature, bytes)),
       ...withMeta,
     ];

@@ -70,6 +70,16 @@ import {
   ooxmlParseError,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
+import {
+  alignOf,
+  columnsOf,
+  gridRows,
+  headRows,
+  ownAlign,
+  propAttr,
+  tableCaptions,
+  textWidthOf,
+} from "./tables.ts";
 import { settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
 
@@ -450,7 +460,33 @@ interface Ctx {
   readonly numbering: Numbering;
   /** The bookmarks the document's internal links go to (`w:anchor`, `HYPERLINK \l`). */
   readonly anchors: HashSet.HashSet<string>;
+  /** The ids of the paragraph styles for a table's caption. */
+  readonly captions: HashSet.HashSet<string>;
+  /** The width of the text on a page, in twentieths of a point. */
+  readonly textWidth: number;
 }
+
+/**
+ * The ids of the styles Word (`caption`) and Pandoc (`Table Caption`) put a
+ * table's caption in: an id is in the language Word was in, a name is not.
+ */
+const captionStyles = (styles: Option.Option<XmlElement>): HashSet.HashSet<string> =>
+  HashSet.fromIterable([
+    "Caption",
+    "TableCaption",
+    ...Option.match(styles, { onNone: () => [], onSome: (root) => findChildren(root, "style") })
+      .filter((style) =>
+        /^(table )?caption$/i.test(
+          Option.getOrElse(
+            Option.flatMapNullishOr(Option.fromUndefinedOr(findChild(style, "name")), (name) =>
+              getAttr(name, "val"),
+            ),
+            () => "",
+          ),
+        ),
+      )
+      .map((style) => getAttr(style, "styleId") ?? ""),
+  ]);
 
 /** Every element under `root`, root first (an explicit stack: bodies nest tables). */
 const elementsOf = (root: XmlElement): ReadonlyArray<XmlElement> => {
@@ -639,21 +675,70 @@ const rowCells = (tr: XmlElement): XmlElement[] =>
     c.name === "tc" ? [c] : c.name === "sdt" ? rowCells(findChild(c, "sdtContent") ?? c) : [],
   );
 
-const tableToBlock = (tbl: XmlElement, ctx: Ctx, depth: Depth): Table => {
+/** A span as a cell has it: none for 1. */
+const span = (cells: number): Option.Option<number> =>
+  cells > 1 ? Option.some(cells) : Option.none();
+
+/** A table's caption: its caption paragraph's text, or else the title it gives assistive technology. */
+const captionOf = (
+  tbl: XmlElement,
+  paragraph: Option.Option<XmlElement>,
+  ctx: Ctx,
+): Table["caption"] =>
+  Option.orElse(
+    Option.map(paragraph, (p) => paragraphInlines(p, ctx.rels, keptBookmark(ctx))),
+    () =>
+      propAttr(tbl, "tblPr", "tblCaption").pipe(
+        Option.filter((title) => title.trim() !== ""),
+        Option.map((title) => [str(title)]),
+      ),
+  );
+
+const tableToBlock = (
+  tbl: XmlElement,
+  caption: Option.Option<XmlElement>,
+  ctx: Ctx,
+  depth: Depth,
+): Table => {
   if (depth.level > depth.max) throw new NestingLimit();
   const inner: Depth = { level: depth.level + 1, max: depth.max };
-  const head: TableRow[] = [];
-  const body: TableRow[] = [];
-  for (const tr of tableRows(tbl)) {
-    const trPr = findChild(tr, "trPr");
-    const isHeader = trPr !== undefined && findChild(trPr, "tblHeader") !== undefined;
-    // a loop rather than `map`, to spend two fewer stack frames per nesting level
+  const markup = tableRows(tbl).map((tr) => ({ tr, cells: rowCells(tr) }));
+  const grid = gridRows(markup);
+  const headed = headRows(markup);
+  const colSpecs = columnsOf(tbl, grid.slice(0, headed), grid.slice(headed), ctx.textWidth);
+  const rows: TableRow[] = [];
+  // loops rather than `map`s, to spend fewer stack frames per nesting level
+  for (const placed of grid) {
     const cells: TableCell[] = [];
-    for (const tc of rowCells(tr))
-      cells.push(new TableCell({ content: bodyToBlocks(tc, ctx, inner) }));
-    (isHeader ? head : body).push(new TableRow({ cells }));
+    for (const { tc, column, colSpan, rowSpan } of placed)
+      cells.push(
+        new TableCell({
+          align: ownAlign(Option.flatMap(tc, alignOf), Option.fromUndefinedOr(colSpecs[column])),
+          rowSpan: span(rowSpan),
+          colSpan: span(colSpan),
+          content: Option.isSome(tc) ? bodyToBlocks(tc.value, ctx, inner) : [],
+        }),
+      );
+    rows.push(new TableRow({ cells }));
   }
-  return new Table({ colSpecs: [], head, body, foot: [] });
+  return new Table({
+    caption: captionOf(tbl, caption, ctx),
+    colSpecs,
+    head: rows.slice(0, headed),
+    body: rows.slice(headed),
+    foot: [],
+  });
+};
+
+/** The empty paragraph a cell that ends with a table must have after it: no content of the cell's. */
+const closingParagraph = (parent: XmlElement): Option.Option<XmlElement> => {
+  const last = parent.children.at(-1);
+  return parent.name === "tc" &&
+    last?.name === "p" &&
+    !last.children.some(isParagraphContent) &&
+    parent.children.at(-2)?.name === "tbl"
+    ? Option.some(last)
+    : Option.none();
 };
 
 /** A table's left indent (`w:tblPr/w:tblInd`), if it sets one. */
@@ -662,6 +747,11 @@ const tableIndent = (tbl: XmlElement): Option.Option<number> =>
     childInt(tblPr, "tblInd", "w"),
   );
 
+/** Whether a paragraph is in a caption's style and says something. */
+const isTableCaption = (p: XmlElement, ctx: Ctx): boolean =>
+  HashSet.has(ctx.captions, paragraphStyle(p)) &&
+  elementsOf(p).some((el) => el.name === "t" && el.text.trim() !== "");
+
 /**
  * Convert an element's `w:p`/`w:tbl` children (and those of block-level
  * content controls) into blocks, grouping list items into lists nested by
@@ -669,6 +759,7 @@ const tableIndent = (tbl: XmlElement): Option.Option<number> =>
  */
 const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
   const lists = new ListStack();
+  const closing = Option.getOrUndefined(closingParagraph(parent));
 
   /** A numbered paragraph: a new item, in a new list when its `numId` or kind changes at its level. */
   const listParagraph = (p: XmlElement, li: { numId: string; ilvl: number }): void =>
@@ -692,10 +783,15 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
   };
 
   const visit = (el: XmlElement): void => {
+    const captions = tableCaptions(el.children, (p) => isTableCaption(p, ctx));
+    const taken = new Set(captions.values());
     for (const child of el.children) {
+      if (taken.has(child) || child === closing) continue;
       if (child.name === "p") paragraph(child);
       else if (child.name === "tbl")
-        lists.place(tableIndent(child), () => [tableToBlock(child, ctx, depth)]);
+        lists.place(tableIndent(child), () => [
+          tableToBlock(child, Option.fromUndefinedOr(captions.get(child)), ctx, depth),
+        ]);
       else if (child.name === "sdt") {
         const sdtContent = findChild(child, "sdtContent");
         if (sdtContent !== undefined) visit(sdtContent);
@@ -766,7 +862,18 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
             ? []
             : bodyToBlocks(
                 body,
-                { rels, numbering, anchors: linkAnchors(body) },
+                {
+                  rels,
+                  numbering,
+                  anchors: linkAnchors(body),
+                  captions: captionStyles(
+                    Option.flatMap(
+                      Arr.findLast(docRels, (r) => r.type.endsWith("/styles")),
+                      (r) => pkg.xml(r.target),
+                    ),
+                  ),
+                  textWidth: textWidthOf(body),
+                },
                 { level: 1, max: maxDepth },
               );
         const { meta, diagnostics } = readPackageMeta(pkg, "docx");

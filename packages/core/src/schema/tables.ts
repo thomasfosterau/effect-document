@@ -8,7 +8,7 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import type { Block, Shape, Table, TableRow, Worksheet } from "./ast.ts";
+import type { Block, Shape, Table, TableCell, Worksheet } from "./ast.ts";
 import type { Document } from "./document.ts";
 import { blocksToText, inlinesToText } from "./document.ts";
 import { rowCellsOf, sheetExtent } from "./sheet.ts";
@@ -73,6 +73,9 @@ export interface ProseTableRegion {
 /** One tabular region of a document: a worksheet or a prose table. */
 export type TableRegion = WorksheetRegion | ProseTableRegion;
 
+/** The most columns a cell spans, HTML's limit: a made-up span would fill the memory. */
+const MAX_COL_SPAN = 1000;
+
 /** A cell's span along one axis: a positive whole number, 1 when absent or invalid. */
 const spanOf = (span: Option.Option<number>): number =>
   Option.getOrElse(
@@ -80,56 +83,85 @@ const spanOf = (span: Option.Option<number>): number =>
     () => 1,
   );
 
-/** A prose table's rows on a grid: its text by position, its merged cells and its width. */
-interface Layout {
-  readonly cells: ReadonlyArray<ReadonlyArray<string>>;
-  readonly spans: ReadonlyArray<CellSpan>;
-  readonly columns: number;
+/** A prose table's cell on the table's grid: its first column, and the rows and columns it covers. */
+export interface PlacedCell {
+  readonly cell: TableCell;
+  readonly column: number;
+  /** At least 1, and within the table's rows. */
+  readonly rowSpan: number;
+  /** At least 1, and clear of the cells that span into the row from above. */
+  readonly colSpan: number;
 }
 
-/** The rows of a prose table laid out on a grid, merged cells placed and the covered positions left empty. */
-const layOut = (rows: ReadonlyArray<TableRow>): Layout => {
-  const grid: Array<Array<string>> = rows.map(() => []);
-  const spans: Array<CellSpan> = [];
-  rows.forEach((row, r) => {
-    const line = grid[r] ?? [];
+/**
+ * The cells of a prose table's rows (head, body and foot together), each placed
+ * in the first column no merged cell of an earlier row covers.
+ *
+ * @example
+ * ```ts
+ * import { table, tableGrid } from "@thomasfosterau/effect-document"
+ *
+ * tableGrid(table({ rows: [[[], []]] })).map((row) => row.map((c) => c.column)) // [[0, 1]]
+ * ```
+ */
+export const tableGrid = (table: Table): ReadonlyArray<ReadonlyArray<PlacedCell>> => {
+  const rows = [...table.head, ...table.body, ...table.foot];
+  // by column, the first row no cell met so far covers
+  const free: Array<number> = [];
+  return rows.map((row, r) => {
+    const isFree = (column: number) => (free[column] ?? 0) <= r;
     let column = 0;
-    row.cells.forEach((cell) => {
-      // the next position no merged cell from an earlier row covers
-      while (line[column] !== undefined) column += 1;
-      const rowSpan = Math.min(spanOf(cell.rowSpan), rows.length - r);
-      const colSpan = spanOf(cell.colSpan);
+    return row.cells.map((cell) => {
+      while (!isFree(column)) column += 1;
       const at = column;
-      grid.slice(r, r + rowSpan).forEach((covered, dr) =>
-        Arr.makeBy(colSpan, (dc) => dc).forEach((dc) => {
-          covered[at + dc] = dr === 0 && dc === 0 ? blocksToText(cell.content) : "";
-        }),
-      );
-      if (rowSpan > 1 || colSpan > 1) spans.push({ row: r, column: at, rowSpan, colSpan });
-      column += colSpan;
+      const rowSpan = Math.min(spanOf(cell.rowSpan), rows.length - r);
+      const end = at + Math.min(spanOf(cell.colSpan), MAX_COL_SPAN);
+      do {
+        free[column] = r + rowSpan;
+        column += 1;
+      } while (column < end && isFree(column));
+      return { cell, column: at, rowSpan, colSpan: column - at };
     });
   });
-  const columns = grid.reduce((m, row) => Math.max(m, row.length), 0);
-  return {
-    cells: grid.map((row) => Arr.makeBy(columns, (c) => row[c] ?? "")),
-    spans,
-    columns,
-  };
+};
+
+/**
+ * The text of a prose table's cells by row and column: a merged cell's at its
+ * top-left position, the other positions it covers being empty. A row ends
+ * with its last cell.
+ */
+export const tableText = (table: Table): ReadonlyArray<ReadonlyArray<string>> => {
+  const grid = tableGrid(table);
+  const lines = grid.map((): Array<string> => []);
+  grid.forEach((row, r) =>
+    row.forEach(({ cell, column, rowSpan, colSpan }) => {
+      lines.slice(r, r + rowSpan).forEach((line) => {
+        // the positions no cell takes are holes until the end
+        for (let c = column; c < column + colSpan; c++) line[c] = "";
+      });
+      lines[r]![column] = blocksToText(cell.content);
+    }),
+  );
+  return lines.map((line) => Array.from(line, (text) => text ?? ""));
 };
 
 /** A prose table as a region. */
 const tableRegion = (table: Table, locator: TableLocator): ProseTableRegion => {
-  const rows = [...table.head, ...table.body, ...table.foot];
-  const { cells, spans, columns } = layOut(rows);
+  const text = tableText(table);
+  const width = text.reduce((m, row) => Math.max(m, row.length), 0);
   return {
     _tag: "ProseTableRegion",
     locator,
     caption: Option.map(table.caption, inlinesToText),
-    rows: rows.length,
-    columns: Math.max(columns, table.colSpecs.length),
+    rows: text.length,
+    columns: Math.max(width, table.colSpecs.length),
     headerRows: table.head.length,
-    cells,
-    spans,
+    cells: text.map((row) => Arr.makeBy(width, (c) => row[c] ?? "")),
+    spans: tableGrid(table).flatMap((cells, row) =>
+      cells
+        .filter(({ rowSpan, colSpan }) => rowSpan > 1 || colSpan > 1)
+        .map(({ column, rowSpan, colSpan }) => ({ row, column, rowSpan, colSpan })),
+    ),
     table,
   };
 };
