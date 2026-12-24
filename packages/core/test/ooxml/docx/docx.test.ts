@@ -11,6 +11,7 @@ import {
   BlockQuote,
   bulletList,
   bytes,
+  collectDiagnostics,
   DEFAULT_MAX_NESTING_DEPTH,
   codeBlock,
   document,
@@ -341,6 +342,38 @@ describe("DOCX correctness", () => {
   };
   const read = (body: string, numbering?: string, rels?: string) =>
     makeDocxReader().read(docxWith(body, numbering, rels));
+
+  it.effect("reports what it leaves out once per kind, and nothing for deleted text", () =>
+    Effect.gen(function* () {
+      const [, notes] = yield* collectDiagnostics(
+        read(
+          `<w:p><w:r><w:t>a</w:t><w:footnoteReference w:id="2"/></w:r>` +
+            `<w:r><w:drawing><x/></w:drawing></w:r><w:r><w:footnoteReference w:id="3"/></w:r>` +
+            `<w:del><w:r><w:drawing/></w:r></w:del></w:p>` +
+            `<w:sectPr><w:headerReference w:type="default" r:id="rId9"/></w:sectPr>`,
+        ),
+      );
+      expect(notes.map((d) => [d.code, d.severity, d.detail])).toEqual([
+        ["docx.contentSkipped", "dropped-content", "footnotes are not read: 2 left out"],
+        [
+          "docx.contentSkipped",
+          "dropped-content",
+          "pictures and drawings are not read: 1 left out",
+        ],
+        ["docx.contentSkipped", "dropped-content", "headers are not read: 1 left out"],
+      ]);
+    }),
+  );
+
+  it.effect("keeps the text in a w:dir or w:bdo direction wrapper", () =>
+    Effect.gen(function* () {
+      const back = yield* read(
+        `<w:p><w:dir w:val="rtl"><w:r><w:t>one</w:t></w:r></w:dir>` +
+          `<w:bdo w:val="ltr"><w:r><w:t>two</w:t></w:r></w:bdo></w:p>`,
+      );
+      expect(blocksToText(back.blocks).trim()).toBe("onetwo");
+    }),
+  );
 
   // ---- writer
 

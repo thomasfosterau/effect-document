@@ -444,3 +444,65 @@ describe("PPTX inheritance", () => {
     }),
   );
 });
+
+const notesSlide = (text: string) =>
+  `<p:notes ${NS}><p:cSld>${tree(
+    sp(text === "" ? "<a:p/>" : para(text), '<p:ph type="body" idx="1"/>'),
+  )}</p:cSld></p:notes>`;
+/** A slide of `shapes`, with a notes slide holding `text`. */
+const withNotes = (text: string, ...shapes: string[]) => withNotesPart(notesSlide(text), ...shapes);
+/** A slide of `shapes`, with `part` as its notes slide. */
+const withNotesPart = (part: string, ...shapes: string[]) =>
+  deckOf({
+    slide: tree(...shapes),
+    edit: (files) => {
+      const rels = "ppt/slides/_rels/slide1.xml.rels";
+      files[rels] = strToU8(
+        partText(files, rels).replace(
+          "</Relationships>",
+          '<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>',
+        ),
+      );
+      files["ppt/notesSlides/notesSlide1.xml"] = strToU8(part);
+    },
+  });
+const skippedDetails = (content: Content) =>
+  Effect.map(collectDiagnostics(read(content)), ([, found]) =>
+    found.filter((d) => d.code === "pptx.contentSkipped").map((d) => d.detail),
+  );
+const frame = (held: string) =>
+  `<p:graphicFrame><a:graphic><a:graphicData>${held}</a:graphicData></a:graphic></p:graphicFrame>`;
+
+describe("PPTX content the reader leaves out", () => {
+  it.effect("counts pictures, tables, charts and notes, groups included", () =>
+    Effect.gen(function* () {
+      const content = yield* withNotes(
+        "say this",
+        "<p:pic/>",
+        `<p:grpSp><p:pic/>${frame("<a:tbl/>")}</p:grpSp>`,
+        frame("<c:chart/>"),
+        "<p:cxnSp/>",
+      );
+      expect(yield* skippedDetails(content)).toEqual([
+        "pictures are not read: 2 left out",
+        "tables are not read: 1 left out",
+        "charts are not read: 1 left out",
+        "speaker notes are not read: 1 left out",
+      ]);
+    }),
+  );
+
+  it.effect("reads a deck whose notes slide is not XML", () =>
+    Effect.gen(function* () {
+      expect(yield* skippedDetails(yield* withNotesPart("<p:notes"))).toEqual([
+        "speaker notes are not read: 1 left out",
+      ]);
+    }),
+  );
+
+  it.effect("says nothing of an empty notes slide", () =>
+    Effect.gen(function* () {
+      expect(yield* skippedDetails(yield* withNotes(""))).toEqual([]);
+    }),
+  );
+});

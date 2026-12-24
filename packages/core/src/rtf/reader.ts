@@ -34,6 +34,7 @@ import {
   Header,
   type Inline,
   LineBreak,
+  logDiagnostics,
   makeReaderTag,
   Para,
   ParseError,
@@ -45,6 +46,7 @@ import {
   trustAs,
   Underline,
 } from "../index.ts";
+import { skippedContent } from "../io/skipped.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 
 interface Fmt {
@@ -161,6 +163,27 @@ const DESTINATIONS = new Set([
   "pntxta",
   "pntxtb",
 ]);
+
+/** The destinations that hold content the reader leaves out, with what they hold; the rest hold properties. */
+const SKIPPED_CONTENT = HashMap.make(
+  ["header", "headers"],
+  ["headerl", "headers"],
+  ["headerr", "headers"],
+  ["headerf", "headers"],
+  ["footer", "footers"],
+  ["footerl", "footers"],
+  ["footerr", "footers"],
+  ["footerf", "footers"],
+  ["footnote", "footnotes"],
+  ["annotation", "comments"],
+  ["pict", "pictures"],
+  // the picture, whose `nonshppict` twin is for older readers
+  ["shppict", "pictures"],
+  ["object", "embedded objects"],
+  ["shp", "shapes"],
+  ["moMath", "equations"],
+  ["moMathPara", "equations"],
+);
 
 /** Control words that stand for a single character. */
 const SPECIAL_CHARACTERS = HashMap.fromIterable<string, string>(
@@ -392,11 +415,18 @@ const fail = (reason: string, code: ParseErrorCode = "MalformedText"): never => 
   throw new ParseError({ format: "rtf", reason, code: Option.some(code) });
 };
 
+/** What an RTF source holds: its blocks, and the kind of each thing left out. */
+interface Parsed {
+  readonly blocks: ReadonlyArray<Block>;
+  readonly skipped: ReadonlyArray<string>;
+}
+
 /**
  * Parse RTF source into a sequence of prose blocks. `binary` marks source
  * decoded from bytes, whose 8-bit characters are code-page bytes.
  */
-const parseRtf = (rtf: string, binary: boolean): Block[] => {
+const parseRtf = (rtf: string, binary: boolean): Parsed => {
+  const skipped: Array<string> = [];
   const source = rtf.replace(/^\ufeff/, "").trimStart();
   if (!source.startsWith("{\\rtf"))
     fail("Not an RTF document: expected it to start with {\\rtf", "WrongFormat");
@@ -429,7 +459,8 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
-  const visible = (): boolean => !top().skip && !top().hidden && !top().deleted;
+  const isShown = (s: State): boolean => !s.skip && !s.hidden && !s.deleted;
+  const visible = (): boolean => isShown(top());
 
   // paragraph properties, kept until \pard: the style (\sN) and outline level
   const styles = new Map<number, Style>();
@@ -658,6 +689,13 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
     }),
   );
 
+  /** Record a destination whose content is left out, unless the group around it is not shown either. */
+  const noteSkipped = (word: string): void => {
+    const kind = HashMap.get(SKIPPED_CONTENT, word);
+    const outer = stack[stack.length - 2];
+    if (Option.isSome(kind) && outer !== undefined && isShown(outer)) skipped.push(kind.value);
+  };
+
   /** Handle a control word. Returns the number of fallback characters to skip. */
   const handleControlWord = (word: string, param: string): number => {
     const on = param !== "0";
@@ -677,6 +715,7 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
       return 0;
     }
     if (word === "u") return unicodeWord(state, param, n);
+    noteSkipped(word);
     const handler = HashMap.get(BODY_WORDS, word);
     if (Option.isSome(handler)) handler.value(state, on, n);
     else if (DESTINATIONS.has(word)) state.skip = true;
@@ -759,17 +798,20 @@ const parseRtf = (rtf: string, binary: boolean): Block[] => {
     }
   }
   flushPara();
-  return blocks;
+  return { blocks, skipped };
 };
 
 /** Read RTF content into a document; a failure is a `ParseError`. */
 const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, ParseError> =>
   Effect.try({
     try: () => {
-      const blocks = Predicate.isTagged(input, "Text")
+      const { blocks, skipped } = Predicate.isTagged(input, "Text")
         ? parseRtf(input.text, false)
         : parseRtf(latin1(input.bytes), true);
-      return trustAs<RtfFeature>(document(blocks));
+      return {
+        doc: trustAs<RtfFeature>(document(blocks)),
+        diagnostics: skippedContent("rtf", skipped),
+      };
     },
     catch: (cause) =>
       cause instanceof ParseError
@@ -779,7 +821,7 @@ const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, ParseError> =>
             reason: `Failed to read rtf: ${String(cause)}`,
             cause,
           }),
-  });
+  }).pipe(Effect.flatMap(({ doc, diagnostics }) => Effect.as(logDiagnostics(diagnostics), doc)));
 
 /** Create an RTF Reader. */
 export const makeRtfReader = (): Reader<RtfFeature> => ({

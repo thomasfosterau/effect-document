@@ -21,6 +21,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import {
   type Block,
   type Content,
@@ -72,11 +73,12 @@ import {
   intAttr,
   type ResolvedLevel,
   type ResolvedLevels,
-  shapeElements,
   type SlideStyles,
+  treeElements,
 } from "./inheritance.ts";
 import { PptxRead, type PptxReadFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
+import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the PPTX reader: zip resource limits. */
 export interface PptxReaderOptions {
@@ -232,6 +234,61 @@ const shapeOf = (sp: XmlElement, styles: SlideStyles): Shape => {
   });
 };
 
+/** What a `p:graphicFrame` holds. */
+const graphicKind = (frame: XmlElement): string => {
+  const graphic = findChild(frame, "graphic");
+  const data = graphic === undefined ? undefined : findChild(graphic, "graphicData");
+  const held = data?.children[0]?.name;
+  return held === "tbl" ? "tables" : held === "chart" ? "charts" : "diagrams and embedded objects";
+};
+
+/** The kind of content a shape-tree element is that the reader leaves out, if it is one. Connectors hold none. */
+const skippedKind = (el: XmlElement): ReadonlyArray<string> =>
+  el.name === "pic"
+    ? ["pictures"]
+    : el.name === "graphicFrame"
+      ? [graphicKind(el)]
+      : // content newer than the format, with a fallback for older readers
+        el.name === "AlternateContent" || el.name === "contentPart"
+        ? ["diagrams and embedded objects"]
+        : [];
+
+/** Whether a notes slide has text in its notes placeholder (apps attach an empty one to every slide). */
+const hasNotes = (notes: XmlElement): boolean => {
+  const cSld = findChild(notes, "cSld");
+  const spTree = cSld === undefined ? undefined : findChild(cSld, "spTree");
+  return (spTree === undefined ? [] : treeElements(spTree)).some((sp) => {
+    const nvSpPr = findChild(sp, "nvSpPr");
+    const nvPr = nvSpPr === undefined ? undefined : findChild(nvSpPr, "nvPr");
+    const ph = nvPr === undefined ? undefined : findChild(nvPr, "ph");
+    const txBody = findChild(sp, "txBody");
+    return (
+      ph !== undefined &&
+      getAttr(ph, "type") === "body" &&
+      txBody !== undefined &&
+      Arr.isReadonlyArrayNonEmpty(
+        findChildren(txBody, "p").flatMap((p) => paragraphInlines(p, EMPTY_LEVEL.fmt)),
+      )
+    );
+  });
+};
+
+/**
+ * What a slide's related parts hold that the reader leaves out: speaker notes
+ * and comments. A part it cannot read never fails the read, which does not
+ * need it: unreadable notes count as notes.
+ */
+const skippedParts = (pkg: OpcReader, slide: string): ReadonlyArray<string> =>
+  Result.getOrElse(
+    Result.try(() => pkg.rels(slide)),
+    () => [],
+  ).flatMap((rel) => {
+    if (rel.type.endsWith("/comments")) return ["comments"];
+    if (!rel.type.endsWith("/notesSlide")) return [];
+    const noted = Result.try(() => Option.exists(pkg.xml(rel.target), hasNotes));
+    return Result.getOrElse(noted, () => true) ? ["speaker notes"] : [];
+  });
+
 /** Create a PPTX Reader. */
 export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxReadFeature> => {
   const read = (input: Content): Effect.Effect<Doc<PptxReadFeature>, ParseError> =>
@@ -258,6 +315,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
         );
         const inheritance = new Inheritance(pkg, pres);
         const slides: Slide[] = [];
+        const skipped: Array<string> = [];
         for (const sldId of slideEls) {
           // use the relationship id (r:id), not the numeric slide id attribute
           const rid = getAttr(sldId, "r:id");
@@ -268,15 +326,20 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           const cSld = findChild(slideRoot, "cSld");
           const spTree = cSld === undefined ? undefined : findChild(cSld, "spTree");
           const styles = inheritance.forSlide(target);
-          const shapes =
-            spTree === undefined ? [] : shapeElements(spTree).map((sp) => shapeOf(sp, styles));
+          const elements = spTree === undefined ? [] : treeElements(spTree);
+          const shapes = elements.filter((el) => el.name === "sp").map((sp) => shapeOf(sp, styles));
+          skipped.push(...elements.flatMap(skippedKind), ...skippedParts(pkg, target));
           slides.push(new Slide({ shapes, layout: styles.layoutName }));
         }
 
         const { meta, diagnostics } = readPackageMeta(pkg, "pptx");
         return {
           doc: trustAs<PptxReadFeature>(document([new SlideShow({ slides })], meta)),
-          diagnostics: [...inheritance.diagnostics, ...diagnostics],
+          diagnostics: [
+            ...inheritance.diagnostics,
+            ...skippedContent("pptx", skipped),
+            ...diagnostics,
+          ],
         };
       },
       catch: (cause) => ooxmlParseError("pptx", cause),
