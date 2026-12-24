@@ -28,7 +28,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `inline.rawInline` | – | – | – | – | – | – | – | RW | – | – | – |
 | `inline.link` | – | – | RW | RW | – | – | RW | RW | – | R | R |
 | `inline.image` | – | – | – | – | – | – | – | RW | – | R | – |
-| `inline.note` | – | – | – | – | – | – | – | RW | – | R | – |
+| `inline.note` | – | – | – | RW | – | – | – | RW | – | R | – |
 | `inline.span` | – | – | – | RW | – | – | – | RW | – | – | – |
 | `block.plain` | – | – | – | RW | RW | RW | RW | RW | R | R | – |
 | `block.para` | – | – | RW | RW | RW | RW | RW | RW | R | R | – |

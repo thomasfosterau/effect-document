@@ -113,7 +113,7 @@ export const isNodeIn = <F extends Feature, N extends { readonly _tag: string }>
 export interface NotWithin {
   /** The feature that is not allowed inside `within`. */
   readonly feature: Feature;
-  /** The block feature (e.g. `"block.header"`) whose contents may not use `feature`. */
+  /** The block, or `"inline.note"`, (e.g. `"block.header"`) whose contents may not use `feature`. */
   readonly within: Feature;
   /** Why the format can't keep it, for the loss report. */
   readonly reason: string;

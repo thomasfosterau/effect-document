@@ -12,6 +12,7 @@
  * loss report until they round-trip.
  */
 
+import * as Option from "effect/Option";
 import { defineProfile, type FeaturesOf } from "../../index.ts";
 
 /** The features the DOCX profile allows, as a list. */
@@ -35,6 +36,8 @@ export const docxFeatures = [
   "inline.subscript",
   "inline.smallCaps",
   "inline.link",
+  // a footnote, with any of the blocks above; an endnote is read as one
+  "inline.note",
   // a heading's id, kept as a bookmark around it, and any other bookmarked
   // text as a span with an id; ids elsewhere are not kept
   "inline.span",
@@ -46,7 +49,15 @@ export const docxFeatures = [
 ] as const;
 
 /** The DOCX (WordprocessingML) profile. */
-export const Docx = defineProfile("docx", docxFeatures);
+export const Docx = defineProfile("docx", docxFeatures, {
+  notWithin: Option.some([
+    {
+      feature: "inline.note",
+      within: "inline.note",
+      reason: "a note in Word has no notes of its own",
+    },
+  ]),
+});
 
 /** The features the DOCX profile allows, as a type: the phantom of its documents. */
 export type DocxFeature = FeaturesOf<typeof Docx>;
