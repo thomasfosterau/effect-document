@@ -36,7 +36,7 @@ import {
   WriteError,
   type Writer,
 } from "../../index.ts";
-import { stylesXml } from "./dates.ts";
+import { dateWidth, stylesXml } from "./dates.ts";
 import { type SheetRenames, sheetRenames } from "./formula.ts";
 import { Xlsx, type XlsxFeature } from "./profile.ts";
 import { toA1 } from "./a1.ts";
@@ -388,6 +388,8 @@ const worksheetXml = (
       ? ""
       : `<dimension ref="A1:${toA1(extent.columns - 1, extent.rows - 1)}"/>`;
   const indexes = rowIndexes(ws);
+  // the widths the columns' dates need
+  const fits = new Map<number, number>();
   const rows = ws.rows
     .map((row, i) => {
       const index = indexes[i] ?? i;
@@ -399,6 +401,7 @@ const worksheetXml = (
           notes.push(nonFinite(ws.name, toA1(col, index), cell));
         if (Predicate.isTagged(cell, "CellDate") && style === undefined)
           notes.push(undatable(ws.name, toA1(col, index), cell));
+        if (style !== undefined) fits.set(col, Math.max(fits.get(col) ?? 0, dateWidth(style)));
         const link = Predicate.isTagged(cell, "CellRichText")
           ? cellHyperlink(cell, toA1(col, index))
           : Option.none();
@@ -438,7 +441,7 @@ const worksheetXml = (
   return {
     xml:
       XML_DECL +
-      `<worksheet xmlns="${NS_MAIN}"${ns}>${dimension}${colsXml(ws.columns)}<sheetData>${rows}</sheetData>${merges}${hyperlinks.xml}${legacyDrawing}</worksheet>`,
+      `<worksheet xmlns="${NS_MAIN}"${ns}>${dimension}${colsXml(ws.columns, fits)}<sheetData>${rows}</sheetData>${merges}${hyperlinks.xml}${legacyDrawing}</worksheet>`,
     rels: [...linkRels, ...Option.match(commented, { onNone: () => [], onSome: (c) => c.rels })],
   };
 };

@@ -90,6 +90,14 @@ export const dateOf = (dates: DateStyles, style: number, value: number): Option.
 
 /** The formats dates are written in, by their `cellXfs` index less one: the shortest that shows all of a date. */
 const FORMATS = ["yyyy\\-mm\\-dd", "yyyy\\-mm\\-dd\\ hh:mm:ss", "yyyy\\-mm\\-dd\\ hh:mm:ss.000"];
+
+/**
+ * The column width a date of a style {@link serialOf} gives needs: Excel shows
+ * `####` for one in a narrower column, as its default is.
+ */
+export const dateWidth = (style: number): number =>
+  style === 1 ? 10.7 : style === 2 ? 19.7 : 23.7;
+
 /** The first number a workbook's own formats may have. */
 const FIRST_CUSTOM = 164;
 

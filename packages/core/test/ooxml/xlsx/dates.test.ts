@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, test } from "vite-plus/test";
@@ -10,7 +11,9 @@ import {
   contentToBytes,
   document,
   rowsOf,
+  SheetColumn,
   trustAs,
+  Worksheet,
   worksheetFromRows,
 } from "@thomasfosterau/effect-document";
 import {
@@ -94,6 +97,27 @@ describe("XLSX dates", () => {
         "61",
         "45000.5",
       ]);
+    }),
+  );
+
+  it.effect("widen a column that has no width of its own, which is not read back as one", () =>
+    Effect.gen(function* () {
+      const sheet = new Worksheet({
+        name: "S",
+        columns: [new SheetColumn({ width: Option.some(5) })],
+        rows: [[day("2024-01-02"), "x", day("2024-01-02"), day("2024-01-02T01:00Z")]],
+        merges: [],
+      });
+      const content = yield* makeXlsxWriter().write(trustAs<XlsxFeature>(document([sheet])));
+      const xml = strFromU8(
+        unzipSync(contentToBytes(content))["xl/worksheets/sheet1.xml"] ?? new Uint8Array(),
+      );
+      expect(/<cols>.*<\/cols>/.exec(xml)?.[0]).toBe(
+        `<cols><col min="1" max="1" width="5" customWidth="1"/>` +
+          `<col min="3" max="3" width="10.7" bestFit="1"/><col min="4" max="4" width="19.7" bestFit="1"/></cols>`,
+      );
+      const { blocks } = yield* makeXlsxReader().read(content);
+      expect(blocks).toMatchObject([{ columns: [{ width: Option.some(5) }] }]);
     }),
   );
 

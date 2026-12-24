@@ -33,6 +33,8 @@ interface ColumnLook {
 interface ColumnSpan extends ColumnLook {
   readonly from: number;
   readonly to: number;
+  /** Whether the width is only what the content needs, not one the document sets. */
+  readonly fitted: boolean;
 }
 
 /** Whether `width` is one a column can have: positive and finite. */
@@ -43,14 +45,21 @@ const isTrue = (value: string): boolean => value === "1" || value === "true";
 
 /**
  * A `<col>`'s span when it has a range within the sheet's columns and sets a
- * positive width or hides its columns; otherwise none.
+ * positive width or hides its columns; otherwise none. A width marked as fitted
+ * to the content (`bestFit`) and not as set (`customWidth`) is not one it sets.
  */
 const spanOf = (col: XmlElement): ReadonlyArray<ColumnSpan> => {
   const min = Number(getAttr(col, "min"));
   const max = Number(getAttr(col, "max"));
   const width = Number(getAttr(col, "width"));
   const hidden = isTrue(getAttr(col, "hidden") ?? "");
-  const look = { width: isWidth(width) ? Option.some(width) : Option.none(), hidden };
+  const fitted =
+    isTrue(getAttr(col, "bestFit") ?? "") && !isTrue(getAttr(col, "customWidth") ?? "");
+  const look = {
+    width: isWidth(width) && !fitted ? Option.some(width) : Option.none(),
+    hidden,
+    fitted,
+  };
   return Number.isInteger(min) &&
     Number.isInteger(max) &&
     min >= 1 &&
@@ -167,38 +176,61 @@ export const mergeCellsXml = (merges: ReadonlyArray<MergeRange>): Result.Result<
  * Consecutive columns of one width and visibility, as one `<col>`: 0-based
  * and inclusive. A column with neither a width nor `hidden` is in none.
  */
-const runsOf = (columns: ReadonlyArray<SheetColumn>): ReadonlyArray<ColumnSpan> =>
+const runsOf = (
+  columns: ReadonlyArray<Option.Option<SheetColumn>>,
+  fits: ReadonlyMap<number, number>,
+): ReadonlyArray<ColumnSpan> =>
   columns.reduce<Array<ColumnSpan>>((runs, column, i) => {
-    const width = Option.filter(column.width, isWidth);
-    const hidden = Option.contains(column.hidden, true);
+    const own = Option.filter(
+      Option.flatMap(column, (c) => c.width),
+      isWidth,
+    );
+    const width = Option.orElse(own, () => Option.fromUndefinedOr(fits.get(i)));
+    const fitted = Option.isNone(own) && Option.isSome(width);
+    const hidden = Option.exists(column, (c) => Option.contains(c.hidden, true));
     if (Option.isNone(width) && !hidden) return runs;
     const last = runs.at(-1);
     if (
       last !== undefined &&
       last.to === i - 1 &&
       Equal.equals(last.width, width) &&
-      last.hidden === hidden
+      last.hidden === hidden &&
+      last.fitted === fitted
     )
       runs[runs.length - 1] = { ...last, to: i };
-    else runs.push({ from: i, to: i, width, hidden });
+    else runs.push({ from: i, to: i, width, hidden, fitted });
     return runs;
   }, []);
 
-/** A `<col>` for a run of columns: its width (a custom one) and whether they are hidden. */
-const colXml = ({ from, to, width, hidden }: ColumnSpan): string =>
+/** A `<col>` for a run of columns: its width (a custom one, or one fitted to the content) and whether they are hidden. */
+const colXml = ({ from, to, width, hidden, fitted }: ColumnSpan): string =>
   `<col min="${from + 1}" max="${to + 1}"${Option.match(width, {
     onNone: () => "",
-    onSome: (w) => ` width="${w}" customWidth="1"`,
+    onSome: (w) => ` width="${w}" ${fitted ? "bestFit" : "customWidth"}="1"`,
   })}${hidden ? ' hidden="1"' : ""}/>`;
 
 /**
  * `<cols>` for the columns that have a width or are hidden, consecutive
  * columns alike as one `<col>` (as Excel writes them), or nothing when none
- * is either.
+ * is either. `fits` are the widths the content of some columns needs (more than
+ * the default), used where the document sets none.
  * Columns past {@link MAX_COLUMNS} are not written: a sheet has no such column.
  */
-export const colsXml = (columns: ReadonlyArray<SheetColumn>): string => {
-  const runs = runsOf(columns.slice(0, MAX_COLUMNS));
+export const colsXml = (
+  columns: ReadonlyArray<SheetColumn>,
+  fits: ReadonlyMap<number, number> = new Map(),
+): string => {
+  const count = Math.min(
+    Math.max(columns.length, ...Array.from(fits.keys(), (i) => i + 1)),
+    MAX_COLUMNS,
+  );
+  const runs =
+    count === 0
+      ? []
+      : runsOf(
+          Arr.makeBy(count, (i) => Arr.get(columns, i)),
+          fits,
+        );
   return Arr.isReadonlyArrayEmpty(runs) ? "" : `<cols>${runs.map(colXml).join("")}</cols>`;
 };
 
