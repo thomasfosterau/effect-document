@@ -49,9 +49,9 @@ const dollar = Parser.map(Parser.opt(Token.literal("$")), Option.isSome);
 const columnLetters = Parser.map(
   Token.takeWhile(Token.range("A", "Z"), { min: 1 }),
   colToIndex,
-).pipe(Parser.expected("column letters"));
+).pipe(Parser.filter(Number.isFinite), Parser.expected("column letters"));
 const rowNumber = Parser.map(Ascii.digit1, (digits) => Number.parseInt(digits, 10) - 1).pipe(
-  Parser.filter((row) => row >= 0),
+  Parser.filter((row) => row >= 0 && Number.isFinite(row)),
   Parser.expected("row number"),
 );
 

@@ -66,21 +66,14 @@ describe("CSV preview reads", () => {
 
 /** A workbook of a four-row sheet and a one-row sheet. */
 const workbook = () =>
-  Effect.gen(function* () {
-    return yield* makeXlsxWriter().write(
-      trustAs<never>(
-        document([
-          worksheet("Long", [
-            [cell.text("h")],
-            [cell.number(1)],
-            [cell.number(2)],
-            [cell.number(3)],
-          ]),
-          worksheet("Short", [[cell.text("h")]]),
-        ]),
-      ),
-    );
-  });
+  makeXlsxWriter().write(
+    trustAs<never>(
+      document([
+        worksheet("Long", [[cell.text("h")], [cell.number(1)], [cell.number(2)], [cell.number(3)]]),
+        worksheet("Short", [[cell.text("h")]]),
+      ]),
+    ),
+  );
 
 describe("XLSX preview reads", () => {
   it.effect("keeps maxRows rows of each sheet and names the sheets it cut", () =>

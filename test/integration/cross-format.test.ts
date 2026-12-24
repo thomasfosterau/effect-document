@@ -47,10 +47,7 @@ const richDocx = trustAs<FeaturesOf<typeof Docx.profile>>(
     table({ headers: Option.some(["A", "B"]), rows: [[[plainText("1")], [plainText("2")]]] }),
   ]),
 );
-const docxBytes = () =>
-  Effect.gen(function* () {
-    return yield* Docx.makeDocxWriter().write(richDocx);
-  });
+const docxBytes = () => Docx.makeDocxWriter().write(richDocx);
 
 // A two-slide deck.
 const deck = trustAs<FeaturesOf<typeof Pptx.profile>>(
@@ -61,10 +58,7 @@ const deck = trustAs<FeaturesOf<typeof Pptx.profile>>(
     ]),
   ]),
 );
-const pptxBytes = () =>
-  Effect.gen(function* () {
-    return yield* Pptx.makePptxWriter().write(deck);
-  });
+const pptxBytes = () => Pptx.makePptxWriter().write(deck);
 
 describe("DOCX -> RTF (narrowing)", () => {
   it.effect("drops/down-converts what RTF can't represent and reports it", () =>

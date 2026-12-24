@@ -68,11 +68,13 @@ export type Meta = Schema.Schema.Type<typeof Meta>;
  * refer to by `resource:<id>` URLs. A document without one has
  * none as its `resources`, and a document using one has the `doc.resources` feature.
  */
-export class Document extends Schema.Class<Document>("Document")({
-  meta: Meta,
-  blocks: Schema.Array(Block),
-  resources: optionField(Resources),
-}) {}
+export class Document extends Schema.Class<Document, { readonly brand: unique symbol }>("Document")(
+  {
+    meta: Meta,
+    blocks: Schema.Array(Block),
+    resources: optionField(Resources),
+  },
+) {}
 
 /** The plain-JSON encoded form of a `Document`. */
 export type DocumentEncoded = Schema.Codec.Encoded<typeof Document>;

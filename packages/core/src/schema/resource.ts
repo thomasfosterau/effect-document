@@ -10,14 +10,16 @@ import * as Schema from "effect/Schema";
 import { optionField } from "./attributes.ts";
 
 /** One binary resource: its bytes, their media type and, when the source named it, a file name. */
-export class Resource extends Schema.Class<Resource>("Resource")({
-  /** The IANA media type of `bytes` (`image/png`, `font/ttf`, `application/octet-stream`). */
-  mediaType: Schema.String,
-  /** The resource's content. Encoded to JSON as base64. */
-  bytes: Schema.Uint8ArrayFromBase64,
-  /** The name the source gave it (a DOCX `word/media/image1.png`, an EPUB manifest href), if any. */
-  filename: optionField(Schema.String),
-}) {}
+export class Resource extends Schema.Class<Resource, { readonly brand: unique symbol }>("Resource")(
+  {
+    /** The IANA media type of `bytes` (`image/png`, `font/ttf`, `application/octet-stream`). */
+    mediaType: Schema.String,
+    /** The resource's content. Encoded to JSON as base64. */
+    bytes: Schema.Uint8ArrayFromBase64,
+    /** The name the source gave it (a DOCX `word/media/image1.png`, an EPUB manifest href), if any. */
+    filename: optionField(Schema.String),
+  },
+) {}
 
 /** The plain-JSON encoded form of a {@link Resource}: its bytes as a base64 string. */
 export type ResourceEncoded = Schema.Codec.Encoded<typeof Resource>;

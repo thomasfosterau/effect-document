@@ -38,7 +38,7 @@ const tree = (...shapes: string[]) =>
   `<p:spTree><p:nvGrpSpPr/><p:grpSpPr/>${shapes.join("")}</p:spTree>`;
 
 const BULLET = `<a:buChar char="-"/>`;
-const NUMBERED = (startAt?: number) =>
+const NUMBERED = (startAt?: number | string) =>
   `<a:buAutoNum type="arabicPeriod"${startAt === undefined ? "" : ` startAt="${startAt}"`}/>`;
 /** A list style whose `lvl` (1-9) has `inner`, e.g. a bullet, and `marL`. */
 const lvl = (n: number, inner: string, attrs = "") =>
@@ -248,6 +248,17 @@ describe("PPTX inheritance", () => {
       });
       // the first restarts at its own startAt; b inherits 3, which does not restart it
       expect(shown).toEqual(["OL7[a|b]"]);
+    }),
+  );
+
+  it.effect("a start too long to be a finite number is ignored", () =>
+    Effect.gen(function* () {
+      const huge = NUMBERED("9".repeat(400));
+      const shown = yield* firstShape({
+        slide: tree(sp(`<a:p><a:pPr>${huge}</a:pPr><a:r><a:t>a</a:t></a:r></a:p>`, BODY_PH)),
+        master: master({}),
+      });
+      expect(shown).toEqual(["OL[a]"]);
     }),
   );
 

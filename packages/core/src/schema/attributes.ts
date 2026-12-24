@@ -40,7 +40,7 @@ export type AttrValue =
 export const AttrValue: Schema.Codec<AttrValue> = Schema.suspend(() =>
   Schema.Union([
     Schema.String,
-    Schema.Number,
+    Schema.Finite,
     Schema.Boolean,
     Schema.Null,
     Schema.Array(AttrValue),
@@ -64,7 +64,7 @@ export type VerticalAlign = Schema.Schema.Type<typeof VerticalAlign>;
 export const FontProps = Schema.Struct({
   family: optionField(Schema.String),
   /** Size in points. */
-  size: optionField(Schema.Number),
+  size: optionField(Schema.Finite),
   bold: optionField(Schema.Boolean),
   italic: optionField(Schema.Boolean),
   underline: optionField(Schema.Boolean),

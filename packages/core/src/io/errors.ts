@@ -17,8 +17,8 @@ import { optionField } from "../schema/attributes.ts";
  * and `sheet` / `cell` a worksheet and an A1 address.
  */
 export const SourcePosition = Schema.Struct({
-  row: optionField(Schema.Number),
-  column: optionField(Schema.Number),
+  row: optionField(Schema.Finite),
+  column: optionField(Schema.Finite),
   part: optionField(Schema.String),
   offset: optionField(Schema.Int),
   component: optionField(Schema.String),
@@ -61,33 +61,42 @@ export const ParseErrorCode = Schema.Literals([
 export type ParseErrorCode = typeof ParseErrorCode.Type;
 
 /** A reader failed to parse source content into the document schema. */
-export class ParseError extends Schema.TaggedError<ParseError>()("ParseError", {
-  /** The format identifier of the reader that failed (e.g. "csv", "xlsx"). */
-  format: Schema.String,
-  reason: Schema.String,
-  /**
-   * A machine-readable failure class (see {@link ParseErrorCode}); none
-   * when a reader can't classify the failure.
-   */
-  code: optionField(ParseErrorCode),
-  /** Best-effort source position of the failure. */
-  position: optionField(SourcePosition),
-  cause: Schema.optional(Schema.Unknown),
-}) {}
+export class ParseError extends Schema.TaggedError<ParseError, { readonly brand: unique symbol }>()(
+  "ParseError",
+  {
+    /** The format identifier of the reader that failed (e.g. "csv", "xlsx"). */
+    format: Schema.String,
+    reason: Schema.String,
+    /**
+     * A machine-readable failure class (see {@link ParseErrorCode}); none
+     * when a reader can't classify the failure.
+     */
+    code: optionField(ParseErrorCode),
+    /** Best-effort source position of the failure. */
+    position: optionField(SourcePosition),
+    cause: Schema.optional(Schema.Unknown),
+  },
+) {}
 
 /** A writer failed to render a document into target content. */
-export class WriteError extends Schema.TaggedError<WriteError>()("WriteError", {
-  /** The format identifier of the writer that failed. */
-  format: Schema.String,
-  reason: Schema.String,
-  cause: Schema.optional(Schema.Unknown),
-}) {}
+export class WriteError extends Schema.TaggedError<WriteError, { readonly brand: unique symbol }>()(
+  "WriteError",
+  {
+    /** The format identifier of the writer that failed. */
+    format: Schema.String,
+    reason: Schema.String,
+    cause: Schema.optional(Schema.Unknown),
+  },
+) {}
 
 /**
  * A document used features outside a profile's allowed set. Carries the exact
  * offending features so callers know precisely what a target can't represent.
  */
-export class ProfileViolation extends Schema.TaggedError<ProfileViolation>()("ProfileViolation", {
+export class ProfileViolation extends Schema.TaggedError<
+  ProfileViolation,
+  { readonly brand: unique symbol }
+>()("ProfileViolation", {
   /** The profile the document failed to satisfy. */
   profile: Schema.String,
   /** The features the document used that the profile does not allow (there, or where one of its `notWithin` rules keeps them out). */
@@ -103,7 +112,10 @@ export class ProfileViolation extends Schema.TaggedError<ProfileViolation>()("Pr
  * writer), a bridge step failed, or `convert` was told to fail on loss and
  * there was some (its `loss` then holds the report).
  */
-export class ConversionError extends Schema.TaggedError<ConversionError>()("ConversionError", {
+export class ConversionError extends Schema.TaggedError<
+  ConversionError,
+  { readonly brand: unique symbol }
+>()("ConversionError", {
   reason: Schema.String,
   cause: Schema.optional(Schema.Unknown),
   /** What the conversion would have lost, when `convert`'s `onLoss: "fail"` refused it. */

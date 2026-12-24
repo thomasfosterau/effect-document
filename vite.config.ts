@@ -85,6 +85,13 @@ export default defineConfig({
       // Name-based; every `make*` here is a plain factory, not a service.
       "effect/no-service-constructor-imports": "off",
       "effect/prefer-option-over-null": "error",
+      "effecttsgo/effect-fn-iife": "error",
+      "effecttsgo/flat-map-conditional-to-filter-or-fail": "error",
+      "effecttsgo/option-match-to-from-option": "error",
+      "effecttsgo/prefer-typed-schema-decoder": "error",
+      "effecttsgo/schema-class-missing-brand": "error",
+      "effecttsgo/schema-number": "error",
+      "effecttsgo/unnecessary-effect-gen": "error",
 
       // Allowances for code that predates the Effect preset: every site stays
       // reported, and a new one is a defect. Delete a line once its count is 0.
@@ -296,6 +303,13 @@ export default defineConfig({
       bench: {
         command:
           "node --expose-gc bench/csv.bench.ts && node --expose-gc bench/xlsx.bench.ts && node --expose-gc bench/docx.bench.ts && node --expose-gc bench/pptx.bench.ts && node --expose-gc bench/rtf.bench.ts && node --expose-gc bench/pdf.bench.ts && node --expose-gc bench/iwork.bench.ts && node --expose-gc bench/convert.bench.ts",
+        dependsOn: ["@thomasfosterau/effect-document#build"],
+        cache: false,
+      },
+      // Interleaves this build with another ref's:
+      // `vp run bench:ab csv --base origin/trunk` (the default base).
+      "bench:ab": {
+        command: "node scripts/bench-ab.mjs",
         dependsOn: ["@thomasfosterau/effect-document#build"],
         cache: false,
       },

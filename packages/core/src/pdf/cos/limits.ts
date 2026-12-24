@@ -10,7 +10,10 @@ import { settingOr } from "../../io/settings.ts";
 import { optionField } from "../../schema/attributes.ts";
 
 /** A stream could not be decoded: the filter that failed and why. */
-export class PdfFilterError extends Schema.TaggedError<PdfFilterError>()("PdfFilterError", {
+export class PdfFilterError extends Schema.TaggedError<
+  PdfFilterError,
+  { readonly brand: unique symbol }
+>()("PdfFilterError", {
   filter: Schema.String,
   reason: Schema.String,
   /** A machine-readable failure class. `"LimitExceeded"`: the data decodes past one of the {@link PdfLimits}. */

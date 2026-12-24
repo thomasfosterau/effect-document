@@ -244,10 +244,10 @@ export const fileId = (seed: Uint8Array): PdfObject => {
 };
 
 /** An operation that cannot handle an encrypted file was given one. */
-export class PdfEncryptedError extends Schema.TaggedError<PdfEncryptedError>()(
-  "PdfEncryptedError",
-  { operation: Schema.String },
-) {
+export class PdfEncryptedError extends Schema.TaggedError<
+  PdfEncryptedError,
+  { readonly brand: unique symbol }
+>()("PdfEncryptedError", { operation: Schema.String }) {
   override get message(): string {
     return `${this.operation}: encrypted files are not supported`;
   }

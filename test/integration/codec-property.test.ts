@@ -29,7 +29,7 @@ const agrees = (doc: Document): boolean => {
   const theirs = Schema.encodeUnknownResult(Document)(doc);
   if (json(ours) !== json(theirs) || Result.isFailure(theirs)) return false;
   const back = decodeDocumentResult(theirs.success);
-  const expected = Schema.decodeUnknownResult(Document)(theirs.success);
+  const expected = Schema.decodeResult(Document)(theirs.success);
   // compare the decoded documents by their (Schema) encoding, which is total over valid documents
   return (
     Result.isSuccess(back) &&

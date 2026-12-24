@@ -158,7 +158,7 @@ describe("deep nesting", () => {
       expect(nestingDepth(doc)).toBeGreaterThanOrEqual(DEFAULT_MAX_NESTING_DEPTH - 2);
       expect(nestingDepth(doc)).toBeLessThanOrEqual(DEFAULT_MAX_NESTING_DEPTH);
       const wire = Schema.fromJsonString(Document);
-      expect(Schema.decodeUnknownSync(wire)(Schema.encodeUnknownSync(wire)(doc))).toEqual(doc);
+      expect(Schema.decodeSync(wire)(Schema.encodeUnknownSync(wire)(doc))).toEqual(doc);
       expect(() => narrow(doc, Profiles.Markdown)).not.toThrow();
       expect(() => narrow(doc, Profiles.Csv)).not.toThrow();
       expect(Profiles.Full.is(doc)).toBe(true);

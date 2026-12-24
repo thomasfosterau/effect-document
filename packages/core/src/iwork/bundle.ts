@@ -228,10 +228,8 @@ export const openBundle = (
           },
           catch: toIworkError,
         }).pipe(
-          Effect.flatMap((data) =>
-            data === undefined
-              ? Effect.fail(codecError("Io", `no entry ${path} in the package`))
-              : Effect.succeed(data),
+          Effect.filterOrFail(Predicate.isNotUndefined, () =>
+            codecError("Io", `no entry ${path} in the package`),
           ),
         );
       return { components, entries: names, readEntry };

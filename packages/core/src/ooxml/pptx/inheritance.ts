@@ -89,7 +89,7 @@ export const intAttr = (name: string, el?: XmlElement): Option.Option<number> =>
     ? Option.none()
     : Option.filter(
         Option.map(attrOf(el, name), (v) => Number.parseInt(v, 10)),
-        (n) => !Number.isNaN(n),
+        Number.isFinite,
       );
 
 /** The kind of bullet an `a:pPr` child sets, if it is a bullet element other than `buAutoNum`. */

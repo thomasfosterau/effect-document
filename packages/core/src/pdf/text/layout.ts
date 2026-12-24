@@ -819,10 +819,10 @@ export const structureBlocks = (
         ? false
         : Option.exists(marker, (m) => m.ordered);
     if (!ordered) return [new BulletList({ items })];
-    const start = /\d+/.exec(firstLabel);
+    const start = Number(/\d+/.exec(firstLabel)?.[0] ?? "1");
     return [
       new OrderedList({
-        start: Option.some(start === null ? 1 : Number(start[0])),
+        start: Option.some(Number.isFinite(start) ? start : 1),
         numberStyle: Option.some("decimal"),
         numberDelim: Option.some("period"),
         items,

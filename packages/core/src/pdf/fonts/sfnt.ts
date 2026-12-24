@@ -12,7 +12,10 @@ import { concatBytes } from "./bytes.ts";
 import { type CffProgram, readCff } from "./cff.ts";
 
 /** A font file the writer can't use, or may not embed. */
-export class PdfFontError extends Schema.TaggedError<PdfFontError>()("PdfFontError", {
+export class PdfFontError extends Schema.TaggedError<
+  PdfFontError,
+  { readonly brand: unique symbol }
+>()("PdfFontError", {
   reason: Schema.String,
 }) {
   override get message(): string {

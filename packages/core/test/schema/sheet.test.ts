@@ -79,7 +79,7 @@ describe("sparse worksheet", () => {
     // the million rows above it cost nothing; its own row is 16,384 positions
     // (XLSX's widest), each gap a `null`
     expect(json.length).toBeLessThan(16_384 * 5 + 500);
-    expect(Schema.decodeUnknownSync(wire)(json)).toEqual(document([far]));
+    expect(Schema.decodeSync(wire)(json)).toEqual(document([far]));
   });
 
   test("denseRows derives the rectangular grid, gaps as blanks", () => {

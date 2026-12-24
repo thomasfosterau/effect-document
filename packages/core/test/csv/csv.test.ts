@@ -736,9 +736,7 @@ const outcome = (
     onFailure: ({ reason, position }) => ({ reason, position }),
   });
 const scanWhole = (source: string, options: Parameters<typeof scanCsv>[2]) =>
-  Effect.gen(function* () {
-    return yield* Effect.result(Effect.map(scanCsv(source, undefined, options), (t) => t.rows));
-  });
+  Effect.result(Effect.map(scanCsv(source, undefined, options), (t) => t.rows));
 
 /** A scan's rows, or its failure's reason. */
 const scanOutcome = (r: Result.Result<ScannedTable, ParseError>) =>
