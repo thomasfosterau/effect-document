@@ -1,5 +1,5 @@
 /**
- * The `styles.xml` of a written workbook: each distinct font, fill, number
+ * The `styles.xml` of a written workbook: each distinct font, fill, border, number
  * format and combination of them once, numbered as its cells first use it.
  */
 
@@ -15,6 +15,7 @@ import {
   type VerticalAlign,
 } from "../../index.ts";
 import { escapeAttr } from "../shared/xml.ts";
+import { borderColors, borderXml, NO_BORDER } from "./borders.ts";
 import { argbOf } from "./colors.ts";
 import { dateOfSerial, defaultDateFormat, isDateFormat, serialOf } from "./dates.ts";
 import { builtInId } from "./numberFormats.ts";
@@ -111,6 +112,9 @@ const unwritable = (style: Style): ReadonlyArray<string> => {
       ),
     ).map((c) => `font colour "${c}"`),
     ...Arr.fromOption(Option.filter(style.background, isNoColor)).map((c) => `background "${c}"`),
+    ...Option.match(style.borders, { onNone: () => [], onSome: borderColors })
+      .filter(isNoColor)
+      .map((c) => `border colour "${c}"`),
     ...Arr.fromOption(
       Option.filter(
         font((f) => f.size),
@@ -135,6 +139,7 @@ export class StyleSheet {
     `<fill><patternFill patternType="none"/></fill>`,
     `<fill><patternFill patternType="gray125"/></fill>`,
   ]);
+  private readonly borders = new Table([NO_BORDER]);
   private readonly formats = new Map<string, number>();
   private readonly xfs = new Table([
     `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`,
@@ -178,6 +183,10 @@ export class StyleSheet {
           ),
       },
     );
+    const border = Option.match(
+      field((s) => s.borders),
+      { onNone: () => 0, onSome: (b) => this.borders.indexOf(borderXml(b)) },
+    );
     const format = this.formatId(code);
     const alignment =
       Option.match(
@@ -187,10 +196,16 @@ export class StyleSheet {
       Option.match(
         field((s) => s.verticalAlign),
         { onNone: () => "", onSome: (a) => VERTICAL[a] },
-      );
+      ) +
+      (Option.contains(
+        field((s) => s.wrap),
+        true,
+      )
+        ? ` wrapText="1"`
+        : "");
     return this.xfs.indexOf(
-      `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0"` +
-        `${apply("NumberFormat", format !== 0)}${apply("Font", font !== 0)}${apply("Fill", fill !== 0)}` +
+      `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0"` +
+        `${apply("NumberFormat", format !== 0)}${apply("Font", font !== 0)}${apply("Fill", fill !== 0)}${apply("Border", border !== 0)}` +
         (alignment === "" ? "/>" : ` applyAlignment="1"><alignment${alignment}/></xf>`),
     );
   }
@@ -232,7 +247,7 @@ export class StyleSheet {
       new Table(formats).xml("numFmts") +
       this.fonts.xml("fonts") +
       this.fills.xml("fills") +
-      `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
+      this.borders.xml("borders") +
       `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
       this.xfs.xml("cellXfs") +
       `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
