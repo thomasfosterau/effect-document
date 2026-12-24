@@ -12,6 +12,8 @@ import {
   document,
   rowsOf,
   SheetColumn,
+  Style,
+  styledCell,
   trustAs,
   Worksheet,
   worksheetFromRows,
@@ -20,6 +22,7 @@ import {
   makeXlsxReader,
   makeXlsxWriter,
   type XlsxFeature,
+  type XlsxReaderOptions,
 } from "@thomasfosterau/effect-document/ooxml/xlsx";
 import { isDateFormat } from "../../../src/ooxml/xlsx/dates.ts";
 
@@ -30,11 +33,12 @@ const written = (
   ...cells: Parameters<typeof worksheetFromRows>[1][number] & ReadonlyArray<unknown>
 ) => makeXlsxWriter().write(trustAs<XlsxFeature>(document([worksheetFromRows("S", [cells])])));
 
-const cellsOf = (input: Parameters<ReturnType<typeof makeXlsxReader>["read"]>[0]) =>
-  Effect.map(
-    makeXlsxReader({ cellStyles: Option.some(false) }).read(input),
-    ({ blocks: [sheet] }) =>
-      Predicate.isTagged(sheet, "Worksheet") ? rowsOf(sheet)[0]?.cells : [],
+const cellsOf = (
+  input: Parameters<ReturnType<typeof makeXlsxReader>["read"]>[0],
+  options: XlsxReaderOptions = { cellStyles: Option.some(false) },
+) =>
+  Effect.map(makeXlsxReader(options).read(input), ({ blocks: [sheet] }) =>
+    Predicate.isTagged(sheet, "Worksheet") ? rowsOf(sheet)[0]?.cells : [],
   );
 
 /** `content` with one of its parts changed. */
@@ -48,6 +52,8 @@ const patched = (
     zipSync({ ...files, [part]: strToU8(change(strFromU8(files[part] ?? new Uint8Array()))) }),
   );
 };
+
+const serials = { cellDates: Option.some(false), cellStyles: Option.some(false) };
 
 describe("isDateFormat", () => {
   test.each([
@@ -165,6 +171,25 @@ describe("XLSX dates", () => {
         0.5,
         cell.formula("A1", 45000),
       ]);
+    }),
+  );
+
+  it.effect("stay serials of the 1900 system for a reader told not to read dates", () =>
+    Effect.gen(function* () {
+      const content = yield* written(day("2023-03-15T12:00Z"), 7, "x");
+      expect(yield* cellsOf(content, serials)).toEqual([45000.5, 7, "x"]);
+      // with its format, so it still shows the date
+      const format = Style.make({ numberFormat: Option.some("yyyy\\-mm\\-dd\\ hh:mm:ss") });
+      expect(yield* cellsOf(content, { cellDates: Option.some(false) })).toEqual([
+        styledCell(45000.5, format),
+        7,
+        "x",
+      ]);
+      const mac = patched(content, "xl/workbook.xml", (xml) =>
+        xml.replace("<sheets>", `<workbookPr date1904="1"/><sheets>`),
+      );
+      // the same number is 1462 days later there, and one that shows no date is only a number
+      expect(yield* cellsOf(mac, serials)).toEqual([46462.5, 7, "x"]);
     }),
   );
 

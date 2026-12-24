@@ -50,6 +50,10 @@ export interface CellStyles {
   readonly plain: boolean;
   /** Whether serials count from 1904, as old Mac workbooks' do. */
   readonly date1904: boolean;
+  /** Whether a number that shows a date is read as one. */
+  readonly dates: boolean;
+  /** Whether a blank cell with a style is kept. */
+  readonly blanks: boolean;
 }
 
 const NO_LOOK: CellLook = { date: false, style: Option.none(), display: Option.none() };
@@ -61,6 +65,8 @@ export const NO_STYLES: CellStyles = {
   font: Option.none(),
   plain: true,
   date1904: false,
+  dates: true,
+  blanks: false,
 };
 
 const isTrue = (value: string): boolean => value === "1" || value === "true";
@@ -191,17 +197,27 @@ const styleReader = (
   return { font: fontProps(usual, CALIBRI), styleOf };
 };
 
+/** What cells keep of their styles. */
+export interface Keep {
+  /** The styles themselves. */
+  readonly styles: boolean;
+  /** The text a cell displays, in place of its value. */
+  readonly formatted: boolean;
+  /** The date a number shows, in place of the number. */
+  readonly dates: boolean;
+  /** Blank cells that have a style. */
+  readonly blanks: boolean;
+}
+
 /**
  * The cell styles of a workbook, from its styles and theme parts and the date
- * system its `workbookPr` names. `keep` is what its cells keep of them: their
- * `styles`, and the text they display in place of their values (`formatted`).
- * Without either, a style says only whether its cells show a date.
+ * system its `workbookPr` names. `keep` is what its cells keep of them.
  */
 export const cellStyles = (
   styles: Option.Option<XmlElement>,
   theme: Option.Option<XmlElement>,
   workbook: XmlElement,
-  keep: { readonly styles: boolean; readonly formatted: boolean },
+  keep: Keep,
 ): CellStyles => {
   const custom = new Map(
     listOf(styles, "numFmts", "numFmt").map((el) => [
@@ -215,12 +231,19 @@ export const cellStyles = (
     : { font: Option.none(), styleOf: () => Option.none() };
   const displayOf = (code: string) =>
     keep.formatted ? Option.some(numberFormatter(code)) : Option.none();
+  const date1904 = Option.exists(
+    attrOf(childOf(Option.some(workbook), "workbookPr"), "date1904"),
+    isTrue,
+  );
   const looks = xfs.map((xf): CellLook => {
     const id = Number(xf.attrs["numFmtId"] ?? 0);
     const own = Option.fromUndefinedOr(custom.get(id));
     const code = Option.orElse(own, () => builtInFormat(id));
     return {
-      date: Option.match(own, { onNone: () => isBuiltInDate(id), onSome: isDateFormat }),
+      // one kept as its number still has to be told from others in the 1904 system
+      date:
+        (keep.dates || date1904) &&
+        Option.match(own, { onNone: () => isBuiltInDate(id), onSome: isDateFormat }),
       // a cell that is the text its format gives has no use for the format
       style: styleOf(xf, keep.formatted ? Option.none() : code),
       display: displayOf(Option.getOrElse(code, () => "General")),
@@ -231,10 +254,9 @@ export const cellStyles = (
     font,
     other: { ...NO_LOOK, display: displayOf("General") },
     plain: !keep.formatted && looks.every(({ date, style }) => !date && Option.isNone(style)),
-    date1904: Option.exists(
-      attrOf(childOf(Option.some(workbook), "workbookPr"), "date1904"),
-      isTrue,
-    ),
+    date1904,
+    dates: keep.dates,
+    blanks: keep.blanks,
   };
 };
 
@@ -256,6 +278,19 @@ const dated = <A extends SheetCell | PlainCell>(value: A, date1904: boolean): A 
     () => value,
   );
 };
+
+/** A number of the 1904 date system as the 1900 system has it, where it is a date there; anything else as it is. */
+const serial1900 = <A extends SheetCell | PlainCell>(value: A): A | SheetCell =>
+  Option.match(
+    Option.filter(
+      cellOf(value),
+      (c) => Predicate.isTagged(c, "CellNumber") && Option.isSome(dateOfSerial(c.value, true)),
+    ),
+    {
+      onNone: () => value,
+      onSome: (c) => (Predicate.isTagged(c, "CellNumber") ? cell.number(c.value + DAYS_1904) : c),
+    },
+  );
 
 const withStyle = <A extends SheetCell | PlainCell>(
   value: A,
@@ -319,7 +354,11 @@ export const lookOf = <A extends SheetCell | PlainCell>(
       look.style,
     );
   if (!look.date && Option.isNone(look.style)) return value;
-  const typed = look.date ? dated(value, styles.date1904) : value;
+  const typed = !look.date
+    ? value
+    : styles.dates
+      ? dated(value, styles.date1904)
+      : serial1900(value);
   return withStyle(
     typed,
     Predicate.isObject(typed) && Predicate.isTagged(typed, "CellDate")

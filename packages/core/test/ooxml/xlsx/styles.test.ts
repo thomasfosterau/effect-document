@@ -16,6 +16,7 @@ import {
   Document,
   document,
   FontProps,
+  MergeRange,
   type RowCell,
   SheetColumn,
   str,
@@ -275,6 +276,40 @@ describe("XLSX cell styles", () => {
         `<cols><col min="1" max="2" style="2"/>`,
       );
       expect(partOf(content, "xl/worksheets/sheet1.xml")).toContain(`<c r="B1" s="1"/>`);
+    }),
+  );
+
+  it.effect("of blank cells are read when asked for, the covered cells of a merge among them", () =>
+    Effect.gen(function* () {
+      const right = styledCell(
+        cell.blank(),
+        Style.make({ borders: Option.some(Borders.make({ right: edge("solid", 0.75) })) }),
+      );
+      const sheet = new Worksheet({
+        name: "S",
+        columns: [],
+        rows: [
+          ["a", right, cell.blank()],
+          [undefined, right],
+        ],
+        merges: [new MergeRange({ fromRow: 0, fromCol: 0, toRow: 0, toCol: 1 })],
+      });
+      const content = yield* makeXlsxWriter().write(trustAs<XlsxFeature>(document([sheet])));
+      const read = (options: XlsxReaderOptions) =>
+        Effect.map(makeXlsxReader(options).read(content), ({ blocks: [first] }) =>
+          Predicate.isTagged(first, "Worksheet") ? first.rows : [],
+        );
+      const blankCells = Option.some(true);
+      // a blank cell without a style is still none
+      expect(yield* read({ blankCells })).toEqual([
+        ["a", right],
+        [undefined, right],
+      ]);
+      expect(yield* read({})).toEqual([["a"]]);
+      expect(yield* read({ blankCells, cellStyles: Option.some(false) })).toEqual([["a"]]);
+      expect(yield* read({ blankCells, formatted: Option.some(true) })).toHaveLength(2);
+      const tooMany = yield* Effect.flip(read({ blankCells, maxCells: Option.some(3) }));
+      expect(tooMany.reason).toContain("3");
     }),
   );
 

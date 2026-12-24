@@ -83,6 +83,10 @@ export const rowsInOrder = (cellMap: ReadonlyMap<number, RowCellsSoFar>): Array<
   );
 };
 
+/** Whether a cell is blank, and has no style a reader asked for. */
+const isLeftOut = (value: SheetCell, { blanks }: CellStyles): boolean =>
+  Predicate.isTagged(value, "CellBlank") && !(blanks && Option.isSome(value.style));
+
 /**
  * A worksheet's rows of valued cells, at most `maxCells` (the budget the
  * workbook has left) cell positions: each row costs its width.
@@ -124,7 +128,7 @@ export const parseWorksheetRows = (
     }
   }
 
-  // Only cells holding a value are kept, so this map is bounded by the input.
+  // Only cells holding a value (and styled blanks, when asked for) are kept, so this map is bounded by the input.
   // A later cell at the same position replaces an earlier one.
   // Each row's width is kept beside its cells: the positions the row will
   // hold, grown as its cells arrive, which is what `maxCells` counts.
@@ -143,7 +147,7 @@ export const parseWorksheetRows = (
         : translateFormula(master.formula, row - master.row, col - master.col);
 
     const value = spreadsheetMlToCell(el, sharedStrings, formula, styles);
-    if (Predicate.isTagged(value, "CellBlank")) continue;
+    if (isLeftOut(value, styles)) continue;
 
     let rowCells = cellMap.get(row);
     if (rowCells === undefined) {
