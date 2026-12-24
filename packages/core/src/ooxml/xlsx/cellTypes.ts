@@ -1,11 +1,6 @@
 /**
  * Mapping between schema spreadsheet cells and SpreadsheetML cell representations.
- *
- * Current simplifications (documented):
- * - Numeric cells are read as CellNumber; date detection (which needs style /
- *   numFmt parsing) is out of scope, so `CellDate` is *written* as an ISO-8601
- *   shared string and round-trips as text. ISO 8601 `t="d"` cells are read as
- *   CellDate.
+ * A date is a number in a cell styled as one (`dates.ts`).
  */
 
 import * as Match from "effect/Match";
@@ -13,6 +8,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { cell, type CellFormula, cellToText, type SheetCell } from "../../index.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
+import { type DateStyles, dateOf, NO_DATES, serialOf } from "./dates.ts";
 import { renameSheetReferences, type SheetRenames } from "./formula.ts";
 import { richTextRunsXml } from "./richText.ts";
 import { escapeXml, findChild, type XmlElement } from "../shared/xml.ts";
@@ -81,9 +77,10 @@ export class SharedStrings {
   }
 }
 
-/** A cell as SpreadsheetML: its `t` attribute (`none` for the default, a number) and its inner XML. */
+/** A cell as SpreadsheetML: its `t` attribute (`none` for the default, a number), its `s` when not the default style, and its inner XML. */
 export interface RenderedCell {
   readonly type: Option.Option<string>;
+  readonly style?: number;
   readonly inner: string;
 }
 
@@ -158,7 +155,12 @@ export const cellToSpreadsheetMl = (
         ),
       ),
     CellText: (n) => shared(n.value),
-    CellDate: (n) => shared(n.value.toISOString()),
+    CellDate: (n) =>
+      Option.match(serialOf(n.value), {
+        onNone: () => shared(n.value.toISOString()),
+        onSome: ({ serial, style }) =>
+          Option.some({ type: Option.none(), style, inner: `<v>${serial}</v>` }),
+      }),
     CellRichText: (n) =>
       rendered("s", `<v>${sharedStrings.internRich(richTextRunsXml(n.runs, escapeXstring))}</v>`),
   });
@@ -189,16 +191,24 @@ export const collectText = (element: XmlElement): string => {
   return decodeXstring(result);
 };
 
+/** A cell's style index, or -1 without one. */
+const styleOf = (c: XmlElement): number => {
+  const s = c.attrs["s"] ?? "";
+  return /^\d{1,15}$/.test(s) ? Number(s) : -1;
+};
+
 /**
  * Convert a parsed SpreadsheetML `<c>` element into a typed cell.
  *
  * `formula` overrides the `<f>` text; the reader passes it for the dependent
- * cells of a shared formula, whose `<f>` is empty.
+ * cells of a shared formula, whose `<f>` is empty. A formula's result has no
+ * type for a date, so one stays a number.
  */
 export const spreadsheetMlToCell = (
   c: XmlElement,
   sharedStrings: ReadonlyArray<SharedString>,
   formula?: string,
+  dates: DateStyles = NO_DATES,
 ): SheetCell => {
   const v = findChild(c, "v");
 
@@ -213,6 +223,8 @@ export const spreadsheetMlToCell = (
     sharedStrings,
   );
   return f === undefined
-    ? value
+    ? Predicate.isTagged(value, "CellNumber")
+      ? Option.getOrElse(dateOf(dates, styleOf(c), value.value), () => value)
+      : value
     : cell.formula(formula ?? decodeXstring(f.text), Option.getOrUndefined(resultOf(value)));
 };

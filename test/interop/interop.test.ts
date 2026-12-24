@@ -33,6 +33,7 @@ import { describe, expect } from "vite-plus/test";
 import * as Predicate from "effect/Predicate";
 import {
   type Block,
+  type SheetCell,
   blocksToText,
   cellToText,
   collectDiagnostics,
@@ -179,6 +180,14 @@ const wordsOf = (doc: Document): ReadonlyArray<string> => wordsIn(blocksToText(d
 const isHiddenColumn = (ws: Worksheet, col: number): boolean =>
   Option.exists(Arr.get(ws.columns, col), (column) => Option.contains(column.hidden, true));
 
+/** A cell's text as an application shows it: a date without the parts it doesn't have. */
+const shownCellText = (c: SheetCell): string =>
+  Predicate.isTagged(c, "CellDate")
+    ? cellToText(c)
+        .replace("T", " ")
+        .replace(/( 00:00:00)?\.000Z$/, "")
+    : cellToText(c);
+
 /** The text of a worksheet's shown cells: none for a hidden sheet, nothing from a hidden row or column. */
 const shownSheetText = (ws: Worksheet): string =>
   Option.isNone(ws.visibility)
@@ -187,7 +196,7 @@ const shownSheetText = (ws: Worksheet): string =>
         .flatMap((row) =>
           rowEntries(row)
             .filter(([col]) => !isHiddenColumn(ws, col))
-            .map(([, c]) => cellToText(c)),
+            .map(([, c]) => shownCellText(c)),
         )
         .join(" ")
     : "";

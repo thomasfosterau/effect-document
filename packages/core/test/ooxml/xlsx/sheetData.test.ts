@@ -16,6 +16,9 @@ import {
 import { parseWorksheetRows } from "../../../src/ooxml/xlsx/rows.ts";
 import { scanSheetData } from "../../../src/ooxml/xlsx/sheetData.ts";
 
+/** Style 1 shows a date. */
+const DATES = { styles: new Set([1]), date1904: false };
+
 const SHARED = ["zero", "one", "two & three", "_x0041_"];
 
 /** The rows the scanner reads, or none where it leaves the part to the tree path (as the reader does). */
@@ -23,7 +26,7 @@ const scanned = (xml: string, maxCells: number) =>
   Option.map(
     Option.filter(
       parseWithScannedContent(xml, "sheetData", (text, from) =>
-        scanSheetData(text, from, SHARED, maxCells),
+        scanSheetData(text, from, SHARED, maxCells, DATES),
       ),
       ({ root, target }) => findChild(root, "sheetData") === target,
     ),
@@ -35,7 +38,7 @@ const scanned = (xml: string, maxCells: number) =>
 const tree = (xml: string, maxCells: number) => {
   const root = parseXmlResult(xml);
   return Result.isSuccess(root)
-    ? parseWorksheetRows(root.success, SHARED, maxCells)
+    ? parseWorksheetRows(root.success, SHARED, maxCells, DATES)
     : { _tag: "Failed" as const };
 };
 
@@ -68,6 +71,8 @@ describe("the sheetData scanner", () => {
       `<c${refAttr()} t="${pick(["n", "b", "e", "str", "d", "x", "inlineStr", "s"])}"><v>${pick(["1", "0", " 1 ", "#N/A", "2024-01-02", "nope", "_x0042_"])}</v></c>`,
     () =>
       `<c${refAttr()} t="inlineStr"><is>${pick(["<t>a &amp; b</t>", "<t>x</t><t>y</t>", "<t/>", "", "<t>_x0041_</t>"])}</is></c>`,
+    () =>
+      `<c${refAttr()} s="${pick(["1", "2", "01", "x", "", "&#49;"])}"${pick(["", ' t="n"', ' t="b"'])}><v>${pick(["45000.5", "0.5", "60", "-1", "", "x"])}</v></c>`,
     () => `<c${refAttr()} s="2"/>`,
     () => `<c${refAttr()} s="1" t="s"></c>`,
     () => `<c${refAttr()}  t='s' ><v/></c>`,

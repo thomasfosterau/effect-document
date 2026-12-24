@@ -19,6 +19,7 @@ import * as Predicate from "effect/Predicate";
 import type { PlainCell, SheetCell } from "../../index.ts";
 import { parseA1 } from "./a1.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
+import { type DateStyles, dateOf, NO_DATES } from "./dates.ts";
 import { type ScannedContent, unescapeXml } from "../shared/xml.ts";
 import {
   place,
@@ -59,6 +60,7 @@ interface Scan {
   readonly xml: string;
   readonly sharedStrings: ReadonlyArray<SharedString>;
   readonly maxCells: number;
+  readonly dates: DateStyles;
   /** The index the scan has reached. */
   p: number;
   /** Whether the tag just read was empty (`/>`). */
@@ -69,6 +71,9 @@ interface Scan {
   /** The value of the tag's `t` attribute (start and end), or `NONE`. */
   tStart: number;
   tEnd: number;
+  /** The value of the tag's `s` attribute (start and end), or `NONE`. */
+  sStart: number;
+  sEnd: number;
   /** The names of the tag's attributes so far (start, end pairs), to refuse a duplicate. */
   readonly names: Array<number>;
   readonly rows: Map<number, RowCellsSoFar>;
@@ -122,14 +127,14 @@ const isDuplicate = (scan: Scan, start: number, end: number): boolean => {
 
 /**
  * Read the attributes of the start tag whose name ends at `p`, keeping where
- * `r` and `t` are (`scan.rStart` …), and set `scan.p` past the tag: false for
+ * `r`, `t` and `s` are (`scan.rStart` …), and set `scan.p` past the tag: false for
  * anything the XML layer's fast scanner leaves to the parser (a prefixed or
- * unusual name, `xmlns`, spaces around `=`, a duplicate, an entity in `r` or
- * `t`, which the scan would have to decode).
+ * unusual name, `xmlns`, spaces around `=`, a duplicate, an entity in `r`,
+ * `t` or `s`, which the scan would have to decode).
  */
 const startTag = (scan: Scan, p: number): boolean => {
   const { xml } = scan;
-  scan.rStart = scan.rEnd = scan.tStart = scan.tEnd = NONE;
+  scan.rStart = scan.rEnd = scan.tStart = scan.tEnd = scan.sStart = scan.sEnd = NONE;
   scan.names.length = 0;
   let j = p;
   // oxlint-disable-next-line effect/imperative-loops -- once per attribute of a tag of a large part
@@ -166,6 +171,10 @@ const startTag = (scan: Scan, p: number): boolean => {
         scan.tStart = end + 2;
         scan.tEnd = close;
       }
+    } else if (isName(xml, j, end, "s")) {
+      if (hasEntity(xml, end + 2, close)) return false;
+      scan.sStart = end + 2;
+      scan.sEnd = close;
     }
     j = close + 1;
   }
@@ -269,7 +278,13 @@ const valueOf = (
     const n = Number(text);
     // as `numberCell`: blank when all space (which `Number` reads as 0), the
     // text when not a finite number
-    return Number.isFinite(n) ? (n === 0 && text.trim() === "" ? BLANK : n) : text;
+    if (!Number.isFinite(n)) return text;
+    if (n === 0 && text.trim() === "") return BLANK;
+    if (scan.sStart === NONE || scan.dates.styles.size === 0) return n;
+    return Option.getOrElse(
+      dateOf(scan.dates, digitsValue(xml, scan.sStart, scan.sEnd), n),
+      () => n,
+    );
   }
   if (isName(xml, scan.tStart, scan.tEnd, "s")) {
     if (vStart === NONE) return BLANK;
@@ -333,9 +348,8 @@ const addCell = (scan: Scan, row: number, col: number, value: SheetCell | PlainC
  */
 const cellContent = (scan: Scan, row: number, col: number, keep: boolean): boolean => {
   const { xml } = scan;
-  // the start tag's `t`, kept across the children's tags
-  const tStart = scan.tStart;
-  const tEnd = scan.tEnd;
+  // the start tag's `t` and `s`, kept across the children's tags
+  const { sEnd, sStart, tEnd, tStart } = scan;
   let vStart = NONE;
   let vEnd = NONE;
   let inline = Option.none<string>();
@@ -360,6 +374,8 @@ const cellContent = (scan: Scan, row: number, col: number, keep: boolean): boole
   }
   scan.tStart = tStart;
   scan.tEnd = tEnd;
+  scan.sStart = sStart;
+  scan.sEnd = sEnd;
   const value = valueOf(scan, vStart, vEnd, inline);
   return value === BLANK || !keep || addCell(scan, row, col, value);
 };
@@ -397,17 +413,21 @@ export const scanSheetData = (
   from: number,
   sharedStrings: ReadonlyArray<SharedString>,
   maxCells: number,
+  dates: DateStyles = NO_DATES,
 ): Option.Option<ScannedContent<ScannedRows>> => {
   const scan: Scan = {
     xml,
     sharedStrings,
     maxCells,
+    dates,
     p: from,
     empty: false,
     rStart: NONE,
     rEnd: NONE,
     tStart: NONE,
     tEnd: NONE,
+    sStart: NONE,
+    sEnd: NONE,
     names: [],
     rows: new Map(),
     last: NO_ROW,

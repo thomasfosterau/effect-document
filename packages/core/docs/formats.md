@@ -52,7 +52,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `cell.text` | RW | RW | RW | – | – | – | – | – | – | – | R |
 | `cell.number` | RW | RW | RW | – | – | – | – | – | – | – | R |
 | `cell.boolean` | RW | RW | RW | – | – | – | – | – | – | – | R |
-| `cell.date` | – | – | R | – | – | – | – | – | – | – | R |
+| `cell.date` | – | – | RW | – | – | – | – | – | – | – | R |
 | `cell.error` | – | – | RW | – | – | – | – | – | – | – | R |
 | `cell.blank` | RW | RW | RW | – | – | – | – | – | – | – | R |
 | `cell.formula` | – | – | RW | – | – | – | – | – | – | – | R |
