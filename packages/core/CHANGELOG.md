@@ -1,5 +1,37 @@
 # @thomasfosterau/effect-document
 
+## 0.5.0
+
+### Minor Changes
+
+- [#402](https://github.com/thomasfosterau/effect-document/pull/402) [`15f7e9a`](https://github.com/thomasfosterau/effect-document/commit/15f7e9a0596c36a3b509c537bab086ce65133341) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Style` has `borders` (each side a `Border`: its kind of line, width in points and colour) and `wrap`, whether text too wide for its cell continues on another line. The XLSX reader and writer keep both, for cells and columns; a border is written as the Excel line nearest its width. Code that builds a `Style` without `Style.make` needs the two new fields.
+
+- [#403](https://github.com/thomasfosterau/effect-document/pull/403) [`178ac71`](https://github.com/thomasfosterau/effect-document/commit/178ac7193e63557f460a3e8aff574e75e66e7af9) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Document` has a `font`: what its text is in wherever a style names nothing else (the new `doc.font` feature). The XLSX reader and writer keep a workbook's default font there, where a workbook in anything but Calibri 11 was written back in Calibri. Converting such a workbook to a format without a default font reports it as formatting lost; the reader option `cellStyles: Option.some(false)` leaves it out. A document marked as a truncated preview now keeps its media bag.
+
+- [#401](https://github.com/thomasfosterau/effect-document/pull/401) [`bb5c20e`](https://github.com/thomasfosterau/effect-document/commit/bb5c20ef601f5ae23548b70aa27110e35736d614) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Number formats can be shown as Excel shows them. `numberFormatter(code)` gives the text of a number, a date's serial (`dateSerial`) or a string in a format code: thousands, percentages, fractions, scientific notation, dates and elapsed times, conditions and sections, in US English. `displayText(cell)` does so for a cell and its `style.numberFormat`.
+
+  The XLSX reader option `formatted: Option.some(true)` reads each cell as the text Excel displays, so converting a workbook to CSV can give `25.6%` where it gives `0.256` by default.
+
+- [#398](https://github.com/thomasfosterau/effect-document/pull/398) [`82bb285`](https://github.com/thomasfosterau/effect-document/commit/82bb285878d72b8ace5adc18fadf137344227635) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The Numbers reader reads formulas (`CellFormula`), translated to Excel's references, operators and function names, with their last results; the `Numbers` profile gains `cell.formula`. Formulas Excel has no equivalent for are still read as their last result and reported as `numbers.formulasFlattened`.
+
+  The XLSX writer follows the sheets it has to rename (a name with `:` or over 31 characters, or a repeated one) in the formulas that refer to them.
+
+- [#398](https://github.com/thomasfosterau/effect-document/pull/398) [`2f67c2b`](https://github.com/thomasfosterau/effect-document/commit/2f67c2b86904d46beaf96115f4b643ed09e393ca) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The Numbers reader reads column widths, row heights, hidden rows, columns and sheets, and styled text in cells (`CellRichText`, with character styles and links), which it used to drop. The `Numbers` profile gains `sheet.columns`, `sheet.hidden`, `cell.richText` and the inline features rich text needs. `numbers.richTextFlattened` is now reported only for cells with lists, whose labels are not read.
+
+- [#396](https://github.com/thomasfosterau/effect-document/pull/396) [`2419fa0`](https://github.com/thomasfosterau/effect-document/commit/2419fa0e2f899785f50d2fea72678d3a3ea06c31) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The DOCX, PPTX and RTF readers report content they leave out as `docx.contentSkipped`, `pptx.contentSkipped` and `rtf.contentSkipped` diagnostics, one for each kind (pictures, footnotes, comments, headers, speaker notes, tables on slides, …) with a count. These count as losses, so `convert` with `onLoss: "fail"` now refuses a file that holds such content. The DOCX reader also keeps text inside `w:dir` and `w:bdo`, which it used to drop.
+
+- [#398](https://github.com/thomasfosterau/effect-document/pull/398) [`7d74595`](https://github.com/thomasfosterau/effect-document/commit/7d745956ab94df96bd5252461f25d5efb73d42eb) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - A formula cell's cached `result` is typed: a number, a string, a boolean or a `CellError` (`FormulaResult`), where it was always a string. The XLSX reader and writer keep the type, so Excel no longer shows a number as text until it recalculates, and narrowing a formula away (to CSV, say) leaves a cell of the result's type. A formula without a result is written without a `<v>`, and reads back without one. Code that reads `result` as a string can use `cellToText`.
+
+- [#400](https://github.com/thomasfosterau/effect-document/pull/400) [`843b868`](https://github.com/thomasfosterau/effect-document/commit/843b8685fa54c5239012c61539edeab0450e621b) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The XLSX reader and writer keep cell and column styles: number format, font, background and alignment, with theme, tinted and indexed colours read as `#RRGGBB`. The `Xlsx` profile gains `cell.style`.
+
+  A formatted cell now reads as a node with a `style` (`CellNumber`, `CellText`, …) where it used to be a plain value, and converting a formatted workbook to a format without styles, such as CSV, now reports the styling as lost, which `onLoss: "fail"` refuses. The reader option `cellStyles: Option.some(false)` reads cells as before.
+
+  `styledCell(cell, style)` gives a cell, or a plain value, a style.
+
+- [#399](https://github.com/thomasfosterau/effect-document/pull/399) [`8b03f7b`](https://github.com/thomasfosterau/effect-document/commit/8b03f7bac139bef7102d128b629aad13a831c62c) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - XLSX dates are dates. The reader reads a number whose format shows a day, a month or a year as a `CellDate` (built-in and custom formats, both date systems), where it used to read a `CellNumber`. The writer writes a `CellDate` as Excel does, a formatted number, where it used to write ISO text; a date outside 1900 to 9999 is still text, reported as `xlsx.dateOutOfRange`. The `Xlsx` profile gains `cell.date`, so converting dates to XLSX no longer reports a loss.
+
+  A column of dates without a width of its own is widened to show them.
+
 ## 0.4.0
 
 ### Minor Changes
