@@ -101,9 +101,6 @@ export default defineConfig({
       "effect/avoid-non-null-assertion": "warn",
       // Public `Map` / `Set` APIs (`PdfDict.entries`, `Profile.features`) and decoder caches.
       "effect/avoid-native-object-helpers": "warn",
-      // `unknown` at decoder input boundaries.
-      "effect/no-unknown-parameters": "warn",
-      "effect/no-unsafe-dictionary-type": "warn",
       "vite-plus/prefer-vite-plus-imports": "error",
     },
     overrides: [
@@ -129,6 +126,23 @@ export default defineConfig({
           "**/src/pdf/text/layout.ts",
         ],
         rules: { "effect/prefer-option-over-null": "off" },
+      },
+      // What decoders are given is `unknown` until they have checked it, and so are a node's
+      // own fields to the codec, which works from the schemas of every kind of node.
+      {
+        files: [
+          "**/src/schema/codec.ts",
+          "**/src/schema/sheet.ts",
+          "**/src/pandoc/reader.ts",
+          "**/src/pandoc/writer.ts",
+          "**/test/schema/codec.test.ts",
+          "**/test/schema/sheet.test.ts",
+          "**/test/pandoc/pandoc.test.ts",
+        ],
+        rules: {
+          "effect/no-unknown-parameters": "off",
+          "effect/no-unsafe-dictionary-type": "off",
+        },
       },
       // Configs and scripts run in bare Node, outside any Effect runtime.
       {
