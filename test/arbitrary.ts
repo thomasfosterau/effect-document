@@ -421,7 +421,10 @@ const cellOf = (feature: Feature): Option.Option<Arbitrary.Arbitrary<SheetCell>>
         Arbitrary.map(
           Arbitrary.all([int(0, 99), int(0, 99)]),
           ([a, b]): SheetCell =>
-            new CellFormula({ formula: `${a}+${b}`, result: Option.some(`${a + b}`) }),
+            new CellFormula({
+              formula: `${a}+${b}`,
+              result: Arr.get([a + b, `${a + b}`, a > b, new CellError({ value: "#N/A" })], a % 5),
+            }),
         ),
       ),
     ),

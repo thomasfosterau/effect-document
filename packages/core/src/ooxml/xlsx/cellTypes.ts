@@ -6,12 +6,12 @@
  *   numFmt parsing) is out of scope, so `CellDate` is *written* as an ISO-8601
  *   shared string and round-trips as text. ISO 8601 `t="d"` cells are read as
  *   CellDate.
- * - Rich-text cells are written as their flattened text.
  */
 
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import { cell, type SheetCell } from "../../index.ts";
+import * as Predicate from "effect/Predicate";
+import { cell, type CellFormula, cellToText, type SheetCell } from "../../index.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
 import { richTextRunsXml } from "./richText.ts";
 import { escapeXml, findChild, type XmlElement } from "../shared/xml.ts";
@@ -100,6 +100,34 @@ export const NON_FINITE_CELL: RenderedCell = {
 const rendered = (type: string, inner: string): Option.Option<RenderedCell> =>
   Option.some({ type: Option.some(type), inner });
 
+/** A formula's `<f>` with its cached result after it, the cell typed by that result. */
+const resultXml = (f: string, result: CellFormula["result"]): RenderedCell => {
+  const typed = (type: string, value: string): RenderedCell => ({
+    type: Option.some(type),
+    inner: `${f}<v>${value}</v>`,
+  });
+  return Option.match(result, {
+    onNone: () => ({ type: Option.none(), inner: f }),
+    onSome: (value) =>
+      Predicate.isNumber(value)
+        ? { type: Option.none(), inner: `${f}<v>${value}</v>` }
+        : Predicate.isBoolean(value)
+          ? typed("b", value ? "1" : "0")
+          : Predicate.isString(value)
+            ? typed("str", escapeXstring(value))
+            : typed("e", escapeXstring(value.value)),
+  });
+};
+
+/** A formula's cached result, from the cell its `<v>` would be without the formula. */
+const resultOf = (c: SheetCell): CellFormula["result"] =>
+  Match.value(c).pipe(
+    Match.tag("CellNumber", "CellBoolean", "CellText", (n) => Option.some(n.value)),
+    Match.tag("CellError", (n) => Option.some(n)),
+    Match.tag("CellBlank", () => Option.none()),
+    Match.orElse((n) => Option.some(cellToText(n))),
+  );
+
 /**
  * Render a cell as a SpreadsheetML `<c>` element body: none for a blank cell, which
  * SpreadsheetML omits entirely.
@@ -121,11 +149,7 @@ export const cellToSpreadsheetMl = (
     CellError: (n) => rendered("e", `<v>${escapeXstring(n.value)}</v>`),
     // SpreadsheetML stores formulas without the leading "=".
     CellFormula: (n) =>
-      rendered(
-        "str",
-        `<f>${escapeXstring(n.formula.replace(/^=/, ""))}</f>` +
-          `<v>${escapeXstring(Option.getOrElse(n.result, () => ""))}</v>`,
-      ),
+      Option.some(resultXml(`<f>${escapeXstring(n.formula.replace(/^=/, ""))}</f>`, n.result)),
     CellText: (n) => shared(n.value),
     CellDate: (n) => shared(n.value.toISOString()),
     CellRichText: (n) =>
@@ -174,18 +198,14 @@ export const spreadsheetMlToCell = (
   // A formula cell carries an <f> element; round-trip it as a CellFormula
   // (with its cached <v> result) rather than flattening to the result text.
   const f = findChild(c, "f");
-  if (f !== undefined) {
-    return cell.formula(
-      formula ?? decodeXstring(f.text),
-      v === undefined ? undefined : decodeXstring(v.text),
-    );
-  }
-
   const is = findChild(c, "is");
-  return cellOfText(
+  const value = cellOfText(
     c.attrs["t"] ?? "n",
     Option.fromUndefinedOr(v?.text),
     Option.map(Option.fromUndefinedOr(is), collectText),
     sharedStrings,
   );
+  return f === undefined
+    ? value
+    : cell.formula(formula ?? decodeXstring(f.text), Option.getOrUndefined(resultOf(value)));
 };

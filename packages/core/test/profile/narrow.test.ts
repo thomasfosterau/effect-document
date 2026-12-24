@@ -30,6 +30,7 @@ import {
   SheetColumn,
   SheetRow,
   isPlainRow,
+  rowsOf,
   Worksheet,
 } from "../../src/schema/index.ts";
 import {
@@ -81,6 +82,21 @@ describe("narrow: spreadsheet -> csv (the Excel -> CSV case)", () => {
 
     // and the result actually conforms to the CSV profile
     expect(Profiles.Csv.is(csv)).toBe(true);
+  });
+
+  test("a formula's result keeps its type, where the profile has it", () => {
+    const doc = document([
+      worksheet("S", [[cell.formula("1+1", 2), cell.formula("1/0", cell.error("#DIV/0!"))]]),
+    ]);
+    const { document: csv, loss } = narrow(doc, Profiles.Csv);
+    const [sheet] = csv.blocks;
+    assert(Predicate.isTagged(sheet, "Worksheet"));
+    expect(rowsOf(sheet)[0]?.cells).toEqual([cell.number(2), cell.text("#DIV/0!")]);
+    expect(loss.entries.map((e) => e.feature)).toEqual([
+      "cell.formula",
+      "cell.formula",
+      "cell.error",
+    ]);
   });
 
   test("a document already in the target profile narrows losslessly", () => {
