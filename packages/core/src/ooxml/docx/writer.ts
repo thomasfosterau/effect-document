@@ -6,7 +6,7 @@
  * styles, hyperlinks (with relationships), bullet/ordered lists (via a small
  * numbering part: one numbering instance per list, so each ordered list restarts at
  * its `start`; nested lists by `w:ilvl`), code blocks and tables. A styles
- * part defines the Heading1-6, Code, Hyperlink and TableGrid styles it refers to.
+ * part defines the Heading1-6, Code, Caption, Hyperlink and TableGrid styles it refers to.
  */
 
 import * as Predicate from "effect/Predicate";
@@ -33,8 +33,10 @@ import {
   makeWriter,
   makeWriterTag,
   type Quoted,
+  type PlacedCell,
   type Table,
-  type TableRow,
+  type TableCell,
+  tableGrid,
   WriteError,
   type Writer,
 } from "../../index.ts";
@@ -52,6 +54,7 @@ import {
   zipParts,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
+import { TEXT_WIDTH } from "./tables.ts";
 import { settingOr } from "../../io/settings.ts";
 
 const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -79,14 +82,25 @@ const MAX_ILVL = 8;
  */
 const levelIndent = (ilvl: number): number => 720 * (ilvl + 1);
 
-/** A paragraph's `w:ind`, or nothing outside a list item (`indent` 0). */
-const indXml = (indent: number): string => (indent > 0 ? `<w:ind w:left="${indent}"/>` : "");
+/** Where a block's paragraphs stand: in a list item, and in a table's cell. */
+interface Place {
+  /** The left indent of a list item's continuation block, 0 outside lists. */
+  readonly indent: number;
+  /** The alignment of the cell they are in (`w:jc`), empty for none. */
+  readonly align: string;
+}
+const FLOW: Place = { indent: 0, align: "" };
 
-/** A paragraph's `w:pPr` from its style and indent, or nothing if it has neither. */
-const pPrXml = (style: string, indent: number): string =>
-  style === "" && indent === 0
-    ? ""
-    : `<w:pPr>${style === "" ? "" : `<w:pStyle w:val="${style}"/>`}${indXml(indent)}</w:pPr>`;
+/** A paragraph's `w:ind` and `w:jc`, nothing for either it has none of. */
+const placeXml = ({ indent, align }: Place): string =>
+  (indent > 0 ? `<w:ind w:left="${indent}"/>` : "") +
+  (align === "" ? "" : `<w:jc w:val="${align}"/>`);
+
+/** A paragraph's `w:pPr` from its style and place, or nothing if it has neither. */
+const pPrXml = (style: string, place: Place): string => {
+  const pPr = (style === "" ? "" : `<w:pStyle w:val="${style}"/>`) + placeXml(place);
+  return pPr === "" ? "" : `<w:pPr>${pPr}</w:pPr>`;
+};
 
 // ============================================================================
 // Run rendering
@@ -242,6 +256,7 @@ const listParagraph = (
   numId: number,
   ilvl: number,
   rel: RelCollector,
+  align: string,
 ): string => {
   const style = Option.match(
     Option.filter(lead, (b): b is Header => Predicate.isTagged(b, "Header")),
@@ -254,7 +269,7 @@ const listParagraph = (
   const id = Option.flatMap(lead, (p) =>
     Predicate.isTagged(p, "Header") ? idOf(p) : Option.none(),
   );
-  return `<w:p><w:pPr>${style}<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>${rel.bookmarked(id, inlineRuns(content, {}, rel))}</w:p>`;
+  return `<w:p><w:pPr>${style}<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr>${placeXml({ indent: 0, align })}</w:pPr>${rel.bookmarked(id, inlineRuns(content, {}, rel))}</w:p>`;
 };
 
 /**
@@ -268,6 +283,7 @@ const renderList = (
   numId: number,
   ilvl: number,
   rel: RelCollector,
+  align: string,
 ): string =>
   items
     .map((item) => {
@@ -280,56 +296,170 @@ const renderList = (
           Predicate.isTagged(b, "Header"),
       );
       return (
-        listParagraph(lead, numId, ilvl, rel) +
+        listParagraph(lead, numId, ilvl, rel, align) +
         (Option.isSome(lead) ? rest : item)
-          .map((b) => renderBlock(b, rel, Math.min(ilvl + 1, MAX_ILVL), levelIndent(ilvl)))
+          .map((b) =>
+            renderBlock(b, rel, Math.min(ilvl + 1, MAX_ILVL), { indent: levelIndent(ilvl), align }),
+          )
           .join("")
       );
     })
     .join("");
 
-const renderRow = (row: TableRow, isHeader: boolean, rel: RelCollector): string => {
-  const cells = row.cells
-    .map((c) => {
-      const inner = c.content.map((b) => renderBlock(b, rel, 0)).join("") || "<w:p/>";
-      return `<w:tc><w:tcPr/>${inner}</w:tc>`;
+/** The width of a column that sets none, a starting point for Word to fit to its content. */
+const FITTED = 2400;
+
+/** A table's columns as they are written: each one's width in twentieths of a point, and its alignment. */
+interface Column {
+  readonly width: Option.Option<number>;
+  readonly align: TableCell["align"];
+}
+
+/** An alignment as `w:jc` has it, empty for none. */
+const jcOf = (align: TableCell["align"]): string =>
+  Option.getOrElse(
+    Option.filter(align, (a) => a !== "default"),
+    () => "",
+  );
+
+/** The width of `columns` together; none unless each has one. */
+const widthOf = (columns: ReadonlyArray<Column>): Option.Option<number> =>
+  Option.map(Option.all(columns.map((c) => c.width)), (widths) =>
+    widths.reduce((sum, width) => sum + width, 0),
+  );
+
+/** A cell's element: its first row's holds its `content`, and those below it only continue it. */
+const cellXml = (
+  { column, colSpan, rowSpan }: PlacedCell,
+  columns: ReadonlyArray<Column>,
+  content: Option.Option<string>,
+): string => {
+  const width = Option.match(widthOf(columns.slice(column, column + colSpan)), {
+    onNone: () => "",
+    onSome: (w) => `<w:tcW w:w="${w}" w:type="dxa"/>`,
+  });
+  const merge = Option.isNone(content)
+    ? "<w:vMerge/>"
+    : rowSpan > 1
+      ? `<w:vMerge w:val="restart"/>`
+      : "";
+  return (
+    `<w:tc><w:tcPr>${width}${colSpan > 1 ? `<w:gridSpan w:val="${colSpan}"/>` : ""}${merge}</w:tcPr>` +
+    `${Option.getOrElse(content, () => "<w:p/>")}</w:tc>`
+  );
+};
+
+const EMPTY_CELL = "<w:tc><w:tcPr/><w:p/></w:tc>";
+
+/**
+ * A row's cells in order. Word places a cell right after the one before it,
+ * and refuses a row without one, so columns no cell takes get an empty cell.
+ */
+const rowXml = (
+  cells: ReadonlyArray<readonly [cell: PlacedCell, content: Option.Option<string>]>,
+  columns: ReadonlyArray<Column>,
+): string => {
+  let next = 0;
+  const xml = cells
+    .toSorted(([a], [b]) => a.column - b.column)
+    .map(([cell, content]) => {
+      const gap = EMPTY_CELL.repeat(cell.column - next);
+      next = cell.column + cell.colSpan;
+      return gap + cellXml(cell, columns, content);
     })
     .join("");
-  return `<w:tr>${isHeader ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${cells}</w:tr>`;
+  return xml === "" ? EMPTY_CELL : xml;
+};
+
+/** A cell's blocks, aligned as it or its column is. A cell must end with a paragraph. */
+const cellContent = (
+  { cell, column }: PlacedCell,
+  columns: ReadonlyArray<Column>,
+  rel: RelCollector,
+): string => {
+  const place = {
+    indent: 0,
+    align: jcOf(cell.align) || jcOf(columns[column]?.align ?? Option.none()),
+  };
+  const inner = cell.content.map((b) => renderBlock(b, rel, 0, place)).join("");
+  return inner === "" || inner.endsWith("</w:tbl>")
+    ? `${inner}<w:p>${pPrXml("", place)}</w:p>`
+    : inner;
 };
 
 const renderTable = (t: Table, rel: RelCollector, indent: number): string => {
-  const cols = [...t.head, ...t.body, ...t.foot].reduce((m, r) => Math.max(m, r.cells.length), 0);
-  const grid = `<w:tblGrid>${Array.from({ length: cols }, () => '<w:gridCol w:w="2400"/>').join("")}</w:tblGrid>`;
-  const rows = [
-    ...t.head.map((r) => renderRow(r, true, rel)),
-    ...t.body.map((r) => renderRow(r, false, rel)),
-    ...t.foot.map((r) => renderRow(r, false, rel)),
-  ].join("");
-  return `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/>${indent > 0 ? `<w:tblInd w:w="${indent}" w:type="dxa"/>` : ""}</w:tblPr>${grid}${rows}</w:tbl>`;
+  const grid = tableGrid(t);
+  const count = grid.reduce(
+    (m, row) => Math.max(m, ...row.slice(-1).map((c) => c.column + c.colSpan)),
+    0,
+  );
+  const columns = Array.from({ length: count }, (_, c): Column => {
+    const spec = Option.fromUndefinedOr(t.colSpecs[c]);
+    return {
+      align: Option.flatMap(spec, (s) => s.align),
+      width: Option.flatMap(spec, (s) => s.width).pipe(
+        Option.map((width) => Math.round(width * TEXT_WIDTH)),
+        Option.filter((width) => width > 0),
+      ),
+    };
+  });
+  // by column, the merged cell that reaches the row being written
+  const open = new Map<number, readonly [cell: PlacedCell, end: number]>();
+  const rows = grid.map((row, r) => {
+    const continued = Array.from(open.values())
+      .filter(([, end]) => end > r)
+      .map(([cell]) => [cell, Option.none<string>()] as const);
+    const own = row.map((cell) => {
+      open.set(cell.column, [cell, r + cell.rowSpan]);
+      return [cell, Option.some(cellContent(cell, columns, rel))] as const;
+    });
+    const head = r < t.head.length ? "<w:trPr><w:tblHeader/></w:trPr>" : "";
+    return `<w:tr>${head}${rowXml([...continued, ...own], columns)}</w:tr>`;
+  });
+  const width = Option.match(widthOf(columns), {
+    onNone: () => `<w:tblW w:w="0" w:type="auto"/>`,
+    onSome: (w) => `<w:tblW w:w="${w}" w:type="${w > 0 ? "dxa" : "auto"}"/>`,
+  });
+  const caption = Option.match(
+    Option.filter(t.caption, (content) => Arr.isReadonlyArrayNonEmpty(content)),
+    {
+      onNone: () => "",
+      // kept on the page of the table under it
+      onSome: (content) =>
+        `<w:p><w:pPr><w:pStyle w:val="Caption"/><w:keepNext/>${placeXml({ indent, align: "" })}</w:pPr>` +
+        `${inlineRuns(content, {}, rel)}</w:p>`,
+    },
+  );
+  return (
+    `${caption}<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/>${width}` +
+    (indent > 0 ? `<w:tblInd w:w="${indent}" w:type="dxa"/>` : "") +
+    // whether the table's style gives its first row the look of a head
+    `<w:tblLook w:val="${Arr.isReadonlyArrayEmpty(t.head) ? "0000" : "0020"}"/></w:tblPr>` +
+    `<w:tblGrid>${columns.map((c) => `<w:gridCol w:w="${Option.getOrElse(c.width, () => FITTED)}"/>`).join("")}</w:tblGrid>` +
+    `${rows.join("")}</w:tbl>`
+  );
 };
 
 /**
  * A block of the DOCX profile; `ilvl` is the list level a nested list here
- * would take (0 outside lists) and `indent` the left indent of a list item's
- * continuation block (0 outside lists). Exhaustive over the profile's blocks.
+ * would take (0 outside lists). Exhaustive over the profile's blocks.
  */
 const docxBlock = (
   b: BlockOf<DocxFeature>,
   rel: RelCollector,
   ilvl: number,
-  indent: number,
+  place: Place,
 ): string =>
   Match.valueTags(b, {
-    Para: (p) => `<w:p>${pPrXml("", indent)}${inlineRuns(p.content, {}, rel)}</w:p>`,
-    Plain: (p) => `<w:p>${pPrXml("", indent)}${inlineRuns(p.content, {}, rel)}</w:p>`,
+    Para: (p) => `<w:p>${pPrXml("", place)}${inlineRuns(p.content, {}, rel)}</w:p>`,
+    Plain: (p) => `<w:p>${pPrXml("", place)}${inlineRuns(p.content, {}, rel)}</w:p>`,
     Header: (h) =>
-      `<w:p>${pPrXml(`Heading${h.level}`, indent)}${rel.bookmarked(idOf(h), inlineRuns(h.content, {}, rel))}</w:p>`,
-    BulletList: (l) => renderList(l.items, rel.addList("bullet"), ilvl, rel),
+      `<w:p>${pPrXml(`Heading${h.level}`, place)}${rel.bookmarked(idOf(h), inlineRuns(h.content, {}, rel))}</w:p>`,
+    BulletList: (l) => renderList(l.items, rel.addList("bullet"), ilvl, rel, place.align),
     OrderedList: (l) =>
-      renderList(l.items, rel.addList(Option.getOrElse(l.start, () => 1)), ilvl, rel),
-    CodeBlock: (c) => `<w:p>${pPrXml("Code", indent)}<w:r>${runContent(c.text)}</w:r></w:p>`,
-    Table: (t) => renderTable(t, rel, indent),
+      renderList(l.items, rel.addList(Option.getOrElse(l.start, () => 1)), ilvl, rel, place.align),
+    CodeBlock: (c) => `<w:p>${pPrXml("Code", place)}<w:r>${runContent(c.text)}</w:r></w:p>`,
+    Table: (t) => renderTable(t, rel, place.indent),
   });
 
 /**
@@ -338,25 +468,22 @@ const docxBlock = (
  * flattened into their content, a line block as one paragraph per line
  * (none of which reads back as such); anything else is dropped.
  */
-const otherBlock = (b: Block, rel: RelCollector, ilvl: number, indent: number): string => {
+const otherBlock = (b: Block, rel: RelCollector, ilvl: number, place: Place): string => {
   if (Predicate.isTagged(b, "HorizontalRule")) {
-    return `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>${indXml(indent)}</w:pPr></w:p>`;
+    return `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>${placeXml(place)}</w:pPr></w:p>`;
   } else if (Predicate.isTagged(b, "BlockQuote") || Predicate.isTagged(b, "Div")) {
-    return b.content.map((x) => renderBlock(x, rel, ilvl, indent)).join("");
+    return b.content.map((x) => renderBlock(x, rel, ilvl, place)).join("");
   } else if (Predicate.isTagged(b, "LineBlock")) {
     return b.lines
-      .map((line) => `<w:p>${pPrXml("", indent)}${inlineRuns(line, {}, rel)}</w:p>`)
+      .map((line) => `<w:p>${pPrXml("", place)}${inlineRuns(line, {}, rel)}</w:p>`)
       .join("");
   }
   return "";
 };
 
-/**
- * `ilvl`: the list level a nested list here would take (0 outside lists);
- * `indent`: the left indent of a list item's continuation block (0 outside lists).
- */
-const renderBlock = (b: Block, rel: RelCollector, ilvl: number, indent = 0): string =>
-  isNodeIn(Docx, b) ? docxBlock(b, rel, ilvl, indent) : otherBlock(b, rel, ilvl, indent);
+/** `ilvl`: the list level a nested list here would take (0 outside lists). */
+const renderBlock = (b: Block, rel: RelCollector, ilvl: number, place = FLOW): string =>
+  isNodeIn(Docx, b) ? docxBlock(b, rel, ilvl, place) : otherBlock(b, rel, ilvl, place);
 
 // ============================================================================
 // Package parts
@@ -408,6 +535,8 @@ const stylesXml = (): string =>
   [1, 2, 3, 4, 5, 6].map(headingStyle).join("") +
   `<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/>` +
   `<w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/></w:rPr></w:style>` +
+  `<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/>` +
+  `<w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>` +
   `<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>` +
   `<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>` +
   `<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/></w:style>` +

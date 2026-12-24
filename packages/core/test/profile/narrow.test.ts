@@ -29,6 +29,9 @@ import {
   blocksToText,
   SheetColumn,
   SheetRow,
+  Table,
+  TableCell,
+  TableRow,
   isPlainRow,
   rowsOf,
   Worksheet,
@@ -270,6 +273,50 @@ describe("narrow: spreadsheet -> prose", () => {
     const { document: prose, loss } = narrow(doc, Profiles.Markdown);
     expect(prose.blocks[0]!._tag).toBe("Table");
     expect(loss.entries.some((e) => e.feature === "sheet.worksheet")).toBe(true);
+  });
+});
+
+const cellOf = (t: string, rowSpan?: number, colSpan?: number) =>
+  new TableCell({
+    content: [para([str(t)])],
+    rowSpan: Option.fromUndefinedOr(rowSpan),
+    colSpan: Option.fromUndefinedOr(colSpan),
+  });
+
+describe("narrow: prose tables", () => {
+  const merged = document([
+    new Table({
+      caption: Option.some([str("Sales")]),
+      colSpecs: [],
+      head: [],
+      body: [
+        new TableRow({ cells: [cellOf("a", 2, 2), cellOf("b")] }),
+        new TableRow({ cells: [cellOf("c")] }),
+      ],
+      foot: [],
+    }),
+  ]);
+
+  test("a worksheet keeps the merged cells in place, and reports the caption it loses", () => {
+    const { document: out, loss } = narrow(merged, Profiles.Spreadsheet);
+    const [sheet] = out.blocks;
+    assert(sheet !== undefined && Predicate.isTagged(sheet, "Worksheet"));
+    expect(sheet.merges.map((m) => [m.fromRow, m.fromCol, m.toRow, m.toCol])).toEqual([
+      [0, 0, 1, 1],
+    ]);
+    expect(rowsOf(sheet).map((row) => [0, 1, 2].map((c) => cellAt(row, c)))).toEqual([
+      [Option.some(cell.text("a")), Option.none(), Option.some(cell.text("b"))],
+      [Option.none(), Option.none(), Option.some(cell.text("c"))],
+    ]);
+    expect(loss.entries.filter((e) => e.action === "dropped")).toMatchObject([
+      { feature: "block.table", path: [0, "caption"] },
+    ]);
+  });
+
+  test("paragraphs start with the caption, and leave covered positions empty", () => {
+    const Text = defineProfile("text", ["block.para", "inline.str"]);
+    const { document: out } = narrow(merged, Text);
+    expect(out.blocks.map((b) => blocksToText([b]))).toEqual(["Sales", "a\t\tb", "\t\tc"]);
   });
 });
 

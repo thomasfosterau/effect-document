@@ -208,6 +208,9 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `WorksheetRegion` | interface | A worksheet as a candidate table: its locator, name, extent and header guess. |
 | `ProseTableRegion` | interface | A prose table as a candidate table: its locator, caption, size, head rows, text grid and merged cells. |
 | `CellSpan` | interface | A merged cell of a prose table: its top-left position and how far it spans. |
+| `tableGrid` | function | A prose table's cells placed on its grid, each with its column and the rows and columns it covers. |
+| `PlacedCell` | interface | A cell of a prose table on the table's grid. |
+| `tableText` | function | The text of a prose table's cells by row and column, the positions a merged cell covers left empty. |
 | `TableLocator` | type | Where a region is in its document, as a loss entry's path is. |
 
 ## `@thomasfosterau/effect-document/profile`

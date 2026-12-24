@@ -48,6 +48,7 @@ import {
   type Inline,
   LineBlock,
   Link,
+  MergeRange,
   Math,
   Note,
   OrderedList,
@@ -57,10 +58,10 @@ import {
   Plain,
   Quoted,
   RawInline,
+  type RowCell,
   type SheetCell,
   type Shape,
   SheetColumn,
-  type RowCell,
   SheetRow,
   isPlainRow,
   type WorksheetRow,
@@ -83,6 +84,7 @@ import {
   Worksheet,
 } from "../schema/ast.ts";
 import { Document, blocksToText, cellToText, inlinesToText } from "../schema/document.ts";
+import { tableGrid, tableText } from "../schema/tables.ts";
 import { denseRows, rowCellsOf, rowIndexes, sheetRow } from "../schema/sheet.ts";
 import { cellNode } from "../schema/trusted.ts";
 import { type Resources, resourceUrl } from "../schema/resource.ts";
@@ -874,17 +876,35 @@ const worksheetToTable = (w: Worksheet, ctx: Ctx): Block[] => {
   );
 };
 
-/** A prose table row's cells as text cells. */
-const rowToCells = (row: TableRow): SheetCell[] =>
-  row.cells.map((c) => new CellText({ value: blocksToText(c.content) }));
-
 const tableToWorksheet = (t: Table, ctx: Ctx): Block[] => {
-  const rows = [...t.head, ...t.body, ...t.foot].map((r, index) => sheetRow(index, rowToCells(r)));
+  const grid = tableGrid(t);
+  // a merged cell's text is in its first position, the others it covers being gaps
+  const rows = grid.map((placed, index) => {
+    const cells: Array<RowCell> = [];
+    placed.forEach(({ cell, column }) => {
+      cells[column] = new CellText({ value: blocksToText(cell.content) });
+    });
+    return sheetRow(index, Array.from(cells));
+  });
+  const merges = grid.flatMap((placed, fromRow) =>
+    placed
+      .filter(({ rowSpan, colSpan }) => rowSpan > 1 || colSpan > 1)
+      .map(
+        ({ column: fromCol, rowSpan, colSpan }) =>
+          new MergeRange({
+            fromRow,
+            fromCol,
+            toRow: fromRow + rowSpan - 1,
+            toCol: fromCol + colSpan - 1,
+          }),
+      ),
+  );
   ctx.rec.convert("block.table", "prose table converted to a worksheet");
+  if (Option.isSome(t.caption)) ctx.rec.at("caption").drop("block.table", "table caption dropped");
   // Re-narrow: the produced Worksheet carries the table's attr and CellText
   // cells, which must themselves be checked against the target profile.
   return narrowBlocks(
-    [new Worksheet({ attr: t.attr, name: "Sheet1", columns: [], rows, merges: [] })],
+    [new Worksheet({ attr: t.attr, name: "Sheet1", columns: [], rows, merges })],
     ctx,
   );
 };
@@ -1054,14 +1074,13 @@ const FALLBACK: TagHandlers<Block, [Feature, Ctx], Block[]> = {
   },
   Table: (b, feature, ctx) => {
     if (ctx.allowed.has("sheet.worksheet")) return tableToWorksheet(b, ctx);
-    const rows = [...b.head, ...b.body, ...b.foot].map((r) =>
-      r.cells.map((c) => blocksToText(c.content)),
-    );
+    const rows = tableText(b);
     ctx.rec.convert(
       feature,
       `table converted to ${rows.length} paragraph(s), one per row, cells tab-separated`,
     );
-    return rowParagraphs(rows, ctx);
+    const caption = Option.toArray(b.caption).map((content) => new Para({ content }));
+    return [...narrowBlocks(caption, at(ctx, "caption")), ...rowParagraphs(rows, ctx)];
   },
   Worksheet: (b, feature, ctx) => {
     if (ctx.allowed.has("block.table")) return worksheetToTable(b, ctx);

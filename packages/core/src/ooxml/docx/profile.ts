@@ -1,8 +1,9 @@
 /**
  * The DOCX profile: a rich prose subset of the schema - headings, paragraphs,
  * ordered/bullet lists and tables, with the common inline formatting plus
- * links, plus code blocks (a `Code`-styled paragraph). (No spreadsheets or
- * slides.)
+ * links, plus code blocks (a `Code`-styled paragraph). A table keeps its
+ * merged cells, widths, alignment, head and caption; its foot reads back as
+ * body rows. (No spreadsheets or slides.)
  *
  * Following the profile policy, it holds only what survives
  * `read(write(doc))`. The writer also renders block quotes, divs and line
