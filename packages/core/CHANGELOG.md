@@ -1,5 +1,95 @@
 # @thomasfosterau/effect-document
 
+## 0.4.0
+
+### Minor Changes
+
+- [#395](https://github.com/thomasfosterau/effect-document/pull/395) [`28e88a2`](https://github.com/thomasfosterau/effect-document/commit/28e88a2e6c608e7bc03186017c33f9952fbee895) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Document nodes, resources and errors are branded, so an object literal with a node's fields no longer type-checks as that node: build it with its class or constructor. Their numbers must be finite, except a `CellNumber`'s value, so `NaN` or `Infinity` in a span, size, width, height, position, list start or attribute is refused when the node is built or decoded. A number in a PPTX list or placeholder, an A1 reference or a PDF list label that is too long to be finite is treated as unreadable.
+
+- [#386](https://github.com/thomasfosterau/effect-document/pull/386) [`660fe8c`](https://github.com/thomasfosterau/effect-document/commit/660fe8cd3158455f6c61d4d5727d1a4801e49728) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Every format's writer now checks its document against the format's profile. A `Doc<F>` can still break a structural rule (`Strong` inside a heading, for RTF) or hold nodes branded in with `trustAs`; the writers used to drop these without a word. Such a document is now narrowed first, and each kind of change is logged as a `<format>.nonConforming` diagnostic.
+
+  - `Writer.write` takes an optional second argument, `{ trusted: Option.some(true) }`, that skips the check for a document `narrow` or `validate` just returned. `convert` passes it.
+  - `makeWriter(format, profile, render)` builds a writer with the check.
+  - The XLSX writer widens a link over part of a cell's text over the whole cell, and reports it, where it used to fail. It still fails for a `trusted` document.
+  - `narrow` keeps the quotation marks of a `Quoted` the target can't hold.
+  - `profile.is` and `validate` are faster on spreadsheets (87 ms to 2 ms for XLSX's profile on 160,000 cells), so the check costs a write little.
+
+- [#387](https://github.com/thomasfosterau/effect-document/pull/387) [`defeb4b`](https://github.com/thomasfosterau/effect-document/commit/defeb4b7b66cd48159d4ac9bea531818a5c1f96a) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The Pages reader reads the document's body text alone. It used to mix in headers, footers, footnotes, table cells and template text, in no useful order. Tables, images and shapes placed in the text are reported as `pages.attachmentsSkipped`; a page-layout document, which has no body, is read as its text boxes and reported as `pages.noBody`.
+
+  A reader given another iWork app's document (a `.key` read as Pages) now fails with the new `IworkErrorReason` `WrongIworkApp`, naming the app that made it, where it used to return an empty document or template text.
+
+- [#387](https://github.com/thomasfosterau/effect-document/pull/387) [`2a59ced`](https://github.com/thomasfosterau/effect-document/commit/2a59ced844771553c0726cd6b0d1749dc1d86577) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The Numbers reader reads tables. It used to return each sheet's name and no cells. Text, numbers, booleans, dates, errors and merged ranges are read; each table is a worksheet, named `Sheet::Table` when its sheet holds several. Formulas read as their last result, durations as a number of days and rich text as plain text, each reported as a diagnostic, as are the comments, charts and other objects it leaves out. The Numbers profile gains `cell.date`, `cell.error` and `sheet.merges`.
+
+- [#388](https://github.com/thomasfosterau/effect-document/pull/388) [`351bdf5`](https://github.com/thomasfosterau/effect-document/commit/351bdf5cae792e6d1ca1e9c15bf5504dc57f9ea0) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** optional values are `Option` in the CSV options and in the reader, writer, format, `convert` and `detect` API.
+
+  - An optional member of an options object takes an `Option`; leaving it out still means the default. An explicit `undefined` no longer compiles: pass `Option.none()`.
+    - `CsvReaderOptions`, `CsvScanOptions`, `CsvInferenceOptions`, `CsvWriterOptions`, `CsvFormatOptions` and `SynthesisSpec`: `makeCsvReader({ treatFirstRowAsHeader: true })` becomes `makeCsvReader({ treatFirstRowAsHeader: Option.some(true) })`. The `options` that `sniffDialect` returns are `Option`s too, so they still pass straight to the reader.
+    - `ConvertOptions`: `onLoss: "fail"` becomes `onLoss: Option.some("fail")`.
+    - `DetectOptions` and `DetectHints`: `hints: { fileName: "a.csv" }` becomes `hints: Option.some({ fileName: Option.some("a.csv") })`.
+    - `WriteOptions`: `{ trusted: true }` becomes `{ trusted: Option.some(true) }`.
+  - `Format.reader`, `Format.writer`, `Format.sniff` and `Reader.readStream` are `Option`s, and always present: `Csv.format.reader!.read(input)` becomes `Effect.flatMap(Effect.fromOption(Csv.format.reader), (reader) => reader.read(input))`. A format or reader of your own sets the ones it lacks to `Option.none()`.
+  - `Format.extensions` and `Format.mimeTypes` (and `Detectable`'s) are always present: an empty array when there are none.
+  - `ScannedTable.headers` and `CsvRows.headers` are `Option`s instead of `null`, and `truncationOf` returns an `Option` instead of `undefined`. A blank value in `CsvRows.rows` is still `null`.
+
+- [#391](https://github.com/thomasfosterau/effect-document/pull/391) [`6dee01e`](https://github.com/thomasfosterau/effect-document/commit/6dee01ee54ad0eb565bf5a88d343021a471441a4) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** the optional fields of the tagged errors are `Option`s.
+
+  - `ParseError`'s `code` and `position`, every member of `SourcePosition`, and `ConversionError`'s `loss`: `error.code === "LimitExceeded"` becomes `Option.contains(error.code, "LimitExceeded")`, and `error.position?.row` becomes `Option.flatMap(error.position, (p) => p.row)`.
+  - `IworkError`'s `component`, `objectId` and `offset`, and the `code` of `PdfSyntaxError` and `PdfFilterError`.
+  - `applyFilter` (`/pdf/cos`) takes its decode parameters as an `Option`, none when left out.
+  - Build a position with `SourcePosition.make({ row: Option.some(3) })`, which fills in the rest.
+
+  An error's `cause` stays plain, as it is JavaScript's own `Error` property. The encoded (JSON) form of the errors is unchanged.
+
+  New: `PdfDictEntries`, the entries `pdfDict` takes.
+
+- [#389](https://github.com/thomasfosterau/effect-document/pull/389) [`86a82ab`](https://github.com/thomasfosterau/effect-document/commit/86a82abd4f493fec9a8e3339a180e7928d2fa431) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** optional values are `Option` in the XLSX, DOCX, PPTX, PDF, RTF and iWork options and results, as they are for CSV.
+
+  - An optional member of an options object takes an `Option`; leaving it out still means the default. An explicit `undefined` no longer compiles: pass `Option.none()`.
+    - OOXML: `XlsxReaderOptions`, `DocxReaderOptions`, `PptxReaderOptions`, their `…WriterOptions` and `…FormatOptions`, and `OpcLimits`: `makeXlsxReader({ maxRows: 100 })` becomes `makeXlsxReader({ maxRows: Option.some(100) })`, and `limits: { maxEntries: 10 }` becomes `limits: Option.some({ maxEntries: Option.some(10) })`.
+    - PDF: `PdfReaderOptions` (`ocr` included), `PdfLimits`, `PdfWriterOptions` and `/pdf/cos`'s `TrailerOptions`.
+    - RTF: `RtfWriterOptions`.
+    - iWork: `IworkReaderOptions`, `BundleLimits`, `OpenBundleOptions`, `DechunkOptions`, `DecompressOptions`, and the location `withLocation` takes.
+  - XLSX: `parseA1`, `parseA1Absolute`, `parseA1Range`, `findChild`, `getAttr` and `cellToSpreadsheetMl` return an `Option` instead of `null` or `undefined`, and `RenderedCell.type` is an `Option`.
+  - PDF: `glyphToUnicode` returns an `Option`. A `TextGlyph` always has `mcid` (an `Option`) and `artifact` (a boolean), and a `PageText` always has `images` (empty when it paints none).
+  - `/pdf/cos`: `PdfFile`'s `info`, `entry`, `lookupDict`, `lookupArray`, `lookupNumber` and `lookupName`, and `dictOf`, return an `Option`; `lookup` and `resolve` return `null`, not `undefined`, for what is absent, as PDF treats the two alike. The lookups take a `PdfDict`, no longer `undefined`: chain them with `Option.flatMap`. `PdfPage.ref`, `Decoded.imageFilter` and `Decoded.imageParms` are `Option`s, a `LengthResolver` returns one, and `decodeFilters` takes a `ResolvedPdfLimits`.
+  - iWork codec: `getVarint`, `getBytes`, `getBigInt`, `getSint`, `getDouble` and `getFloat` return an `Option`. The members of a `Field` stay as they were, since a document holds millions.
+
+- [#390](https://github.com/thomasfosterau/effect-document/pull/390) [`24d1b5c`](https://github.com/thomasfosterau/effect-document/commit/24d1b5c3a4f137eb8810fa3f10372898900cabea) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** the optional fields of document nodes are `Option`s.
+
+  - Every optional field of a node, and of `Attributes`, `Style`, `FontProps`, `Target`, `Resource` and `Document`, is an `Option`: `new Header({ level: 1, content })` has `attr: Option.none()`, and `language: "ts"` becomes `language: Option.some("ts")`. A field left out of a constructor is none. The JSON form is unchanged, so documents already encoded decode as before.
+  - `Attributes`, `Style` and `FontProps` are records with every facet present: build them with `Attributes.make({ id: Option.some("intro") })`, which fills in the rest.
+  - A node always has all of its keys, so `"attr" in node` and `Object.hasOwn(node, "comments")` no longer say whether the field is set.
+  - `ColSpec.width` is an `Option<number>` and `ColWidth` is a number: `null` and `undefined` both meant the default width, which is now none. `null` in JSON still decodes.
+  - `cellOf`, `cellAt` and `featureOfTag` return an `Option`, `usedAttrFeatures` takes one, and `ProseTableRegion.caption` is one.
+  - `table`'s `caption` and `headers`, `DenseRowsOptions`, `ProfileOptions` (`notWithin`, `onlyWithin`, `fieldValues`, `whole`) and `OnlyWithin.where` take an `Option`.
+  - The short constructors keep plain optional arguments: `link(content, url, "title")`, `codeBlock(text, "ts")`, `sheetRow(0, cells, 20)`.
+
+  New: `optionField`, which declares such a field, and the types `AttributesEncoded` and `StyleEncoded`.
+
+- [#394](https://github.com/thomasfosterau/effect-document/pull/394) [`2f74d41`](https://github.com/thomasfosterau/effect-document/commit/2f74d412fb8b961b0cf1a1b6e32f193400e180a5) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The Pages reader reads structure as well as text: headings, nested bullet and numbered lists, bold, italic, underline, strikethrough, superscript, subscript, small capitals, links, tables with merged and header cells, images (as resources), text boxes and footnotes. The Pages profile gains those features. A component that fails to decode now fails the read wherever it is, unless `lenient`.
+
+- [#392](https://github.com/thomasfosterau/effect-document/pull/392) [`f335e2e`](https://github.com/thomasfosterau/effect-document/commit/f335e2eefeb20dc6ee73b1c5ddbb92f21f30dcb3) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - New `/pandoc` subpath: Pandoc's JSON document model (`pandoc -t json`, `pandoc -f json`) as a format, with a reader, a writer, a profile, a sniffer and schemas for the model itself. It reads API versions 1.22 to 1.24 and writes 1.23.1, and needs no peer dependency.
+
+- [#393](https://github.com/thomasfosterau/effect-document/pull/393) [`016f66e`](https://github.com/thomasfosterau/effect-document/commit/016f66eaf1ca797e8571dc83c1a5eca6c36bd485) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF writer embeds fonts: `makePdfWriter({ fonts })` takes TrueType and OpenType files for prose and code, sets each character in the first that has it, and embeds only the glyphs used, so Cyrillic, Greek, Chinese, Japanese and other text no longer becomes `?`. Text in a script that needs shaping is reported as `pdf.textNotShaped`. Output without `fonts` is unchanged.
+
+  The PDF reader joins lines of Chinese and Japanese without a space, and no longer puts one after an `/ActualText` that covers several glyphs.
+
+- [#384](https://github.com/thomasfosterau/effect-document/pull/384) [`3d3b693`](https://github.com/thomasfosterau/effect-document/commit/3d3b693eb86ab7c82c930c9d7e4b4851f87ec9ec) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF reader now limits what a file may decompress to, so a small crafted PDF can no longer exhaust memory. `makePdfReader({ limits })`, `openPdf` and `PdfFile.open` take `PdfLimits`: by default 256 MiB a stream, 512 MiB in total and 8 filters a stream. A file past one fails with a `ParseError` whose `code` is `"LimitExceeded"` (a `PdfFilterError` with that `code` from `/pdf/cos`). Raise `maxTotalSize` to read a file whose content streams really are that large. `PdfFile.decodeImage` decodes image data without counting it towards the total. A cross-reference stream whose rows have no width is now refused rather than read without end.
+
+- [#386](https://github.com/thomasfosterau/effect-document/pull/386) [`f27573b`](https://github.com/thomasfosterau/effect-document/commit/f27573b552968a23e13fe2f573fbb395742cbe92) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF writer reports text it can't show. Characters outside WinAnsiEncoding (Greek, Cyrillic, CJK, most symbols) are still written as `?`, but a `pdf.charactersReplaced` diagnostic now says how many and which, so `convert` no longer calls such a conversion lossless and `onLoss: "fail"` stops it.
+
+- [#384](https://github.com/thomasfosterau/effect-document/pull/384) [`3d3b693`](https://github.com/thomasfosterau/effect-document/commit/3d3b693eb86ab7c82c930c9d7e4b4851f87ec9ec) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - A truncated preview is marked under the metadata key `"effect-document/truncated"` (was `"truncated"`), so it no longer overwrites a source file's own `truncated` metadata. **Breaking** only for code that reads `meta.truncated` directly: use `isTruncated`, `truncationOf` or `TRUNCATED_META_KEY`.
+
+### Patch Changes
+
+- [#384](https://github.com/thomasfosterau/effect-document/pull/384) [`3d3b693`](https://github.com/thomasfosterau/effect-document/commit/3d3b693eb86ab7c82c930c9d7e4b4851f87ec9ec) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - CSV previews (`maxRows`) find records with the CSV scanner itself, so the rows are always the first rows of a full read. A quote inside an unquoted field (`12" pizza`), a quote in a skipped line, blank lines and comment lines no longer make a preview read too much or too little, and `isTruncated` says exactly whether another record follows. A preview of bytes decodes only the part it needs.
+
+- [#384](https://github.com/thomasfosterau/effect-document/pull/384) [`3d3b693`](https://github.com/thomasfosterau/effect-document/commit/3d3b693eb86ab7c82c930c9d7e4b4851f87ec9ec) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Repairing a PDF with a broken cross-reference table now takes the last definition of each object in the file. A newer copy in an object stream used to lose to an older plain one, so an edited file could read as it was before the edit.
+
+- [#384](https://github.com/thomasfosterau/effect-document/pull/384) [`3d3b693`](https://github.com/thomasfosterau/effect-document/commit/3d3b693eb86ab7c82c930c9d7e4b4851f87ec9ec) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - PDF text extraction loads a font shared by several pages, and parses a Form XObject painted more than once, only once per file.
+
+- [#384](https://github.com/thomasfosterau/effect-document/pull/384) [`3d3b693`](https://github.com/thomasfosterau/effect-document/commit/3d3b693eb86ab7c82c930c9d7e4b4851f87ec9ec) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Errors from `tsvFormat` say `format: "tsv"` (was `"csv"`), and `detect` logs a warning when a format's sniffer throws.
+
 ## 0.3.0
 
 ### Minor Changes
