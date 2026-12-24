@@ -6,6 +6,7 @@ import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import {
   CellFormula,
+  cellOf,
   CellRichText,
   type FormulaResult,
   type Inline,
@@ -27,12 +28,17 @@ const isRich = (runs: ReadonlyArray<Inline>): boolean =>
   runs.some((run) => !Predicate.isTagged(run, "Str") && !Predicate.isTagged(run, "SoftBreak"));
 
 /** A cell's value as a formula's result. A date is none: a result has no type for it. */
-const resultOf = (value: RowCell): Option.Option<FormulaResult> =>
-  Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)
-    ? Option.some(value)
-    : Predicate.isTagged(value, "CellError")
-      ? Option.some(value)
+const resultOf = (value: RowCell): Option.Option<FormulaResult> => {
+  const cell = cellOf(value);
+  if (Option.isNone(cell)) return Option.none();
+  return Predicate.isTagged(cell.value, "CellText") ||
+    Predicate.isTagged(cell.value, "CellNumber") ||
+    Predicate.isTagged(cell.value, "CellBoolean")
+    ? Option.some(cell.value.value)
+    : Predicate.isTagged(cell.value, "CellError")
+      ? Option.some(cell.value)
       : Option.none();
+};
 
 /** The row of a `row:column` position. */
 const rowOf = (position: string): number => Number.parseInt(position, 10);
@@ -90,7 +96,12 @@ export const makeRowReader = (
         excelFormula(nodes, { row, col, tableOf }),
       ),
       resultOf(value),
-      (formula, result) => new CellFormula({ formula, result: Option.some(result) }),
+      (formula, result) =>
+        new CellFormula({
+          formula,
+          result: Option.some(result),
+          style: Option.flatMap(cellOf(value), (c) => c.style),
+        }),
     );
     if (Option.isSome(cell)) losses.formulas--;
     return cell;

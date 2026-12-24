@@ -38,6 +38,7 @@ const snapshotFiles = [
   KEYNOTE_REGISTRY,
   "numbers-parser/TNArchives.proto",
   "numbers-parser/TSCEArchives.proto",
+  "numbers-parser/TSKArchives.proto",
   "numbers-parser/TSTArchives.proto",
   NUMBERS_FUNCTIONS,
   NUMBERS_MAPPING,

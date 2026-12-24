@@ -3,12 +3,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, layer } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Struct from "effect/Struct";
 import { zipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
   bytes,
+  cellAt,
   CellRichText,
   collectDiagnostics,
+  displayText,
   type Doc,
   link,
   softBreak,
@@ -20,7 +23,7 @@ import {
 } from "@thomasfosterau/effect-document";
 import { chunk } from "../../src/iwork/iwa.ts";
 import * as Numbers from "../../src/iwork/numbers.ts";
-import { ENUMS, FIELDS } from "../../src/iwork/schema.generated.ts";
+import { ENUMS, FIELDS, TYPE_IDS } from "../../src/iwork/schema.generated.ts";
 import { f64 as double, fixedField, lenField, record, varintField } from "./encode.ts";
 import { fixture } from "./fixture.ts";
 import { characterStyle, hyperlink, listStyle, storage } from "./storage.ts";
@@ -391,6 +394,338 @@ describe("Numbers rich text", () => {
       );
       expect(sheets[0]?.cells).toEqual([[0, 0, "a\nb"]]);
       expect(diagnostics).toEqual([]);
+    }),
+  );
+});
+
+/** A `TSP.UUID` of a custom format. */
+const uid = (n: number) => [...varintField(1, n), ...varintField(2, 9)];
+const customised = (kind: number) => ({ format_type: kind, custom_uid: uid(1) });
+
+// a cell of each kind with the format of key 1, its flag last
+const number = (value: number) => stored(2, 0x2002, [...f64(value), ...u32(1)]);
+const amount = (value: number) => stored(10, 0x4002, [...f64(value), ...u32(1)]);
+const duration = (seconds: number) => stored(7, 0x10002, [...f64(seconds), ...u32(1)]);
+
+describe("Numbers formats", () => {
+  const FORMAT = FIELDS["TSK.FormatStructArchive"];
+  type FormatSpec = Partial<Record<keyof typeof FORMAT, number | string | ReadonlyArray<number>>>;
+
+  /** A `TSK.FormatStructArchive`; the scale is a double, and an array a message. */
+  const format = (spec: FormatSpec) =>
+    Struct.keys(spec).flatMap((name) => {
+      const value = spec[name] ?? [];
+      if (Predicate.isString(value)) return lenField(FORMAT[name], utf8(value));
+      if (!Predicate.isNumber(value)) return lenField(FORMAT[name], value);
+      return name === "scale_factor"
+        ? fixedField(FORMAT[name], 1, double(value))
+        : varintField(FORMAT[name], value);
+    });
+
+  /** The document's list of custom formats: one, of UUID 1, with `[type, limit, format]` rules. */
+  const customs = (
+    own: FormatSpec,
+    rules: ReadonlyArray<readonly [type: number, limit: number, format: FormatSpec]>,
+  ) => {
+    const CUSTOM = FIELDS["TSK.CustomFormatArchive"];
+    const RULE = FIELDS["TSK.CustomFormatArchive.Condition"];
+    const custom = [
+      ...lenField(CUSTOM.default_format, format(own)),
+      ...rules.flatMap(([type, limit, spec]) =>
+        lenField(CUSTOM.conditions, [
+          ...varintField(RULE.condition_type, type),
+          ...lenField(RULE.condition_format, format(spec)),
+          ...fixedField(RULE.condition_value_dbl, 1, double(limit)),
+        ]),
+      ),
+    ];
+    const LIST = FIELDS["TSK.CustomFormatListArchive"];
+    return record(900, [
+      {
+        type: TYPE_IDS["TSK.CustomFormatListArchive"][0],
+        payload: [...lenField(LIST.uuids, uid(1)), ...lenField(LIST.custom_formats, custom)],
+      },
+    ]);
+  };
+
+  const date = stored(5, 0x8004, [...f64(3661), ...u32(1)]);
+  const text = stored(3, 0x20008, [...u32(1), ...u32(1)]);
+
+  /** The format code and the text of a one-cell table's cell, and whether it was reported. */
+  const shown = (
+    cell: ReadonlyArray<number>,
+    spec: FormatSpec,
+    more: ReadonlyArray<number> = [],
+    options: Numbers.NumbersReaderOptions = {},
+  ) =>
+    Effect.map(
+      collectDiagnostics(
+        Numbers.makeNumbersReader(options).read(
+          workbook([{ rows: [[cell]], formats: [format(spec)] }], [], { more }),
+        ),
+      ),
+      ([doc, found]) => {
+        const block = doc.blocks[0];
+        assert(Predicate.isTagged(block, "Worksheet"));
+        const position = cellAt(rowsOf(block)[0] ?? [], 0);
+        const style = Option.flatMap(position, (c) => c.style);
+        return [
+          Option.getOrElse(
+            Option.flatMap(style, (look) => look.numberFormat),
+            () => "",
+          ),
+          Option.match(position, { onNone: () => "", onSome: displayText }),
+          found.some((d) => d.code === "numbers.formatsApproximated"),
+        ];
+      },
+    );
+
+  it.effect.each<readonly [string, ReadonlyArray<number>, FormatSpec, string, string, boolean?]>([
+    ["automatic decimals", number(1.5), { format_type: 256, decimal_places: 253 }, "", "1.5"],
+    [
+      "automatic decimals of thousands",
+      number(1234.25),
+      { format_type: 256, decimal_places: 253, show_thousands_separator: 1 },
+      "#,##0.00",
+      "1,234.25",
+    ],
+    [
+      "red negatives in parentheses",
+      number(-5),
+      { format_type: 256, decimal_places: 1, negative_style: 3 },
+      "0.0;[Red](0.0)",
+      "(5.0)",
+    ],
+    ["a percentage", number(0.125), { format_type: 258, decimal_places: 253 }, "0.0%", "12.5%"],
+    [
+      "a currency with a symbol",
+      amount(-6),
+      { format_type: 257, decimal_places: 2, currency_code: "GBP" },
+      "[$£]0.00",
+      "-£6.00",
+    ],
+    [
+      "a currency without one, for accounting",
+      amount(-6),
+      { format_type: 257, currency_code: "CHF", use_accounting_style: 1 },
+      "[$CHF\u00A0]* 0;[$CHF\u00A0]* (0)",
+      "CHF\u00A0(6)",
+    ],
+    ["an exponent", number(1200), { format_type: 259, decimal_places: 253 }, "0.0E+00", "1.2E+03"],
+    ["sixteenths", number(2.5), { format_type: 262, fraction_accuracy: 16 }, "# ??/16", "2  8/16"],
+    [
+      "a fraction of two digits",
+      number(0.25),
+      { format_type: 262, fraction_accuracy: 0xfffffffe },
+      "# ??/??",
+      "  1/4 ",
+    ],
+    ["padded base 10", number(7), { format_type: 269, base: 10, base_places: 3 }, "000", "007"],
+    ["another base", number(7), { format_type: 269, base: 2 }, "", "7", true],
+    ["a rating", number(3), { format_type: 267 }, "", "3"],
+    [
+      "a date",
+      date,
+      { format_type: 261, date_time_format: "EEEE, d MMM y 'at' h:mm a" },
+      'dddd, d mmm yyyy "at" h:mm AM/PM',
+      "Monday, 1 Jan 2001 at 1:01 AM",
+    ],
+    [
+      "a date with no hour of 24",
+      date,
+      { format_type: 261, date_time_format: "h:mm" },
+      "",
+      "2001-01-01 01:01:01",
+      true,
+    ],
+    [
+      "a week of the year",
+      date,
+      { format_type: 261, date_time_format: "w y" },
+      "",
+      "2001-01-01 01:01:01",
+      true,
+    ],
+    [
+      "a month Excel would take for minutes",
+      date,
+      { format_type: 261, date_time_format: "HH M" },
+      "",
+      "2001-01-01 01:01:01",
+      true,
+    ],
+    [
+      "a duration's chosen units",
+      duration(90_061),
+      { format_type: 268, duration_style: 0, duration_unit_largest: 4, duration_unit_smallest: 16 },
+      "[h]:mm:ss",
+      "25:01:01",
+    ],
+    [
+      "a duration's automatic units, in words",
+      duration(3660),
+      { format_type: 268, duration_style: 2, use_automatic_duration_units: 1 },
+      '[h]" hour" m" minute"',
+      "1 hour 1 minute",
+    ],
+    [
+      "days and hours, as hours",
+      duration(90_000),
+      { format_type: 268, duration_style: 1, use_automatic_duration_units: 1 },
+      '[h]"h"',
+      "25h",
+      true,
+    ],
+    [
+      "weeks, as days",
+      duration(604_800),
+      { format_type: 268, duration_style: 2, duration_unit_largest: 1, duration_unit_smallest: 1 },
+      '0" days"',
+      "7 days",
+      true,
+    ],
+    [
+      "a second and its thousandths",
+      duration(1.5),
+      { format_type: 268, duration_style: 1, use_automatic_duration_units: 1 },
+      '[s].000"s"',
+      "1.500s",
+      true,
+    ],
+  ])("shows %s", ([, cell, spec, code, displayed, reported = false]) =>
+    Effect.gen(function* () {
+      expect(yield* shown(cell, spec)).toEqual([code, displayed, reported]);
+    }),
+  );
+
+  it.effect.each<
+    readonly [
+      string,
+      ReadonlyArray<number>,
+      FormatSpec,
+      ReadonlyArray<readonly [number, number, FormatSpec]>,
+      string,
+      string,
+      boolean?,
+    ]
+  >([
+    [
+      "thousands of a currency, with quotes in its text",
+      amount(1_234_000),
+      {
+        custom_format_string: "\u00A4#,###K 'it''s \"so\"'",
+        currency_code: "USD",
+        scale_factor: 0.001,
+        show_thousands_separator: 1,
+      },
+      [],
+      String.raw`[$$]#,##0,"K"" ""it's "\""so"\"""`,
+      '$1,234K it\'s "so"',
+    ],
+    [
+      "digits padded with zeros and spaces",
+      number(2.5),
+      { custom_format_string: "000.00", num_nonspace_integer_digits: 3 },
+      [],
+      "000.??",
+      "002.5 ",
+    ],
+    [
+      "no point after a whole number",
+      number(2),
+      { custom_format_string: "#.##%" },
+      [],
+      "0%",
+      "200%",
+    ],
+    [
+      "a fraction",
+      number(0.5),
+      { custom_format_string: "\uE420", fraction_accuracy: 2 },
+      [],
+      "# ?/2",
+      " 1/2",
+    ],
+    [
+      "hundreds, which Excel can't scale by",
+      number(5),
+      { custom_format_string: "#", scale_factor: 0.01 },
+      [],
+      "",
+      "5",
+      true,
+    ],
+    [
+      "rules by sign",
+      number(-5),
+      { custom_format_string: "'none'" },
+      [
+        [1, 0, { custom_format_string: "'down '#" }],
+        [3, 0, { custom_format_string: "'up '#" }],
+      ],
+      '"up "0;"down "0;"none"',
+      "down 5",
+    ],
+    [
+      "a default for negative numbers",
+      number(-5),
+      { custom_format_string: "#" },
+      [[4, 0, { custom_format_string: "'+'#" }]],
+      '"+"0;-0;"+"0',
+      "-5",
+    ],
+    [
+      "two rules and a default",
+      number(12),
+      { custom_format_string: "#" },
+      [
+        [3, 100, { custom_format_string: "'high'" }],
+        [4, 10, { custom_format_string: "'mid '#" }],
+      ],
+      '[>100]"high";[>=10]"mid "0;0',
+      "mid 12",
+    ],
+    [
+      "one rule of three",
+      number(3),
+      { custom_format_string: "#" },
+      [
+        [0, 1, { custom_format_string: "'one'" }],
+        [0, 2, { custom_format_string: "'two'" }],
+        [2, 3, { custom_format_string: "'few '#" }],
+      ],
+      '"few "0;"few "0',
+      "few 3",
+      true,
+    ],
+  ])("shows a custom format: %s", ([, cell, own, rules, code, displayed, reported = false]) =>
+    Effect.gen(function* () {
+      expect(yield* shown(cell, customised(270), customs(own, rules))).toEqual([
+        code,
+        displayed,
+        reported,
+      ]);
+    }),
+  );
+
+  it.effect("shows custom dates and text", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* shown(date, customised(272), customs({ custom_format_string: "HH:mm:ss.SS" }, [])),
+      ).toEqual(["hh:mm:ss.00", "01:01:01.00", false]);
+      expect(
+        yield* shown(text, customised(271), customs({ custom_format_string: "[\uE421]" }, [])),
+      ).toEqual(['"["@"]"', "[one]", false]);
+    }),
+  );
+
+  it.effect("leaves formats out without `cellStyles`", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* shown(number(1), { format_type: 256, decimal_places: 2 }, [], {
+          cellStyles: Option.some(false),
+        }),
+      ).toEqual(["", "1", false]);
     }),
   );
 });

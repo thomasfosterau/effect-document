@@ -15,6 +15,7 @@ import {
   type Block,
   cellToText,
   DEFAULT_MAX_DENSE_CELLS,
+  displayText,
   Emph,
   Header,
   Image,
@@ -29,6 +30,7 @@ import {
   type Resources,
   resourceUrl,
   rowEntries,
+  type SheetCell,
   SmallCaps,
   SoftBreak,
   Str,
@@ -318,12 +320,16 @@ const coveredBy = (merge: MergeRange, grid: NumbersTable["size"]): ReadonlyArray
   return covered;
 };
 
-/** A table as a prose table: the blocks of each rich text cell, and any other's value as text. */
+/** What a cell shows: its value in its format, or as it is when it has none. */
+const textOf = (cell: SheetCell): string =>
+  Option.isSome(cell.style) ? displayText(cell) : cellToText(cell);
+
+/** A table as a prose table: the blocks of each rich text cell, and any other as text. */
 const tableBlock = (table: NumbersTable, richText: (storage: bigint) => Block[]): Table => {
   const cells = new Map(
     table.rows.map((row) => [
       row.index,
-      new Map(rowEntries(row).map(([col, c]) => [col, cellToText(c)])),
+      new Map(rowEntries(row).map(([col, c]) => [col, textOf(c)])),
     ]),
   );
   const grid = gridOf(table);

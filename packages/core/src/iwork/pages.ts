@@ -224,7 +224,7 @@ export const makePagesReader = (options: IworkReaderOptions = {}): Reader<PagesF
       const reader = makeBodyReader({
         objects,
         images,
-        readTable: tolerantly(makeTableReader(objects, losses), malformed),
+        readTable: tolerantly(makeTableReader(objects, losses, true), malformed),
       });
       const body = bodyStorage(objects);
       if (Option.isNone(body))

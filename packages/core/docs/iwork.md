@@ -38,6 +38,7 @@ Cells read as text, numbers (currency included), booleans, dates and errors, and
 | --- | --- |
 | `numbers.formulasFlattened` | Formulas Excel has no equivalent for are read as their last result. |
 | `numbers.durationsConverted` | Durations are read as a number of days, as Excel keeps them. |
+| `numbers.formatsApproximated` | A cell is shown otherwise than in Numbers, which formats it in a way Excel can't. |
 | `numbers.richTextFlattened` | List items in a cell are read without their bullets or numbers. |
 | `numbers.commentsSkipped` | Cell comments are not read. |
 | `numbers.drawablesSkipped` | Charts, images, shapes and text boxes on a sheet are not read. |
@@ -58,7 +59,13 @@ Text styled inside a cell is read as rich text, with the character styling and l
 
 Every column has a width, since Numbers' default is wider than Excel's: its points are converted to characters of 11 point Calibri, Excel's default font. A row has a height only when one was set, as Numbers fits the others to their content. Hidden rows, columns and sheets are read as hidden, rows hidden by a filter included.
 
-Number and date formats and cell styles are not read, and not reported.
+Cells keep their number formats as Excel's, in `style.numberFormat` (`displayText` gives the text), custom formats and their rules included. A format can follow from the cell's value: Numbers shows as many decimals as a number has unless told otherwise, and Excel needs a count. Formats Excel has no code for are reported as `numbers.formatsApproximated`:
+
+- weeks and days in a duration are shown as hours, unless days are all it shows, and milliseconds as decimals of a second;
+- a custom format with more than two rules keeps only the one for the cell's value, and one that scales by other than thousands is not kept;
+- a number in a base other than 10, and a date with a field Excel lacks (the day of the year, the week, the era), have no format.
+
+Checkboxes and star ratings are read as their values. `cellStyles: Option.some(false)` leaves formats out. Fonts, colours and borders are not read, and not reported.
 
 Each app has its own subpath (`/iwork/keynote`, `/iwork/pages`, `/iwork/numbers`); `/iwork` exports all three as namespaces plus `Codec`.
 
@@ -76,7 +83,7 @@ The body is read in order, each paragraph by its styles:
 - **Headings** are the paragraphs in the built-in Title and Heading styles, or in styles edited from them; Title and Heading are both level 1. The built-in styles are recognised in every language. A numbered heading is read as a heading, not a list item. A heading's own bold or italic look is not kept, only what its text changes.
 - **Lists** nest by level, with their numbering and the number they start at. Labels in scripts the model has no name for (Hiragana, Hebrew) are read as an ordered list without a `numberStyle`.
 - **Characters** keep bold, italic, underline, strikethrough, superscript, subscript, small capitals and links, whether from the text or its paragraph's style; a link's underline is not kept. Bold that is only in a font's name, fonts, sizes and colours are not read.
-- **Tables** are prose tables: cells as text (numbers, dates and durations without their format), styled text kept, merged cells as spans, header and footer rows, and the name as the caption when it is shown.
+- **Tables** are prose tables: cells as the text they show, by their number formats, styled text kept, merged cells as spans, header and footer rows, and the name as the caption when it is shown.
 - **Images** are held in `resources`, with their description as `alt`. **Text boxes** placed in the text are read after the paragraph they are in.
 - **Footnotes and endnotes** are read as `Note`s. This has not been checked against a real document.
 
@@ -159,6 +166,7 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `numbersFeatures` | const | The features the Numbers profile allows, as a list. |
 | `Numbers` | const | The Numbers (read) profile. |
 | `NumbersFeature` | type | The features the Numbers profile allows, as a type. |
+| `NumbersReaderOptions` | interface | Options of the Numbers reader. |
 | `makeNumbersReader` | function | Create a Numbers Reader. |
 | `sniffNumbers` | const | The Numbers sniffer for `detect`: an iWork package with a Keynote/Numbers root and no slide components. |
 | `profile` | const | The Numbers profile (alias of `Numbers`). |

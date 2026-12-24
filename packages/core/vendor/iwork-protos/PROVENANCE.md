@@ -19,7 +19,7 @@ The definitions are reverse-engineered by the projects below from Apple's iWork 
 - Licence: MIT, `LICENSE.rst` (Copyright 2021 Jon Connell).
 - Files: `src/protos/TNArchives.proto` and `src/numbers_parser/generated/mapping.py` (its `TSPRegistryMapping` literal is the type id map; the generator reads its `"<id>": "<Name>",` lines).
 - `functionmap.py` (the names of the functions formulas call by number) is `src/numbers_parser/generated/functionmap.py` of the numbers-parser 4.23.2 package on PyPI, unmodified; the generator reads its `<id>: "<Name>",` lines.
-- Excerpts: `TSTArchives.proto` and `TSCEArchives.proto` hold only the table messages the Numbers reader uses. They were printed from the compiled descriptors (`generated/TSTArchives_pb2.py` and `TSCEArchives_pb2.py`) of the numbers-parser 4.23.2 package on PyPI, under the same licence, field for field.
+- Excerpts: `TSTArchives.proto`, `TSCEArchives.proto` and `TSKArchives.proto` hold only the table and cell format messages the Numbers reader uses. They were printed from the compiled descriptors (`generated/TSTArchives_pb2.py`, `TSCEArchives_pb2.py` and `TSKArchives_pb2.py`) of the numbers-parser 4.23.2 package on PyPI, under the same licence, field for field.
 
 ## Refreshing
 
