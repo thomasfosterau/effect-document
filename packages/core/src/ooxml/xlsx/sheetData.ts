@@ -19,7 +19,6 @@ import * as Predicate from "effect/Predicate";
 import type { PlainCell, SheetCell } from "../../index.ts";
 import { parseA1 } from "./a1.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
-import { type DateStyles, dateOf, NO_DATES } from "./dates.ts";
 import { type ScannedContent, unescapeXml } from "../shared/xml.ts";
 import {
   place,
@@ -29,6 +28,7 @@ import {
   widen,
   type WorksheetRows,
 } from "./rows.ts";
+import { type CellStyles, lookOf, NO_STYLES } from "./styles.ts";
 
 const GT = 62;
 const SLASH = 47;
@@ -60,7 +60,7 @@ interface Scan {
   readonly xml: string;
   readonly sharedStrings: ReadonlyArray<SharedString>;
   readonly maxCells: number;
-  readonly dates: DateStyles;
+  readonly styles: CellStyles;
   /** The index the scan has reached. */
   p: number;
   /** Whether the tag just read was empty (`/>`). */
@@ -279,12 +279,7 @@ const valueOf = (
     // as `numberCell`: blank when all space (which `Number` reads as 0), the
     // text when not a finite number
     if (!Number.isFinite(n)) return text;
-    if (n === 0 && text.trim() === "") return BLANK;
-    if (scan.sStart === NONE || scan.dates.styles.size === 0) return n;
-    return Option.getOrElse(
-      dateOf(scan.dates, digitsValue(xml, scan.sStart, scan.sEnd), n),
-      () => n,
-    );
+    return n === 0 && text.trim() === "" ? BLANK : n;
   }
   if (isName(xml, scan.tStart, scan.tEnd, "s")) {
     if (vStart === NONE) return BLANK;
@@ -374,10 +369,12 @@ const cellContent = (scan: Scan, row: number, col: number, keep: boolean): boole
   }
   scan.tStart = tStart;
   scan.tEnd = tEnd;
-  scan.sStart = sStart;
-  scan.sEnd = sEnd;
   const value = valueOf(scan, vStart, vEnd, inline);
-  return value === BLANK || !keep || addCell(scan, row, col, value);
+  if (value === BLANK || !keep) return true;
+  const look = scan.styles.plain
+    ? value
+    : lookOf(scan.styles, digitsValue(xml, sStart, sEnd), value);
+  return addCell(scan, row, col, look);
 };
 
 /** Read the cells of a `<row>` whose start tag was just read, at index `rowIndex`: false where the scan gives up. */
@@ -413,13 +410,13 @@ export const scanSheetData = (
   from: number,
   sharedStrings: ReadonlyArray<SharedString>,
   maxCells: number,
-  dates: DateStyles = NO_DATES,
+  styles: CellStyles = NO_STYLES,
 ): Option.Option<ScannedContent<ScannedRows>> => {
   const scan: Scan = {
     xml,
     sharedStrings,
     maxCells,
-    dates,
+    styles,
     p: from,
     empty: false,
     rStart: NONE,
