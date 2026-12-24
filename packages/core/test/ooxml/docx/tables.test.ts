@@ -60,6 +60,11 @@ const tc = (text: string, tcPr = "", pPr = "") =>
 const tr = (cells: string, trPr = "") => `<w:tr><w:trPr>${trPr}</w:trPr>${cells}</w:tr>`;
 const tbl = (rows: string, props = "") => `<w:tbl><w:tblPr>${props}</w:tblPr>${rows}</w:tbl>`;
 
+/** The borders of a plain grid, which a table's cells say nothing of. */
+const lines = (sides: ReadonlyArray<string>, size = 4) =>
+  `<w:tblBorders>${sides.map((side) => `<w:${side} w:val="single" w:sz="${size}"/>`).join("")}</w:tblBorders>`;
+const GRID = lines(["top", "left", "bottom", "right", "insideH", "insideV"]);
+
 const tablesOf = (blocks: ReadonlyArray<Block>) =>
   blocks.filter((b): b is Table => Predicate.isTagged(b, "Table"));
 /** Each cell as `text`, `text rRxC` when merged. */
@@ -304,6 +309,7 @@ describe("DOCX tables", () => {
                 ) +
                 tc("c", `<w:shd w:val="clear" w:fill="auto"/><w:noWrap w:val="0"/><w:tcBorders/>`),
             ),
+            GRID,
           ),
         );
         const [table] = tablesOf(blocks);

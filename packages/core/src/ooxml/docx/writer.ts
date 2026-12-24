@@ -538,7 +538,7 @@ const noteXml = ({ content }: Note, rel: RelCollector): string => {
   const own = leads ? inner : `<w:p>${pPrXml("FootnoteText", FLOW)}</w:p>${inner}`;
   const xml = own.replace("</w:pPr>", () => `</w:pPr>${NOTE_MARK}`);
   // a note must end with a paragraph, as a cell must
-  return xml.endsWith("</w:tbl>") ? `${xml}<w:p/>` : xml;
+  return apart(xml.endsWith("</w:tbl>") ? `${xml}<w:p/>` : xml);
 };
 
 /** A figure is its content with its caption's paragraphs under it, in the `Caption` style. */
@@ -611,10 +611,17 @@ const renderBlock = (b: Block, rel: RelCollector, ilvl: number, place = FLOW): s
 // Package parts
 // ============================================================================
 
+/** Two tables with nothing, or only blank paragraphs, between them. */
+const TABLES_TOGETHER =
+  /<\/w:tbl>(?=(?:<w:p\/>|<w:p>(?:<w:pPr>(?:<w:(?:ind|jc) [^>]*>)*<\/w:pPr>)?<\/w:p>)*<w:tbl>)/g;
+
+/** Tables that follow each other with a blank paragraph more between them, as Word joins those without one. */
+const apart = (xml: string): string => xml.replace(TABLES_TOGETHER, "</w:tbl><w:p/>");
+
 const documentXml = (body: string): string =>
   XML_DECL +
   `<w:document xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}" ${DRAWING_NAMESPACES}>` +
-  `<w:body>${body}<w:sectPr/></w:body>` +
+  `<w:body>${apart(body)}<w:sectPr/></w:body>` +
   `</w:document>`;
 
 const levels = (fmt: (ilvl: number) => string): string =>
