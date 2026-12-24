@@ -36,11 +36,17 @@ import {
   WriteError,
   type Writer,
 } from "../../index.ts";
-import { dateWidth, stylesXml } from "./dates.ts";
+import { dateWidth } from "./dates.ts";
 import { type SheetRenames, sheetRenames } from "./formula.ts";
 import { Xlsx, type XlsxFeature } from "./profile.ts";
 import { toA1 } from "./a1.ts";
-import { NON_FINITE_CELL, SharedStrings, cellToSpreadsheetMl, escapeXstring } from "./cellTypes.ts";
+import {
+  NON_FINITE_CELL,
+  type RenderedCell,
+  SharedStrings,
+  cellToSpreadsheetMl,
+  escapeXstring,
+} from "./cellTypes.ts";
 import { type CellHyperlink, cellHyperlink, hyperlinksXml, REL_HYPERLINK } from "./hyperlinks.ts";
 import {
   metadataDiagnostics,
@@ -55,6 +61,7 @@ import {
 } from "../shared/index.ts";
 import { escapeAttr } from "../shared/xml.ts";
 import { colsXml, mergeCellsXml } from "./layout.ts";
+import { cellFormat, StyleSheet } from "./styleSheet.ts";
 import {
   commentPeople,
   CT_COMMENTS,
@@ -169,6 +176,18 @@ const undatable = (sheet: string, address: string, { value }: CellDate): Diagnos
   severity: "converted",
   path: [sheet, address],
   detail: `${value.toISOString()} in ${sheet}!${address} written as text: Excel's dates run from 1900 to 9999`,
+});
+
+/** The diagnostic for a cell whose number format shows a date and its value is a number, or the other way round. */
+const misformatted = (sheet: string, address: string, cell: SheetCell): Diagnostic => ({
+  format: "xlsx",
+  stage: "write",
+  code: "xlsx.dateFormatMismatch",
+  severity: "converted",
+  path: [sheet, address],
+  detail: Predicate.isTagged(cell, "CellDate")
+    ? `the date in ${sheet}!${address} written in a date format, as its own shows no date`
+    : `the number in ${sheet}!${address} written as a date, as its number format shows one`,
 });
 
 // ============================================================================
@@ -371,6 +390,7 @@ const commentRels = (part: number, taken: number, threadedPart: number) => ({
 const worksheetXml = (
   ws: Worksheet,
   sharedStrings: SharedStrings,
+  styles: StyleSheet,
   merges: string,
   notes: Array<Diagnostic>,
   partial: Array<string>,
@@ -380,7 +400,7 @@ const worksheetXml = (
 ): SheetPart => {
   const links: Array<CellHyperlink> = [];
   // The worksheet is sparse, as SpreadsheetML is: each row and cell goes out
-  // at its own index, and blank cells emit no <c>. <dimension> declares the
+  // at its own index, and blank cells without a style emit no <c>. <dimension> declares the
   // extent of the cells the sheet holds.
   const extent = sheetExtent(ws);
   const dimension =
@@ -390,20 +410,35 @@ const worksheetXml = (
   const indexes = rowIndexes(ws);
   // the widths the columns' dates need
   const fits = new Map<number, number>();
+  // a date is a number, or text where Excel has no such date
+  const placeDate = (
+    cell: CellDate,
+    col: number,
+    address: string,
+    { type }: RenderedCell,
+    code: string,
+  ): void => {
+    if (Option.isSome(type)) notes.push(undatable(ws.name, address, cell));
+    else fits.set(col, Math.max(fits.get(col) ?? 0, dateWidth(code)));
+  };
   const rows = ws.rows
     .map((row, i) => {
       const index = indexes[i] ?? i;
       const cells = rowEntries(row).flatMap(([col, cell]) => {
         const rendered = cellToSpreadsheetMl(cell, sharedStrings, renames);
-        if (Option.isNone(rendered)) return [];
-        const { type, inner, style } = rendered.value;
-        if (rendered.value === NON_FINITE_CELL)
-          notes.push(nonFinite(ws.name, toA1(col, index), cell));
-        if (Predicate.isTagged(cell, "CellDate") && style === undefined)
-          notes.push(undatable(ws.name, toA1(col, index), cell));
-        if (style !== undefined) fits.set(col, Math.max(fits.get(col) ?? 0, dateWidth(style)));
+        const address = toA1(col, index);
+        const { code, mistaken } = cellFormat(cell);
+        const style = styles.indexOf(cell.style, code);
+        const styleAttr = style === 0 ? "" : ` s="${style}"`;
+        // a blank cell is written for its look alone
+        if (Option.isNone(rendered)) return style === 0 ? [] : [`<c r="${address}"${styleAttr}/>`];
+        const { type, inner } = rendered.value;
+        if (rendered.value === NON_FINITE_CELL) notes.push(nonFinite(ws.name, address, cell));
+        if (mistaken) notes.push(misformatted(ws.name, address, cell));
+        if (Predicate.isTagged(cell, "CellDate"))
+          placeDate(cell, col, address, rendered.value, code);
         const link = Predicate.isTagged(cell, "CellRichText")
-          ? cellHyperlink(cell, toA1(col, index))
+          ? cellHyperlink(cell, address)
           : Option.none();
         if (Option.isSome(link)) {
           links.push(link.value);
@@ -414,9 +449,7 @@ const worksheetXml = (
             partial.push(`${ws.name}!${link.value.ref}`);
         }
         const typeAttr = Option.isNone(type) ? "" : ` t="${type.value}"`;
-        return [
-          `<c r="${toA1(col, index)}"${style === undefined ? "" : ` s="${style}"`}${typeAttr}>${inner}</c>`,
-        ];
+        return [`<c r="${address}"${styleAttr}${typeAttr}>${inner}</c>`];
       });
       return `<row r="${index + 1}"${isPlainRow(row) ? "" : rowProps(row)}>${cells.join("")}</row>`;
     })
@@ -441,7 +474,7 @@ const worksheetXml = (
   return {
     xml:
       XML_DECL +
-      `<worksheet xmlns="${NS_MAIN}"${ns}>${dimension}${colsXml(ws.columns, fits)}<sheetData>${rows}</sheetData>${merges}${hyperlinks.xml}${legacyDrawing}</worksheet>`,
+      `<worksheet xmlns="${NS_MAIN}"${ns}>${dimension}${colsXml(ws.columns, fits, (c) => styles.indexOf(c.style))}<sheetData>${rows}</sheetData>${merges}${hyperlinks.xml}${legacyDrawing}</worksheet>`,
     rels: [...linkRels, ...Option.match(commented, { onNone: () => [], onSome: (c) => c.rels })],
   };
 };
@@ -529,6 +562,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
     return Effect.try({
       try: () => {
         const sharedStrings = new SharedStrings();
+        const styles = new StyleSheet();
         const names = worksheets.map((w) => w.name);
         const sheetNames = sanitizeSheetNames(names);
         const notes = renamedSheets(names, sheetNames);
@@ -544,6 +578,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
           worksheetXml(
             ws,
             sharedStrings,
+            styles,
             merges.success[i] ?? "",
             notes,
             partial,
@@ -581,7 +616,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
             withThreads.some(Boolean),
           ),
           "xl/sharedStrings.xml": sharedStringsXml(sharedStrings),
-          "xl/styles.xml": XML_DECL + stylesXml(NS_MAIN),
+          "xl/styles.xml": XML_DECL + styles.xml(NS_MAIN),
           ...Object.fromEntries([
             ...comments.success.flatMap((part, i) =>
               Option.match(part, {
@@ -619,7 +654,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
 
         return [
           bytes(zipParts(files, level)),
-          [...notes, ...metadataDiagnostics("xlsx", doc.meta)],
+          [...notes, ...styles.diagnostics, ...metadataDiagnostics("xlsx", doc.meta)],
           partial,
         ] as const;
       },

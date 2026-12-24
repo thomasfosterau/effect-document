@@ -78,10 +78,11 @@ const shared = <A>(make: () => A): (() => A) => {
 function TextCell(
   this: { _tag: string; value: string; style: Option.Option<Style> },
   value: string,
+  style: Option.Option<Style>,
 ): void {
   this._tag = "CellText";
   this.value = value;
-  this.style = Option.none();
+  this.style = style;
 }
 function Row(
   this: {
@@ -102,15 +103,16 @@ function Row(
 function NumberCell(
   this: { _tag: string; value: number; style: Option.Option<Style> },
   value: number,
+  style: Option.Option<Style>,
 ): void {
   this._tag = "CellNumber";
   this.value = value;
-  this.style = Option.none();
+  this.style = style;
 }
 
 interface Constructors {
-  readonly text: new (value: string) => CellText;
-  readonly number: new (value: number) => CellNumber;
+  readonly text: new (value: string, style: Option.Option<Style>) => CellText;
+  readonly number: new (value: number, style: Option.Option<Style>) => CellNumber;
   readonly row: new (
     index: number,
     cells: ReadonlyArray<RowCell>,
@@ -133,12 +135,12 @@ const constructors = /*#__PURE__*/ shared((): Constructors => {
 
 /** A text cell whose `value` is a string. */
 export const trustedText = (value: string): CellText => {
-  return new (constructors().text)(value);
+  return new (constructors().text)(value, Option.none());
 };
 
 /** A number cell whose `value` is a number (`Schema.Number` accepts every one). */
 export const trustedNumber = (value: number): CellNumber => {
-  return new (constructors().number)(value);
+  return new (constructors().number)(value, Option.none());
 };
 
 /** A boolean cell whose `value` is a boolean. */
@@ -171,6 +173,24 @@ const sharedBlank = /*#__PURE__*/ shared((): CellBlank => {
 
 /** The unstyled blank cell: one shared instance, as every one is the same immutable node. */
 export const trustedBlank = (): CellBlank => sharedBlank();
+
+/**
+ * `cell` (an instance or a plain cell) with `style`, a valid one, in place of
+ * its own.
+ */
+export const trustedStyled = (
+  cell: SheetCell | PlainCell,
+  style: Option.Option<Style>,
+): SheetCell => {
+  if (Predicate.isString(cell)) return new (constructors().text)(cell, style);
+  if (Predicate.isNumber(cell)) return new (constructors().number)(cell, style);
+  const node = Predicate.isBoolean(cell) ? trustedBoolean(cell) : cell;
+  if (Predicate.isTagged(node, "CellText")) return new (constructors().text)(node.value, style);
+  if (Predicate.isTagged(node, "CellNumber")) return new (constructors().number)(node.value, style);
+  const styled: SheetCell = Object.create(Object.getPrototypeOf(node));
+  // `style` is among the node's own fields, so it keeps its place in their order
+  return Object.assign(styled, node, { style });
+};
 
 /**
  * Whether a value is an instance of one of the cell classes (not a

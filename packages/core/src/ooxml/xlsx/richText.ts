@@ -178,21 +178,23 @@ const merged = (pieces: ReadonlyArray<Piece>): ReadonlyArray<Piece> =>
     return acc;
   }, []);
 
-/** A run's `<rPr>`, or nothing for an unmarked run. */
-const rPrXml = (m: Marks): string =>
+/** A run's `<rPr>` with `font` in it, or nothing for an unmarked run. */
+const rPrXml = (m: Marks, font: string): string =>
   isMarked(m)
-    ? `<rPr>${m.b ? "<b/>" : ""}${m.i ? "<i/>" : ""}${m.strike ? "<strike/>" : ""}${m.u ? "<u/>" : ""}${m.vertAlign === "baseline" ? "" : `<vertAlign val="${m.vertAlign}"/>`}</rPr>`
+    ? `<rPr>${m.b ? "<b/>" : ""}${m.i ? "<i/>" : ""}${m.strike ? "<strike/>" : ""}${m.u ? "<u/>" : ""}${font}${m.vertAlign === "baseline" ? "" : `<vertAlign val="${m.vertAlign}"/>`}</rPr>`
     : "";
 
 /**
  * The runs of a rich shared string (an `<si>`'s content): one `<r>` per
  * stretch of text under the same marks, its text escaped with `escape` (the
- * writer's `escapeXstring`).
+ * writer's `escapeXstring`). `font` is the XML of the size, colour and family
+ * a marked run has.
  */
 export const richTextRunsXml = (
   runs: ReadonlyArray<Inline>,
   escape: (text: string) => string,
+  font = "",
 ): string =>
   merged(piecesOf(runs, NO_MARKS))
-    .map((p) => `<r>${rPrXml(p.marks)}<t xml:space="preserve">${escape(p.text)}</t></r>`)
+    .map((p) => `<r>${rPrXml(p.marks, font)}<t xml:space="preserve">${escape(p.text)}</t></r>`)
     .join("");

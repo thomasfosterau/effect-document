@@ -31,8 +31,10 @@ const written = (
 ) => makeXlsxWriter().write(trustAs<XlsxFeature>(document([worksheetFromRows("S", [cells])])));
 
 const cellsOf = (input: Parameters<ReturnType<typeof makeXlsxReader>["read"]>[0]) =>
-  Effect.map(makeXlsxReader().read(input), ({ blocks: [sheet] }) =>
-    Predicate.isTagged(sheet, "Worksheet") ? rowsOf(sheet)[0]?.cells : [],
+  Effect.map(
+    makeXlsxReader({ cellStyles: Option.some(false) }).read(input),
+    ({ blocks: [sheet] }) =>
+      Predicate.isTagged(sheet, "Worksheet") ? rowsOf(sheet)[0]?.cells : [],
   );
 
 /** `content` with one of its parts changed. */

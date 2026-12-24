@@ -21,8 +21,8 @@ import {
 import { parseA1 } from "./a1.ts";
 import type { SharedString } from "./cellText.ts";
 import { spreadsheetMlToCell } from "./cellTypes.ts";
-import { type DateStyles, NO_DATES } from "./dates.ts";
 import { translateFormula } from "./formula.ts";
+import { type CellStyles, NO_STYLES } from "./styles.ts";
 import { findChild, findChildren, type XmlElement } from "../shared/xml.ts";
 
 /** A worksheet's rows, or how many cell positions it holds once it is over its budget. */
@@ -91,7 +91,7 @@ export const parseWorksheetRows = (
   root: XmlElement,
   sharedStrings: ReadonlyArray<SharedString>,
   maxCells: number,
-  dates: DateStyles = NO_DATES,
+  styles: CellStyles = NO_STYLES,
 ): WorksheetRows => {
   const sheetData = findChild(root, "sheetData");
   if (sheetData === undefined) return { _tag: "Rows", rows: [], cells: 0 };
@@ -142,7 +142,7 @@ export const parseWorksheetRows = (
         ? undefined
         : translateFormula(master.formula, row - master.row, col - master.col);
 
-    const value = spreadsheetMlToCell(el, sharedStrings, formula, dates);
+    const value = spreadsheetMlToCell(el, sharedStrings, formula, styles);
     if (Predicate.isTagged(value, "CellBlank")) continue;
 
     let rowCells = cellMap.get(row);

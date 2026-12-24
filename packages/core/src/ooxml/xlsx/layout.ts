@@ -14,28 +14,35 @@ import {
   rowIndexes,
   SheetColumn,
   type SheetVisibility,
+  type Style,
   withSheetLayout,
   type Worksheet,
 } from "../../index.ts";
 import { parseA1Range, toA1 } from "./a1.ts";
+import type { CellStyles } from "./styles.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
 /** The most columns a worksheet has (`XFD`): a `<col>` range is cut there. */
 export const MAX_COLUMNS = 16_384;
 
-/** What a `<col>` sets that the schema keeps: a width and whether the columns are hidden. */
-interface ColumnLook {
+/** What a `<col>` sets that the schema keeps: a width, a style and whether the columns are hidden. */
+interface ColumnLook<S> {
   readonly width: Option.Option<number>;
   readonly hidden: boolean;
+  readonly style: S;
 }
 
 /** A `<col>` element's range and what it sets, 0-based and inclusive. */
-interface ColumnSpan extends ColumnLook {
+interface ColumnSpan<S> extends ColumnLook<S> {
   readonly from: number;
   readonly to: number;
   /** Whether the width is only what the content needs, not one the document sets. */
   readonly fitted: boolean;
 }
+
+/** A `<col>` as read, and as written (its style a `cellXfs` index, 0 for none). */
+type ReadSpan = ColumnSpan<Option.Option<Style>>;
+type WrittenSpan = ColumnSpan<number>;
 
 /** Whether `width` is one a column can have: positive and finite. */
 const isWidth = (width: number): boolean => width > 0 && Number.isFinite(width);
@@ -45,10 +52,10 @@ const isTrue = (value: string): boolean => value === "1" || value === "true";
 
 /**
  * A `<col>`'s span when it has a range within the sheet's columns and sets a
- * positive width or hides its columns; otherwise none. A width marked as fitted
+ * positive width or a style or hides its columns; otherwise none. A width marked as fitted
  * to the content (`bestFit`) and not as set (`customWidth`) is not one it sets.
  */
-const spanOf = (col: XmlElement): ReadonlyArray<ColumnSpan> => {
+const spanOf = (col: XmlElement, styles: CellStyles): ReadonlyArray<ReadSpan> => {
   const min = Number(getAttr(col, "min"));
   const max = Number(getAttr(col, "max"));
   const width = Number(getAttr(col, "width"));
@@ -59,36 +66,45 @@ const spanOf = (col: XmlElement): ReadonlyArray<ColumnSpan> => {
     width: isWidth(width) && !fitted ? Option.some(width) : Option.none(),
     hidden,
     fitted,
+    style: Option.flatMap(
+      Option.fromUndefinedOr(styles.looks[Number(getAttr(col, "style") ?? 0)]),
+      (cell) => cell.style,
+    ),
   };
   return Number.isInteger(min) &&
     Number.isInteger(max) &&
     min >= 1 &&
     max >= min &&
-    (Option.isSome(look.width) || hidden)
+    (Option.isSome(look.width) || Option.isSome(look.style) || hidden)
     ? [{ from: min - 1, to: Math.min(max, MAX_COLUMNS) - 1, ...look }]
     : [];
 };
 
 /** A column no `<col>` sets anything for. */
-const NO_LOOK: ColumnLook = { width: Option.none(), hidden: false };
+const NO_LOOK: ColumnLook<Option.Option<Style>> = {
+  width: Option.none(),
+  hidden: false,
+  style: Option.none(),
+};
 
-/** A column as the schema holds it: its width, and `hidden` only when it is. */
-const columnOf = (look: ColumnLook): SheetColumn =>
+/** A column as the schema holds it: its width and style, and `hidden` only when it is. */
+const columnOf = (look: ColumnLook<Option.Option<Style>>): SheetColumn =>
   new SheetColumn({
     width: look.width,
+    style: look.style,
     hidden: look.hidden ? Option.some(true) : Option.none(),
   });
 
 /**
  * A worksheet's columns, one `SheetColumn` per column up to the last a
- * `<col>` gives a width or hides (the width in characters of the default
- * font, as `col/@width` has it); none when no `<col>` does either. A column
- * no `<col>` covers is a `SheetColumn` with neither. A `<col>` that sets only
- * a style adds nothing: column styles are not in the profile yet.
+ * `<col>` gives a width or a style or hides (the width in characters of the
+ * default font, as `col/@width` has it); none when no `<col>` does any. A
+ * column no `<col>` covers is a `SheetColumn` with none of them.
  */
-const readColumns = (root: XmlElement): ReadonlyArray<SheetColumn> => {
+const readColumns = (root: XmlElement, styles: CellStyles): ReadonlyArray<SheetColumn> => {
   const cols = findChild(root, "cols");
-  const spans = cols === undefined ? [] : findChildren(cols, "col").flatMap(spanOf);
+  const spans =
+    cols === undefined ? [] : findChildren(cols, "col").flatMap((col) => spanOf(col, styles));
   if (Arr.isReadonlyArrayEmpty(spans)) return [];
   // each column's last span, by its position in `spans` (-1 for none), as a
   // later <col> over a column wins
@@ -173,14 +189,15 @@ export const mergeCellsXml = (merges: ReadonlyArray<MergeRange>): Result.Result<
       );
 
 /**
- * Consecutive columns of one width and visibility, as one `<col>`: 0-based
- * and inclusive. A column with neither a width nor `hidden` is in none.
+ * Consecutive columns of one width, style and visibility, as one `<col>`:
+ * 0-based and inclusive. A column with none of them is in none.
  */
 const runsOf = (
   columns: ReadonlyArray<Option.Option<SheetColumn>>,
   fits: ReadonlyMap<number, number>,
-): ReadonlyArray<ColumnSpan> =>
-  columns.reduce<Array<ColumnSpan>>((runs, column, i) => {
+  styleOf: (column: SheetColumn) => number,
+): ReadonlyArray<WrittenSpan> =>
+  columns.reduce<Array<WrittenSpan>>((runs, column, i) => {
     const own = Option.filter(
       Option.flatMap(column, (c) => c.width),
       isWidth,
@@ -188,37 +205,40 @@ const runsOf = (
     const width = Option.orElse(own, () => Option.fromUndefinedOr(fits.get(i)));
     const fitted = Option.isNone(own) && Option.isSome(width);
     const hidden = Option.exists(column, (c) => Option.contains(c.hidden, true));
-    if (Option.isNone(width) && !hidden) return runs;
+    const style = Option.match(column, { onNone: () => 0, onSome: styleOf });
+    if (Option.isNone(width) && !hidden && style === 0) return runs;
     const last = runs.at(-1);
     if (
       last !== undefined &&
       last.to === i - 1 &&
       Equal.equals(last.width, width) &&
       last.hidden === hidden &&
+      last.style === style &&
       last.fitted === fitted
     )
       runs[runs.length - 1] = { ...last, to: i };
-    else runs.push({ from: i, to: i, width, hidden, fitted });
+    else runs.push({ from: i, to: i, width, hidden, fitted, style });
     return runs;
   }, []);
 
-/** A `<col>` for a run of columns: its width (a custom one, or one fitted to the content) and whether they are hidden. */
-const colXml = ({ from, to, width, hidden, fitted }: ColumnSpan): string =>
+/** A `<col>` for a run of columns: its width (a custom one, or one fitted to the content), style and whether they are hidden. */
+const colXml = ({ from, to, width, hidden, fitted, style }: WrittenSpan): string =>
   `<col min="${from + 1}" max="${to + 1}"${Option.match(width, {
     onNone: () => "",
     onSome: (w) => ` width="${w}" ${fitted ? "bestFit" : "customWidth"}="1"`,
-  })}${hidden ? ' hidden="1"' : ""}/>`;
+  })}${style === 0 ? "" : ` style="${style}"`}${hidden ? ' hidden="1"' : ""}/>`;
 
 /**
- * `<cols>` for the columns that have a width or are hidden, consecutive
- * columns alike as one `<col>` (as Excel writes them), or nothing when none
- * is either. `fits` are the widths the content of some columns needs (more than
+ * `<cols>` for the columns that have a width or a style or are hidden,
+ * consecutive columns alike as one `<col>` (as Excel writes them), or nothing
+ * when none is any. `styleOf` gives a column's `cellXfs` index. `fits` are the widths the content of some columns needs (more than
  * the default), used where the document sets none.
  * Columns past {@link MAX_COLUMNS} are not written: a sheet has no such column.
  */
 export const colsXml = (
   columns: ReadonlyArray<SheetColumn>,
-  fits: ReadonlyMap<number, number> = new Map(),
+  fits: ReadonlyMap<number, number>,
+  styleOf: (column: SheetColumn) => number,
 ): string => {
   const count = Math.min(
     Math.max(columns.length, ...Array.from(fits.keys(), (i) => i + 1)),
@@ -230,6 +250,7 @@ export const colsXml = (
       : runsOf(
           Arr.makeBy(count, (i) => Arr.get(columns, i)),
           fits,
+          styleOf,
         );
   return Arr.isReadonlyArrayEmpty(runs) ? "" : `<cols>${runs.map(colXml).join("")}</cols>`;
 };
@@ -247,9 +268,10 @@ export const withLayoutOf = (
   root: XmlElement,
   truncated: boolean,
   visibility: Option.Option<SheetVisibility>,
+  styles: CellStyles,
 ): Result.Result<Worksheet, string> =>
   Result.map(readMerges(root), (merges) => {
-    const columns = readColumns(root);
+    const columns = readColumns(root, styles);
     const kept = truncated ? mergesWithin(merges, rowIndexes(sheet).at(-1) ?? -1) : merges;
     return Arr.isReadonlyArrayEmpty(columns) &&
       Arr.isReadonlyArrayEmpty(kept) &&

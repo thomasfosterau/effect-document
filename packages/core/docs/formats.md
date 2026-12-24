@@ -57,7 +57,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `cell.blank` | RW | RW | RW | – | – | – | – | – | – | – | R |
 | `cell.formula` | – | – | RW | – | – | – | – | – | – | – | R |
 | `cell.richText` | – | – | RW | – | – | – | – | – | – | – | R |
-| `cell.style` | – | – | – | – | – | – | – | – | – | – | – |
+| `cell.style` | – | – | RW | – | – | – | – | – | – | – | – |
 | `deck.slideShow` | – | – | – | – | RW | – | – | – | R | – | – |
 | `deck.notes` | – | – | – | – | – | – | – | – | – | – | – |
 | `deck.layout` | – | – | – | – | R | – | – | – | – | – | – |

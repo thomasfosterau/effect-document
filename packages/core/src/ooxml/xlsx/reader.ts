@@ -48,7 +48,6 @@ import {
   markTruncated,
 } from "../../index.ts";
 import type { SharedString } from "./cellText.ts";
-import { type DateStyles, dateStyles } from "./dates.ts";
 import { sharedStringOf } from "./richText.ts";
 import {
   OpcError,
@@ -69,6 +68,7 @@ import {
 } from "./rows.ts";
 import { scanSheetData } from "./sheetData.ts";
 import { withLayoutOf } from "./layout.ts";
+import { type CellStyles, cellStyles } from "./styles.ts";
 import { readHyperlinks, unlinkedDiagnostic, withHyperlinks } from "./hyperlinks.ts";
 import {
   type CommentSources,
@@ -99,6 +99,7 @@ const NON_GRID_SHEET_KINDS: ReadonlyArray<readonly [suffix: string, kind: string
 ];
 const REL_SHARED_STRINGS_SUFFIX = "/sharedStrings";
 const REL_STYLES_SUFFIX = "/styles";
+const REL_THEME_SUFFIX = "/theme";
 
 /** Options for the XLSX reader: the cell-count limit and the zip resource limits. */
 export interface XlsxReaderOptions {
@@ -122,6 +123,12 @@ export interface XlsxReaderOptions {
    * Unset keeps every row.
    */
   readonly maxRows?: Option.Option<number>;
+  /**
+   * Whether cells and columns keep their styles (`true` by default). Without
+   * them a sheet's text, numbers and booleans are plain cells, which take less
+   * time and memory; dates are read as dates either way.
+   */
+  readonly cellStyles?: Option.Option<boolean>;
 }
 
 /** Main-part content types of spreadsheet packages (workbook, macro-enabled, template). */
@@ -177,7 +184,7 @@ const readWorksheetRows = (
   target: string,
   sharedStrings: ReadonlyArray<SharedString>,
   maxCells: number,
-  dates: DateStyles,
+  styles: CellStyles,
 ): Effect.Effect<
   { readonly rows: WorksheetRows; readonly root: XmlElement; readonly props: RowProps },
   ParseError
@@ -189,7 +196,7 @@ const readWorksheetRows = (
           Option.map(
             Option.filter(
               parseWithScannedContent(text, "sheetData", (xml, from) =>
-                scanSheetData(xml, from, sharedStrings, maxCells, dates),
+                scanSheetData(xml, from, sharedStrings, maxCells, styles),
               ),
               // the rows the tree path reads: the root's first sheetData
               ({ root, target: scanned }) => findChild(root, "sheetData") === scanned,
@@ -208,7 +215,7 @@ const readWorksheetRows = (
       onSome: (part) => Effect.succeed(part),
       onNone: () =>
         Effect.map(parsePart(pkg, target, "sheetData"), (root) => ({
-          rows: parseWorksheetRows(root, sharedStrings, maxCells, dates),
+          rows: parseWorksheetRows(root, sharedStrings, maxCells, styles),
           root,
           props: treeRowProps(root),
         })),
@@ -383,6 +390,7 @@ const visibilityOf = (sheetEl: XmlElement): Option.Option<SheetVisibility> => {
 export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxReadFeature> => {
   const maxCells = settingOr(options.maxCells, DEFAULT_MAX_CELLS);
   const maxRows = optionOf(options.maxRows);
+  const keepStyles = settingOr(options.cellStyles, true);
 
   const read = (input: Content): Effect.Effect<Doc<XlsxReadFeature>, ParseError> =>
     Effect.gen(function* () {
@@ -412,16 +420,18 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
 
       const sources = commentSources(pkg, relationships);
       const workbookRoot = yield* parsePart(pkg, workbookPath);
-      const dates = yield* Effect.try({
+      const partOf = (suffix: string): Option.Option<XmlElement> =>
+        Option.flatMap(
+          Option.fromUndefinedOr(relationships.find((rel) => rel.type.endsWith(suffix))),
+          (rel) => pkg.xml(rel.target),
+        );
+      const styles = yield* Effect.try({
         try: () =>
-          dateStyles(
-            Option.flatMap(
-              Option.fromUndefinedOr(
-                relationships.find((rel) => rel.type.endsWith(REL_STYLES_SUFFIX)),
-              ),
-              (rel) => pkg.xml(rel.target),
-            ),
+          cellStyles(
+            partOf(REL_STYLES_SUFFIX),
+            keepStyles ? partOf(REL_THEME_SUFFIX) : Option.none(),
             workbookRoot,
+            keepStyles,
           ),
         catch: (cause) => ooxmlParseError("xlsx", cause),
       });
@@ -478,7 +488,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
             }
 
             const remaining = maxCells - allocated;
-            const part = yield* readWorksheetRows(pkg, target, sharedStrings, remaining, dates);
+            const part = yield* readWorksheetRows(pkg, target, sharedStrings, remaining, styles);
             const parsed = part.rows;
             if (Predicate.isTagged(parsed, "TooLarge"))
               return yield* tooLarge(name, target, remaining, maxCells);
@@ -494,6 +504,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
               part.root,
               preview.truncated,
               visibility,
+              styles,
             );
             if (Result.isFailure(laidOut))
               return yield* new ParseError({

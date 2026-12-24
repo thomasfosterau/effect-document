@@ -25,6 +25,7 @@ import {
   Worksheet,
   type WorksheetRow,
 } from "./ast.ts";
+import { Style } from "./attributes.ts";
 import {
   cellNode,
   isCellInstance,
@@ -34,6 +35,7 @@ import {
   trustedWorksheetLayout,
   trustedRowOf,
   trustedSparseRow,
+  trustedStyled,
 } from "./trusted.ts";
 
 /** A worksheet's extent: one past its last row index and one past its last column. */
@@ -238,6 +240,30 @@ const isRowCellValue = (value: unknown): boolean =>
  */
 export const cellOf = (position: RowCell): Option.Option<SheetCell> =>
   Option.fromUndefinedOr(cellNode(position));
+
+/** The styles already checked: a reader gives one style to many cells. */
+const checkedStyles = /*#__PURE__*/ new WeakSet<Style>();
+
+/**
+ * `cell` (a node, or a plain cell) with `style` in place of its own.
+ *
+ * @example
+ * ```ts
+ * import { Style, styledCell } from "@thomasfosterau/effect-document"
+ * import * as Option from "effect/Option"
+ *
+ * styledCell(0.25, Style.make({ numberFormat: Option.some("0%") }))
+ * // CellNumber { value: 0.25, style: … }
+ * ```
+ */
+export const styledCell = (cell: SheetCell | PlainCell, style: Style): SheetCell => {
+  if (!checkedStyles.has(style)) {
+    // fails for a style the schema does not allow, as a cell's constructor does
+    Style.make(style);
+    checkedStyles.add(style);
+  }
+  return trustedStyled(cell, Option.some(style));
+};
 
 /**
  * The cell node at column `col` of a row (see {@link cellOf}), or none

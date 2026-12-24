@@ -8,9 +8,11 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { cell, type CellFormula, cellToText, type SheetCell } from "../../index.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
-import { type DateStyles, dateOf, NO_DATES, serialOf } from "./dates.ts";
+import { serialOf } from "./dates.ts";
 import { renameSheetReferences, type SheetRenames } from "./formula.ts";
 import { richTextRunsXml } from "./richText.ts";
+import { runFontXml } from "./styleSheet.ts";
+import { type CellStyles, lookOf, NO_STYLES } from "./styles.ts";
 import { escapeXml, findChild, type XmlElement } from "../shared/xml.ts";
 
 // ============================================================================
@@ -77,10 +79,9 @@ export class SharedStrings {
   }
 }
 
-/** A cell as SpreadsheetML: its `t` attribute (`none` for the default, a number), its `s` when not the default style, and its inner XML. */
+/** A cell as SpreadsheetML: its `t` attribute (`none` for the default, a number) and its inner XML. */
 export interface RenderedCell {
   readonly type: Option.Option<string>;
-  readonly style?: number;
   readonly inner: string;
 }
 
@@ -128,7 +129,7 @@ const resultOf = (c: SheetCell): CellFormula["result"] =>
 
 /**
  * Render a cell as a SpreadsheetML `<c>` element body: none for a blank cell, which
- * SpreadsheetML omits entirely. `renames` are the sheets written under another name.
+ * holds nothing. `renames` are the sheets written under another name.
  */
 export const cellToSpreadsheetMl = (
   c: SheetCell,
@@ -158,11 +159,13 @@ export const cellToSpreadsheetMl = (
     CellDate: (n) =>
       Option.match(serialOf(n.value), {
         onNone: () => shared(n.value.toISOString()),
-        onSome: ({ serial, style }) =>
-          Option.some({ type: Option.none(), style, inner: `<v>${serial}</v>` }),
+        onSome: (serial) => Option.some({ type: Option.none(), inner: `<v>${serial}</v>` }),
       }),
     CellRichText: (n) =>
-      rendered("s", `<v>${sharedStrings.internRich(richTextRunsXml(n.runs, escapeXstring))}</v>`),
+      rendered(
+        "s",
+        `<v>${sharedStrings.internRich(richTextRunsXml(n.runs, escapeXstring, runFontXml(n.style)))}</v>`,
+      ),
   });
 };
 
@@ -208,7 +211,7 @@ export const spreadsheetMlToCell = (
   c: XmlElement,
   sharedStrings: ReadonlyArray<SharedString>,
   formula?: string,
-  dates: DateStyles = NO_DATES,
+  styles: CellStyles = NO_STYLES,
 ): SheetCell => {
   const v = findChild(c, "v");
 
@@ -222,9 +225,11 @@ export const spreadsheetMlToCell = (
     Option.map(Option.fromUndefinedOr(is), collectText),
     sharedStrings,
   );
-  return f === undefined
-    ? Predicate.isTagged(value, "CellNumber")
-      ? Option.getOrElse(dateOf(dates, styleOf(c), value.value), () => value)
-      : value
-    : cell.formula(formula ?? decodeXstring(f.text), Option.getOrUndefined(resultOf(value)));
+  return lookOf<SheetCell>(
+    styles,
+    styleOf(c),
+    f === undefined
+      ? value
+      : cell.formula(formula ?? decodeXstring(f.text), Option.getOrUndefined(resultOf(value))),
+  );
 };
