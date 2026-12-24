@@ -464,7 +464,7 @@ const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
   },
   Note: (n, ctx) => {
     if (ctx.allowed.has("inline.note"))
-      return [new Note({ content: narrowBlocks(n.content, ctx) })];
+      return [new Note({ content: narrowBlocks(n.content, inside("inline.note", n, ctx)) })];
     ctx.rec.drop("inline.note", "note dropped");
     return [];
   },

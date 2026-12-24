@@ -39,6 +39,7 @@ import {
   logDiagnostics,
   Link,
   makeReaderTag,
+  Note,
   Para,
   ParseError,
   Plain,
@@ -71,6 +72,7 @@ import {
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { cellStyleOf } from "./cellStyle.ts";
+import { DocumentNotes, isNoteMark, NOTE_REFERENCES, type NoteKind, targetsOf } from "./notes.ts";
 import {
   alignOf,
   columnsOf,
@@ -79,6 +81,7 @@ import {
   ownAlign,
   propAttr,
   tableCaptions,
+  TEXT_WIDTH,
   textWidthOf,
 } from "./tables.ts";
 import { settingOr } from "../../io/settings.ts";
@@ -127,6 +130,9 @@ const wrap = (node: Inline, f: Fmt): Inline => {
 
 /** ST_OnOff's explicit "off" values; a toggle with no `w:val` is on. */
 const OFF = new Set(["0", "false", "off"]);
+
+/** Whether an optional ST_OnOff attribute is there and on. */
+const isOn = (value?: string): boolean => value !== undefined && !OFF.has(value);
 
 const readFmt = (r: XmlElement): Fmt => {
   const rPr = findChild(r, "rPr");
@@ -193,6 +199,14 @@ const RUN_TEXT = HashMap.make(["tab", "\t"], ["noBreakHyphen", "\u2011"], ["soft
 /** Wrappers whose runs are visible text: tracked insertions and moves, smart tags, custom XML, text directions. */
 const TRANSPARENT_WRAPPERS = HashSet.make("ins", "moveTo", "smartTag", "customXml", "dir", "bdo");
 
+/** What a paragraph's inlines refer to outside it. */
+interface References {
+  /** Relationship targets by id. */
+  readonly rels: ReadonlyMap<string, string>;
+  /** The note a reference is to; none, and reported, when it is not there. */
+  readonly note: (kind: NoteKind, id: string) => Option.Option<Note>;
+}
+
 /**
  * Collects a paragraph's inlines, threading complex-field state
  * (`w:fldChar` begin/separate/end, `w:instrText`) across runs: a field's
@@ -208,11 +222,14 @@ class InlineCollector {
     readonly at: number;
   }> = [];
 
-  private readonly rels: ReadonlyMap<string, string>;
+  /** Whether a note's own number was just read: the space after it is no part of the note's text. */
+  private afterMark = false;
+
+  private readonly refs: References;
   private readonly keep: BookmarkFilter;
 
-  constructor(rels: ReadonlyMap<string, string>, keep: BookmarkFilter = NO_BOOKMARKS) {
-    this.rels = rels;
+  constructor(refs: References, keep: BookmarkFilter = NO_BOOKMARKS) {
+    this.refs = refs;
     this.keep = keep;
   }
 
@@ -268,12 +285,31 @@ class InlineCollector {
 
   run(r: XmlElement): void {
     const f = readFmt(r);
-    for (const child of r.children) this.runChild(child, f);
+    for (const child of r.children) {
+      this.runChild(child, f);
+      // the rest of the run is the reference's own mark, in place of a number
+      if (NOTE_REFERENCES.has(child.name) && isOn(getAttr(child, "customMarkFollows"))) return;
+    }
+  }
+
+  /** A run's text, without the space between a note's number and its text. */
+  private text(text: string, f: Fmt): void {
+    const own = this.afterMark ? text.replace(/^[ \t]/, "") : text;
+    this.afterMark = false;
+    if (own !== "" || text === "") this.push(wrap(str(own), f));
+  }
+
+  private noteReference(el: XmlElement, kind: NoteKind): void {
+    const note = this.refs.note(kind, getAttr(el, "id") ?? "");
+    if (Option.isSome(note)) this.push(note.value);
   }
 
   private runChild(child: XmlElement, f: Fmt): void {
     const text = child.name === "t" ? Option.some(child.text) : HashMap.get(RUN_TEXT, child.name);
-    if (Option.isSome(text)) this.push(wrap(str(text.value), f));
+    const note = NOTE_REFERENCES.get(child.name);
+    if (Option.isSome(text)) this.text(text.value, f);
+    else if (note !== undefined) this.noteReference(child, note);
+    else if (isNoteMark(child)) this.afterMark = true;
     else if (child.name === "br")
       this.push(getAttr(child, "type") === "page" ? PAGE_BREAK : new LineBreak());
     else if (child.name === "cr") this.push(new LineBreak());
@@ -318,7 +354,7 @@ class InlineCollector {
 
   /** The inlines inside `el`, collected on their own (fields do not cross it). */
   private inner(el: XmlElement): Piece[] {
-    const inner = new InlineCollector(this.rels, this.keep);
+    const inner = new InlineCollector(this.refs, this.keep);
     inner.content(el);
     return inner.finish();
   }
@@ -327,7 +363,7 @@ class InlineCollector {
     const id = getAttr(el, "id");
     const anchor = getAttr(el, "anchor");
     const url =
-      id !== undefined ? (this.rels.get(id) ?? "") : anchor !== undefined ? `#${anchor}` : "";
+      id !== undefined ? (this.refs.rels.get(id) ?? "") : anchor !== undefined ? `#${anchor}` : "";
     const content = this.inner(el).filter((x): x is Inline => x !== PAGE_BREAK);
     this.push(new Link({ content, target: { url } }));
   }
@@ -345,12 +381,8 @@ class InlineCollector {
 }
 
 /** A paragraph's inlines, split into segments at page breaks. */
-const paragraphSegments = (
-  p: XmlElement,
-  rels: ReadonlyMap<string, string>,
-  keep: BookmarkFilter,
-): Inline[][] => {
-  const collector = new InlineCollector(rels, keep);
+const paragraphSegments = (p: XmlElement, refs: References, keep: BookmarkFilter): Inline[][] => {
+  const collector = new InlineCollector(refs, keep);
   collector.content(p);
   const segments: Inline[][] = [[]];
   for (const piece of collector.finish()) {
@@ -361,11 +393,8 @@ const paragraphSegments = (
   return Arr.isReadonlyArrayNonEmpty(nonEmpty) ? nonEmpty : [[]];
 };
 
-const paragraphInlines = (
-  p: XmlElement,
-  rels: ReadonlyMap<string, string>,
-  keep: BookmarkFilter,
-): Inline[] => paragraphSegments(p, rels, keep).flat();
+const paragraphInlines = (p: XmlElement, refs: References, keep: BookmarkFilter): Inline[] =>
+  paragraphSegments(p, refs, keep).flat();
 
 // ============================================================================
 // Numbering
@@ -456,8 +485,9 @@ const parseNumbering = (part: Option.Option<XmlElement>): Numbering => {
 // Blocks
 // ============================================================================
 
-interface Ctx {
-  readonly rels: ReadonlyMap<string, string>;
+interface Ctx extends References {
+  /** The note of a reference where none can be: always none, and reported. */
+  readonly noNote: References["note"];
   readonly numbering: Numbering;
   /** The bookmarks the document's internal links go to (`w:anchor`, `HYPERLINK \l`). */
   readonly anchors: HashSet.HashSet<string>;
@@ -615,12 +645,16 @@ const listInfo = (p: XmlElement): Option.Option<{ numId: string; ilvl: number }>
 
 const paragraphToBlocks = (p: XmlElement, ctx: Ctx): Block[] => {
   const style = paragraphStyle(p);
+  if (style === "Code") {
+    return [
+      new CodeBlock({
+        text: inlinesToText(paragraphInlines(p, { ...ctx, note: ctx.noNote }, NO_BOOKMARKS)),
+      }),
+    ];
+  }
   const heading = headingLevel(style);
   const { attr, spans } = paragraphBookmarks(p, ctx, Option.isSome(heading));
-  const segments = paragraphSegments(p, ctx.rels, style === "Code" ? NO_BOOKMARKS : spans);
-  if (style === "Code") {
-    return [new CodeBlock({ text: inlinesToText(segments.flat()) })];
-  }
+  const segments = paragraphSegments(p, ctx, spans);
   return segments.map((inlines, n) =>
     Option.isSome(heading) && n === 0
       ? new Header({ level: heading.value, attr, content: inlines })
@@ -632,7 +666,7 @@ const paragraphToBlocks = (p: XmlElement, ctx: Ctx): Block[] => {
 const listItemBlock = (p: XmlElement, ctx: Ctx): Block => {
   const heading = headingLevel(paragraphStyle(p));
   const { attr, spans } = paragraphBookmarks(p, ctx, Option.isSome(heading));
-  const content = paragraphInlines(p, ctx.rels, spans);
+  const content = paragraphInlines(p, ctx, spans);
   return Option.isSome(heading)
     ? new Header({ level: heading.value, attr, content })
     : new Plain({ content });
@@ -687,7 +721,7 @@ const captionOf = (
   ctx: Ctx,
 ): Table["caption"] =>
   Option.orElse(
-    Option.map(paragraph, (p) => paragraphInlines(p, ctx.rels, keptBookmark(ctx))),
+    Option.map(paragraph, (p) => paragraphInlines(p, ctx, keptBookmark(ctx))),
     () =>
       propAttr(tbl, "tblPr", "tblCaption").pipe(
         Option.filter((title) => title.trim() !== ""),
@@ -734,14 +768,30 @@ const tableToBlock = (
   });
 };
 
-/** The empty paragraph a cell that ends with a table must have after it: no content of the cell's. */
+/** The elements whose blocks are a cell's or a note's, which Word ends with a paragraph. */
+const ENDS_WITH_PARAGRAPH: ReadonlyArray<string> = ["tc", "footnote", "endnote"];
+
+/** The empty paragraph a cell or note that ends with a table must have after it: no content of its own. */
 const closingParagraph = (parent: XmlElement): Option.Option<XmlElement> => {
   const last = parent.children.at(-1);
-  return parent.name === "tc" &&
+  return ENDS_WITH_PARAGRAPH.includes(parent.name) &&
     last?.name === "p" &&
     !last.children.some(isParagraphContent) &&
     parent.children.at(-2)?.name === "tbl"
     ? Option.some(last)
+    : Option.none();
+};
+
+/** The first paragraph of a note that holds the note's number and nothing else, before other content. */
+const markParagraph = (parent: XmlElement): Option.Option<XmlElement> => {
+  const [first, next] = parent.children;
+  return (parent.name === "footnote" || parent.name === "endnote") &&
+    first?.name === "p" &&
+    next !== undefined &&
+    elementsOf(first).some(isNoteMark) &&
+    !elementsOf(first).some((el) => el.name !== "r" && isParagraphContent(el)) &&
+    !elementsOf(first).some((el) => el.name === "t" && el.text.trim() !== "")
+    ? Option.some(first)
     : Option.none();
 };
 
@@ -763,7 +813,7 @@ const isTableCaption = (p: XmlElement, ctx: Ctx): boolean =>
  */
 const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
   const lists = new ListStack();
-  const closing = Option.getOrUndefined(closingParagraph(parent));
+  const structural = [markParagraph(parent), closingParagraph(parent)].flatMap(Option.toArray);
 
   /** A numbered paragraph: a new item, in a new list when its `numId` or kind changes at its level. */
   const listParagraph = (p: XmlElement, li: { numId: string; ilvl: number }): void =>
@@ -790,7 +840,7 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
     const captions = tableCaptions(el.children, (p) => isTableCaption(p, ctx));
     const taken = new Set(captions.values());
     for (const child of el.children) {
-      if (taken.has(child) || child === closing) continue;
+      if (taken.has(child) || structural.includes(child)) continue;
       if (child.name === "p") paragraph(child);
       else if (child.name === "tbl")
         lists.place(tableIndent(child), () => [
@@ -810,8 +860,6 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
 
 /** What the reader leaves out, by the element that holds or refers to it (a `Map`: every element is looked up). */
 const SKIPPED_CONTENT = new Map([
-  ["footnoteReference", "footnotes"],
-  ["endnoteReference", "endnotes"],
   ["commentReference", "comments"],
   ["headerReference", "headers"],
   ["footerReference", "footers"],
@@ -849,9 +897,8 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         const docPath = pkg.rootTarget("/officeDocument", "word/document.xml");
         pkg.expectMainPart(docPath, "docx", MAIN_CONTENT_TYPES);
         const root = requiredXml(pkg, docPath, "document");
-        const rels = new Map<string, string>();
         const docRels = pkg.rels(docPath);
-        for (const r of docRels) rels.set(r.id, r.target);
+        const notes = new DocumentNotes(pkg, docRels);
         const numbering = parseNumbering(
           Option.flatMap(
             Arr.findLast(docRels, (r) => r.type.endsWith("/numbering")),
@@ -860,31 +907,44 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         );
 
         const body = findChild(root, "body");
-        if (body !== undefined && tableNesting(body) > maxDepth) throw new NestingLimit();
-        const blocks =
-          body === undefined
-            ? []
-            : bodyToBlocks(
-                body,
-                {
-                  rels,
-                  numbering,
-                  anchors: linkAnchors(body),
-                  captions: captionStyles(
-                    Option.flatMap(
-                      Arr.findLast(docRels, (r) => r.type.endsWith("/styles")),
-                      (r) => pkg.xml(r.target),
-                    ),
-                  ),
-                  textWidth: textWidthOf(body),
-                },
-                { level: 1, max: maxDepth },
-              );
+        const roots = [...Option.toArray(Option.fromUndefinedOr(body)), ...notes.all];
+        if (roots.some((el) => tableNesting(el) > maxDepth)) throw new NestingLimit();
+        const top: Depth = { level: 1, max: maxDepth };
+        const noNote = (kind: NoteKind) => {
+          notes.missing.push(`${kind}s`);
+          return Option.none<Note>();
+        };
+        const ctx: Ctx = {
+          rels: targetsOf(docRels),
+          note: (kind, id) =>
+            Option.map(
+              notes.take(kind, id),
+              ({ el, rels }) =>
+                // a note has none of its own
+                new Note({ content: bodyToBlocks(el, { ...ctx, rels, note: noNote }, top) }),
+            ),
+          noNote,
+          numbering,
+          anchors: roots
+            .map(linkAnchors)
+            .reduce<HashSet.HashSet<string>>(HashSet.union, HashSet.empty()),
+          captions: captionStyles(
+            Option.flatMap(
+              Arr.findLast(docRels, (r) => r.type.endsWith("/styles")),
+              (r) => pkg.xml(r.target),
+            ),
+          ),
+          textWidth: body === undefined ? TEXT_WIDTH : textWidthOf(body),
+        };
+        const blocks = body === undefined ? [] : bodyToBlocks(body, ctx, top);
         const { meta, diagnostics } = readPackageMeta(pkg, "docx");
-        const skipped = skippedContent("docx", body === undefined ? [] : skippedKinds(body));
+        const skipped = skippedContent("docx", [
+          ...notes.missing,
+          ...[...Option.toArray(Option.fromUndefinedOr(body)), ...notes.read].flatMap(skippedKinds),
+        ]);
         return {
           doc: trustAs<DocxFeature>(document(blocks, meta)),
-          diagnostics: [...skipped, ...diagnostics],
+          diagnostics: [...skipped, ...notes.diagnostics, ...diagnostics],
         };
       },
       catch: (cause) =>

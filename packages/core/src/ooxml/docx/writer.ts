@@ -34,6 +34,7 @@ import {
   makeWriter,
   makeWriterTag,
   type Quoted,
+  type Note,
   type PlacedCell,
   type Style,
   type Table,
@@ -66,10 +67,12 @@ const CT_DOCUMENT =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
 const CT_NUMBERING = "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 const CT_STYLES = "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml";
+const CT_FOOTNOTES = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
 const CT_RELS = "application/vnd.openxmlformats-package.relationships+xml";
 const REL_OFFICE_DOCUMENT = NS_REL_DOC + "/officeDocument";
 const REL_HYPERLINK = NS_REL_DOC + "/hyperlink";
 const REL_NUMBERING = NS_REL_DOC + "/numbering";
+const REL_FOOTNOTES = NS_REL_DOC + "/footnotes";
 const REL_STYLES = NS_REL_DOC + "/styles";
 
 const ABSTRACT_BULLET = 0;
@@ -91,11 +94,14 @@ interface Place {
   readonly indent: number;
   /** The alignment of the cell they are in (`w:jc`), empty for none. */
   readonly align: string;
+  /** The style of a paragraph that has none of its own: a note's. */
+  readonly style?: string;
 }
 const FLOW: Place = { indent: 0, align: "" };
+const IN_NOTE: Place = { ...FLOW, style: "FootnoteText" };
 
 /** A paragraph's `w:ind` and `w:jc`, nothing for either it has none of. */
-const placeXml = ({ indent, align }: Place): string =>
+const placeXml = ({ indent, align }: Pick<Place, "indent" | "align">): string =>
   (indent > 0 ? `<w:ind w:left="${indent}"/>` : "") +
   (align === "" ? "" : `<w:jc w:val="${align}"/>`);
 
@@ -125,7 +131,24 @@ class RelCollector {
   /** How many tables have a foot, and how many cells a font or number format. */
   feet = 0;
   unstyled = 0;
-  private readonly entries: Array<{ id: string; url: string }> = [];
+  private entries: Array<{ id: string; url: string }> = [];
+  /** The links of the notes, whose part has relationships of its own. */
+  private noteEntries: Array<{ id: string; url: string }> = [];
+  /** The notes' content, in the order of their ids. */
+  readonly notes: Array<string> = [];
+  get noteLinks(): ReadonlyArray<{ id: string; url: string }> {
+    return this.noteEntries;
+  }
+  /** A new footnote's id: `render` writes its content, the links in it going with it. */
+  addNote(render: () => string): number {
+    const swap = () => {
+      [this.entries, this.noteEntries] = [this.noteEntries, this.entries];
+    };
+    swap();
+    this.notes.push(render());
+    swap();
+    return this.notes.length;
+  }
   /** Each list's numbering instance, in numId order: a bullet list, or an ordered list's start. */
   private readonly lists: Array<number | "bullet"> = [];
   addHyperlink(url: string): string {
@@ -233,6 +256,9 @@ const docxInline = (n: InlineOf<DocxFeature>, f: Fmt, rel: RelCollector): string
     Subscript: (m) => inlineRuns(m.content, { ...f, vert: "subscript" }, rel),
     SmallCaps: (m) => inlineRuns(m.content, { ...f, caps: true }, rel),
     Link: (l) => hyperlinkRuns(l, f, rel),
+    Note: (note) =>
+      `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>` +
+      `<w:footnoteReference w:id="${rel.addNote(() => noteXml(note, rel))}"/></w:r>`,
     // a span is its content; its id, a bookmark around it
     Span: (sp) => rel.bookmarked(idOf(sp), inlineRuns(sp.content, f, rel)),
   });
@@ -451,6 +477,24 @@ const renderTable = (t: Table, rel: RelCollector, indent: number): string => {
   );
 };
 
+/** A note's number, and a space, at the start of its text. */
+const NOTE_MARK =
+  `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r>` +
+  `<w:r><w:t xml:space="preserve"> </w:t></w:r>`;
+
+/** A note's blocks, its number in the first if that is a paragraph, or else in one of its own. */
+const noteXml = ({ content }: Note, rel: RelCollector): string => {
+  const [first] = content;
+  const inner = content.map((b) => renderBlock(b, rel, 0, IN_NOTE)).join("");
+  const leads =
+    first !== undefined &&
+    (Predicate.isTagged(first, "Para") || Predicate.isTagged(first, "Plain"));
+  const own = leads ? inner : `<w:p>${pPrXml("FootnoteText", FLOW)}</w:p>${inner}`;
+  const xml = own.replace("</w:pPr>", () => `</w:pPr>${NOTE_MARK}`);
+  // a note must end with a paragraph, as a cell must
+  return xml.endsWith("</w:tbl>") ? `${xml}<w:p/>` : xml;
+};
+
 /**
  * A block of the DOCX profile; `ilvl` is the list level a nested list here
  * would take (0 outside lists). Exhaustive over the profile's blocks.
@@ -462,8 +506,8 @@ const docxBlock = (
   place: Place,
 ): string =>
   Match.valueTags(b, {
-    Para: (p) => `<w:p>${pPrXml("", place)}${inlineRuns(p.content, {}, rel)}</w:p>`,
-    Plain: (p) => `<w:p>${pPrXml("", place)}${inlineRuns(p.content, {}, rel)}</w:p>`,
+    Para: (p) => `<w:p>${pPrXml(place.style ?? "", place)}${inlineRuns(p.content, {}, rel)}</w:p>`,
+    Plain: (p) => `<w:p>${pPrXml(place.style ?? "", place)}${inlineRuns(p.content, {}, rel)}</w:p>`,
     Header: (h) =>
       `<w:p>${pPrXml(`Heading${h.level}`, place)}${rel.bookmarked(idOf(h), inlineRuns(h.content, {}, rel))}</w:p>`,
     BulletList: (l) => renderList(l.items, rel.addList("bullet"), ilvl, rel, place.align),
@@ -514,6 +558,19 @@ const levels = (fmt: (ilvl: number) => string): string =>
       `<w:pPr><w:ind w:left="${levelIndent(ilvl)}" w:hanging="360"/></w:pPr></w:lvl>`,
   ).join("");
 
+/** One of the lines Word draws around the notes. */
+const noteLine = (id: number, type: string): string =>
+  `<w:footnote w:type="${type}" w:id="${id}"><w:p><w:r><w:${type}/></w:r></w:p></w:footnote>`;
+
+/** The notes, after the two lines Word draws between them and the text, which are notes too. */
+const footnotesXml = (rel: RelCollector): string =>
+  XML_DECL +
+  `<w:footnotes xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}">` +
+  noteLine(-1, "separator") +
+  noteLine(0, "continuationSeparator") +
+  rel.notes.map((xml, n) => `<w:footnote w:id="${n + 1}">${xml}</w:footnote>`).join("") +
+  `</w:footnotes>`;
+
 const numberingXml = (rel: RelCollector): string =>
   XML_DECL +
   `<w:numbering xmlns:w="${NS_W}">` +
@@ -548,6 +605,10 @@ const stylesXml = (): string =>
   `<w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/></w:rPr></w:style>` +
   `<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/>` +
   `<w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>` +
+  `<w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/>` +
+  `<w:rPr><w:sz w:val="20"/></w:rPr></w:style>` +
+  `<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/>` +
+  `<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>` +
   `<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>` +
   `<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>` +
   `<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/></w:style>` +
@@ -559,7 +620,7 @@ const stylesXml = (): string =>
   `</w:tblBorders></w:tblPr></w:style>` +
   `</w:styles>`;
 
-const contentTypesXml = (): string =>
+const contentTypesXml = (hasNotes: boolean): string =>
   XML_DECL +
   `<Types xmlns="${NS_CONTENT_TYPES}">` +
   `<Default Extension="rels" ContentType="${CT_RELS}"/>` +
@@ -567,6 +628,7 @@ const contentTypesXml = (): string =>
   `<Override PartName="/word/document.xml" ContentType="${CT_DOCUMENT}"/>` +
   `<Override PartName="/word/numbering.xml" ContentType="${CT_NUMBERING}"/>` +
   `<Override PartName="/word/styles.xml" ContentType="${CT_STYLES}"/>` +
+  (hasNotes ? `<Override PartName="/word/footnotes.xml" ContentType="${CT_FOOTNOTES}"/>` : "") +
   PROPS_CONTENT_TYPES +
   `</Types>`;
 
@@ -577,17 +639,34 @@ const rootRelsXml = (): string =>
   propsRelationships("rId2", "rId3") +
   `</Relationships>`;
 
+const hyperlinkRels = (links: ReadonlyArray<{ id: string; url: string }>): string =>
+  links
+    .map(
+      (h) =>
+        `<Relationship Id="${h.id}" Type="${REL_HYPERLINK}" Target="${escapeAttr(h.url)}" TargetMode="External"/>`,
+    )
+    .join("");
+
+/** The parts a document's notes are in, none without any. */
+const noteParts = (rel: RelCollector): Record<string, string> =>
+  Arr.isReadonlyArrayEmpty(rel.notes)
+    ? {}
+    : {
+        "word/footnotes.xml": footnotesXml(rel),
+        "word/_rels/footnotes.xml.rels":
+          XML_DECL +
+          `<Relationships xmlns="${NS_PKG_REL}">${hyperlinkRels(rel.noteLinks)}</Relationships>`,
+      };
+
 const documentRelsXml = (rel: RelCollector): string =>
   XML_DECL +
   `<Relationships xmlns="${NS_PKG_REL}">` +
   `<Relationship Id="rIdNum" Type="${REL_NUMBERING}" Target="numbering.xml"/>` +
   `<Relationship Id="rIdStyles" Type="${REL_STYLES}" Target="styles.xml"/>` +
-  rel.hyperlinks
-    .map(
-      (h) =>
-        `<Relationship Id="${h.id}" Type="${REL_HYPERLINK}" Target="${escapeAttr(h.url)}" TargetMode="External"/>`,
-    )
-    .join("") +
+  (Arr.isReadonlyArrayEmpty(rel.notes)
+    ? ""
+    : `<Relationship Id="rIdNotes" Type="${REL_FOOTNOTES}" Target="footnotes.xml"/>`) +
+  hyperlinkRels(rel.hyperlinks) +
   `</Relationships>`;
 
 // ============================================================================
@@ -636,12 +715,13 @@ export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeat
       try: () => {
         const body = doc.blocks.map((b) => renderBlock(b, rel, 0)).join("");
         const files = {
-          "[Content_Types].xml": contentTypesXml(),
+          "[Content_Types].xml": contentTypesXml(Arr.isReadonlyArrayNonEmpty(rel.notes)),
           "_rels/.rels": rootRelsXml(),
           "word/document.xml": documentXml(body),
           "word/numbering.xml": numberingXml(rel),
           "word/styles.xml": stylesXml(),
           "word/_rels/document.xml.rels": documentRelsXml(rel),
+          ...noteParts(rel),
           ...propsParts(doc.meta),
         };
         return bytes(zipParts(files, level));
