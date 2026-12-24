@@ -74,6 +74,36 @@ export const FontProps = Schema.Struct({
 });
 export type FontProps = Schema.Schema.Type<typeof FontProps>;
 
+/** The kind of line a border is drawn in. */
+export const BorderLine = Schema.Literals([
+  "solid",
+  "dashed",
+  "dotted",
+  "double",
+  "dash-dot",
+  "dash-dot-dot",
+]);
+export type BorderLine = Schema.Schema.Type<typeof BorderLine>;
+
+/** The border on one side of a cell. */
+export const Border = Schema.Struct({
+  line: BorderLine,
+  /** Width in points; a thin line's when left out. */
+  width: optionField(Schema.Finite),
+  /** Color, as an ARGB/RGB hex string or CSS color; the text's usual one when left out. */
+  color: optionField(Schema.String),
+});
+export type Border = Schema.Schema.Type<typeof Border>;
+
+/** The borders of a cell, by side. */
+export const Borders = Schema.Struct({
+  top: optionField(Border),
+  right: optionField(Border),
+  bottom: optionField(Border),
+  left: optionField(Border),
+});
+export type Borders = Schema.Schema.Type<typeof Borders>;
+
 /**
  * Structured visual styling. Kept deliberately small and orthogonal to content;
  * the open `data` map on {@link Attributes} carries anything not modelled here.
@@ -84,6 +114,9 @@ export const Style = Schema.Struct({
   background: optionField(Schema.String),
   align: optionField(HorizontalAlign),
   verticalAlign: optionField(VerticalAlign),
+  /** Whether text too wide for its cell continues on another line in it. */
+  wrap: optionField(Schema.Boolean),
+  borders: optionField(Borders),
   /** A number-format code (spreadsheet cells), e.g. "0.00" or "yyyy-mm-dd". */
   numberFormat: optionField(Schema.String),
 });

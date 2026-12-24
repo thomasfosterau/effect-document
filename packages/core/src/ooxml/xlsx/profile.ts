@@ -12,7 +12,7 @@
  * (`xl/commentsN.xml` with the VML drawing Excel shows them with), whose body
  * is paragraphs, and so do threaded comments (replies, a resolved mark, a
  * date), whose text is plain (see `xlsxRules`), and cell and column styles
- * (number format, font, background and alignment; the look of a blank cell is
+ * (number format, font, background, borders, alignment and wrapping; the look of a blank cell is
  * written but not read back). Not (yet) preserved, so narrowed away on write
  * with a loss report: attributes. The fonts, sizes and colours of a rich
  * cell's runs are not read.
@@ -39,7 +39,7 @@ export const xlsxFeatures = [
   // a rich shared string: runs of text under bold, italic, underline,
   // strikethrough and superscript / subscript marks
   "cell.richText",
-  // number format, font, background and alignment, of cells and columns
+  // number format, font, background, borders, alignment and wrapping, of cells and columns
   "cell.style",
   "inline.str",
   "inline.space",

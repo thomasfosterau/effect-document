@@ -23,6 +23,7 @@ import {
   styledCell,
   type VerticalAlign,
 } from "../../index.ts";
+import { bordersOf } from "./borders.ts";
 import { colorOf, type Palette, paletteOf } from "./colors.ts";
 import { DAYS_1904, dateOfSerial, defaultDateFormat, isDateFormat } from "./dates.ts";
 import { builtInFormat, isBuiltInDate } from "./numberFormats.ts";
@@ -146,6 +147,7 @@ const styleReader = (
   const fontAt = (attrs: XmlElement["attrs"]) => fonts[Number(attrs["fontId"] ?? 0)] ?? noFont;
   const usual = fontAt(xfs[0]?.attrs ?? {});
   const backgrounds = listOf(styles, "fills", "fill").map((el) => backgroundOf(el, palette));
+  const borders = listOf(styles, "borders", "border").map((el) => bordersOf(el, palette));
   return (xf, code) => {
     const alignment = findChild(xf, "alignment")?.attrs ?? {};
     return Option.map(
@@ -154,6 +156,8 @@ const styleReader = (
         background: backgrounds[Number(xf.attrs["fillId"] ?? 0)] ?? Option.none(),
         align: Record.get(HORIZONTAL, alignment["horizontal"] ?? ""),
         verticalAlign: Record.get(VERTICAL, alignment["vertical"] ?? ""),
+        wrap: isTrue(alignment["wrapText"] ?? "") ? Option.some(true) : Option.none(),
+        borders: borders[Number(xf.attrs["borderId"] ?? 0)] ?? Option.none(),
         numberFormat: Option.filter(code, (c) => c !== "" && !/^general$/i.test(c)),
       }),
       (fields) => Style.make(fields),

@@ -33,6 +33,8 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `AttrValue` | const | A JSON-compatible value usable as a custom attribute. |
 | `HorizontalAlign` | const | Horizontal alignment of text in a paragraph or cell. |
 | `VerticalAlign` | const | Vertical alignment of content in a cell. |
+| `Borders` / `Border` | const | The borders of a cell by side, each with its kind of line, width in points and colour. |
+| `BorderLine` | const | The kind of line a border is drawn in: solid, dashed, dotted, double, dash-dot or dash-dot-dot. |
 | `FontProps` | const | Character-level font properties. |
 | `Style` | const | Structured visual styling. |
 | `StyleEncoded` / `AttributesEncoded` | type | The JSON (encoded) forms of `Style` and `Attributes`. |

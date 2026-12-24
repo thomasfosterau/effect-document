@@ -5,6 +5,9 @@ import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, test } from "vite-plus/test";
 import {
+  Border,
+  type BorderLine,
+  Borders,
   bytes,
   cell,
   collectDiagnostics,
@@ -32,6 +35,16 @@ import { argbOf, colorOf, paletteOf } from "../../../src/ooxml/xlsx/colors.ts";
 const format = (code: string) => Style.make({ numberFormat: Option.some(code) });
 const font = (props: Parameters<typeof FontProps.make>[0]) =>
   Style.make({ font: Option.some(FontProps.make(props)) });
+const edge = (line: BorderLine, width?: number, color?: string) =>
+  Option.some(
+    Border.make({
+      line,
+      width: Option.fromUndefinedOr(width),
+      color: Option.fromUndefinedOr(color),
+    }),
+  );
+const bordered = (sides: Parameters<typeof Borders.make>[0]) =>
+  styledCell(1, Style.make({ borders: Option.some(Borders.make(sides)) }));
 const filled = (color: string) => styledCell(1, Style.make({ background: Option.some(color) }));
 // oxlint-disable-next-line effect/use-clock-service -- a fixed date
 const DAY = cell.date(new Date("2024-01-02"));
@@ -99,6 +112,10 @@ describe("XLSX cell styles", () => {
         background: Option.some("#FFFF00"),
         align: Option.some("center"),
         verticalAlign: Option.some("middle"),
+        wrap: Option.some(true),
+        borders: Option.some(
+          Borders.make({ top: edge("solid", 0.75, "#112233"), left: edge("dash-dot", 1.5) }),
+        ),
         numberFormat: Option.some('0.00" <kg>"'),
       });
       const cells = [
@@ -169,6 +186,39 @@ describe("XLSX cell styles", () => {
     }),
   );
 
+  it.effect("draw a border in the line of Excel's nearest its width", () =>
+    Effect.gen(function* () {
+      const content = yield* written([
+        bordered({ top: edge("solid"), bottom: edge("solid", 0.1) }),
+        bordered({ top: edge("solid", 1.2), bottom: edge("solid", 9) }),
+        bordered({ top: edge("dotted", 4), bottom: edge("double", 1) }),
+        bordered({ top: edge("solid", 0) }),
+      ]);
+      expect((yield* sheetOf(content)).cells).toEqual([
+        bordered({ top: edge("solid", 0.75), bottom: edge("solid", 0.25) }),
+        bordered({ top: edge("solid", 1.5), bottom: edge("solid", 2.25) }),
+        bordered({ top: edge("dotted", 0.75), bottom: edge("double", 2.25) }),
+        1,
+      ]);
+    }),
+  );
+
+  it.effect("read a border's strict sides, theme colours and slanted line", () =>
+    Effect.gen(function* () {
+      const borders =
+        `<borders><border><left/><right/></border><border><start style="slantDashDot"><color theme="4"/></start>` +
+        `<end style="thin"><color auto="1"/></end><top style="none"/><diagonal style="thin"/></border>` +
+        `<border><diagonal style="thin"/></border></borders>`;
+      const xfs = `<cellXfs><xf/><xf borderId="1"/><xf borderId="2"/></cellXfs>`;
+      const { cells } = yield* sheetOf(yield* styledBook(borders + xfs, 3, THEME));
+      expect(cells).toEqual([
+        1,
+        bordered({ left: edge("dash-dot", 1.5, "#4F81BD"), right: edge("solid", 0.75) }),
+        1,
+      ]);
+    }),
+  );
+
   it.effect("of columns round-trip, and those of blank cells are written", () =>
     Effect.gen(function* () {
       const percent = format("0%");
@@ -205,19 +255,21 @@ describe("XLSX cell styles", () => {
         written([
           styledCell(1, font({ color: Option.some("teal"), size: Option.some(1000) })),
           styledCell(2, format("0".repeat(256))),
+          bordered({ top: edge("solid", 0.75, "teal") }),
           // a format that shows a date over a number, and the other way round
           styledCell(45000, format("yyyy")),
           styledCell(DAY, format("0.00")),
         ]),
       );
       expect(found.map((d) => [d.code, d.path])).toEqual([
-        ["xlsx.dateFormatMismatch", ["S", "C1"]],
         ["xlsx.dateFormatMismatch", ["S", "D1"]],
+        ["xlsx.dateFormatMismatch", ["S", "E1"]],
         ["xlsx.styleDropped", []],
       ]);
       expect((yield* sheetOf(content)).cells).toEqual([
         1,
         2,
+        bordered({ top: edge("solid", 0.75) }),
         // oxlint-disable-next-line effect/use-clock-service -- a fixed date
         styledCell(cell.date(new Date("2023-03-15")), format("yyyy")),
         DAY,
@@ -290,7 +342,14 @@ test("a style the schema does not allow is refused", () => {
   const none = Option.none();
   const unset = { bold: none, italic: none, underline: none, strike: none, color: none };
   const unsized = Option.some({ ...unset, family: none, size: Option.some(Number.NaN) });
-  const look = { background: none, align: none, verticalAlign: none, numberFormat: none };
+  const look = {
+    background: none,
+    align: none,
+    verticalAlign: none,
+    wrap: none,
+    borders: none,
+    numberFormat: none,
+  };
   expect(() => styledCell(1, { ...look, font: unsized })).toThrow("validation");
 });
 
