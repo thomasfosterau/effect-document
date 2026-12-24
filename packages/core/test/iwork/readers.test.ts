@@ -147,6 +147,19 @@ describe("Numbers sheet order", () => {
   );
 });
 
+it.effect("a shared document's log of operations is not read as a component", () =>
+  Effect.gen(function* () {
+    const sheet = record(2, [{ type: 2, payload: lenField(1, utf8("S")) }]);
+    const document = record(1, [{ type: 1, payload: lenField(1, varintField(1, 2)) }]);
+    const shared = zipSync({
+      "Index/Document.iwa": chunk(new Uint8Array([...document, ...sheet])),
+      "Index/OperationStorage.iwa": new Uint8Array(utf8("bvxn")),
+    });
+    const doc = yield* Numbers.makeNumbersReader().read(bytes(shared));
+    expect(doc.blocks.length).toBe(1);
+  }),
+);
+
 const packageOf = (components: Record<string, ReadonlyArray<number>>) =>
   bytes(
     zipSync(
