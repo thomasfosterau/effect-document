@@ -35,6 +35,7 @@ import {
   decimal,
   GAP,
   stored,
+  storedOld,
   tableObjects,
   merge,
   type TableSpec,
@@ -209,15 +210,71 @@ describe("Numbers cells", () => {
     }),
   );
 
-  it.effect("leaves a table in the old layout empty, and reports it", () =>
+  it.effect("reads a table in the layout before Numbers 5", () =>
     Effect.gen(function* () {
-      const { sheets, diagnostics } = yield* read(
-        workbook([{ rows: [[stored(2, 0)]], old: true }]),
-      );
-      expect(sheets).toEqual([{ name: "S", merges: [], cells: [] }]);
-      expect(diagnostics).toEqual([
-        "numbers.tablesSkipped: 1 table(s) saved by Numbers before version 5 left empty",
+      const key = [9, 9, 9, 9];
+      const input = workbook([
+        {
+          old: true,
+          rows: [
+            [
+              // every field before the string, in the order they are stored
+              storedOld(3, 0x3f9e, [...Array.from({ length: 10 }, () => key).flat(), ...u32(1)]),
+              storedOld(2, 0x2c, [...u32(1), ...key, ...f64(2.5), ...u32(1)]),
+              storedOld(5, 0x44, [...key, ...f64(86_400)]),
+              storedOld(6, 0x20, f64(1)),
+              storedOld(7, 0x20, f64(43_200)),
+              storedOld(9, 0x200, u32(1)),
+              storedOld(8, 0),
+              storedOld(0, 0x80, key),
+              GAP,
+            ],
+            // earlier versions: the type is elsewhere, and the first's header is shorter
+            [storedOld(3, 0x10, u32(2), 3), storedOld(2, 0x20, f64(7), 1)],
+            // not a version of this layout, not a type, not a value
+            [storedOld(2, 0x20, f64(1), 5), storedOld(12, 0), storedOld(2, 0x20, f64(NaN))],
+          ],
+          formats: [varintField(FIELDS["TSK.FormatStructArchive"].format_type, 258)],
+        },
       ]);
+      const { sheets, diagnostics } = yield* read(input);
+      expect(sheets).toEqual([
+        {
+          name: "S",
+          merges: [],
+          cells: [
+            [0, 0, "one"],
+            [0, 1, 2.5],
+            [0, 2, "2001-01-02T00:00:00.000Z"],
+            [0, 3, true],
+            [0, 4, 0.5],
+            [0, 5, "a\nb"],
+            [0, 6, "<#VALUE!>"],
+            [1, 0, "two"],
+            [1, 1, 7],
+          ],
+        },
+      ]);
+      expect(diagnostics).toEqual([
+        "numbers.formulasFlattened: 2 formula(s) read as their last result",
+        "numbers.durationsConverted: 1 duration(s) read as a number of days",
+        "numbers.commentsSkipped: 1 cell comment(s) not read",
+        "numbers.cellsSkipped: 3 cell(s) of an unknown kind left empty",
+        "numbers.drawablesSkipped: 1 chart(s), image(s), shape(s) or text box(es) not read",
+      ]);
+      const doc = yield* Numbers.makeNumbersReader().read(input);
+      const block = doc.blocks[0];
+      assert(Predicate.isTagged(block, "Worksheet"));
+      const position = cellAt(rowsOf(block)[0] ?? [], 1);
+      expect(Option.map(position, displayText)).toEqual(Option.some("250%"));
+    }),
+  );
+
+  it.effect("a cell of the older layout cut short fails the read", () =>
+    Effect.gen(function* () {
+      const input = workbook([{ old: true, rows: [[storedOld(2, 0x20, [0, 0])]] }]);
+      const error = yield* Effect.flip(Numbers.makeNumbersReader().read(input));
+      expect(error.reason).toContain("Truncated");
     }),
   );
 

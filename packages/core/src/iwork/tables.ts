@@ -84,8 +84,6 @@ export interface TableLosses {
   formats: number;
   /** Cells of an unknown layout or type, left empty. */
   unknownCells: number;
-  /** Tables stored in the layout of Numbers before version 5, left empty. */
-  oldTables: number;
 }
 
 /** No losses yet: what {@link makeTableReader} counts into. */
@@ -96,7 +94,6 @@ export const noLosses = (): TableLosses => ({
   comments: 0,
   formats: 0,
   unknownCells: 0,
-  oldTables: 0,
 });
 
 /** A table's name and contents. */
@@ -186,7 +183,7 @@ const richText =
 // Cells
 // ---------------------------------------------------------------------------
 
-/** The cell layout version since Numbers 5, the only one read. */
+/** The cell layout version since Numbers 5. */
 const CELL_VERSION = 5;
 /** Version, type, and at byte 8 the flags saying which optional fields follow. */
 const CELL_HEADER = 12;
@@ -397,18 +394,14 @@ const formatFlag = (type: number, flags: number): number => {
   }
 };
 
-/** `value`, the cell stored at `at`, with its format as its style. */
-const withFormat = (
-  view: DataView,
-  at: number,
+/** `value` with the format of `key` in its table's list as its style. */
+const withListedFormat = (
   value: CellValue,
+  key: number,
   lists: Lists,
   losses: TableLosses,
 ): CellValue => {
-  const flags = view.getUint32(at + 8, true);
-  const flag = formatFlag(view.getUint8(at + 1), flags);
-  if ((flags & flag) === 0 || lists.formats.size === 0) return value;
-  const format = lists.formats.get(keyAt(view, at, flag));
+  const format = lists.formats.get(key);
   if (format === undefined) return value;
   const shown = format(Predicate.isNumber(value) ? value : 0);
   if (!shown.exact) losses.formats++;
@@ -422,6 +415,23 @@ const withFormat = (
   return styledCell(value, style);
 };
 
+/** `value`, the cell stored at `at`, with its format as its style. */
+const withFormat = (
+  view: DataView,
+  at: number,
+  value: CellValue,
+  lists: Lists,
+  losses: TableLosses,
+): CellValue => {
+  const flags = view.getUint32(at + 8, true);
+  const flag = formatFlag(view.getUint8(at + 1), flags);
+  return (flags & flag) === 0 || lists.formats.size === 0
+    ? value
+    : withListedFormat(value, keyAt(view, at, flag), lists, losses);
+};
+
+const NONE = new Uint8Array(0);
+
 const viewOf = (bytes: Uint8Array): DataView =>
   new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -434,7 +444,7 @@ interface CellExtras {
   readonly formulas: Map<string, FormulaNodes>;
 }
 
-/** Note the storage of the rich text cell at `at`. */
+/** Note the storage of the rich text whose key is at `at`. */
 const noteRichText = (
   view: DataView,
   at: number,
@@ -442,8 +452,7 @@ const noteRichText = (
   position: string,
   extras: CellExtras,
 ): void => {
-  const { richText: key } = fieldOffsets(view, at, view.getUint32(at + 8, true));
-  const storage = richTextAt(view, key, lists)?.storage ?? Option.none();
+  const storage = richTextAt(view, at, lists)?.storage ?? Option.none();
   if (Option.isSome(storage)) extras.richText.set(position, storage.value);
 };
 
@@ -457,6 +466,91 @@ const noteFormula = (
 ): void => {
   const nodes = lists.formulas.get(keyAt(view, at, HAS_FORMULA));
   if (nodes !== undefined) extras.formulas.set(position, nodes);
+};
+
+// The layout before Numbers 5, which later versions still write beside their own.
+
+/** The last version of the older layout; from it on the type is at byte 1, before at byte 2. */
+const OLD_CELL_VERSION = 4;
+
+// The older layout's flags, at byte 4. All its fields are 4 bytes, but for the double and the seconds.
+const OLD_FORMAT = 0x4;
+const OLD_FORMULA = 0x8;
+const OLD_RICH_TEXT = 0x200;
+const OLD_COMMENT = 0x1000;
+const OLD_STRING = 0x10;
+const OLD_DOUBLE = 0x20;
+const OLD_SECONDS = 0x40;
+/** The flags in the order their fields are stored, which isn't the order of their bits. */
+const OLD_FIELDS = [
+  0x2, // cell style
+  0x80, // text style
+  0x400, // conditional style
+  0x800, // and which of its rules holds
+  OLD_FORMAT,
+  OLD_FORMULA,
+  0x100, // formula error
+  OLD_RICH_TEXT,
+  OLD_COMMENT,
+  0x2000, // import warnings
+  OLD_STRING,
+  OLD_DOUBLE,
+  OLD_SECONDS,
+];
+
+/** Where the field of `flag` is in a cell of the older layout; -1 when it has none. */
+const oldFieldAt = (view: DataView, at: number, flag: number): number => {
+  const flags = view.getUint32(at + 4, true);
+  if ((flags & flag) === 0) return -1;
+  // the first version's header is shorter
+  let pos = at + (view.getUint8(at) > 1 ? CELL_HEADER : 8);
+  for (const field of OLD_FIELDS) {
+    const size = field === OLD_DOUBLE || field === OLD_SECONDS ? 8 : 4;
+    if (field === flag) {
+      checkInside(view, at, pos + size);
+      return pos;
+    }
+    if ((flags & field) !== 0) pos += size;
+  }
+  return -1;
+};
+
+/** The cell of the older layout stored at `at`, whose formula is always read as its last result. */
+const readOldCell = (
+  view: DataView,
+  at: number,
+  lists: Lists,
+  losses: TableLosses,
+  position: string,
+  extras: CellExtras,
+): CellValue | undefined => {
+  checkInside(view, at, at + 8);
+  const version = view.getUint8(at);
+  if (version === 0 || version > OLD_CELL_VERSION) {
+    losses.unknownCells++;
+    return undefined;
+  }
+  const type = view.getUint8(at + (version === OLD_CELL_VERSION ? 1 : 2));
+  const flags = view.getUint32(at + 4, true);
+  if ((flags & OLD_COMMENT) !== 0) losses.comments++;
+  if (type === TYPE_EMPTY) return undefined;
+  const fields: FieldOffsets = {
+    decimal: -1,
+    double: oldFieldAt(view, at, OLD_DOUBLE),
+    seconds: oldFieldAt(view, at, OLD_SECONDS),
+    string: oldFieldAt(view, at, OLD_STRING),
+    richText: oldFieldAt(view, at, OLD_RICH_TEXT),
+  };
+  const value = cellValue(view, type, fields, lists);
+  if (value === undefined || (Predicate.isNumber(value) && !Number.isFinite(value))) {
+    losses.unknownCells++;
+    return undefined;
+  }
+  if ((flags & OLD_FORMULA) !== 0) losses.formulas++;
+  if (type === TYPE_DURATION) losses.durations++;
+  if (type === TYPE_RICH_TEXT) noteRichText(view, fields.richText, lists, position, extras);
+  const format = oldFieldAt(view, at, OLD_FORMAT);
+  return format < 0 ? value : withListedFormat(value, view.getUint32(format, true), lists, losses);
 };
 
 /** A tile row's cells, in column order: `cell_offsets` holds a signed 16-bit offset per column, -1 for none. */
@@ -483,9 +577,32 @@ const readRow = (
     if (value === undefined) continue;
     entries.push([col, withFormat(cells, start * unit, value, lists, losses)]);
     if (cells.getUint8(start * unit + 1) === TYPE_RICH_TEXT)
-      noteRichText(cells, start * unit, lists, `${index}:${col}`, extras);
+      noteRichText(
+        cells,
+        fieldOffsets(cells, start * unit, cells.getUint32(start * unit + 8, true)).richText,
+        lists,
+        `${index}:${col}`,
+        extras,
+      );
     if ((cells.getUint32(start * unit + 8, true) & HAS_FORMULA) !== 0)
       noteFormula(cells, start * unit, lists, `${index}:${col}`, extras);
+  }
+  return entries;
+};
+
+/** {@link readRow} for a row of the older layout. */
+const readOldRow: typeof readRow = (row, index, columns, lists, losses, extras) => {
+  const cells = viewOf(
+    Option.getOrElse(getBytes(row, ROW.cell_storage_buffer_pre_bnc), () => NONE),
+  );
+  const starts = viewOf(Option.getOrElse(getBytes(row, ROW.cell_offsets_pre_bnc), () => NONE));
+  const count = Math.min(columns, starts.byteLength >> 1);
+  const entries: Array<readonly [number, CellValue]> = [];
+  for (let col = 0; col < count; col++) {
+    const start = starts.getInt16(col * 2, true);
+    if (start < 0) continue;
+    const value = readOldCell(cells, start, lists, losses, `${index}:${col}`, extras);
+    if (value !== undefined) entries.push([col, value]);
   }
   return entries;
 };
@@ -493,7 +610,7 @@ const readRow = (
 /** Rows per tile when the storage doesn't say. */
 const DEFAULT_TILE_SIZE = 256;
 
-/** Whether a tile was last saved before Numbers 5, whose cell layout is not read. */
+/** Whether a tile was last saved before Numbers 5, in the older cell layout. */
 const isOld = (tile: ReadonlyArray<Field>): boolean => !isVarint(tile, TILE.last_saved_in_BNC, 1);
 
 /** The rows of the table's tiles that have cells, by index. */
@@ -507,6 +624,14 @@ const readTiles = (
 ): ReadonlyMap<number, RowCells> => {
   const rowCount = varintOr0(model, MODEL.number_of_rows);
   const columns = varintOr0(model, MODEL.number_of_columns);
+  const formatsIn = (list: number): Lists["formats"] =>
+    new Map(
+      Array.from(
+        dataList(objects, store, list, (entry) => formatOf(embedded(entry, ENTRY.format))),
+      ).flatMap(([key, format]) =>
+        Option.toArray(Option.map(format, (known) => [key, known] as const)),
+      ),
+    );
   const lists: Lists = {
     strings: dataList(objects, store, STORE.stringTable, (entry) => {
       return Option.match(getBytes(entry, ENTRY.string), { onNone: () => "", onSome: decodeUtf8 });
@@ -515,15 +640,7 @@ const readTiles = (
     formulas: dataList(objects, store, STORE.formula_table, (entry) =>
       formulaNodes(embedded(entry, ENTRY.formula)),
     ),
-    formats: new Map(
-      Array.from(
-        dataList(objects, store, STORE.format_table, (entry) =>
-          formatOf(embedded(entry, ENTRY.format)),
-        ),
-      ).flatMap(([key, format]) =>
-        Option.toArray(Option.map(format, (known) => [key, known] as const)),
-      ),
-    ),
+    formats: formatsIn(STORE.format_table),
     styles: new Map(),
   };
   const storage = embedded(store, STORE.tiles);
@@ -534,12 +651,17 @@ const readTiles = (
       tile: referenced(objects, ref, TILE_REF.tile, TILE_TYPE),
     }))
     .filter(({ tile }) => Arr.isReadonlyArrayNonEmpty(tile));
-  if (tiles.some(({ tile }) => isOld(tile))) losses.oldTables++;
+  const oldLists = tiles.some(({ tile }) => isOld(tile))
+    ? { ...lists, formats: formatsIn(STORE.format_table_pre_bnc) }
+    : lists;
   const rows = new Map<number, RowCells>();
   for (const { first, tile } of tiles) {
-    for (const row of isOld(tile) ? [] : embeddedAll(tile, TILE.rowInfos)) {
+    const old = isOld(tile);
+    const readCells = old ? readOldRow : readRow;
+    const known = old ? oldLists : lists;
+    for (const row of embeddedAll(tile, TILE.rowInfos)) {
       const index = first + varintOr0(row, ROW.tile_row_index);
-      if (index < rowCount) rows.set(index, readRow(row, index, columns, lists, losses, extras));
+      if (index < rowCount) rows.set(index, readCells(row, index, columns, known, losses, extras));
     }
   }
   return rows;
@@ -775,11 +897,6 @@ const LOSSES = {
     "cell(s) shown otherwise, their format having no Excel equivalent",
   ],
   unknownCells: ["cellsSkipped", "dropped-content", "cell(s) of an unknown kind left empty"],
-  oldTables: [
-    "tablesSkipped",
-    "dropped-content",
-    "table(s) saved by Numbers before version 5 left empty",
-  ],
 } as const satisfies Record<
   keyof TableLosses,
   readonly [code: string, severity: LossSeverity, detail: string]
