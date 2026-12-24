@@ -25,7 +25,12 @@ export interface Truncation {
 /** `doc` marked as a truncated preview (under {@link TRUNCATED_META_KEY}), keeping its profile. */
 export const markTruncated = <F extends Feature>(doc: Doc<F>, truncation: Truncation): Doc<F> =>
   trustAs<F>(
-    new Document({ meta: { ...doc.meta, [TRUNCATED_META_KEY]: truncation }, blocks: doc.blocks }),
+    new Document({
+      meta: { ...doc.meta, [TRUNCATED_META_KEY]: truncation },
+      blocks: doc.blocks,
+      resources: doc.resources,
+      font: doc.font,
+    }),
   );
 
 /** The truncation a preview read recorded on `doc`, if it left anything out. */

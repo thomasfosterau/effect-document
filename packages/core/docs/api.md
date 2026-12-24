@@ -10,7 +10,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `BlockFeature` | type | Block-level node features (prose). |
 | `SheetFeature` | type | Spreadsheet features (the `Worksheet` block and its typed cells). |
 | `DeckFeature` | type | Presentation features (the `SlideShow` block, its slides and shapes). |
-| `DocFeature` | type | Document-level features: `doc.resources`, a media bag. |
+| `DocFeature` | type | Document-level features: `doc.resources`, a media bag, and `doc.font`, the font of text that names none. |
 | `AttrFeature` | type | Cross-cutting attribute-facet features (which kinds of `Attributes` are allowed). |
 | `IdFeature` | type | Per-node id facets (`attr.id.header`, `attr.id.link`, …): an id allowed on one kind of node only. |
 | `ID_FEATURE` | const | Each node's id facet, keyed by its tag (`TableCell` and `Slide` for the untagged ones). |

@@ -27,6 +27,7 @@ const STYLES = {
     { date: false, style: Option.none(), display: Option.some(numberFormatter("0.0;;;<@>")) },
   ],
   other: { date: false, style: Option.none(), display: Option.none() },
+  font: Option.none(),
   plain: false,
   date1904: false,
 };

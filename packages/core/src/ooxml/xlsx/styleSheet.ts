@@ -8,10 +8,10 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
   type Diagnostic,
-  type FontProps,
+  FontProps,
   type HorizontalAlign,
   type SheetCell,
-  type Style,
+  Style,
   type VerticalAlign,
 } from "../../index.ts";
 import { escapeAttr } from "../shared/xml.ts";
@@ -25,8 +25,6 @@ const FIRST_CUSTOM = 164;
 /** The largest font Excel has, and the longest format code. */
 const MAX_FONT_SIZE = 409;
 const MAX_FORMAT = 255;
-
-const DEFAULT_FONT = `<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>`;
 
 /** Fragments of XML, each once, numbered in the order they are first asked for. */
 class Table {
@@ -78,11 +76,30 @@ const fontXml = (font: FontProps): string =>
   `<font>${mark(font.bold, "b")}${mark(font.italic, "i")}${mark(font.strike, "strike")}` +
   `${mark(font.underline, "u")}${typefaceXml(font, "name", true)}</font>`;
 
+/** `font` over `base`: each property the first gives, or else the second does. */
+const over = (font: Option.Option<FontProps>, base: Option.Option<FontProps>): FontProps => {
+  const field = <A>(of: (props: FontProps) => Option.Option<A>) =>
+    Option.orElse(Option.flatMap(font, of), () => Option.flatMap(base, of));
+  return FontProps.make({
+    family: field((f) => f.family),
+    size: field((f) => f.size),
+    bold: field((f) => f.bold),
+    italic: field((f) => f.italic),
+    underline: field((f) => f.underline),
+    strike: field((f) => f.strike),
+    color: field((f) => f.color),
+  });
+};
+
 /** What the runs of a cell in `font` repeat of it: SpreadsheetML gives a run with properties of its own none of the cell's. */
-export const runFontXml = (style: Option.Option<Style>): string =>
-  Option.match(
-    Option.flatMap(style, (s) => s.font),
-    { onNone: () => "", onSome: (font) => typefaceXml(font, "rFont", false) },
+export const runFontXml = (style: Option.Option<Style>, base: Option.Option<FontProps>): string =>
+  typefaceXml(
+    over(
+      Option.flatMap(style, (s) => s.font),
+      base,
+    ),
+    "rFont",
+    false,
   );
 
 const HORIZONTAL: Readonly<Record<HorizontalAlign, string>> = {
@@ -133,7 +150,8 @@ const apply = (name: string, on: boolean): string => (on ? ` apply${name}="1"` :
 
 /** The styles of a workbook as its cells are written. */
 export class StyleSheet {
-  private readonly fonts = new Table([DEFAULT_FONT]);
+  readonly font: Option.Option<FontProps>;
+  private readonly fonts: Table;
   // the two fills every workbook starts with
   private readonly fills = new Table([
     `<fill><patternFill patternType="none"/></fill>`,
@@ -146,7 +164,14 @@ export class StyleSheet {
   ]);
   /** The index of each style met, by the format its cells are written in: a reader's cells share theirs. */
   private readonly known = new Map<string, Map<Style, number>>();
-  private readonly lost = new Set<string>();
+  private readonly lost: Set<string>;
+
+  /** `font` is the document's, Calibri 11 where it names nothing else. */
+  constructor(font: Option.Option<FontProps>) {
+    this.font = font;
+    this.fonts = new Table([fontXml(over(Option.none(), font))]);
+    this.lost = new Set(unwritable(Style.make({ font })));
+  }
 
   /** The `cellXfs` index of `style`, its number format being `code` (empty for none). */
   indexOf(style: Option.Option<Style>, code = formatOf(style)): number {
@@ -167,7 +192,7 @@ export class StyleSheet {
       field((s) => s.font),
       {
         onNone: () => 0,
-        onSome: (f) => this.fonts.indexOf(fontXml(f)),
+        onSome: (f) => this.fonts.indexOf(fontXml(over(Option.some(f), this.font))),
       },
     );
     const fill = Option.match(

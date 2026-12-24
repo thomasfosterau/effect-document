@@ -44,6 +44,8 @@ export interface CellStyles {
   readonly looks: ReadonlyArray<CellLook>;
   /** The look of a cell whose index has none. */
   readonly other: CellLook;
+  /** The default font, where it is not Calibri 11. */
+  readonly font: Option.Option<FontProps>;
   /** Whether no look says anything, so cells need not be looked up. */
   readonly plain: boolean;
   /** Whether serials count from 1904, as old Mac workbooks' do. */
@@ -53,7 +55,13 @@ export interface CellStyles {
 const NO_LOOK: CellLook = { date: false, style: Option.none(), display: Option.none() };
 
 /** The styles of a workbook without any. */
-export const NO_STYLES: CellStyles = { looks: [], other: NO_LOOK, plain: true, date1904: false };
+export const NO_STYLES: CellStyles = {
+  looks: [],
+  other: NO_LOOK,
+  font: Option.none(),
+  plain: true,
+  date1904: false,
+};
 
 const isTrue = (value: string): boolean => value === "1" || value === "true";
 
@@ -135,12 +143,29 @@ const backgroundOf = (fill: XmlElement, palette: Palette): Option.Option<string>
     Option.flatMap((color) => colorOf(color, palette)),
   );
 
-/** The style each `cellXfs` entry gives, from its number format's code. */
+/** The default font of a workbook that names none, and of one written from a document without a font. */
+const CALIBRI: Font = {
+  family: Option.some("Calibri"),
+  size: Option.some(11),
+  bold: false,
+  italic: false,
+  underline: false,
+  strike: false,
+  // what an automatic colour is
+  color: Option.some("#000000"),
+};
+
+/** The workbook's default font, and what reads the style of a `cellXfs` entry. */
+interface StyleReader extends Pick<CellStyles, "font"> {
+  readonly styleOf: (xf: XmlElement, code: Option.Option<string>) => Option.Option<Style>;
+}
+
+/** The workbook's default font, and the style each `cellXfs` entry gives, from its number format's code. */
 const styleReader = (
   styles: Option.Option<XmlElement>,
   theme: Option.Option<XmlElement>,
   xfs: ReadonlyArray<XmlElement>,
-): ((xf: XmlElement, code: Option.Option<string>) => Option.Option<Style>) => {
+): StyleReader => {
   const palette = paletteOf(theme, styles);
   const noFont = fontOf(Option.none(), palette);
   const fonts = listOf(styles, "fonts", "font").map((el) => fontOf(Option.some(el), palette));
@@ -148,7 +173,7 @@ const styleReader = (
   const usual = fontAt(xfs[0]?.attrs ?? {});
   const backgrounds = listOf(styles, "fills", "fill").map((el) => backgroundOf(el, palette));
   const borders = listOf(styles, "borders", "border").map((el) => bordersOf(el, palette));
-  return (xf, code) => {
+  const styleOf = (xf: XmlElement, code: Option.Option<string>) => {
     const alignment = findChild(xf, "alignment")?.attrs ?? {};
     return Option.map(
       anySet<Style>({
@@ -163,6 +188,7 @@ const styleReader = (
       (fields) => Style.make(fields),
     );
   };
+  return { font: fontProps(usual, CALIBRI), styleOf };
 };
 
 /**
@@ -184,7 +210,9 @@ export const cellStyles = (
     ]),
   );
   const xfs = listOf(styles, "cellXfs", "xf");
-  const styleOf = keep.styles ? styleReader(styles, theme, xfs) : () => Option.none();
+  const { font, styleOf } = keep.styles
+    ? styleReader(styles, theme, xfs)
+    : { font: Option.none(), styleOf: () => Option.none() };
   const displayOf = (code: string) =>
     keep.formatted ? Option.some(numberFormatter(code)) : Option.none();
   const looks = xfs.map((xf): CellLook => {
@@ -200,6 +228,7 @@ export const cellStyles = (
   });
   return {
     looks,
+    font,
     other: { ...NO_LOOK, display: displayOf("General") },
     plain: !keep.formatted && looks.every(({ date, style }) => !date && Option.isNone(style)),
     date1904: Option.exists(

@@ -30,7 +30,7 @@ import {
   type Content,
   contentToBytes,
   type Doc,
-  document,
+  Document,
   logDiagnostic,
   logDiagnostics,
   makeReaderTag,
@@ -539,7 +539,9 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
 
       const { meta, diagnostics } = readPackageMeta(pkg, "xlsx");
       yield* logDiagnostics(diagnostics);
-      const doc = trustAs<XlsxReadFeature>(document(worksheets, meta));
+      const doc = trustAs<XlsxReadFeature>(
+        new Document({ meta, blocks: worksheets, font: styles.font }),
+      );
       return Option.isSome(maxRows) && Arr.isReadonlyArrayNonEmpty(cut)
         ? markTruncated(doc, { maxRows: maxRows.value, sheets: cut })
         : doc;

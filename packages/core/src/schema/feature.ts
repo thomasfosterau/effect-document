@@ -89,9 +89,10 @@ export type DeckFeature =
 /**
  * Document-level features: what a document holds beside its blocks.
  * `doc.resources` is a media bag, binary resources (images, fonts,
- * embedded files) that nodes reference by a `resource:` URL.
+ * embedded files) that nodes reference by a `resource:` URL; `doc.font` is the
+ * font of the text that names none.
  */
-export type DocFeature = "doc.resources";
+export type DocFeature = "doc.resources" | "doc.font";
 
 /**
  * Review features: what reviewers add beside the content.
@@ -358,7 +359,7 @@ export const ALL_DECK_FEATURES: ReadonlyArray<DeckFeature> = [
 ];
 
 /** Every document-level feature, for assembling profiles. */
-export const ALL_DOC_FEATURES: ReadonlyArray<DocFeature> = ["doc.resources"];
+export const ALL_DOC_FEATURES: ReadonlyArray<DocFeature> = ["doc.resources", "doc.font"];
 
 /** Every review feature, for assembling profiles. */
 export const ALL_REVIEW_FEATURES: ReadonlyArray<ReviewFeature> = [

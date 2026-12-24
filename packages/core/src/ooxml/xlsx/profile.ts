@@ -13,7 +13,7 @@
  * is paragraphs, and so do threaded comments (replies, a resolved mark, a
  * date), whose text is plain (see `xlsxRules`), and cell and column styles
  * (number format, font, background, borders, alignment and wrapping; the look of a blank cell is
- * written but not read back). Not (yet) preserved, so narrowed away on write
+ * written but not read back), and the workbook's default font. Not (yet) preserved, so narrowed away on write
  * with a loss report: attributes. The fonts, sizes and colours of a rich
  * cell's runs are not read.
  */
@@ -41,6 +41,8 @@ export const xlsxFeatures = [
   "cell.richText",
   // number format, font, background, borders, alignment and wrapping, of cells and columns
   "cell.style",
+  // the font of a cell without a style
+  "doc.font",
   "inline.str",
   "inline.space",
   "inline.softBreak",

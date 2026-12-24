@@ -44,7 +44,7 @@ import {
 } from "./ast.ts";
 import { type Resource, Resources, addResource, resourceIdOf, resourceUrl } from "./resource.ts";
 import { optionOf } from "../io/settings.ts";
-import { optionField } from "./attributes.ts";
+import { FontProps, optionField } from "./attributes.ts";
 import { rowEntries, sheetRow } from "./sheet.ts";
 import {
   trustedBlank,
@@ -68,12 +68,15 @@ export type Meta = Schema.Schema.Type<typeof Meta>;
  * any, its media bag (`resources`): the binary resources its nodes
  * refer to by `resource:<id>` URLs. A document without one has
  * none as its `resources`, and a document using one has the `doc.resources` feature.
+ * Its `font` (the `doc.font` feature) is what its text is in where a style names
+ * nothing else: a style's own font says only what differs from it.
  */
 export class Document extends Schema.Class<Document, { readonly brand: unique symbol }>("Document")(
   {
     meta: Meta,
     blocks: Schema.Array(Block),
     resources: optionField(Resources),
+    font: optionField(FontProps),
   },
 ) {}
 
@@ -248,7 +251,12 @@ export const withResource = (doc: Document, resource: Resource): WithResource =>
     resource,
   );
   return {
-    document: document(doc.blocks, doc.meta, added.resources),
+    document: new Document({
+      meta: doc.meta,
+      blocks: doc.blocks,
+      resources: Option.some(added.resources),
+      font: doc.font,
+    }),
     url: resourceUrl(added.id),
   };
 };

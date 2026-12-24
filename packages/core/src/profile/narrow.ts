@@ -1237,7 +1237,12 @@ export const narrow = <To extends Feature>(doc: Document, to: Profile<To>): Narr
   // `narrowBlocks` rebuilt every node through the `ctx.allowed` check, so the
   // tree uses only the target profile's features.
   const document = trustAs<To>(
-    new Document({ meta: doc.meta, blocks: narrowed, resources: narrowResources(doc, ctx) }),
+    new Document({
+      meta: doc.meta,
+      blocks: narrowed,
+      resources: narrowResources(doc, ctx),
+      font: narrowFont(doc, ctx),
+    }),
   );
   return {
     document,
@@ -1264,6 +1269,13 @@ const narrowResources = (doc: Document, ctx: Ctx): Option.Option<Resources> => {
         `embedded ${r.mediaType} (${r.bytes.length} bytes); references to ${resourceUrl(id)} are left dangling`,
       ),
   );
+  return Option.none();
+};
+
+/** The document's font, where the target allows `doc.font`. */
+const narrowFont = (doc: Document, ctx: Ctx): Document["font"] => {
+  if (Option.isNone(doc.font) || ctx.allowed.has("doc.font")) return doc.font;
+  ctx.rec.drop("doc.font", "the document's default font dropped");
   return Option.none();
 };
 
