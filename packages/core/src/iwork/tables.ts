@@ -19,15 +19,9 @@ import {
 } from "../index.ts";
 import type { IworkApp } from "./app.ts";
 import { codecError } from "./errors.ts";
+import { LAYOUT_TYPES, type TableLayout, tableLayout, uuidOf } from "./layout.ts";
 import { embedded, embeddedAll, type Objects, payloadOf, referenced } from "./objects.ts";
-import {
-  decodeUtf8,
-  type Field,
-  getBigInt,
-  getBytes,
-  getVarint,
-  parseMessage,
-} from "./protobuf.ts";
+import { decodeUtf8, type Field, getBytes, getVarint, parseMessage } from "./protobuf.ts";
 import { TSWP_STORAGE_ARCHIVE } from "./registry.ts";
 import { referenceAt, referencesAt } from "./resolver.ts";
 import { ENUMS, FIELDS, TYPE_IDS } from "./schema.generated.ts";
@@ -67,6 +61,7 @@ export const TABLE_TYPES: ReadonlySet<number> = new Set([
   ...RICH_TEXT,
   ...MERGE_MAP,
   ...DEPENDENCIES,
+  ...LAYOUT_TYPES,
   ...TSWP_STORAGE_ARCHIVE,
 ]);
 
@@ -76,7 +71,7 @@ export interface TableLosses {
   formulas: number;
   /** Durations, read as a number of days. */
   durations: number;
-  /** Rich text, read as plain text. */
+  /** Rich text cells with lists, read without their labels. */
   richText: number;
   /** Cells with a comment, which is not read. */
   comments: number;
@@ -105,6 +100,8 @@ export interface NumbersTable {
   readonly merges: ReadonlyArray<MergeRange>;
   /** The text storages of its rich text cells, by `row:column`. */
   readonly richText: ReadonlyMap<string, bigint>;
+  /** Its column widths, row heights and hidden rows and columns. */
+  readonly layout: TableLayout;
   /** Its size, empty rows and columns included, and how many of the first and last rows are headers and footers. */
   readonly size: { readonly rows: number; readonly columns: number };
   readonly headerRows: number;
@@ -118,6 +115,7 @@ export const EMPTY_TABLE: NumbersTable = {
   rows: [],
   merges: [],
   richText: new Map(),
+  layout: { columns: [], rows: new Map() },
   size: { rows: 0, columns: 0 },
   headerRows: 0,
   footerRows: 0,
@@ -339,7 +337,6 @@ const readCell = (
   }
   if ((flags & HAS_FORMULA) !== 0) losses.formulas++;
   if (type === TYPE_DURATION) losses.durations++;
-  if (type === TYPE_RICH_TEXT) losses.richText++;
   return value;
 };
 
@@ -496,13 +493,8 @@ const DEPENDENCY = FIELDS["TSCE.FormulaOwnerDependenciesArchive"];
 const OWNER_MERGES = 5;
 const OWNER_HAUNTED = 35;
 
-/** An embedded `TSP.UUID` as a comparable string. */
-const uuidAt = (fields: ReadonlyArray<Field>, n: number): Option.Option<string> => {
-  const uuid = embedded(fields, n);
-  const lower = getBigInt(uuid, FIELDS["TSP.UUID"].lower);
-  const upper = getBigInt(uuid, FIELDS["TSP.UUID"].upper);
-  return Option.zipWith(upper, lower, (hi, lo) => `${hi}:${lo}`);
-};
+const uuidAt = (fields: ReadonlyArray<Field>, n: number): Option.Option<string> =>
+  uuidOf(embedded(fields, n));
 
 /**
  * The calculation engine's part in merges (the versions between the other two
@@ -634,6 +626,7 @@ export const makeTableReader = (
         named: isVarint(model, MODEL.table_name_enabled, 1),
         rows: readRows(objects, model, store, losses, rich),
         richText: rich,
+        layout: tableLayout(objects, model, store),
         merges: mergesOf(model, store),
         size: {
           rows: varintOr0(model, MODEL.number_of_rows),
@@ -649,7 +642,11 @@ export const makeTableReader = (
 const LOSSES = {
   formulas: ["formulasFlattened", "converted", "formula(s) read as their last result"],
   durations: ["durationsConverted", "converted", "duration(s) read as a number of days"],
-  richText: ["richTextFlattened", "dropped-formatting", "rich text cell(s) read as plain text"],
+  richText: [
+    "richTextFlattened",
+    "dropped-formatting",
+    "rich text cell(s) read without their list labels",
+  ],
   comments: ["commentsSkipped", "dropped-content", "cell comment(s) not read"],
   unknownCells: ["cellsSkipped", "dropped-content", "cell(s) of an unknown kind left empty"],
   oldTables: [

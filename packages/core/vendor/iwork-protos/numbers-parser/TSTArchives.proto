@@ -248,3 +248,65 @@ message RichTextPayloadArchive {
   optional .TSP.Range range = 2;
   required .TST.CellID cellid = 3;
 }
+
+message HeaderStorageBucket {
+  message Header {
+    required uint32 index = 1;
+    required float size = 2;
+    required uint32 hidingState = 3;
+    required uint32 numberOfCells = 4;
+    optional .TSP.Reference cell_style = 5;
+    optional .TSP.Reference text_style = 6;
+  }
+  required uint32 bucketHashFunction = 1;
+  repeated .TST.HeaderStorageBucket.Header headers = 2;
+}
+
+message HeaderStorage {
+  required uint32 bucketHashFunction = 1;
+  repeated .TSP.Reference buckets = 2;
+}
+
+message HiddenStateExtentArchive {
+  enum RowOrColumnDirection {
+    ColumnDirection = 0;
+    RowDirection = 1;
+  }
+  message RowOrColumnState {
+    required .TSP.UUID row_or_column_uid = 1;
+    optional bool user_hidden = 2;
+    optional bool filtered = 3;
+    optional bool pivot_hidden = 4;
+  }
+  required .TSP.UUID hidden_state_extent_uid = 1;
+  repeated .TST.HiddenStateExtentArchive.RowOrColumnState base_hidden_states = 2;
+  required .TST.HiddenStateExtentArchive.RowOrColumnDirection row_or_column_direction = 3;
+  repeated .TSCE.CellValueArchive threshold_value = 5;
+  optional bool needs_to_update_filter_set_for_import = 6 [default = false];
+  repeated .TSP.UUID collapsed_group_uids = 7;
+  optional .TSP.Reference filter_set = 8;
+  optional .TSCE.IndexSetArchive summary_pivot_hidden_indexes = 9;
+  optional .TSCE.IndexSetArchive summary_filtered_indexes = 10;
+  repeated .TST.UniqueIndexArchive unique_indexes = 11;
+  repeated .TST.HiddenStateExtentArchive.RowOrColumnState summary_hidden_states = 12;
+}
+
+message HiddenStatesArchive {
+  required .TSP.UUID hidden_states_uid = 1;
+  required .TST.HiddenStateExtentArchive column_hidden_state_extent = 2;
+  required .TST.HiddenStateExtentArchive row_hidden_state_extent = 3;
+}
+
+message HiddenStatesOwnerArchive {
+  required .TSP.UUID owner_uid = 1;
+  repeated .TST.HiddenStatesArchive hidden_states = 2;
+}
+
+message ColumnRowUIDMapArchive {
+  repeated .TSP.UUID sorted_column_uids = 1;
+  repeated uint32 column_index_for_uid = 2;
+  repeated uint32 column_uid_for_index = 3;
+  repeated .TSP.UUID sorted_row_uids = 4;
+  repeated uint32 row_index_for_uid = 5;
+  repeated uint32 row_uid_for_index = 6;
+}

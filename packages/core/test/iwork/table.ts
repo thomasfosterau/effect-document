@@ -1,7 +1,7 @@
 /** Encoders for the objects of one `TST` table, for the Numbers and Pages tests. */
 
 import { ENUMS } from "../../src/iwork/schema.generated.ts";
-import { lenField, record, varintField } from "./encode.ts";
+import { f32, fixedField, lenField, record, varintField } from "./encode.ts";
 
 export const utf8 = (s: string): number[] => Array.from(new TextEncoder().encode(s));
 export const reference = (field: number, id: number) => lenField(field, varintField(1, id));
@@ -43,7 +43,46 @@ export interface TableSpec {
   readonly old?: boolean;
   /** Fields of the table model, before the ones the rest of this gives. */
   readonly model?: ReadonlyArray<number>;
+  /** The storage of its rich text cells, in place of one of "a\nb" and an attachment. */
+  readonly text?: (id: number) => ReadonlyArray<number>;
+  readonly rowLayout?: LayoutSpec;
+  readonly columnLayout?: LayoutSpec;
 }
+
+/** How a table's rows or columns are laid out. */
+interface LayoutSpec {
+  /** Each header: an index, its size and its `hidingState`. */
+  readonly headers?: ReadonlyArray<readonly [index: number, size: number, hiding?: number]>;
+  /** The indexes hidden, with the field of `RowOrColumnState` that says why. */
+  readonly hidden?: ReadonlyArray<readonly [index: number, reason: number]>;
+}
+
+const uuid = (n: number) => [...varintField(1, n), ...varintField(2, 7)];
+
+/** A `TST.HeaderStorageBucket`. */
+const bucket = ({ headers = [] }: LayoutSpec) =>
+  headers.flatMap(([index, size, hiding = 0]) =>
+    lenField(2, [
+      ...varintField(1, index),
+      ...fixedField(2, 5, f32(size)),
+      ...varintField(3, hiding),
+    ]),
+  );
+
+/** A `TST.HiddenStateExtentArchive`: index `i` has the UUID `100 - i`. */
+const extent = ({ hidden = [] }: LayoutSpec) =>
+  hidden.flatMap(([index, reason]) =>
+    lenField(2, [...lenField(1, uuid(100 - index)), ...varintField(reason, 1)]),
+  );
+
+/** The UUIDs of the first `count` indexes, sorted, and the index of each. */
+const uuidMap = (sorted: number, indexes: number, count: number) => {
+  const order = Array.from({ length: count }, (_, i) => count - 1 - i);
+  return [
+    ...order.flatMap((index) => lenField(sorted, uuid(100 - index))),
+    ...order.flatMap((index) => varintField(indexes, index)),
+  ];
+};
 
 /** A `TST.TileRowInfo` of these cells. */
 const tileRow = (index: number, cells: ReadonlyArray<ReadonlyArray<number>>, wide: boolean) => {
@@ -70,7 +109,10 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ),
     ...varintField(7, spec.old === true ? 0 : 1),
   ];
+  const { rowLayout = {}, columnLayout = {} } = spec;
   const store = [
+    ...lenField(1, reference(2, id + 8)),
+    ...reference(2, id + 9),
     ...lenField(3, lenField(1, [...varintField(1, 0), ...reference(2, id + 2)])),
     ...reference(4, id + 3),
     ...reference(17, id + 4),
@@ -81,6 +123,11 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...varintField(6, spec.rows.length),
     ...varintField(7, columns),
     ...lenField(8, utf8(spec.name ?? "Table")),
+    ...reference(46, id + 10),
+    ...lenField(
+      70,
+      lenField(2, [...lenField(2, extent(columnLayout)), ...lenField(3, extent(rowLayout))]),
+    ),
   ];
   // strings: key 1 in the list, key 2 in a segment of it; rich text: key 1
   const strings = [
@@ -97,7 +144,13 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...record(id + 4, [{ type: 6005, payload: rich }]),
     ...record(id + 5, [{ type: 6011, payload: segment }]),
     ...record(id + 6, [{ type: 6218, payload: reference(1, id + 7) }]),
-    ...record(id + 7, [{ type: 2001, payload: lenField(3, utf8("a\nb\uFFFC")) }]),
+    ...(spec.text?.(id + 7) ??
+      record(id + 7, [{ type: 2001, payload: lenField(3, utf8("a\nb\uFFFC")) }])),
+    ...record(id + 8, [{ type: 6006, payload: bucket(rowLayout) }]),
+    ...record(id + 9, [{ type: 6006, payload: bucket(columnLayout) }]),
+    ...record(id + 10, [
+      { type: 6267, payload: [...uuidMap(1, 2, columns), ...uuidMap(4, 5, spec.rows.length)] },
+    ]),
   ];
 };
 

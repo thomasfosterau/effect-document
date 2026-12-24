@@ -34,18 +34,22 @@ A Numbers sheet is a canvas that can hold several tables, so each table becomes 
 
 Cells read as text, numbers (currency included), booleans, dates and errors, and merged ranges are kept. Numbers dates have no time zone and are read as UTC. It keeps no error literal, so every error cell is `#VALUE!`. The rest is reported as a diagnostic, one of each kind with a count:
 
-| Code                         | What happened                                                     |
-| ---------------------------- | ----------------------------------------------------------------- |
-| `numbers.formulasFlattened`  | Formulas are read as their last result.                           |
-| `numbers.durationsConverted` | Durations are read as a number of days, as Excel keeps them.      |
-| `numbers.richTextFlattened`  | Rich text cells are read as plain text, without links or bullets. |
-| `numbers.commentsSkipped`    | Cell comments are not read.                                       |
-| `numbers.drawablesSkipped`   | Charts, images, shapes and text boxes on a sheet are not read.    |
-| `numbers.tablesSkipped`      | A table saved by Numbers before version 5 is left empty.          |
-| `numbers.cellsSkipped`       | A cell of an unknown kind is left empty.                          |
-| `numbers.tableMalformed`     | With `lenient`, a table that fails to decode is left empty.       |
+| Code                         | What happened                                                   |
+| ---------------------------- | --------------------------------------------------------------- |
+| `numbers.formulasFlattened`  | Formulas are read as their last result.                         |
+| `numbers.durationsConverted` | Durations are read as a number of days, as Excel keeps them.    |
+| `numbers.richTextFlattened`  | List items in a cell are read without their bullets or numbers. |
+| `numbers.commentsSkipped`    | Cell comments are not read.                                     |
+| `numbers.drawablesSkipped`   | Charts, images, shapes and text boxes on a sheet are not read.  |
+| `numbers.tablesSkipped`      | A table saved by Numbers before version 5 is left empty.        |
+| `numbers.cellsSkipped`       | A cell of an unknown kind is left empty.                        |
+| `numbers.tableMalformed`     | With `lenient`, a table that fails to decode is left empty.     |
 
-Number and date formats, cell styles, column widths and hidden rows, columns and sheets are not read, and not reported.
+Text styled inside a cell is read as rich text, with the character styling and links listed under [Pages documents](#pages-documents); a cell whose text has none is plain text.
+
+Every column has a width, since Numbers' default is wider than Excel's: its points are converted to characters of 11 point Calibri, Excel's default font. A row has a height only when one was set, as Numbers fits the others to their content. Hidden rows, columns and sheets are read as hidden, rows hidden by a filter included.
+
+Number and date formats and cell styles are not read, and not reported.
 
 Each app has its own subpath (`/iwork/keynote`, `/iwork/pages`, `/iwork/numbers`); `/iwork` exports all three as namespaces plus `Codec`.
 
@@ -67,7 +71,7 @@ The body is read in order, each paragraph by its styles:
 - **Images** are held in `resources`, with their description as `alt`. **Text boxes** placed in the text are read after the paragraph they are in.
 - **Footnotes and endnotes** are read as `Note`s. This has not been checked against a real document.
 
-What a table loses has the codes above with `pages.` for `numbers.`.
+What a table loses has the codes above with `pages.` for `numbers.`, except that styled text in a cell keeps its lists.
 
 ## Documents saved as a directory
 

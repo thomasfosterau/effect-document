@@ -239,8 +239,7 @@ export const makePagesReader = (options: IworkReaderOptions = {}): Reader<PagesF
       });
       const blocks = attempt(() => storages.flatMap(reader.blocks));
       if (Result.isFailure(blocks)) return yield* toParseError("pages", blocks.failure);
-      // rich text cells are read as rich text here
-      yield* reportTableLosses("pages", { ...losses, richText: 0 });
+      yield* reportTableLosses("pages", losses);
       yield* Effect.forEach(
         malformed,
         (e) =>

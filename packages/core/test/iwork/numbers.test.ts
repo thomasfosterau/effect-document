@@ -7,16 +7,23 @@ import { zipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
   bytes,
+  CellRichText,
   collectDiagnostics,
   type Doc,
+  link,
+  softBreak,
+  str,
+  strong,
   rowEntries,
   rowsOf,
   type SheetCell,
 } from "@thomasfosterau/effect-document";
 import { chunk } from "../../src/iwork/iwa.ts";
 import * as Numbers from "../../src/iwork/numbers.ts";
-import { lenField, record } from "./encode.ts";
+import { ENUMS, FIELDS } from "../../src/iwork/schema.generated.ts";
+import { f64 as double, fixedField, lenField, record, varintField } from "./encode.ts";
 import { fixture } from "./fixture.ts";
+import { characterStyle, hyperlink, listStyle, storage } from "./storage.ts";
 import {
   utf8,
   reference,
@@ -30,12 +37,17 @@ import {
   type TableSpec,
 } from "./table.ts";
 
-/** A one-sheet workbook of these tables, with `others` more objects on the sheet. */
-const workbook = (tables: ReadonlyArray<TableSpec>, others: ReadonlyArray<number> = []) => {
+/** A one-sheet workbook of these tables, with `others` more objects on the sheet and `more` in the file. */
+const workbook = (
+  tables: ReadonlyArray<TableSpec>,
+  others: ReadonlyArray<number> = [],
+  { hidden = false, more = [] }: { hidden?: boolean; more?: ReadonlyArray<number> } = {},
+) => {
   const ids = tables.map((_, i) => 100 * (i + 1));
   const sheet = [
     ...lenField(1, utf8("S")),
     ...[...ids, ...others].flatMap((id) => reference(2, id)),
+    ...varintField(FIELDS["TN.SheetArchive"].is_hidden, hidden ? 1 : 0),
   ];
   return bytes(
     zipSync({
@@ -46,7 +58,7 @@ const workbook = (tables: ReadonlyArray<TableSpec>, others: ReadonlyArray<number
         ]),
       ),
       "Index/Tables/Tables.iwa": chunk(
-        new Uint8Array(tables.flatMap((t, i) => tableObjects(ids[i] ?? 0, t))),
+        new Uint8Array([...tables.flatMap((t, i) => tableObjects(ids[i] ?? 0, t)), ...more]),
       ),
     }),
   );
@@ -148,10 +160,9 @@ describe("Numbers cells", () => {
       expect(diagnostics).toEqual([
         "numbers.formulasFlattened: 1 formula(s) read as their last result",
         "numbers.durationsConverted: 1 duration(s) read as a number of days",
-        "numbers.richTextFlattened: 1 rich text cell(s) read as plain text",
         "numbers.commentsSkipped: 1 cell comment(s) not read",
         "numbers.cellsSkipped: 2 cell(s) of an unknown kind left empty",
-        "numbers.drawablesSkipped: 1 chart(s), image(s), shape(s) or text box(es) not read",
+        "numbers.drawablesSkipped: 2 chart(s), image(s), shape(s) or text box(es) not read",
       ]);
     }),
   );
@@ -241,6 +252,145 @@ describe("Numbers merges", () => {
         [0, 0, 1, 1],
         [2, 0, 2, 2],
       ]);
+    }),
+  );
+});
+
+/** The worksheets a workbook reads as. */
+const worksheets = (input: ReturnType<typeof workbook>) =>
+  Effect.map(Numbers.makeNumbersReader().read(input), (doc) =>
+    doc.blocks.flatMap((block) => (Predicate.isTagged(block, "Worksheet") ? [block] : [])),
+  );
+
+describe("Numbers layout", () => {
+  const one = stored(3, 0x8, u32(1));
+  const STATE = FIELDS["TST.HiddenStateExtentArchive.RowOrColumnState"];
+
+  it.effect("has a width for every column, the table's default where it has none", () =>
+    Effect.gen(function* () {
+      const [sheet] = yield* worksheets(
+        workbook([
+          {
+            rows: [[one, one, one, one]],
+            model: fixedField(FIELDS["TST.TableModelArchive"].default_column_width, 1, double(105)),
+            columnLayout: {
+              // the second is hidden as old versions did it, the last is past the table's edge
+              headers: [
+                [0, 0],
+                [1, 52.5, 1],
+                [2, Infinity],
+                [9, 40],
+              ],
+              hidden: [[3, STATE.user_hidden]],
+            },
+          },
+        ]),
+      );
+      expect(sheet?.columns.map((c) => [c.width, c.hidden])).toEqual([
+        [Option.some(20), Option.none()],
+        [Option.some(10), Option.some(true)],
+        [Option.some(20), Option.none()],
+        [Option.some(20), Option.some(true)],
+      ]);
+    }),
+  );
+
+  it.effect("keeps set heights and hidden rows, with or without cells", () =>
+    Effect.gen(function* () {
+      const [sheet] = yield* worksheets(
+        workbook([
+          {
+            rows: [[one], "absent", "absent", [one], [one]],
+            rowLayout: {
+              headers: [
+                [2, 30.1],
+                [3, 24],
+                [4, 0],
+                [9, 40],
+              ],
+              hidden: [
+                [1, STATE.filtered],
+                [3, STATE.pivot_hidden],
+                [9, STATE.user_hidden],
+              ],
+            },
+          },
+        ]),
+      );
+      assert(sheet !== undefined);
+      expect(rowsOf(sheet).map((r) => [r.index, r.cells.length, r.height, r.hidden])).toEqual([
+        [0, 1, Option.none(), Option.none()],
+        [1, 0, Option.none(), Option.some(true)],
+        [2, 0, Option.some(30.1), Option.none()],
+        [3, 1, Option.some(24), Option.some(true)],
+        [4, 1, Option.none(), Option.none()],
+      ]);
+    }),
+  );
+
+  it.effect("hides a hidden sheet's worksheets", () =>
+    Effect.gen(function* () {
+      const [sheet] = yield* worksheets(workbook([{ rows: [[one]] }], [], { hidden: true }));
+      expect(sheet?.visibility).toEqual(Option.some("hidden"));
+    }),
+  );
+});
+
+describe("Numbers rich text", () => {
+  const cell = stored(9, 0x10, u32(1));
+  const LABEL = ENUMS["TSWP.ListStyleArchive.LabelType"];
+
+  it.effect("keeps styles and links, and reports lists read without their labels", () =>
+    Effect.gen(function* () {
+      const input = workbook(
+        [
+          {
+            rows: [[cell]],
+            text: (id) =>
+              storage(id, "go on\nsite\u2028end", {
+                characters: [[3, 900], [5]],
+                fields: [[6, 901], [10]],
+                lists: [[0, 902]],
+              }),
+          },
+        ],
+        [],
+        {
+          more: [
+            ...characterStyle(900, { properties: { bold: 1 } }),
+            ...hyperlink(901, "https://example.com"),
+            ...listStyle(902, [LABEL.kString]),
+          ],
+        },
+      );
+      const [doc, found] = yield* collectDiagnostics(Numbers.makeNumbersReader().read(input));
+      const [sheet] = doc.blocks;
+      assert(Predicate.isTagged(sheet, "Worksheet"));
+      expect(rowsOf(sheet)[0]?.cells).toEqual([
+        new CellRichText({
+          runs: [
+            str("go "),
+            strong([str("on")]),
+            softBreak(),
+            link([str("site")], "https://example.com"),
+            softBreak(),
+            str("end"),
+          ],
+        }),
+      ]);
+      expect(found.map((d) => `${d.code}: ${d.detail}`)).toEqual([
+        "numbers.richTextFlattened: 1 rich text cell(s) read without their list labels",
+      ]);
+    }),
+  );
+
+  it.effect("is a plain cell when nothing in it is styled", () =>
+    Effect.gen(function* () {
+      const { sheets, diagnostics } = yield* read(
+        workbook([{ rows: [[cell]], text: (id) => storage(id, "a\nb") }]),
+      );
+      expect(sheets[0]?.cells).toEqual([[0, 0, "a\nb"]]);
+      expect(diagnostics).toEqual([]);
     }),
   );
 });

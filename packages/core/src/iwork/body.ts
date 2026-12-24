@@ -30,6 +30,7 @@ import {
   resourceUrl,
   rowEntries,
   SmallCaps,
+  SoftBreak,
   Str,
   Strikeout,
   Strong,
@@ -280,6 +281,10 @@ const hasContent = (runs: ReadonlyArray<Run>): boolean =>
 // oxlint-disable-next-line no-control-regex -- a footnote's mark is a control character
 const SPECIAL = /([\uFFFC\u000E\u2028])/;
 
+/** What ends a line of a cell: a paragraph's end, or a line break inside one. */
+// oxlint-disable-next-line no-control-regex -- the breaks are control characters
+const CELL_LINE_BREAK = /[\n\u0004-\u0006\u2028]/;
+
 /** The largest table, in cells, whose empty rows and columns are kept. */
 const MAX_EMPTY_CELLS = 100_000;
 
@@ -371,10 +376,18 @@ export interface BodySources {
   readonly images: ReadonlyMap<bigint, Resource>;
 }
 
+/** A cell's text: its lines joined by soft breaks, without the labels of those that are list items. */
+export interface CellText {
+  readonly runs: ReadonlyArray<Inline>;
+  readonly labelled: boolean;
+}
+
 /** Reads a document's storages, each at most once. */
 export interface BodyReader {
   /** The blocks of the storage with this identifier; none when it was already read. */
   readonly blocks: (id: bigint) => Block[];
+  /** The text of a spreadsheet cell's storage: its lines, and whether any had a list's label. */
+  readonly cellText: (id: bigint) => CellText;
   /** The images the blocks read so far refer to. */
   readonly resources: () => Resources;
   /** How many objects placed in the text were left out. */
@@ -568,5 +581,33 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
     return lists.closeAll();
   };
 
-  return { blocks, resources: () => resources, skipped: () => skipped };
+  const cellText = (id: bigint): CellText => {
+    const payload = payloadOf(objects, Option.some(id), TSWP_STORAGE_ARCHIVE);
+    if (Option.isNone(payload)) return { runs: [], labelled: false };
+    const storage = storageOf(payload.value);
+    let labelled = false;
+    let from = 0;
+    const lines = storage.text.split(CELL_LINE_BREAK).map((line) => {
+      const base = Option.match(storage.styles.at(from), {
+        onNone: () => PLAIN,
+        onSome: styles.text,
+      });
+      const level = Option.getOrElse(storage.listLevels.at(from), () => 0);
+      const label = Option.flatMap(storage.listStyles.at(from), (list) =>
+        styles.label(list, level),
+      );
+      const pieces = piecesOf(storage, from, from + line.length, base);
+      // a cell has room for text alone
+      skipped += pieces.blocks.length;
+      labelled ||= Option.isSome(label) && hasContent(pieces.runs);
+      from += line.length + 1;
+      return inlinesOf(pieces.runs);
+    });
+    return {
+      runs: Arr.flatten(Arr.intersperse(lines, [new SoftBreak()])),
+      labelled,
+    };
+  };
+
+  return { blocks, cellText, resources: () => resources, skipped: () => skipped };
 };
