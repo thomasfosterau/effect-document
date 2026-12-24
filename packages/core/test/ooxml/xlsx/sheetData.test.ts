@@ -8,7 +8,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Struct from "effect/Struct";
 import * as Result from "effect/Result";
-import { Style } from "@thomasfosterau/effect-document";
+import { numberFormatter, Style } from "@thomasfosterau/effect-document";
 import {
   findChild,
   parseWithScannedContent,
@@ -18,13 +18,15 @@ import { parseWorksheetRows } from "../../../src/ooxml/xlsx/rows.ts";
 import { scanSheetData } from "../../../src/ooxml/xlsx/sheetData.ts";
 
 const PERCENT = Style.make({ numberFormat: Option.some("0%") });
-/** Style 1 shows a date, style 2 a percentage. */
+/** Style 1 shows a date, style 2 a percentage; style 3's cells are read as displayed. */
 const STYLES = {
   looks: [
-    { date: false, style: Option.none() },
-    { date: true, style: Option.none() },
-    { date: false, style: Option.some(PERCENT) },
+    { date: false, style: Option.none(), display: Option.none() },
+    { date: true, style: Option.none(), display: Option.none() },
+    { date: false, style: Option.some(PERCENT), display: Option.none() },
+    { date: false, style: Option.none(), display: Option.some(numberFormatter("0.0;;;<@>")) },
   ],
+  other: { date: false, style: Option.none(), display: Option.none() },
   plain: false,
   date1904: false,
 };
@@ -82,7 +84,7 @@ describe("the sheetData scanner", () => {
     () =>
       `<c${refAttr()} t="inlineStr"><is>${pick(["<t>a &amp; b</t>", "<t>x</t><t>y</t>", "<t/>", "", "<t>_x0041_</t>"])}</is></c>`,
     () =>
-      `<c${refAttr()} s="${pick(["1", "2", "01", "9", "x", "", "&#49;"])}"${pick(["", ' t="n"', ' t="b"'])}><v>${pick(["45000.5", "0.5", "60", "-1", "", "x"])}</v></c>`,
+      `<c${refAttr()} s="${pick(["1", "2", "3", "01", "9", "x", "", "&#49;"])}"${pick(["", ' t="n"', ' t="b"'])}><v>${pick(["45000.5", "0.5", "60", "-1", "", "x"])}</v></c>`,
     () => `<c${refAttr()} s="2"/>`,
     () => `<c${refAttr()} s="1" t="s"></c>`,
     () => `<c${refAttr()}  t='s' ><v/></c>`,
