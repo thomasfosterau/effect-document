@@ -35,6 +35,9 @@ export const KEYNOTE_REGISTRY = "keynote-parser-14.5/registry.json";
 /** The Numbers registry: type id -> message name, from numbers-parser (a Python dict literal). */
 export const NUMBERS_MAPPING = "numbers-parser/mapping.py";
 
+/** The names of the functions a formula calls by number, from numbers-parser (a Python dict literal). */
+export const NUMBERS_FUNCTIONS = "numbers-parser/functionmap.py";
+
 /**
  * The messages whose type ids the readers match on. Each must be defined in
  * the snapshot and appear in the registry of the source that defines it.
@@ -74,13 +77,19 @@ export const WANTED_FIELDS: ReadonlyArray<string> = [
   "TSCE.ASTNodeArrayArchive",
   "TSCE.ASTNodeArrayArchive.ASTColonTractArchive",
   "TSCE.ASTNodeArrayArchive.ASTColonTractArchive.ASTColonTractAbsoluteRangeArchive",
+  "TSCE.ASTNodeArrayArchive.ASTColonTractArchive.ASTColonTractRelativeRangeArchive",
+  "TSCE.ASTNodeArrayArchive.ASTColumnCoordinateArchive",
+  "TSCE.ASTNodeArrayArchive.ASTCrossTableReferenceExtraInfoArchive",
   "TSCE.ASTNodeArrayArchive.ASTNodeArchive",
+  "TSCE.ASTNodeArrayArchive.ASTRowCoordinateArchive",
+  "TSCE.ASTNodeArrayArchive.ASTStickyBits",
   "TSCE.FormulaArchive",
   "TSCE.FormulaOwnerDependenciesArchive",
   "TSCE.InternalRangeReferenceArchive",
   "TSCE.RangeBackDependencyArchive",
   "TSCE.RangeCoordinateArchive",
   "TSCE.RangeDependenciesArchive",
+  "TSP.CFUUIDArchive",
   "TSP.UUID",
   "TST.CellID",
   "TST.CellRange",
@@ -450,27 +459,36 @@ const parseKeynoteRegistry = (text: string): Map<string, Array<number>> => {
   return ids;
 };
 
-const MAPPING_ENTRY = /^\s*"(\d+)":\s*"([A-Za-z0-9_.]+)",?\s*$/;
+const DICT_ENTRY = /^\s*(?:"(\d+)"|(\d+)):\s*"([A-Za-z0-9_.]+)",?\s*$/;
 
 /**
- * The Numbers registry: the `"<id>": "<Name>",` lines of the
- * `TSPRegistryMapping = { ... }` literal in numbers-parser's `mapping.py`.
- * Any other line inside the literal is an error.
+ * The `<id>: "<Name>",` lines of a `name = { ... }` literal in one of
+ * numbers-parser's Python files. Any other line inside the literal is an error.
  */
-const parseNumbersMapping = (text: string): Map<string, Array<number>> => {
+const parseDict = (
+  file: string,
+  text: string,
+  name: string,
+): ReadonlyArray<readonly [id: number, name: string]> => {
   const lines = text.split("\n");
-  const start = lines.findIndex((l) => l.startsWith("TSPRegistryMapping = {"));
+  const start = lines.findIndex((l) => l.startsWith(`${name} = {`));
   const end = lines.findIndex((l, i) => i > start && l.startsWith("}"));
-  if (start < 0 || end < 0) throw new Error(`${NUMBERS_MAPPING}: no TSPRegistryMapping literal`);
-  const ids = new Map<string, Array<number>>();
-  for (const [offset, line] of lines.slice(start + 1, end).entries()) {
-    if (line.trim() === "") continue;
-    const match = MAPPING_ENTRY.exec(line);
+  if (start < 0 || end < 0) throw new Error(`${file}: no ${name} literal`);
+  return lines.slice(start + 1, end).flatMap((line, offset) => {
+    if (line.trim() === "") return [];
+    const match = DICT_ENTRY.exec(line);
     if (match === null) {
-      throw new Error(`${NUMBERS_MAPPING}:${start + offset + 2}: unrecognised entry ${line}`);
+      throw new Error(`${file}:${start + offset + 2}: unrecognised entry ${line}`);
     }
-    addId(ids, match[2] ?? "", Number(match[1]));
-  }
+    return [[Number(match[1] ?? match[2]), match[3] ?? ""] as const];
+  });
+};
+
+/** The Numbers registry. */
+const parseNumbersMapping = (text: string): Map<string, Array<number>> => {
+  const ids = new Map<string, Array<number>>();
+  for (const [id, name] of parseDict(NUMBERS_MAPPING, text, "TSPRegistryMapping"))
+    addId(ids, name, id);
   return ids;
 };
 
@@ -531,7 +549,7 @@ const quoted = (name: string) => JSON.stringify(name);
 const HEADER = `/**
  * GENERATED FILE - do not edit.
  *
- * The iWork protobuf type ids, field numbers and enum values the readers use,
+ * The iWork protobuf type ids, field numbers, enum values and formula function names the readers use,
  * generated from the vendored \`.proto\` snapshot in \`vendor/iwork-protos/\`
  * (keynote-parser and numbers-parser; see \`PROVENANCE.md\` there) by
  *
@@ -598,6 +616,12 @@ export const generateIworkSchema = (files: Readonly<Record<string, string>>): st
     return [name, object(values.map(([n, v]) => member(n, v)))] as const;
   });
 
+  const functions = `\n/** The name of each function a formula calls, by number. */\nexport const FUNCTIONS = ${object(
+    parseDict(NUMBERS_FUNCTIONS, files[NUMBERS_FUNCTIONS] ?? "", "FUNCTION_MAP").map(([id, name]) =>
+      member(String(id), quoted(name)),
+    ),
+  )} as const;\n`;
+
   return (
     HEADER +
     section(
@@ -606,7 +630,8 @@ export const generateIworkSchema = (files: Readonly<Record<string, string>>): st
       typeIds,
     ) +
     section("The field numbers of each message, by field name.", "FIELDS", fields) +
-    section("The values of each enum, by value name.", "ENUMS", enumValues)
+    section("The values of each enum, by value name.", "ENUMS", enumValues) +
+    functions
   );
 };
 

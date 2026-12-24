@@ -34,16 +34,25 @@ A Numbers sheet is a canvas that can hold several tables, so each table becomes 
 
 Cells read as text, numbers (currency included), booleans, dates and errors, and merged ranges are kept. Numbers dates have no time zone and are read as UTC. It keeps no error literal, so every error cell is `#VALUE!`. The rest is reported as a diagnostic, one of each kind with a count:
 
-| Code                         | What happened                                                   |
-| ---------------------------- | --------------------------------------------------------------- |
-| `numbers.formulasFlattened`  | Formulas are read as their last result.                         |
-| `numbers.durationsConverted` | Durations are read as a number of days, as Excel keeps them.    |
-| `numbers.richTextFlattened`  | List items in a cell are read without their bullets or numbers. |
-| `numbers.commentsSkipped`    | Cell comments are not read.                                     |
-| `numbers.drawablesSkipped`   | Charts, images, shapes and text boxes on a sheet are not read.  |
-| `numbers.tablesSkipped`      | A table saved by Numbers before version 5 is left empty.        |
-| `numbers.cellsSkipped`       | A cell of an unknown kind is left empty.                        |
-| `numbers.tableMalformed`     | With `lenient`, a table that fails to decode is left empty.     |
+| Code | What happened |
+| --- | --- |
+| `numbers.formulasFlattened` | Formulas Excel has no equivalent for are read as their last result. |
+| `numbers.durationsConverted` | Durations are read as a number of days, as Excel keeps them. |
+| `numbers.richTextFlattened` | List items in a cell are read without their bullets or numbers. |
+| `numbers.commentsSkipped` | Cell comments are not read. |
+| `numbers.drawablesSkipped` | Charts, images, shapes and text boxes on a sheet are not read. |
+| `numbers.tablesSkipped` | A table saved by Numbers before version 5 is left empty. |
+| `numbers.cellsSkipped` | A cell of an unknown kind is left empty. |
+| `numbers.tableMalformed` | With `lenient`, a table that fails to decode is left empty. |
+
+Formulas are read as Excel's: `CellFormula.formula` holds A1 references and Excel's function names, and `result` what Numbers last worked out. A reference to a whole row or column becomes its range without the headers and footers, which Numbers leaves out too, and one to another table names its worksheet. A formula is read as its last result alone when it:
+
+- calls a function Excel lacks, uses for something else or only takes as an array formula (`DURATION`, `PLAINTEXT`, `STOCK`, `INDIRECT`, `TRANSPOSE`);
+- holds a duration or a union of ranges;
+- gives a date or a duration, which a formula's result has no type for;
+- refers to a table whose worksheet shares its name with another.
+
+The two apps differ in what some functions make of unusual arguments (Numbers adds up numbers in text, and reads dates in text by its own locale), so a recalculated result can differ from the stored one.
 
 Text styled inside a cell is read as rich text, with the character styling and links listed under [Pages documents](#pages-documents); a cell whose text has none is plain text.
 

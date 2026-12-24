@@ -1,5 +1,6 @@
 /**
- * Shared-formula translation for SpreadsheetML.
+ * Rewriting the references of SpreadsheetML formulas: moving a shared
+ * formula, and following a renamed sheet.
  *
  * A `<f t="shared" si="N">` group stores its formula text only on the master
  * (top-left) cell; every other cell in the group carries just the `si` index
@@ -81,3 +82,38 @@ export const translateFormula = (formula: string, rows: number, cols: number): s
     return reference(shiftRow(r1a!, r1!, rows), ":", shiftRow(r2a!, r2!, rows));
   });
 };
+
+/** The new name of each renamed sheet, by its old name in lower case (Excel ignores case). */
+export type SheetRenames = ReadonlyMap<string, string>;
+
+/** Sheets by the names they are written under, where those differ. The first of two alike is the one meant. */
+export const sheetRenames = (
+  names: ReadonlyArray<string>,
+  written: ReadonlyArray<string>,
+): SheetRenames => {
+  const all = new Map<string, string>();
+  names.forEach((name, i) => {
+    const key = name.toLowerCase();
+    if (!all.has(key)) all.set(key, written[i] ?? name);
+  });
+  return new Map(
+    names.flatMap((name) => {
+      const as = all.get(name.toLowerCase());
+      return as === undefined || as === name ? [] : [[name.toLowerCase(), as] as const];
+    }),
+  );
+};
+
+/** A string literal, or a sheet's name before the `!` of a reference to it, quoted or not; another workbook's (`[1]Name!`) is not one. */
+const SHEET_PREFIX =
+  /"(?:[^"]|"")*"|'((?:[^']|'')+)'(?=!)|(?<![\]\p{L}\p{N}_.\\])([\p{L}_\\][\p{L}\p{N}_.\\]*)(?=!)/gu;
+
+/** `formula` with its references to renamed sheets under their new names. */
+export const renameSheetReferences = (formula: string, renames: SheetRenames): string =>
+  renames.size === 0
+    ? formula
+    : formula.replace(SHEET_PREFIX, (match: string, quoted?: string, plain?: string) => {
+        const name = quoted?.replaceAll("''", "'") ?? plain;
+        const as = name === undefined ? undefined : renames.get(name.toLowerCase());
+        return as === undefined ? match : `'${as.replaceAll("'", "''")}'`;
+      });

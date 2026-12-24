@@ -19,6 +19,7 @@ import {
 } from "../index.ts";
 import type { IworkApp } from "./app.ts";
 import { codecError } from "./errors.ts";
+import { type FormulaNodes, formulaNodes } from "./formula.ts";
 import { LAYOUT_TYPES, type TableLayout, tableLayout, uuidOf } from "./layout.ts";
 import { embedded, embeddedAll, type Objects, payloadOf, referenced } from "./objects.ts";
 import { decodeUtf8, type Field, getBytes, getVarint, parseMessage } from "./protobuf.ts";
@@ -67,7 +68,7 @@ export const TABLE_TYPES: ReadonlySet<number> = new Set([
 
 /** What a table holds that its cells can't say: counts, for the reader's diagnostics. */
 export interface TableLosses {
-  /** Formulas, read as their last result. */
+  /** Formulas read as their last result. */
   formulas: number;
   /** Durations, read as a number of days. */
   durations: number;
@@ -100,11 +101,16 @@ export interface NumbersTable {
   readonly merges: ReadonlyArray<MergeRange>;
   /** The text storages of its rich text cells, by `row:column`. */
   readonly richText: ReadonlyMap<string, bigint>;
+  /** The formulas of its cells, by `row:column`. */
+  readonly formulas: ReadonlyMap<string, FormulaNodes>;
+  /** The UUID formulas refer to it by. */
+  readonly uuid: () => Option.Option<string>;
   /** Its column widths, row heights and hidden rows and columns. */
   readonly layout: TableLayout;
-  /** Its size, empty rows and columns included, and how many of the first and last rows are headers and footers. */
+  /** Its size, empty rows and columns included, and how many of the first and last rows are headers and footers, and of the first columns headers. */
   readonly size: { readonly rows: number; readonly columns: number };
   readonly headerRows: number;
+  readonly headerColumns: number;
   readonly footerRows: number;
 }
 
@@ -115,9 +121,12 @@ export const EMPTY_TABLE: NumbersTable = {
   rows: [],
   merges: [],
   richText: new Map(),
+  formulas: new Map(),
+  uuid: Option.none,
   layout: { columns: [], rows: new Map() },
   size: { rows: 0, columns: 0 },
   headerRows: 0,
+  headerColumns: 0,
   footerRows: 0,
 };
 
@@ -230,6 +239,7 @@ const readDecimal = (view: DataView, at: number): number => {
 interface Lists {
   readonly strings: ReadonlyMap<number, string>;
   readonly richTexts: ReadonlyMap<number, RichText>;
+  readonly formulas: ReadonlyMap<number, FormulaNodes>;
 }
 
 type CellValue = Parameters<typeof sparseRow>[1][number][1];
@@ -346,8 +356,11 @@ const viewOf = (bytes: Uint8Array): DataView =>
 /** A row's cells with their columns. */
 type RowCells = ReadonlyArray<readonly [number, CellValue]>;
 
-/** Where a table's rich text cells keep their text: the storage of each, by `row:column`. */
-type RichCells = Map<string, bigint>;
+/** What a table's cells have besides a value, by `row:column`: a rich text's storage, a formula. */
+interface CellExtras {
+  readonly richText: Map<string, bigint>;
+  readonly formulas: Map<string, FormulaNodes>;
+}
 
 /** Note the storage of the rich text cell at `at`. */
 const noteRichText = (
@@ -355,11 +368,32 @@ const noteRichText = (
   at: number,
   lists: Lists,
   position: string,
-  rich: RichCells,
+  extras: CellExtras,
 ): void => {
   const { richText: key } = fieldOffsets(view, at, view.getUint32(at + 8, true));
   const storage = richTextAt(view, key, lists)?.storage ?? Option.none();
-  if (Option.isSome(storage)) rich.set(position, storage.value);
+  if (Option.isSome(storage)) extras.richText.set(position, storage.value);
+};
+
+/** The sizes of the optional fields stored before a cell's formula, by flag from the lowest. */
+const BEFORE_FORMULA = [16, 8, 8, 4, 4, 4, 4, 4, 4];
+
+/** Note the formula of the cell at `at`. */
+const noteFormula = (
+  view: DataView,
+  at: number,
+  lists: Lists,
+  position: string,
+  extras: CellExtras,
+): void => {
+  const flags = view.getUint32(at + 8, true);
+  const start = BEFORE_FORMULA.reduce(
+    (pos, size, bit) => ((flags & (1 << bit)) === 0 ? pos : pos + size),
+    at + CELL_HEADER,
+  );
+  checkInside(view, at, start + 4);
+  const nodes = lists.formulas.get(view.getUint32(start, true));
+  if (nodes !== undefined) extras.formulas.set(position, nodes);
 };
 
 /** A tile row's cells, in column order: `cell_offsets` holds a signed 16-bit offset per column, -1 for none. */
@@ -369,7 +403,7 @@ const readRow = (
   columns: number,
   lists: Lists,
   losses: TableLosses,
-  rich: RichCells,
+  extras: CellExtras,
 ): RowCells => {
   const buffer = getBytes(row, ROW.cell_storage_buffer);
   const offsets = getBytes(row, ROW.cell_offsets);
@@ -386,7 +420,9 @@ const readRow = (
     if (value === undefined) continue;
     entries.push([col, value]);
     if (cells.getUint8(start * unit + 1) === TYPE_RICH_TEXT)
-      noteRichText(cells, start * unit, lists, `${index}:${col}`, rich);
+      noteRichText(cells, start * unit, lists, `${index}:${col}`, extras);
+    if ((cells.getUint32(start * unit + 8, true) & HAS_FORMULA) !== 0)
+      noteFormula(cells, start * unit, lists, `${index}:${col}`, extras);
   }
   return entries;
 };
@@ -403,7 +439,7 @@ const readTiles = (
   model: ReadonlyArray<Field>,
   store: ReadonlyArray<Field>,
   losses: TableLosses,
-  rich: RichCells,
+  extras: CellExtras,
 ): ReadonlyMap<number, RowCells> => {
   const rowCount = varintOr0(model, MODEL.number_of_rows);
   const columns = varintOr0(model, MODEL.number_of_columns);
@@ -412,6 +448,9 @@ const readTiles = (
       return Option.match(getBytes(entry, ENTRY.string), { onNone: () => "", onSome: decodeUtf8 });
     }),
     richTexts: dataList(objects, store, STORE.rich_text_table, richText(objects)),
+    formulas: dataList(objects, store, STORE.formula_table, (entry) =>
+      formulaNodes(embedded(entry, ENTRY.formula)),
+    ),
   };
   const storage = embedded(store, STORE.tiles);
   const tileSize = varintOr0(storage, TILES.tile_size) || DEFAULT_TILE_SIZE;
@@ -426,7 +465,7 @@ const readTiles = (
   for (const { first, tile } of tiles) {
     for (const row of isOld(tile) ? [] : embeddedAll(tile, TILE.rowInfos)) {
       const index = first + varintOr0(row, ROW.tile_row_index);
-      if (index < rowCount) rows.set(index, readRow(row, index, columns, lists, losses, rich));
+      if (index < rowCount) rows.set(index, readRow(row, index, columns, lists, losses, extras));
     }
   }
   return rows;
@@ -534,16 +573,19 @@ const engineMerges = (objects: Objects): EngineMerges => {
   return { baseOf, dependencies };
 };
 
+/** The UUID the calculation engine files a table under. */
+const baseOwner = (engine: EngineMerges, model: ReadonlyArray<Field>): Option.Option<string> =>
+  Option.flatMapNullishOr(
+    uuidAt(embedded(model, MODEL.haunted_owner), FIELDS["TSCE.HauntedOwnerArchive"].owner_uid),
+    (id) => engine.baseOf.get(id),
+  );
+
 /** The merges the calculation engine keeps for a table. */
 const dependencyMerges = (
   engine: EngineMerges,
   model: ReadonlyArray<Field>,
 ): ReadonlyArray<MergeRange> => {
-  const owner = uuidAt(
-    embedded(model, MODEL.haunted_owner),
-    FIELDS["TSCE.HauntedOwnerArchive"].owner_uid,
-  );
-  const base = Option.flatMapNullishOr(owner, (id) => engine.baseOf.get(id));
+  const base = baseOwner(engine, model);
   if (Option.isNone(base)) return [];
   const CORNER = FIELDS["TSCE.RangeCoordinateArchive"];
   return (engine.dependencies.get(base.value) ?? []).flatMap((dependency) => {
@@ -600,15 +642,15 @@ export const makeTableReader = (
   losses: TableLosses,
 ): ((id: bigint) => Option.Option<NumbersTable>) => {
   // built for the first table that keeps no merges as formulas, and shared by the rest
-  let engine: EngineMerges | undefined;
+  let built: EngineMerges | undefined;
+  const engine = (): EngineMerges => (built ??= engineMerges(objects));
   const mergesOf = (
     model: ReadonlyArray<Field>,
     store: ReadonlyArray<Field>,
   ): ReadonlyArray<MergeRange> => {
     const formulas = formulaMerges(model);
     if (Arr.isReadonlyArrayNonEmpty(formulas)) return formulas;
-    engine ??= engineMerges(objects);
-    const dependencies = dependencyMerges(engine, model);
+    const dependencies = dependencyMerges(engine(), model);
     return Arr.isReadonlyArrayNonEmpty(dependencies)
       ? dependencies
       : regionMerges(objects, model, store);
@@ -617,15 +659,16 @@ export const makeTableReader = (
     Option.map(payloadOf(objects, Option.some(id), TABLE_INFO), (info) => {
       const model = referenced(objects, parseMessage(info), INFO.tableModel, TABLE_MODEL);
       const store = embedded(model, MODEL.base_data_store);
-      const rich: RichCells = new Map();
+      const extras: CellExtras = { richText: new Map(), formulas: new Map() };
       return {
         name: Option.match(getBytes(model, MODEL.table_name), {
           onNone: () => "",
           onSome: decodeUtf8,
         }),
         named: isVarint(model, MODEL.table_name_enabled, 1),
-        rows: readRows(objects, model, store, losses, rich),
-        richText: rich,
+        rows: readRows(objects, model, store, losses, extras),
+        ...extras,
+        uuid: () => baseOwner(engine(), model),
         layout: tableLayout(objects, model, store),
         merges: mergesOf(model, store),
         size: {
@@ -633,6 +676,7 @@ export const makeTableReader = (
           columns: varintOr0(model, MODEL.number_of_columns),
         },
         headerRows: varintOr0(model, MODEL.number_of_header_rows),
+        headerColumns: varintOr0(model, MODEL.number_of_header_columns),
         footerRows: varintOr0(model, MODEL.number_of_footer_rows),
       };
     });

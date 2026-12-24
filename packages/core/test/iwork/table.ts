@@ -1,6 +1,6 @@
 /** Encoders for the objects of one `TST` table, for the Numbers and Pages tests. */
 
-import { ENUMS } from "../../src/iwork/schema.generated.ts";
+import { ENUMS, FIELDS, TYPE_IDS } from "../../src/iwork/schema.generated.ts";
 import { f32, fixedField, lenField, record, varintField } from "./encode.ts";
 
 export const utf8 = (s: string): number[] => Array.from(new TextEncoder().encode(s));
@@ -45,6 +45,10 @@ export interface TableSpec {
   readonly model?: ReadonlyArray<number>;
   /** The storage of its rich text cells, in place of one of "a\nb" and an attachment. */
   readonly text?: (id: number) => ReadonlyArray<number>;
+  /** The nodes of its formulas, the first of key 1. */
+  readonly formulas?: ReadonlyArray<ReadonlyArray<number>>;
+  /** The number of the UUID other tables' formulas know it by. */
+  readonly owner?: number;
   readonly rowLayout?: LayoutSpec;
   readonly columnLayout?: LayoutSpec;
 }
@@ -116,6 +120,7 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...lenField(3, lenField(1, [...varintField(1, 0), ...reference(2, id + 2)])),
     ...reference(4, id + 3),
     ...reference(17, id + 4),
+    ...reference(FIELDS["TST.DataStore"].formula_table, id + 11),
   ];
   const model = [
     ...(spec.model ?? []),
@@ -124,6 +129,10 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...varintField(7, columns),
     ...lenField(8, utf8(spec.name ?? "Table")),
     ...reference(46, id + 10),
+    ...lenField(
+      FIELDS["TST.TableModelArchive"].haunted_owner,
+      lenField(FIELDS["TSCE.HauntedOwnerArchive"].owner_uid, uuid(1000 + id)),
+    ),
     ...lenField(
       70,
       lenField(2, [...lenField(2, extent(columnLayout)), ...lenField(3, extent(rowLayout))]),
@@ -135,6 +144,13 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...reference(4, id + 5),
   ];
   const segment = lenField(3, [...varintField(1, 2), ...lenField(3, utf8("two"))]);
+  const formulas = (spec.formulas ?? []).flatMap((nodes, i) =>
+    lenField(3, [
+      ...varintField(1, i + 1),
+      ...lenField(FIELDS["TST.TableDataList.ListEntry"].formula, lenField(1, nodes)),
+    ]),
+  );
+  const DEPENDENCY = FIELDS["TSCE.FormulaOwnerDependenciesArchive"];
   const rich = lenField(3, [...varintField(1, 1), ...reference(9, id + 6)]);
   return [
     ...record(id, [{ type: 6000, payload: reference(2, id + 1) }]),
@@ -150,6 +166,18 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...record(id + 9, [{ type: 6006, payload: bucket(columnLayout) }]),
     ...record(id + 10, [
       { type: 6267, payload: [...uuidMap(1, 2, columns), ...uuidMap(4, 5, spec.rows.length)] },
+    ]),
+    ...record(id + 11, [{ type: 6005, payload: formulas }]),
+    ...record(id + 12, [
+      {
+        type: TYPE_IDS["TSCE.FormulaOwnerDependenciesArchive"][0],
+        payload: [
+          ...lenField(DEPENDENCY.formula_owner_uid, uuid(1000 + id)),
+          // the kind that ties a table to the UUID formulas use
+          ...varintField(DEPENDENCY.owner_kind, 35),
+          ...lenField(DEPENDENCY.base_owner_uid, uuid(spec.owner ?? id)),
+        ],
+      },
     ]),
   ];
 };

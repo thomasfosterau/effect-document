@@ -16,6 +16,7 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   generateIworkSchema,
   KEYNOTE_REGISTRY,
+  NUMBERS_FUNCTIONS,
   NUMBERS_MAPPING,
   parseProto,
 } from "../../scripts/generate-iwork-schema.ts";
@@ -38,6 +39,7 @@ const snapshotFiles = [
   "numbers-parser/TNArchives.proto",
   "numbers-parser/TSCEArchives.proto",
   "numbers-parser/TSTArchives.proto",
+  NUMBERS_FUNCTIONS,
   NUMBERS_MAPPING,
 ];
 

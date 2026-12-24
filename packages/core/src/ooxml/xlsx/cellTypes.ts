@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { cell, type CellFormula, cellToText, type SheetCell } from "../../index.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
+import { renameSheetReferences, type SheetRenames } from "./formula.ts";
 import { richTextRunsXml } from "./richText.ts";
 import { escapeXml, findChild, type XmlElement } from "../shared/xml.ts";
 
@@ -130,11 +131,12 @@ const resultOf = (c: SheetCell): CellFormula["result"] =>
 
 /**
  * Render a cell as a SpreadsheetML `<c>` element body: none for a blank cell, which
- * SpreadsheetML omits entirely.
+ * SpreadsheetML omits entirely. `renames` are the sheets written under another name.
  */
 export const cellToSpreadsheetMl = (
   c: SheetCell,
   sharedStrings: SharedStrings,
+  renames: SheetRenames,
 ): Option.Option<RenderedCell> => {
   // a branch per cell type; `Match.valueTags` keeps the mapping exhaustive
   const shared = (text: string) => rendered("s", `<v>${sharedStrings.intern(text)}</v>`);
@@ -149,7 +151,12 @@ export const cellToSpreadsheetMl = (
     CellError: (n) => rendered("e", `<v>${escapeXstring(n.value)}</v>`),
     // SpreadsheetML stores formulas without the leading "=".
     CellFormula: (n) =>
-      Option.some(resultXml(`<f>${escapeXstring(n.formula.replace(/^=/, ""))}</f>`, n.result)),
+      Option.some(
+        resultXml(
+          `<f>${escapeXstring(renameSheetReferences(n.formula.replace(/^=/, ""), renames))}</f>`,
+          n.result,
+        ),
+      ),
     CellText: (n) => shared(n.value),
     CellDate: (n) => shared(n.value.toISOString()),
     CellRichText: (n) =>

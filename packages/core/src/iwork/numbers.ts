@@ -11,26 +11,22 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import {
-  CellRichText,
   type Content,
   defineProfile,
   type Doc,
   document,
   type FeaturesOf,
   type Format,
-  type Inline,
   logDiagnostic,
   makeReaderTag,
   type ParseError,
   type Reader,
-  SheetRow,
   trustAs,
   Worksheet,
 } from "../index.ts";
-import { BODY_TYPES, type BodyReader, makeBodyReader } from "./body.ts";
+import { BODY_TYPES, makeBodyReader } from "./body.ts";
 import { withLocation } from "./errors.ts";
 import { decodeUtf8, getBytes, parseMessage } from "./protobuf.ts";
 import {
@@ -58,13 +54,12 @@ import {
   EMPTY_TABLE,
   makeTableReader,
   noLosses,
-  type NumbersTable,
   reportTableLosses,
-  type TableLosses,
   TABLE_TYPES,
 } from "./tables.ts";
 import { isVarint } from "./varint.ts";
 import { settingOr } from "../io/settings.ts";
+import { makeRowReader } from "./rows.ts";
 
 export type { IworkReaderOptions } from "./read.ts";
 
@@ -81,6 +76,7 @@ export const numbersFeatures = [
   "cell.date",
   "cell.error",
   "cell.blank",
+  "cell.formula",
   "cell.richText",
   "inline.str",
   "inline.space",
@@ -147,51 +143,6 @@ const sheetsOf = (objects: Objects): ReadonlyArray<Sheet> => {
   ).map(({ sheet }) => sheet);
 };
 
-/** Whether text is worth a rich text cell: it has more than characters and line breaks. */
-const isRich = (runs: ReadonlyArray<Inline>): boolean =>
-  runs.some((run) => !Predicate.isTagged(run, "Str") && !Predicate.isTagged(run, "SoftBreak"));
-
-/** A table's rows with their heights, hidden rows and rich text. */
-const sheetRows = (
-  table: NumbersTable,
-  cellText: BodyReader["cellText"],
-  losses: TableLosses,
-): ReadonlyArray<SheetRow> => {
-  const richRows = new Set(
-    Array.from(table.richText.keys(), (position) => Number.parseInt(position, 10)),
-  );
-  const richCell = (row: number, col: number): Option.Option<CellRichText> => {
-    const storage = Option.fromUndefinedOr(table.richText.get(`${row}:${col}`));
-    const text = Option.map(storage, cellText);
-    if (Option.exists(text, (t) => t.labelled)) losses.richText++;
-    return Option.map(
-      Option.filter(text, (t) => isRich(t.runs)),
-      ({ runs }) => new CellRichText({ runs }),
-    );
-  };
-  const rows = new Map(table.rows.map((row) => [row.index, row]));
-  const changed = new Set([...table.layout.rows.keys(), ...richRows]);
-  for (const index of changed) {
-    const cells = rows.get(index)?.cells ?? [];
-    const line = table.layout.rows.get(index);
-    rows.set(
-      index,
-      new SheetRow({
-        index,
-        cells: richRows.has(index)
-          ? Array.from(cells, (c, col) => Option.getOrElse(richCell(index, col), () => c))
-          : cells,
-        height: line?.size ?? Option.none(),
-        hidden: line?.hidden === true ? Option.some(true) : Option.none(),
-      }),
-    );
-  }
-  return Arr.sort(
-    Array.from(rows.values()),
-    Order.mapInput(Order.Number, (row: SheetRow) => row.index),
-  );
-};
-
 /**
  * Create a Numbers Reader. Each table is a worksheet, named after its sheet,
  * or `Sheet::Table` when the sheet holds several; a sheet without tables is an
@@ -199,9 +150,13 @@ const sheetRows = (
  * unless `lenient`.
  */
 export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<NumbersFeature> => {
-  /** Table `id`, or none when it isn't a table (or is malformed, and `lenient`). */
-  const tableAt = (readTable: (id: bigint) => Option.Option<NumbersTable>, id: bigint) => {
-    const table = attempt(() => readTable(id));
+  /** What `decode` makes of table `id`; `fallback` when the table is malformed, and `lenient`. */
+  const decodeTable = <A>(
+    id: bigint,
+    decode: () => A,
+    fallback: A,
+  ): Effect.Effect<A, ParseError> => {
+    const table = attempt(decode);
     if (Result.isSuccess(table)) return Effect.succeed(table.success);
     const failure = withLocation(table.failure, { objectId: Option.some(id) });
     return settingOr(options.lenient, false)
@@ -214,7 +169,7 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
             path: [],
             detail: `leaving out a table, which failed to decode: ${failure.message}`,
           }),
-          Option.some(EMPTY_TABLE),
+          fallback,
         )
       : Effect.fail(toParseError("numbers", failure));
   };
@@ -227,39 +182,56 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
       const losses = noLosses();
       const tableOf = makeTableReader(objects, losses);
       const body = makeBodyReader({ objects, readTable: Option.none, images: new Map() });
-      const readTable = (id: bigint) =>
-        Option.map(tableOf(id), (table) => ({
-          ...table,
-          rows: sheetRows(table, body.cellText, losses),
-        }));
-      const sheets = sheetsOf(objects);
-      const worksheets = yield* Effect.forEach(
-        sheets,
+      // every table is read before any is made a worksheet: formulas name the others
+      const sheets = yield* Effect.forEach(
+        sheetsOf(objects),
         (sheet, i) =>
           Effect.gen(function* () {
-            const tables = (yield* Effect.forEach(sheet.drawables, (id) => tableAt(readTable, id), {
-              concurrency: 1,
-            })).flatMap(Option.toArray);
+            const tables = (yield* Effect.forEach(
+              sheet.drawables,
+              (id) =>
+                Effect.map(
+                  decodeTable(id, () => tableOf(id), Option.some(EMPTY_TABLE)),
+                  Option.map((table) => ({ id, table })),
+                ),
+              { concurrency: 1 },
+            )).flatMap(Option.toArray);
             const name = Option.getOrElse(sheet.name, () => `Sheet${i + 1}`);
-            const found = Arr.isReadonlyArrayEmpty(tables) ? [EMPTY_TABLE] : tables;
+            const found = Arr.isReadonlyArrayEmpty(tables)
+              ? [{ id: sheet.id, table: EMPTY_TABLE }]
+              : tables;
             return {
-              drawables: sheet.drawables.length - tables.length,
-              worksheets: found.map(
-                (table) =>
-                  new Worksheet({
-                    name: found.length > 1 ? `${name}::${table.name}` : name,
-                    columns: table.layout.columns,
-                    rows: table.rows,
-                    merges: table.merges,
-                    visibility: sheet.hidden ? Option.some("hidden") : Option.none(),
-                  }),
-              ),
+              skipped: sheet.drawables.length - tables.length,
+              tables: found.map(({ id, table }) => ({
+                id,
+                table,
+                name: found.length > 1 ? `${name}::${table.name}` : name,
+                visibility: sheet.hidden ? Option.some("hidden" as const) : Option.none(),
+              })),
             };
           }),
         { concurrency: 1 },
       );
+      const tables = sheets.flatMap((sheet) => sheet.tables);
+      const rowsOf = makeRowReader(tables, body.cellText, losses);
+      const blocks = yield* Effect.forEach(
+        tables,
+        ({ id, table, name, visibility }) =>
+          Effect.map(
+            decodeTable(id, () => rowsOf(table), []),
+            (rows) =>
+              new Worksheet({
+                name,
+                columns: table.layout.columns,
+                rows,
+                merges: table.merges,
+                visibility,
+              }),
+          ),
+        { concurrency: 1 },
+      );
       yield* reportTableLosses("numbers", losses);
-      const skipped = worksheets.reduce((n, sheet) => n + sheet.drawables, body.skipped());
+      const skipped = sheets.reduce((n, sheet) => n + sheet.skipped, body.skipped());
       if (skipped > 0)
         yield* logDiagnostic({
           format: "numbers",
@@ -269,7 +241,6 @@ export const makeNumbersReader = (options: IworkReaderOptions = {}): Reader<Numb
           path: [],
           detail: `${skipped} chart(s), image(s), shape(s) or text box(es) not read`,
         });
-      const blocks = worksheets.flatMap((sheet) => sheet.worksheets);
       return trustAs<NumbersFeature>(
         document(
           Arr.isReadonlyArrayEmpty(blocks)
