@@ -127,7 +127,10 @@ const BLOCK: Partial<Record<Feature, Block>> = {
   }),
   "block.header": header(1, [s("x")]),
   "block.horizontalRule": new HorizontalRule(),
-  "block.figure": new Figure({ caption: [para([s("c")])], content: [para([s("x")])] }),
+  "block.figure": new Figure({
+    caption: [para([s("c")])],
+    content: [para([new Image({ alt: [s("x")], target: { url: "x.png" } })])],
+  }),
   "block.div": new Div({ content: [para([s("x")])] }),
   "block.table": table({ rows: [[[para([s("a")])], [para([s("b")])]]] }),
 };

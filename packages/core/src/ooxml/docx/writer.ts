@@ -22,6 +22,10 @@ import {
   bytes,
   type Content,
   type Diagnostic,
+  EMU_PER_INCH,
+  type Figure,
+  type Image,
+  type Resources,
   type Doc,
   type Header,
   type Inline,
@@ -57,6 +61,12 @@ import {
   zipParts,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
+import {
+  DRAWING_NAMESPACES,
+  drawingXml,
+  hasOtherAttributes,
+  PictureFiles,
+} from "./pictureParts.ts";
 import { cellStyleXml, hasUnwrittenStyle, styleOf } from "./cellStyle.ts";
 import { TEXT_WIDTH } from "./tables.ts";
 import { settingOr } from "../../io/settings.ts";
@@ -71,6 +81,9 @@ const CT_FOOTNOTES = "application/vnd.openxmlformats-officedocument.wordprocessi
 const CT_RELS = "application/vnd.openxmlformats-package.relationships+xml";
 const REL_OFFICE_DOCUMENT = NS_REL_DOC + "/officeDocument";
 const REL_HYPERLINK = NS_REL_DOC + "/hyperlink";
+/** English Metric Units in a twentieth of a point. */
+const EMU_PER_TWIP = EMU_PER_INCH / 1440;
+const REL_IMAGE = NS_REL_DOC + "/image";
 const REL_NUMBERING = NS_REL_DOC + "/numbering";
 const REL_FOOTNOTES = NS_REL_DOC + "/footnotes";
 const REL_STYLES = NS_REL_DOC + "/styles";
@@ -94,7 +107,7 @@ interface Place {
   readonly indent: number;
   /** The alignment of the cell they are in (`w:jc`), empty for none. */
   readonly align: string;
-  /** The style of a paragraph that has none of its own: a note's. */
+  /** The style of a paragraph that has none of its own: a note's, or a caption's. */
   readonly style?: string;
 }
 const FLOW: Place = { indent: 0, align: "" };
@@ -126,17 +139,25 @@ interface Fmt {
   caps?: boolean;
 }
 
+/** A relationship of the text or the notes: a link's address, or a picture's file or address. */
+interface PartLink {
+  readonly id: string;
+  readonly type: string;
+  readonly target: string;
+  readonly external: boolean;
+}
+
 /** Collects hyperlink relationships and list numbering while rendering. */
 class RelCollector {
   /** How many tables have a foot, and how many cells a font or number format. */
   feet = 0;
   unstyled = 0;
-  private entries: Array<{ id: string; url: string }> = [];
+  private entries: Array<PartLink> = [];
   /** The links of the notes, whose part has relationships of its own. */
-  private noteEntries: Array<{ id: string; url: string }> = [];
+  private noteEntries: Array<PartLink> = [];
   /** The notes' content, in the order of their ids. */
   readonly notes: Array<string> = [];
-  get noteLinks(): ReadonlyArray<{ id: string; url: string }> {
+  get noteLinks(): ReadonlyArray<PartLink> {
     return this.noteEntries;
   }
   /** A new footnote's id: `render` writes its content, the links in it going with it. */
@@ -151,12 +172,19 @@ class RelCollector {
   }
   /** Each list's numbering instance, in numId order: a bullet list, or an ordered list's start. */
   private readonly lists: Array<number | "bullet"> = [];
-  addHyperlink(url: string): string {
+  addLink(type: string, target: string, external: boolean): string {
     const id = `rIdH${this.entries.length + 1}`;
-    this.entries.push({ id, url });
+    this.entries.push({ id, type, target, external });
     return id;
   }
-  get hyperlinks(): ReadonlyArray<{ id: string; url: string }> {
+  readonly pictures: PictureFiles;
+  /** How many images have attributes that are not written, and figures are more than a captioned picture. */
+  attributed = 0;
+  flattened = 0;
+  constructor(resources: Resources) {
+    this.pictures = new PictureFiles(resources);
+  }
+  get links(): ReadonlyArray<PartLink> {
     return this.entries;
   }
   /**
@@ -231,10 +259,27 @@ const hyperlinkRuns = (n: Link, f: Fmt, rel: RelCollector): string => {
   // "#name" links to a bookmark in this document; anything else is external.
   const target = n.target.url.startsWith("#")
     ? `w:anchor="${escapeAttr(n.target.url.substring(1))}"`
-    : `r:id="${rel.addHyperlink(n.target.url)}"`;
+    : `r:id="${rel.addLink(REL_HYPERLINK, n.target.url, true)}"`;
   // The look comes from the Hyperlink style rather than a direct underline,
   // so the reader doesn't mistake it for an `Underline`.
   return `<w:hyperlink ${target}>${inlineRuns(n.content, { ...f, link: true }, rel)}</w:hyperlink>`;
+};
+
+/** An image as a drawing, or its alternate text when the document lacks its file. */
+const imageRuns = (n: Image, f: Fmt, rel: RelCollector): string => {
+  if (hasOtherAttributes(n)) rel.attributed += 1;
+  return Option.match(rel.pictures.source(n.target.url), {
+    onNone: () => {
+      rel.pictures.missing += 1;
+      return inlineRuns(n.alt, f, rel);
+    },
+    onSome: (source) => {
+      const link = Predicate.isTagged(source, "File")
+        ? rel.addLink(REL_IMAGE, source.target, false)
+        : rel.addLink(REL_IMAGE, source.url, true);
+      return `<w:r>${drawingXml(n, source, link, rel.pictures.nextDrawing(), TEXT_WIDTH * EMU_PER_TWIP)}</w:r>`;
+    },
+  });
 };
 
 /**
@@ -256,6 +301,7 @@ const docxInline = (n: InlineOf<DocxFeature>, f: Fmt, rel: RelCollector): string
     Subscript: (m) => inlineRuns(m.content, { ...f, vert: "subscript" }, rel),
     SmallCaps: (m) => inlineRuns(m.content, { ...f, caps: true }, rel),
     Link: (l) => hyperlinkRuns(l, f, rel),
+    Image: (image) => imageRuns(image, f, rel),
     Note: (note) =>
       `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>` +
       `<w:footnoteReference w:id="${rel.addNote(() => noteXml(note, rel))}"/></w:r>`,
@@ -495,6 +541,26 @@ const noteXml = ({ content }: Note, rel: RelCollector): string => {
   return xml.endsWith("</w:tbl>") ? `${xml}<w:p/>` : xml;
 };
 
+/** A figure is its content with its caption's paragraphs under it, in the `Caption` style. */
+const renderFigure = (
+  { content, caption }: Figure,
+  rel: RelCollector,
+  ilvl: number,
+  place: Place,
+): string => {
+  const [picture, ...rest] = content;
+  const isPicture =
+    picture !== undefined &&
+    (Predicate.isTagged(picture, "Para") || Predicate.isTagged(picture, "Plain")) &&
+    Arr.isReadonlyArrayNonEmpty(picture.content) &&
+    picture.content.every((n) => Predicate.isTagged(n, "Image"));
+  if (!isPicture || Arr.isReadonlyArrayNonEmpty(rest) || caption.length !== 1) rel.flattened += 1;
+  return (
+    content.map((b) => renderBlock(b, rel, ilvl, place)).join("") +
+    caption.map((b) => renderBlock(b, rel, ilvl, { ...place, style: "Caption" })).join("")
+  );
+};
+
 /**
  * A block of the DOCX profile; `ilvl` is the list level a nested list here
  * would take (0 outside lists). Exhaustive over the profile's blocks.
@@ -515,6 +581,7 @@ const docxBlock = (
       renderList(l.items, rel.addList(Option.getOrElse(l.start, () => 1)), ilvl, rel, place.align),
     CodeBlock: (c) => `<w:p>${pPrXml("Code", place)}<w:r>${runContent(c.text)}</w:r></w:p>`,
     Table: (t) => renderTable(t, rel, place.indent),
+    Figure: (figure) => renderFigure(figure, rel, ilvl, place),
   });
 
 /**
@@ -546,7 +613,7 @@ const renderBlock = (b: Block, rel: RelCollector, ilvl: number, place = FLOW): s
 
 const documentXml = (body: string): string =>
   XML_DECL +
-  `<w:document xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}">` +
+  `<w:document xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}" ${DRAWING_NAMESPACES}>` +
   `<w:body>${body}<w:sectPr/></w:body>` +
   `</w:document>`;
 
@@ -565,7 +632,7 @@ const noteLine = (id: number, type: string): string =>
 /** The notes, after the two lines Word draws between them and the text, which are notes too. */
 const footnotesXml = (rel: RelCollector): string =>
   XML_DECL +
-  `<w:footnotes xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}">` +
+  `<w:footnotes xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}" ${DRAWING_NAMESPACES}>` +
   noteLine(-1, "separator") +
   noteLine(0, "continuationSeparator") +
   rel.notes.map((xml, n) => `<w:footnote w:id="${n + 1}">${xml}</w:footnote>`).join("") +
@@ -620,7 +687,7 @@ const stylesXml = (): string =>
   `</w:tblBorders></w:tblPr></w:style>` +
   `</w:styles>`;
 
-const contentTypesXml = (hasNotes: boolean): string =>
+const contentTypesXml = (rel: RelCollector): string =>
   XML_DECL +
   `<Types xmlns="${NS_CONTENT_TYPES}">` +
   `<Default Extension="rels" ContentType="${CT_RELS}"/>` +
@@ -628,7 +695,15 @@ const contentTypesXml = (hasNotes: boolean): string =>
   `<Override PartName="/word/document.xml" ContentType="${CT_DOCUMENT}"/>` +
   `<Override PartName="/word/numbering.xml" ContentType="${CT_NUMBERING}"/>` +
   `<Override PartName="/word/styles.xml" ContentType="${CT_STYLES}"/>` +
-  (hasNotes ? `<Override PartName="/word/footnotes.xml" ContentType="${CT_FOOTNOTES}"/>` : "") +
+  rel.pictures.written
+    .map(
+      ({ target, resource }) =>
+        `<Override PartName="/word/${target}" ContentType="${escapeAttr(resource.mediaType)}"/>`,
+    )
+    .join("") +
+  (Arr.isReadonlyArrayNonEmpty(rel.notes)
+    ? `<Override PartName="/word/footnotes.xml" ContentType="${CT_FOOTNOTES}"/>`
+    : "") +
   PROPS_CONTENT_TYPES +
   `</Types>`;
 
@@ -639,11 +714,11 @@ const rootRelsXml = (): string =>
   propsRelationships("rId2", "rId3") +
   `</Relationships>`;
 
-const hyperlinkRels = (links: ReadonlyArray<{ id: string; url: string }>): string =>
+const linkRels = (links: ReadonlyArray<PartLink>): string =>
   links
     .map(
-      (h) =>
-        `<Relationship Id="${h.id}" Type="${REL_HYPERLINK}" Target="${escapeAttr(h.url)}" TargetMode="External"/>`,
+      ({ id, type, target, external }) =>
+        `<Relationship Id="${id}" Type="${type}" Target="${escapeAttr(target)}"${external ? ` TargetMode="External"` : ""}/>`,
     )
     .join("");
 
@@ -655,7 +730,7 @@ const noteParts = (rel: RelCollector): Record<string, string> =>
         "word/footnotes.xml": footnotesXml(rel),
         "word/_rels/footnotes.xml.rels":
           XML_DECL +
-          `<Relationships xmlns="${NS_PKG_REL}">${hyperlinkRels(rel.noteLinks)}</Relationships>`,
+          `<Relationships xmlns="${NS_PKG_REL}">${linkRels(rel.noteLinks)}</Relationships>`,
       };
 
 const documentRelsXml = (rel: RelCollector): string =>
@@ -666,7 +741,7 @@ const documentRelsXml = (rel: RelCollector): string =>
   (Arr.isReadonlyArrayEmpty(rel.notes)
     ? ""
     : `<Relationship Id="rIdNotes" Type="${REL_FOOTNOTES}" Target="footnotes.xml"/>`) +
-  hyperlinkRels(rel.hyperlinks) +
+  linkRels(rel.links) +
   `</Relationships>`;
 
 // ============================================================================
@@ -678,50 +753,76 @@ export interface DocxWriterOptions {
   readonly compressionLevel?: Option.Option<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>;
 }
 
-/** What a document's tables hold that Word's don't: a foot, and a cell's font and number format. */
-const tableDiagnostics = ({ feet, unstyled }: RelCollector): ReadonlyArray<Diagnostic> => [
-  ...(feet > 0
-    ? [
-        {
-          format: "docx",
-          stage: "write",
-          code: "docx.tableFoot",
-          severity: "converted",
-          path: [],
-          detail: `the foot of ${feet} table(s) written as body rows: Word's tables have none`,
-        } as const,
-      ]
-    : []),
-  ...(unstyled > 0
-    ? [
-        {
-          format: "docx",
-          stage: "write",
-          code: "docx.cellStyleSkipped",
-          severity: "dropped-formatting",
-          path: [],
-          detail: `the font or number format of ${unstyled} table cell(s) not written`,
-        } as const,
-      ]
-    : []),
+/** One thing the writer reports for the whole document, with how many times it met it. */
+const counted = (
+  count: number,
+  code: string,
+  severity: Diagnostic["severity"],
+  detail: string,
+): ReadonlyArray<Diagnostic> =>
+  count === 0 ? [] : [{ format: "docx", stage: "write", code, severity, path: [], detail }];
+
+/** What a document holds that Word doesn't, or that it lacks itself. */
+const contentDiagnostics = ({
+  feet,
+  unstyled,
+  pictures,
+  attributed,
+  flattened,
+}: RelCollector): ReadonlyArray<Diagnostic> => [
+  ...counted(
+    feet,
+    "docx.tableFoot",
+    "converted",
+    `the foot of ${feet} table(s) written as body rows: Word's tables have none`,
+  ),
+  ...counted(
+    unstyled,
+    "docx.cellStyleSkipped",
+    "dropped-formatting",
+    `the font or number format of ${unstyled} table cell(s) not written`,
+  ),
+  ...counted(
+    pictures.missing,
+    "docx.imageMissing",
+    "dropped-content",
+    `${pictures.missing} image(s) written as their alternate text: the document has no file for them`,
+  ),
+  ...counted(
+    attributed,
+    "docx.imageAttributesSkipped",
+    "dropped-formatting",
+    `attributes other than the width and height of ${attributed} image(s) not written`,
+  ),
+  ...counted(
+    flattened,
+    "docx.figureFlattened",
+    "converted",
+    `${flattened} figure(s) that are not a paragraph of pictures with one caption written as their paragraphs`,
+  ),
 ];
 
 /** Create a DOCX Writer. */
 export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeature> => {
   const level = settingOr(options.compressionLevel, 6);
   const write = (doc: Doc<DocxFeature>): Effect.Effect<Content, WriteError> => {
-    const rel = new RelCollector();
+    const rel = new RelCollector(Option.getOrElse(doc.resources, () => ({})));
     return Effect.try({
       try: () => {
         const body = doc.blocks.map((b) => renderBlock(b, rel, 0)).join("");
         const files = {
-          "[Content_Types].xml": contentTypesXml(Arr.isReadonlyArrayNonEmpty(rel.notes)),
+          "[Content_Types].xml": contentTypesXml(rel),
           "_rels/.rels": rootRelsXml(),
           "word/document.xml": documentXml(body),
           "word/numbering.xml": numberingXml(rel),
           "word/styles.xml": stylesXml(),
           "word/_rels/document.xml.rels": documentRelsXml(rel),
           ...noteParts(rel),
+          ...Object.fromEntries(
+            rel.pictures.written.map(
+              ({ target, resource }) => [`word/${target}`, resource.bytes] as const,
+            ),
+          ),
           ...propsParts(doc.meta),
         };
         return bytes(zipParts(files, level));
@@ -734,7 +835,7 @@ export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeat
         }),
     }).pipe(
       Effect.tap(() =>
-        logDiagnostics([...tableDiagnostics(rel), ...metadataDiagnostics("docx", doc.meta)]),
+        logDiagnostics([...contentDiagnostics(rel), ...metadataDiagnostics("docx", doc.meta)]),
       ),
     );
   };

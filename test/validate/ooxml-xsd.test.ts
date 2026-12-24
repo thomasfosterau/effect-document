@@ -32,6 +32,8 @@ import {
   Borders,
   ColSpec,
   document,
+  image,
+  note,
   para,
   str,
   Style,
@@ -182,6 +184,14 @@ const MERGED_TABLE = new Table({
   foot: [],
 });
 
+/** Pictures with their files in the package: one in a note, and an SVG, which takes an extension. */
+const PICTURES = [
+  para([
+    image("data:image/svg+xml;base64,PHN2Zy8+", [str("Alt")], "Title"),
+    note([para([image("data:image/png;base64,iVBORw0KGgo=", [])])]),
+  ]),
+];
+
 /**
  * Namespaces of Microsoft extension parts, which ECMA-376 has no schema for
  * (MS-XLSX's threaded comments and person list): their parts are not
@@ -247,8 +257,12 @@ const partsOf = ({ writer, family }: (typeof WRITERS)[number]) =>
         );
     const merged =
       family === "prose"
-        ? yield* Effect.map(writer.write(trustAs(document([MERGED_TABLE]))), (content) =>
-            Predicate.isTagged(content, "Bytes") ? xmlParts("merged table", content.bytes) : [],
+        ? yield* Effect.map(
+            writer.write(trustAs(document([MERGED_TABLE, ...PICTURES]))),
+            (content) =>
+              Predicate.isTagged(content, "Bytes")
+                ? xmlParts("merged table and pictures", content.bytes)
+                : [],
           )
         : [];
     const parts = [

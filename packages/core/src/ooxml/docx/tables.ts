@@ -204,7 +204,7 @@ export const textWidthOf = (body: XmlElement): number => {
 };
 
 /** The elements of a body, cell or content control that hold content. */
-const CONTENT: ReadonlyArray<string> = ["p", "tbl", "sdt"];
+export const CONTENT: ReadonlyArray<string> = ["p", "tbl", "sdt"];
 const PICTURES: ReadonlyArray<string> = ["drawing", "pict", "object"];
 
 /** Whether an element holds a picture, at any depth. */

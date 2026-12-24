@@ -21,6 +21,7 @@ import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import {
   Attributes,
   type Block,
@@ -31,6 +32,7 @@ import {
   type Doc,
   document,
   Emph,
+  Figure,
   Header,
   type Inline,
   inlinesToText,
@@ -73,6 +75,7 @@ import {
 import { Docx, type DocxFeature } from "./profile.ts";
 import { cellStyleOf } from "./cellStyle.ts";
 import { DocumentNotes, isNoteMark, NOTE_REFERENCES, type NoteKind, targetsOf } from "./notes.ts";
+import { DocumentPictures, figureCaptions, PICTURE_ELEMENTS } from "./pictures.ts";
 import {
   alignOf,
   columnsOf,
@@ -205,6 +208,8 @@ interface References {
   readonly rels: ReadonlyMap<string, string>;
   /** The note a reference is to; none, and reported, when it is not there. */
   readonly note: (kind: NoteKind, id: string) => Option.Option<Note>;
+  /** The document's pictures. */
+  readonly pictures: DocumentPictures;
 }
 
 /**
@@ -310,6 +315,8 @@ class InlineCollector {
     if (Option.isSome(text)) this.text(text.value, f);
     else if (note !== undefined) this.noteReference(child, note);
     else if (isNoteMark(child)) this.afterMark = true;
+    else if (PICTURE_ELEMENTS.includes(child.name))
+      this.refs.pictures.images(child, this.refs.rels).forEach((image) => this.push(image));
     else if (child.name === "br")
       this.push(getAttr(child, "type") === "page" ? PAGE_BREAK : new LineBreak());
     else if (child.name === "cr") this.push(new LineBreak());
@@ -493,27 +500,33 @@ interface Ctx extends References {
   readonly anchors: HashSet.HashSet<string>;
   /** The ids of the paragraph styles for a table's caption. */
   readonly captions: HashSet.HashSet<string>;
+  /** The ids of those for a picture's caption. */
+  readonly figureCaptions: HashSet.HashSet<string>;
   /** The width of the text on a page, in twentieths of a point. */
   readonly textWidth: number;
 }
 
 /**
- * The ids of the styles Word (`caption`) and Pandoc (`Table Caption`) put a
- * table's caption in: an id is in the language Word was in, a name is not.
+ * The ids of the styles Word (`caption`) and Pandoc (`Table Caption`, `Image
+ * Caption`) put the caption of a `kind` in: an id is in the language Word was
+ * in, a name is not.
  */
-const captionStyles = (styles: Option.Option<XmlElement>): HashSet.HashSet<string> =>
+const captionStyles = (
+  styles: Option.Option<XmlElement>,
+  kind: "table" | "image",
+): HashSet.HashSet<string> =>
   HashSet.fromIterable([
     "Caption",
-    "TableCaption",
+    kind === "table" ? "TableCaption" : "ImageCaption",
     ...Option.match(styles, { onNone: () => [], onSome: (root) => findChildren(root, "style") })
       .filter((style) =>
-        /^(table )?caption$/i.test(
+        ["caption", `${kind} caption`].includes(
           Option.getOrElse(
             Option.flatMapNullishOr(Option.fromUndefinedOr(findChild(style, "name")), (name) =>
               getAttr(name, "val"),
             ),
             () => "",
-          ),
+          ).toLowerCase(),
         ),
       )
       .map((style) => getAttr(style, "styleId") ?? ""),
@@ -662,6 +675,19 @@ const paragraphToBlocks = (p: XmlElement, ctx: Ctx): Block[] => {
   );
 };
 
+/** A picture's paragraph and its caption's as a figure; none when no picture could be read. */
+const figureOf = (p: XmlElement, caption: XmlElement, ctx: Ctx): Option.Option<Block[]> => {
+  const content = paragraphInlines(p, ctx, keptBookmark(ctx));
+  return content.some((n) => Predicate.isTagged(n, "Image") || Predicate.isTagged(n, "Link"))
+    ? Option.some([
+        new Figure({
+          content: [new Para({ content })],
+          caption: [new Para({ content: paragraphInlines(caption, ctx, keptBookmark(ctx)) })],
+        }),
+      ])
+    : Option.none();
+};
+
 /** A list paragraph as its item's lead block: a `Header` in a heading style, else a `Plain`. */
 const listItemBlock = (p: XmlElement, ctx: Ctx): Block => {
   const heading = headingLevel(paragraphStyle(p));
@@ -802,8 +828,8 @@ const tableIndent = (tbl: XmlElement): Option.Option<number> =>
   );
 
 /** Whether a paragraph is in a caption's style and says something. */
-const isTableCaption = (p: XmlElement, ctx: Ctx): boolean =>
-  HashSet.has(ctx.captions, paragraphStyle(p)) &&
+const isCaption = (p: XmlElement, styles: HashSet.HashSet<string>): boolean =>
+  HashSet.has(styles, paragraphStyle(p)) &&
   elementsOf(p).some((el) => el.name === "t" && el.text.trim() !== "");
 
 /**
@@ -837,11 +863,27 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
   };
 
   const visit = (el: XmlElement): void => {
-    const captions = tableCaptions(el.children, (p) => isTableCaption(p, ctx));
-    const taken = new Set(captions.values());
+    const captions = tableCaptions(el.children, (p) => isCaption(p, ctx.captions));
+    const figures = figureCaptions(
+      el.children,
+      new Set(captions.values()),
+      // an item's or a heading's picture stays in it
+      (p) => Option.isNone(listInfo(p)) && Option.isNone(headingLevel(paragraphStyle(p))),
+      (p) => isCaption(p, ctx.figureCaptions),
+    );
+    const taken = new Set([...captions.values(), ...figures.values()]);
     for (const child of el.children) {
       if (taken.has(child) || structural.includes(child)) continue;
-      if (child.name === "p") paragraph(child);
+      const caption = figures.get(child);
+      if (caption !== undefined)
+        lists.place(leftIndent(child), () =>
+          Option.getOrElse(figureOf(child, caption, ctx), () =>
+            el.children
+              .filter((p) => p === child || p === caption)
+              .flatMap((p) => paragraphToBlocks(p, ctx)),
+          ),
+        );
+      else if (child.name === "p") paragraph(child);
       else if (child.name === "tbl")
         lists.place(tableIndent(child), () => [
           tableToBlock(child, Option.fromUndefinedOr(captions.get(child)), ctx, depth),
@@ -874,12 +916,17 @@ const SKIPPED_CONTENT = new Map([
   ["altChunk", "imported files"],
 ]);
 
-/** The kind of each thing in `body` the reader leaves out, in document order; deleted text is not looked into. */
-const skippedKinds = (body: XmlElement): ReadonlyArray<string> => {
+/** The kind of each thing in `body` the reader leaves out, in document order; deleted text is not looked into, nor a drawing whose `pictures` were read. */
+const skippedKinds = (
+  body: XmlElement,
+  pictures: ReadonlySet<XmlElement>,
+): ReadonlyArray<string> => {
   const out: Array<string> = [];
   const stack: Array<XmlElement> = [body];
   for (let el = stack.pop(); el !== undefined; el = stack.pop()) {
     if (el.name === "del" || el.name === "moveFrom") continue;
+    // an embedded object is left out though its picture is read
+    if (pictures.has(el) && el.name !== "object") continue;
     const kind = SKIPPED_CONTENT.get(el.name);
     if (kind !== undefined) out.push(kind);
     else for (let i = el.children.length - 1; i >= 0; i--) stack.push(el.children[i]!);
@@ -914,6 +961,11 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
           notes.missing.push(`${kind}s`);
           return Option.none<Note>();
         };
+        const pictures = new DocumentPictures(pkg);
+        const styles = Option.flatMap(
+          Arr.findLast(docRels, (r) => r.type.endsWith("/styles")),
+          (r) => pkg.xml(r.target),
+        );
         const ctx: Ctx = {
           rels: targetsOf(docRels),
           note: (kind, id) =>
@@ -928,22 +980,21 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
           anchors: roots
             .map(linkAnchors)
             .reduce<HashSet.HashSet<string>>(HashSet.union, HashSet.empty()),
-          captions: captionStyles(
-            Option.flatMap(
-              Arr.findLast(docRels, (r) => r.type.endsWith("/styles")),
-              (r) => pkg.xml(r.target),
-            ),
-          ),
+          captions: captionStyles(styles, "table"),
+          figureCaptions: captionStyles(styles, "image"),
+          pictures,
           textWidth: body === undefined ? TEXT_WIDTH : textWidthOf(body),
         };
         const blocks = body === undefined ? [] : bodyToBlocks(body, ctx, top);
         const { meta, diagnostics } = readPackageMeta(pkg, "docx");
         const skipped = skippedContent("docx", [
           ...notes.missing,
-          ...[...Option.toArray(Option.fromUndefinedOr(body)), ...notes.read].flatMap(skippedKinds),
+          ...[...Option.toArray(Option.fromUndefinedOr(body)), ...notes.read].flatMap((el) =>
+            skippedKinds(el, pictures.read),
+          ),
         ]);
         return {
-          doc: trustAs<DocxFeature>(document(blocks, meta)),
+          doc: trustAs<DocxFeature>(document(blocks, meta, pictures.resources)),
           diagnostics: [...skipped, ...notes.diagnostics, ...diagnostics],
         };
       },

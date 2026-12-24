@@ -24,6 +24,9 @@ export const docxFeatures = [
   "block.orderedList",
   "block.codeBlock",
   "block.table",
+  // a paragraph of pictures with a caption paragraph; any other is flattened
+  // to its paragraphs, with a diagnostic
+  "block.figure",
   "inline.str",
   "inline.space",
   "inline.softBreak",
@@ -36,6 +39,11 @@ export const docxFeatures = [
   "inline.subscript",
   "inline.smallCaps",
   "inline.link",
+  // a picture, its file in the media bag, or linked; its alternate text is plain
+  "inline.image",
+  "doc.resources",
+  // its width and height
+  "attr.keyValue.image",
   // a footnote, with any of the blocks above; an endnote is read as one
   "inline.note",
   // a heading's id, kept as a bookmark around it, and any other bookmarked

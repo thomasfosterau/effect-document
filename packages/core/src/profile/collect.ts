@@ -23,7 +23,14 @@ import {
 import { Document } from "../schema/document.ts";
 import { rowCellsOf } from "../schema/sheet.ts";
 import { cellNode } from "../schema/trusted.ts";
-import { type Feature, featureOfTag, idFeatureOf, styleFeatureOf } from "../schema/feature.ts";
+import {
+  type AttrFeature,
+  type Feature,
+  featureOfTag,
+  idFeatureOf,
+  keyValueFeatureOf,
+  styleFeatureOf,
+} from "../schema/feature.ts";
 import { dispatchTag, type TagHandlers } from "./dispatch.ts";
 import {
   breaksWhole,
@@ -43,11 +50,17 @@ const addTag = (tag: string, acc: Set<Feature>): void => {
   if (Option.isSome(f)) acc.add(f.value);
 };
 
-/** A node's attribute facets, its id and style as the facets of `node` (its tag). */
+/** A node's facet of each kind of attribute, by its tag. */
+const FACET_OF: Readonly<Record<AttrFeature, (tag: string) => Feature>> = {
+  "attr.id": idFeatureOf,
+  "attr.classes": () => "attr.classes",
+  "attr.keyValue": keyValueFeatureOf,
+  "attr.style": styleFeatureOf,
+};
+
+/** A node's attribute facets, as those of `node` (its tag). */
 const addAttr = (attr: Option.Option<Attributes>, node: string, acc: Set<Feature>): void => {
-  usedAttrFeatures(attr).forEach((f) =>
-    acc.add(f === "attr.id" ? idFeatureOf(node) : f === "attr.style" ? styleFeatureOf(node) : f),
-  );
+  usedAttrFeatures(attr).forEach((f) => acc.add(FACET_OF[f](node)));
 };
 
 // Each walk adds a node's own features and pushes its children onto an

@@ -14,6 +14,7 @@ import { describe, expect } from "vite-plus/test";
 import {
   ALL_FEATURES,
   ALL_ID_FEATURES,
+  ALL_KEY_VALUE_FEATURES,
   ALL_STYLE_FEATURES,
   type Feature,
   type Format,
@@ -64,9 +65,10 @@ const COLUMNS: ReadonlyArray<Column> = [
 const PER_NODE = new Map<Feature, ReadonlyArray<Feature>>([
   ["attr.id", ALL_ID_FEATURES],
   ["attr.style", ALL_STYLE_FEATURES],
+  ["attr.keyValue", ALL_KEY_VALUE_FEATURES],
 ]);
 
-/** Whether `features` include `feature`; for `attr.id` and `attr.style`, `"some"` when they allow it on some kinds of node only. */
+/** Whether `features` include `feature`; for an attribute facet, `"some"` when they allow it on some kinds of node only. */
 const allows = (features: ReadonlySet<Feature>, feature: Feature): boolean | "some" =>
   features.has(feature) || ((PER_NODE.get(feature) ?? []).some((f) => features.has(f)) && "some");
 
@@ -82,7 +84,7 @@ const cellFor = (column: Column, feature: Feature): string => {
   return both === "" ? "–" : both;
 };
 
-/** The table, a row per feature (per-node facets folded into `attr.id` and `attr.style`). */
+/** The table, a row per feature (per-node facets folded into the one they are of). */
 const renderMatrix = (): string => {
   const perNode = Array.from(PER_NODE.values()).flat();
   const features = ALL_FEATURES.filter((f) => !perNode.includes(f));
