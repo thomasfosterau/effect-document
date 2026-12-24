@@ -11,6 +11,7 @@
  */
 
 import * as Match from "effect/Match";
+import * as Num from "effect/Number";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Predicate from "effect/Predicate";
@@ -18,7 +19,7 @@ import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
 import { isSet, isThreadComment } from "./collect.ts";
-import { type Attributes } from "../schema/attributes.ts";
+import { Attributes, FontProps, Style } from "../schema/attributes.ts";
 import {
   type Block,
   BlockQuote,
@@ -58,6 +59,7 @@ import {
   Plain,
   Quoted,
   RawInline,
+  type ColSpec,
   type RowCell,
   type SheetCell,
   type Shape,
@@ -88,7 +90,13 @@ import { tableGrid, tableText } from "../schema/tables.ts";
 import { denseRows, rowCellsOf, rowIndexes, sheetRow } from "../schema/sheet.ts";
 import { cellNode } from "../schema/trusted.ts";
 import { type Resources, resourceUrl } from "../schema/resource.ts";
-import { type Feature, ID_FEATURE, type IdNode, TAG_FEATURE } from "../schema/feature.ts";
+import {
+  type Feature,
+  ID_FEATURE,
+  type IdNode,
+  styleFeatureOf,
+  TAG_FEATURE,
+} from "../schema/feature.ts";
 import { type Doc, type NotWithin, type Profile, trustAs } from "./profile.ts";
 import {
   breaksWhole,
@@ -295,7 +303,7 @@ const narrowAttr = (
       "format does not support classes",
       ctx,
     ),
-    style: keepFacet(style, "attr.style", "format does not support inline styling", ctx),
+    style: keepFacet(style, styleFeatureOf(node), "format does not support inline styling", ctx),
     data: keepFacet(
       Option.filter(data, (d) => !Rec.isEmptyReadonlyRecord(d)),
       "attr.keyValue",
@@ -810,18 +818,19 @@ const narrowWorksheet = (w: Worksheet, ctx: Ctx): Worksheet => {
  * each commented cell of `grid`, a `Note` after the cell's text holding the
  * comments' blocks, each reply a paragraph "Author: text", keyed by
  * `"row,col"`. Each comment is reported `converted`; one on a cell outside the
- * grid (a blank cell past the rows the sheet holds) has no table cell and is
+ * grid (a blank cell past the rows the sheet holds, or one a merged cell covers) has no table cell and is
  * reported `dropped`.
  */
 const noteComments = (
   w: Worksheet,
   grid: ReadonlyArray<ReadonlyArray<SheetCell>>,
+  covered: ReadonlySet<string>,
   ctx: Ctx,
 ): Readonly<Record<string, ReadonlyArray<readonly [key: string, note: Note]>>> =>
   Arr.groupBy(
     Option.getOrElse(w.comments, () => []).flatMap((c) => {
       const here = at(ctx, cellAddress(c.col, c.row));
-      if (grid[c.row]?.[c.col] === undefined) {
+      if (grid[c.row]?.[c.col] === undefined || covered.has(`${c.row},${c.col}`)) {
         here.rec.drop("review.comments", "comment on a cell outside the table dropped");
         return [];
       }
@@ -836,6 +845,70 @@ const noteComments = (
     ([key]) => key,
   );
 
+/** The marks a cell's font is as an inline's. */
+const FONT_MARKS = {
+  bold: Strong,
+  italic: Emph,
+  underline: Underline,
+  strike: Strikeout,
+} as const;
+
+/** What a worksheet's cell has as a prose table's: marks and an alignment, and the rest as a style. */
+const cellLook = (c: SheetCell, text: Inline) => {
+  const look = Option.getOrElse(c.style, () => Style.make({}));
+  const font = Option.getOrElse(look.font, () => FontProps.make({}));
+  const { family, size, color } = font;
+  const align = Option.flatMap(look.align, (a) =>
+    a === "justify" ? Option.none() : Option.some(a),
+  );
+  const rest = {
+    font: Rec.some<string, Option.Option<unknown>>({ family, size, color }, Option.isSome)
+      ? Option.some(FontProps.make({ family, size, color }))
+      : Option.none(),
+    background: look.background,
+    align: Option.filter(look.align, (a) => a === "justify"),
+    verticalAlign: look.verticalAlign,
+    // a prose cell's text wraps unless it says otherwise
+    wrap: Option.filter(look.wrap, (wrap) => !wrap),
+    borders: look.borders,
+  };
+  return {
+    text: Rec.toEntries(FONT_MARKS).reduce<Inline>(
+      (content, [mark, Mark]) => (isSet(font[mark]) ? new Mark({ content: [content] }) : content),
+      text,
+    ),
+    align,
+    attr: Rec.some<string, Option.Option<unknown>>(rest, Option.isSome)
+      ? Option.some(Attributes.make({ style: Option.some(Style.make(rest)) }))
+      : Option.none(),
+  };
+};
+
+/** A worksheet's merged ranges on `grid`: how far each one's first cell spans, and the positions it covers. */
+interface Merged {
+  readonly spans: ReadonlyMap<string, readonly [rowSpan: number, colSpan: number]>;
+  readonly covered: ReadonlySet<string>;
+}
+
+/** The merged ranges within `grid`, which leaves out one that overlaps another before it. */
+const mergedCells = (w: Worksheet, grid: ReadonlyArray<ReadonlyArray<SheetCell>>): Merged => {
+  const spans = new Map<string, readonly [number, number]>();
+  const covered = new Set<string>();
+  w.merges.forEach(({ fromRow, fromCol, toRow, toCol }) => {
+    const width = grid[fromRow]?.length ?? 0;
+    const rows = Num.min(toRow + 1, grid.length) - fromRow;
+    const cols = Num.min(toCol + 1, width) - fromCol;
+    if (rows < 1 || cols < 1 || rows * cols < 2) return;
+    const keys = Arr.makeBy(rows, (r) =>
+      Arr.makeBy(cols, (c) => `${fromRow + r},${fromCol + c}`),
+    ).flat();
+    if (keys.some((key) => covered.has(key) || spans.has(key))) return;
+    keys.slice(1).forEach((key) => covered.add(key));
+    spans.set(`${fromRow},${fromCol}`, [rows, cols]);
+  });
+  return { spans, covered };
+};
+
 const worksheetToTable = (w: Worksheet, ctx: Ctx): Block[] => {
   // A prose table has no column positions, so it takes the dense view; a
   // sheet whose grid is over budget (one cell far out is billions of blanks)
@@ -848,24 +921,30 @@ const worksheetToTable = (w: Worksheet, ctx: Ctx): Block[] => {
     );
     return [];
   }
-  const noted = noteComments(w, grid.success, ctx);
-  const rows = grid.success.map(
-    (row, r) =>
-      new TableRow({
-        cells: row.map(
-          (c, col) =>
-            new TableCell({
-              content: [
-                new Plain({
-                  content: [
-                    new Str({ text: cellToText(c) }),
-                    ...(noted[`${r},${col}`] ?? []).map(([, note]) => note),
-                  ],
-                }),
-              ],
-            }),
-        ),
+  const { spans, covered } = mergedCells(w, grid.success);
+  const noted = noteComments(w, grid.success, covered, ctx);
+  const tableCell = (c: SheetCell, row: number, col: number): ReadonlyArray<TableCell> => {
+    const key = `${row},${col}`;
+    if (covered.has(key)) {
+      if (!Predicate.isTagged(c, "CellBlank"))
+        at(ctx, cellAddress(col, row)).rec.drop(TAG_FEATURE[c._tag], "covered by a merged cell");
+      return [];
+    }
+    const { text, align, attr } = cellLook(c, new Str({ text: cellToText(c) }));
+    const span = (axis: 0 | 1) =>
+      Option.fromUndefinedOr(spans.get(key)?.[axis]).pipe(Option.filter((n) => n > 1));
+    return [
+      new TableCell({
+        attr,
+        align,
+        rowSpan: span(0),
+        colSpan: span(1),
+        content: [new Plain({ content: [text, ...(noted[key] ?? []).map(([, note]) => note)] })],
       }),
+    ];
+  };
+  const rows = grid.success.map(
+    (row, r) => new TableRow({ cells: row.flatMap((c, col) => tableCell(c, r, col)) }),
   );
   ctx.rec.convert("sheet.worksheet", `worksheet "${w.name}" converted to a prose table`);
   // Re-narrow: the produced Table carries the worksheet's attr and Plain/Str
@@ -876,13 +955,29 @@ const worksheetToTable = (w: Worksheet, ctx: Ctx): Block[] => {
   );
 };
 
+/** A prose cell's style as a worksheet's: its own, with its alignment or its column's. */
+const sheetStyle = (cell: TableCell, column: Option.Option<ColSpec>): SheetCell["style"] => {
+  const own = Option.flatMap(cell.attr, (attr) => attr.style);
+  const align = cell.align.pipe(
+    Option.orElse(() => Option.flatMap(own, (style) => style.align)),
+    Option.orElse(() => Option.flatMap(column, (spec) => spec.align)),
+    Option.filter((a) => a !== "default"),
+  );
+  return Option.isNone(own) && Option.isNone(align)
+    ? Option.none()
+    : Option.some(Style.make({ ...Option.getOrElse(own, () => Style.make({})), align }));
+};
+
 const tableToWorksheet = (t: Table, ctx: Ctx): Block[] => {
   const grid = tableGrid(t);
   // a merged cell's text is in its first position, the others it covers being gaps
   const rows = grid.map((placed, index) => {
     const cells: Array<RowCell> = [];
     placed.forEach(({ cell, column }) => {
-      cells[column] = new CellText({ value: blocksToText(cell.content) });
+      cells[column] = new CellText({
+        value: blocksToText(cell.content),
+        style: sheetStyle(cell, Option.fromUndefinedOr(t.colSpecs[column])),
+      });
     });
     return sheetRow(index, Array.from(cells));
   });

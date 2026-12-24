@@ -20,7 +20,7 @@ const MAX_SPAN = 1000;
 export type CellAlign = Option.Option<"left" | "right" | "center">;
 
 /** ST_OnOff's explicit "off" values. */
-const OFF: ReadonlyArray<string> = ["0", "false", "off"];
+export const OFF: ReadonlyArray<string> = ["0", "false", "off"];
 
 /** The child `name` of an element's properties `props`. */
 const propOf = (el: XmlElement, props: string, name: string): Option.Option<XmlElement> =>

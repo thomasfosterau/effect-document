@@ -72,6 +72,6 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `attr.id` | – | – | – | R*W* | – | – | – | RW | – | – | – |
 | `attr.classes` | – | – | – | – | – | – | – | RW | – | – | – |
 | `attr.keyValue` | – | – | R | – | – | – | – | RW | – | – | – |
-| `attr.style` | – | – | – | – | – | – | – | – | – | – | – |
+| `attr.style` | – | – | – | R*W* | – | – | – | – | – | – | – |
 
 <!-- feature-matrix:end -->

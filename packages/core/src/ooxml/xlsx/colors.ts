@@ -5,7 +5,7 @@
 
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
+import { rgbOf } from "../shared/colors.ts";
 import { findChild, findChildren, type XmlElement } from "../shared/xml.ts";
 
 /** The colours a workbook's cells refer to by number. */
@@ -128,27 +128,6 @@ export const colorOf = (el: XmlElement, palette: Palette): Option.Option<string>
   );
 };
 
-/**
- * A colour (`#RGB`, `#RRGGBB`, `#RRGGBBAA`, those without `#`, `AARRGGBB`, or
- * `rgb(r, g, b)`) as an opaque ARGB one, Excel's cells having no
- * transparency; none for any other.
- */
-export const argbOf = (color: string): Option.Option<string> => {
-  const hex = /^(#?)([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.exec(color.trim());
-  if (hex !== null) {
-    const [, hash = "", digits = ""] = hex;
-    const rgb =
-      digits.length === 3
-        ? digits.replace(/./g, "$&$&")
-        : hash === "#"
-          ? digits.slice(0, 6)
-          : digits.slice(-6);
-    return Option.some(`FF${rgb.toUpperCase()}`);
-  }
-  const channels = /^rgb\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*\)$/i.exec(color.trim());
-  return Option.map(Option.fromNullishOr(channels), ([, ...rgb]) =>
-    Str.toUpperCase(
-      `ff${rgb.map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0")).join("")}`,
-    ),
-  );
-};
+/** A document's colour (see `rgbOf`) as an opaque ARGB one, Excel's cells having no transparency. */
+export const argbOf = (color: string): Option.Option<string> =>
+  Option.map(rgbOf(color), (rgb) => `FF${rgb}`);

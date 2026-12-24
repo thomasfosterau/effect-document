@@ -5,9 +5,14 @@ import { it } from "@effect/vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
+  Attributes,
   type Block,
+  Border,
+  Borders,
   blocksToText,
   bytes,
+  collectDiagnostics,
+  FontProps,
   ColSpec,
   document,
   type FeaturesOf,
@@ -15,6 +20,7 @@ import {
   para,
   str,
   strong,
+  Style,
   Table,
   TableCell,
   TableRow,
@@ -85,6 +91,15 @@ const tableOf = (rows: ReadonlyArray<ReadonlyArray<TableCell>>, rest: Partial<Ta
     foot: [],
     ...rest,
   });
+
+const styled = (style: Style) =>
+  new TableCell({
+    attr: Option.some(Attributes.make({ style: Option.some(style) })),
+    content: [para([str("x")])],
+  });
+
+const line = (side: Partial<Border>) =>
+  Option.some(Border.make({ line: "solid", width: Option.some(0.5), ...side }));
 
 describe("DOCX tables", () => {
   it.effect("merged cells, widths, alignment and the caption round-trip", () =>
@@ -250,6 +265,85 @@ describe("DOCX tables", () => {
         `<w:style w:type="paragraph" w:styleId="Beschriftung"><w:name w:val="caption"/></w:style>`,
       );
       expect(captionsOf(blocks)).toEqual(["Tabelle 1", "Title"]);
+    }),
+  );
+
+  it.effect("a cell's shading, borders, vertical alignment and wrapping round-trip", () =>
+    Effect.gen(function* () {
+      const look = Style.make({
+        background: Option.some("#FFEE00"),
+        verticalAlign: Option.some("middle"),
+        wrap: Option.some(false),
+        borders: Option.some(
+          Borders.make({
+            top: line({ line: "dash-dot", width: Option.some(2.25) }),
+            // none, where one left out is the table's own
+            right: line({ width: Option.some(0) }),
+            left: line({ line: "double", color: Option.some("#102030") }),
+          }),
+        ),
+      });
+      const [read] = tablesOf((yield* roundtrip([tableOf([[styled(look), cellOf("y")]])])).blocks);
+      expect(read?.body[0]?.cells.map((c) => Option.flatMap(c.attr, (attr) => attr.style))).toEqual(
+        [Option.some(look), Option.none()],
+      );
+    }),
+  );
+
+  it.effect(
+    "reads a solid pattern's colour, strict names, and no automatic or theme-only fill",
+    () =>
+      Effect.gen(function* () {
+        const { blocks } = yield* readBody(
+          tbl(
+            tr(
+              tc("a", `<w:shd w:val="solid" w:color="00ff00" w:fill="auto"/>`) +
+                tc(
+                  "b",
+                  `<w:tcBorders><w:start w:val="wave" w:sz="6" w:color="auto"/></w:tcBorders>`,
+                ) +
+                tc("c", `<w:shd w:val="clear" w:fill="auto"/><w:noWrap w:val="0"/><w:tcBorders/>`),
+            ),
+          ),
+        );
+        const [table] = tablesOf(blocks);
+        expect(
+          table?.body[0]?.cells.map((c) => Option.flatMap(c.attr, (attr) => attr.style)),
+        ).toEqual([
+          Option.some(Style.make({ background: Option.some("#00FF00") })),
+          Option.some(
+            Style.make({
+              borders: Option.some(
+                Borders.make({
+                  left: Option.some(Border.make({ line: "solid", width: Option.some(0.75) })),
+                }),
+              ),
+            }),
+          ),
+          Option.none(),
+        ]);
+      }),
+  );
+
+  it.effect("reports a foot, and the parts of a style Word's cells have no place for", () =>
+    Effect.gen(function* () {
+      const font = Style.make({
+        font: Option.some(FontProps.make({ family: Option.some("Arial") })),
+        align: Option.some("right"),
+      });
+      const written = tableOf([[styled(font)]], {
+        foot: [new TableRow({ cells: [cellOf("total")] })],
+      });
+      const [content, notes] = yield* collectDiagnostics(write([written]));
+      expect(notes.map((n) => [n.code, n.severity])).toEqual([
+        ["docx.tableFoot", "converted"],
+        ["docx.cellStyleSkipped", "dropped-formatting"],
+      ]);
+      const [table] = tablesOf((yield* makeDocxReader().read(content)).blocks);
+      expect(table?.body.flatMap((row) => row.cells.map((c) => c.align))).toEqual([
+        Option.some("right"),
+        Option.none(),
+      ]);
     }),
   );
 });

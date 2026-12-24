@@ -3,7 +3,7 @@
  * ordered/bullet lists and tables, with the common inline formatting plus
  * links, plus code blocks (a `Code`-styled paragraph). A table keeps its
  * merged cells, widths, alignment, head and caption; its foot reads back as
- * body rows. (No spreadsheets or slides.)
+ * body rows. A cell keeps its shading, borders, vertical alignment and wrapping. (No spreadsheets or slides.)
  *
  * Following the profile policy, it holds only what survives
  * `read(write(doc))`. The writer also renders block quotes, divs and line
@@ -40,6 +40,9 @@ export const docxFeatures = [
   "inline.span",
   "attr.id.header",
   "attr.id.span",
+  // shading, borders, vertical alignment and wrapping; a cell style's font and
+  // number format are left out with a diagnostic
+  "attr.style.tableCell",
 ] as const;
 
 /** The DOCX (WordprocessingML) profile. */
