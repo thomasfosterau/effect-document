@@ -45,6 +45,7 @@ const deck = (
   slides: ReadonlyArray<number>,
   objects: Objects,
   files: Record<string, Uint8Array> = {},
+  skipped: ReadonlyArray<number> = [],
 ): Content =>
   bytes(
     zipSync({
@@ -60,11 +61,10 @@ const deck = (
             ),
           ),
           ...slides.flatMap((id) =>
-            object(
-              1000 + id,
-              "KN.SlideNodeArchive",
-              reference(FIELDS["KN.SlideNodeArchive"].slide, id),
-            ),
+            object(1000 + id, "KN.SlideNodeArchive", [
+              ...reference(FIELDS["KN.SlideNodeArchive"].slide, id),
+              ...varintField(FIELDS["KN.SlideNodeArchive"].isSkipped, skipped.includes(id) ? 1 : 0),
+            ]),
           ),
         ]),
       ),
@@ -175,6 +175,14 @@ layer(NodeServices.layer)("Keynote slides", (it) => {
       // it has a note, without text
       expect(slides[0]?.notes).toEqual(Option.none());
       expect(codes).toEqual([]);
+    }),
+  );
+
+  it.effect("reads the slides the show skips as hidden", () =>
+    Effect.gen(function* () {
+      const objects = [slideWith(10, "a"), slideWith(20, "b")];
+      const { slides } = yield* read(deck([10, 20], objects, {}, [20]));
+      expect(slides.map(({ hidden }) => hidden)).toEqual([Option.none(), Option.some(true)]);
     }),
   );
 

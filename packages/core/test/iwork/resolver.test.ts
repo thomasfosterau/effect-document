@@ -151,6 +151,7 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         expect(ok(readShow(yield* bundleOf("simple-oneslide.key")))).toEqual({
           slides: [8060n],
+          hidden: new Set(),
           size: Option.some(new SlideSize({ width: 1024, height: 768 })),
         });
       }),

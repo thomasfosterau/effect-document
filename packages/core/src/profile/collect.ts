@@ -229,6 +229,8 @@ const walkSlideShow = (d: SlideShow, acc: Set<Feature>, stack: Stack): void => {
   d.slides.forEach((sl) => {
     addAttr(sl.attr, "Slide", acc);
     if (Option.isSome(sl.layout)) acc.add("deck.layout");
+    if (isSet(sl.hidden)) acc.add("deck.hidden");
+    if (Option.isSome(sl.section)) acc.add("deck.section");
     if (Option.isSome(sl.notes)) {
       acc.add("deck.notes");
       pushBlocks(sl.notes.value, stack);

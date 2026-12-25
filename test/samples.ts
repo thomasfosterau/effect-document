@@ -276,6 +276,15 @@ const DECK: Partial<Record<Feature, Block[]>> = {
       new Slide({ layout: Option.some("Title Slide"), shapes: [textBox([para([s("x")])])] }),
     ]),
   ],
+  "deck.hidden": [
+    slideShow([
+      slide([textBox([para([s("x")])])]),
+      new Slide({ hidden: Option.some(true), shapes: [textBox([para([s("x")])])] }),
+    ]),
+  ],
+  "deck.section": [
+    slideShow([new Slide({ section: Option.some("Part"), shapes: [textBox([para([s("x")])])] })]),
+  ],
   "shape.textBox": [slideShow([slide([textBox([para([s("x")])])])])],
   "shape.picture": [slideShow([slide([new Picture({ src: "x.png", alt: Option.some("x") })])])],
   "shape.table": [
