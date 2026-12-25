@@ -1,4 +1,4 @@
-// An excerpt: the messages the Pages reader uses, printed from the compiled
+// An excerpt: the messages the Pages and Keynote readers use, printed from the compiled
 // descriptors of keynote-parser 1.14.5.0 (see PROVENANCE.md).
 
 syntax = "proto2";
@@ -45,4 +45,17 @@ message ImageArchive {
   optional .TSD.Attribution attribution = 20;
   optional bool should_trace_pdf_content = 21;
   optional bool background_removed = 22;
+}
+
+message GeometryArchive {
+  optional .TSP.Point position = 1;
+  optional .TSP.Size size = 2;
+  optional uint32 flags = 3;
+  optional float angle = 4;
+}
+
+message GroupArchive {
+  required .TSD.DrawableArchive super = 1;
+  repeated .TSP.Reference children = 2;
+  optional .TSP.Reference fake_shape_for_empty_group = 3;
 }

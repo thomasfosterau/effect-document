@@ -14,6 +14,7 @@
 /** The type ids (`MessageInfo.type`) of each message, from the registries. */
 export const TYPE_IDS = {
   "KN.DocumentArchive": [1],
+  "KN.NoteArchive": [15],
   "KN.PlaceholderArchive": [7, 12],
   "KN.ShowArchive": [2],
   "KN.SlideArchive": [5, 6],
@@ -21,6 +22,7 @@ export const TYPE_IDS = {
   "TN.DocumentArchive": [1],
   "TN.SheetArchive": [2],
   "TSCE.FormulaOwnerDependenciesArchive": [4008],
+  "TSD.GroupArchive": [3008],
   "TSD.ImageArchive": [3005],
   "TSK.CustomFormatListArchive": [222],
   "TSP.PackageMetadata": [11006],
@@ -50,6 +52,13 @@ export const FIELDS = {
     super: 3,
     tables_custom_format_list: 4,
   },
+  "KN.NoteArchive": {
+    containedStorage: 1,
+  },
+  "KN.PlaceholderArchive": {
+    kind: 2,
+    super: 1,
+  },
   "KN.ShowArchive": {
     automatically_plays_upon_open: 18,
     autoplay_build_delay: 11,
@@ -67,6 +76,49 @@ export const FIELDS = {
     stylesheet: 5,
     theme: 2,
     uiState: 1,
+  },
+  "KN.SlideArchive": {
+    bodyLayoutProperties: 25,
+    bodyListStyles: 35,
+    bodyParagraphStyles: 31,
+    bodyPlaceholder: 6,
+    bodyPlaceholderGeometry: 14,
+    bodyPlaceholderShapeStyleIndex: 15,
+    bodyPlaceholderTextStyleIndex: 16,
+    buildChunkArchives: 3,
+    buildChunks: 43,
+    builds: 2,
+    classicStylesheetRecord: 29,
+    deprecated_objectPlaceholderVisibleForExport: 34,
+    drawables_z_order: 42,
+    inDocument: 19,
+    info_using_object_placeholder_geometry: 39,
+    info_using_object_placeholder_geometry_matches_object_placeholder_geometry: 40,
+    infos_using_object_placeholder_geometry: 44,
+    instructional_text_map: 45,
+    name: 10,
+    note: 27,
+    objectPlaceholder: 30,
+    owned_drawables: 7,
+    sage_tag_to_info_map: 28,
+    slideNumberLayoutProperties: 26,
+    slideNumberPlaceholder: 20,
+    slideNumberPlaceholderGeometry: 21,
+    slideNumberPlaceholderShapeStyleIndex: 22,
+    slideNumberPlaceholderTextStyleIndex: 23,
+    slide_objects_layer_with_template: 41,
+    staticGuides: 18,
+    style: 1,
+    template_slide: 17,
+    thumbnailTextForBodyPlaceholder: 38,
+    thumbnailTextForTitlePlaceholder: 37,
+    titleLayoutProperties: 24,
+    titlePlaceholder: 5,
+    titlePlaceholderGeometry: 11,
+    titlePlaceholderShapeStyleIndex: 12,
+    titlePlaceholderTextStyleIndex: 13,
+    transition: 4,
+    userDefinedGuideStorage: 36,
   },
   "KN.SlideNodeArchive": {
     background_is_no_fill_or_color_fill_with_alpha: 28,
@@ -296,6 +348,17 @@ export const FIELDS = {
     title: 10,
     title_hidden: 12,
   },
+  "TSD.GeometryArchive": {
+    angle: 4,
+    flags: 3,
+    position: 1,
+    size: 2,
+  },
+  "TSD.GroupArchive": {
+    children: 2,
+    fake_shape_for_empty_group: 3,
+    super: 1,
+  },
   "TSD.ImageArchive": {
     adjustedImageData: 15,
     attribution: 20,
@@ -481,6 +544,10 @@ export const FIELDS = {
     deprecated_is_external: 3,
     deprecated_type: 2,
     identifier: 1,
+  },
+  "TSP.Size": {
+    height: 2,
+    width: 1,
   },
   "TSP.UUID": {
     lower: 1,
@@ -910,6 +977,13 @@ export const FIELDS = {
 
 /** The values of each enum, by value name. */
 export const ENUMS = {
+  "KN.PlaceholderArchive.Kind": {
+    kKindBodyPlaceholder: 3,
+    kKindObjectPlaceholder: 4,
+    kKindPlaceholder: 0,
+    kKindSlideNumberPlaceholder: 1,
+    kKindTitlePlaceholder: 2,
+  },
   "TSCE.ASTNodeArrayArchive.ASTNodeType": {
     ADDITION_NODE: 1,
     APPEND_WHITESPACE_NODE: 32,
