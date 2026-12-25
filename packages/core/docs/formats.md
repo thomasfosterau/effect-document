@@ -61,6 +61,8 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `deck.slideShow` | – | – | – | – | RW | – | – | – | R | – | – |
 | `deck.notes` | – | – | – | – | RW | – | – | – | R | – | – |
 | `deck.layout` | – | – | – | – | R | – | – | – | R | – | – |
+| `deck.hidden` | – | – | – | – | RW | – | – | – | R | – | – |
+| `deck.section` | – | – | – | – | RW | – | – | – | – | – | – |
 | `shape.textBox` | – | – | – | – | RW | – | – | – | R | – | – |
 | `shape.picture` | – | – | – | – | RW | – | – | – | R | – | – |
 | `shape.table` | – | – | – | – | RW | – | – | – | R | – | – |

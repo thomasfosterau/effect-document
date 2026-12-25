@@ -9,6 +9,12 @@ export const intAttr = (name: string, el?: XmlElement): Option.Option<number> =>
   return Number.isFinite(value) ? Option.some(value) : Option.none();
 };
 
+/** Whether an `xsd:boolean` attribute is there and false. */
+export const isOff = (name: string, el: XmlElement): boolean => {
+  const value = getAttr(el, name);
+  return value === "0" || value === "false";
+};
+
 /** An `xsd:boolean` attribute that is there and true. */
 export const isOn = (name: string, el?: XmlElement): boolean => {
   const value = el === undefined ? "" : getAttr(el, name);

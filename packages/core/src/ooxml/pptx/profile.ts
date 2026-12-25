@@ -19,6 +19,8 @@ import { defineProfile, type FeaturesOf, type ProfileOptions } from "../../index
 export const pptxFeatures = [
   "deck.slideShow",
   "deck.notes",
+  "deck.hidden",
+  "deck.section",
   "shape.textBox",
   "shape.placeholder",
   // its file in the media bag, or linked
@@ -81,8 +83,8 @@ export type PptxFeature = FeaturesOf<typeof Pptx>;
 
 /**
  * What the PPTX reader produces: {@link Pptx} plus `deck.layout`, the name
- * of the slide layout a slide uses (`Slide.layout`). The writer writes
- * one blank layout, so it cannot keep the name and `Pptx` lacks the feature:
+ * of the slide layout a slide uses (`Slide.layout`). The writer has
+ * layouts of its own, so it cannot keep the name and `Pptx` lacks the feature:
  * narrowing a read deck to `Pptx` drops it, reported in the loss report.
  */
 export const PptxRead = defineProfile(

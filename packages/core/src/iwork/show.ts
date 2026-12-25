@@ -25,10 +25,12 @@ import {
   SIZE_HEIGHT_FIELD,
   SIZE_WIDTH_FIELD,
   SLIDE_NODE_CHILDREN_FIELD,
+  SLIDE_NODE_SKIPPED_FIELD,
   SLIDE_NODE_SLIDE_FIELD,
   SLIDE_TREE_ROOT_NODE_FIELD,
   SLIDE_TREE_SLIDES_FIELD,
 } from "./registry.ts";
+import { varintOr0 } from "./varint.ts";
 import { makeObjectResolver, type ObjectResolver, referenceAt, referencesAt } from "./resolver.ts";
 
 /** How deep slide nodes may nest: Keynote nests slides a few levels; anything deeper is a malformed tree. */
@@ -49,19 +51,25 @@ const resolved = (
 ): Result.Result<Option.Option<ReadonlyArray<Field>>, IworkError> =>
   Result.map(resolver.resolve(id), (obj) => Option.flatMap(obj, (o) => messageOf(o, type)));
 
-/** The slide ids under the slide nodes `nodes`, in show order; `seen` guards against a cycle. */
+/** What a walk of the slide nodes has met: its nodes, which guards against a cycle, and the slides the show skips. */
+interface Walk {
+  readonly seen: Set<bigint>;
+  readonly hidden: Set<bigint>;
+}
+
+/** The slide ids under the slide nodes `nodes`, in show order. */
 const slidesUnder = (
   resolver: ObjectResolver,
   nodes: ReadonlyArray<bigint>,
-  seen: Array<bigint>,
+  walk: Walk,
   depth: number,
 ): Result.Result<ReadonlyArray<bigint>, IworkError> => {
   if (depth > MAX_SLIDE_DEPTH) return Result.succeed([]);
   return Result.map(
     Result.all(
       nodes.map((id) => {
-        if (seen.includes(id)) return Result.succeed<ReadonlyArray<bigint>>([]);
-        seen.push(id);
+        if (walk.seen.has(id)) return Result.succeed<ReadonlyArray<bigint>>([]);
+        walk.seen.add(id);
         return Result.flatMap(resolved(resolver, id, KN_SLIDE_NODE_ARCHIVE), (node) =>
           Option.match(node, {
             onNone: () => Result.succeed<ReadonlyArray<bigint>>([]),
@@ -70,13 +78,15 @@ const slidesUnder = (
                 slidesUnder(
                   resolver,
                   referencesAt(fields, SLIDE_NODE_CHILDREN_FIELD),
-                  seen,
+                  walk,
                   depth + 1,
                 ),
-                (children) => [
-                  ...Option.toArray(referenceAt(fields, SLIDE_NODE_SLIDE_FIELD)),
-                  ...children,
-                ],
+                (children) => {
+                  const slide = Option.toArray(referenceAt(fields, SLIDE_NODE_SLIDE_FIELD));
+                  if (varintOr0(fields, SLIDE_NODE_SKIPPED_FIELD) !== 0)
+                    slide.forEach((skipped) => walk.hidden.add(skipped));
+                  return [...slide, ...children];
+                },
               ),
           }),
         );
@@ -112,12 +122,14 @@ const topNodes = (
 export interface Show {
   /** The ids of its slides, in order. */
   readonly slides: ReadonlyArray<bigint>;
+  /** The ids of those it skips. */
+  readonly hidden: ReadonlySet<bigint>;
   /** The size of a slide. */
   readonly size: Option.Option<SlideSize>;
 }
 
 /** A show that can't be found, or says nothing. */
-export const NO_SHOW: Show = { slides: [], size: Option.none() };
+export const NO_SHOW: Show = { slides: [], hidden: new Set(), size: Option.none() };
 
 /** The numbers of the message in a message's field `field`: a `TSP.Point`, or a `TSP.Size`. */
 export const pairAt = (
@@ -156,16 +168,18 @@ export const readShow = (bundle: IworkBundle): Result.Result<Show, IworkError> =
         Option.match(show, {
           onNone: () => Result.succeed(NO_SHOW),
           onSome: (fields) =>
-            Result.flatMap(topNodes(resolver, fields), (nodes) =>
-              Result.map(slidesUnder(resolver, nodes, [], 0), (slides) => ({
+            Result.flatMap(topNodes(resolver, fields), (nodes) => {
+              const walk: Walk = { seen: new Set(), hidden: new Set() };
+              return Result.map(slidesUnder(resolver, nodes, walk, 0), (slides) => ({
                 slides,
+                hidden: walk.hidden,
                 // Keynote measures in points
                 size: Option.map(
                   sizeAt(fields, SHOW_SIZE_FIELD),
                   ([width, height]) => new SlideSize({ width, height }),
                 ),
-              })),
-            ),
+              }));
+            }),
         }),
       ),
     );

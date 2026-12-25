@@ -60,6 +60,8 @@ export type { IworkReaderOptions } from "./read.ts";
 export const keynoteFeatures = [
   "deck.slideShow",
   "deck.notes",
+  // a slide the show skips
+  "deck.hidden",
   // the name of the template slide
   "deck.layout",
   "shape.textBox",
@@ -193,7 +195,7 @@ export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<Keyn
       const slides = yield* Effect.forEach(
         listed,
         (id) => {
-          const slide = attempt(() => reader.slide(id));
+          const slide = attempt(() => reader.slide(id, show.hidden.has(id)));
           if (Result.isSuccess(slide)) return Effect.succeed([slide.success]);
           const failure = withLocation(slide.failure, { objectId: Option.some(id) });
           return lenient

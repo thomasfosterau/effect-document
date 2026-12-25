@@ -126,7 +126,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `ShapeGeometry` | class | Where a shape sits on its slide, in points (72 to an inch) from the slide's top left corner. The box is the shape's before it is flipped, and then turned about its centre. |
 | `ShapeFlip` | const | How a shape is flipped: left to right, top to bottom, or both. |
 | `Shape` | const | Any slide shape. |
-| `Slide` | class | A single slide. |
+| `Slide` | class | A single slide: its shapes, speaker notes, layout and section names, and whether it is hidden. |
 | `SlideSize` | class | The size of a deck's slides, in points (72 to an inch). |
 | `SlideShow` | class | A presentation deck. |
 | `Block` | const | Any block-level node (prose, spreadsheet, or presentation). |

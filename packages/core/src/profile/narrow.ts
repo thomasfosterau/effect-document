@@ -1079,6 +1079,20 @@ const SHAPE: TagHandlers<Shape, [Ctx], Shape[]> = {
 
 const narrowShape = (s: Shape, ctx: Ctx): Shape[] => dispatchTag(SHAPE, s, ctx);
 
+/** Whether a hidden slide is shown, as the target has none (`deck.hidden`). */
+const showSlide = ({ hidden }: Slide, ctx: Ctx): boolean => {
+  const shown = isSet(hidden) && !ctx.allowed.has("deck.hidden");
+  if (shown) ctx.rec.drop("deck.hidden", "hidden slide shown");
+  return shown;
+};
+
+/** Whether a slide's section is left out, as the target has none (`deck.section`). */
+const leaveSection = ({ section }: Slide, ctx: Ctx): boolean => {
+  const left = Option.isSome(section) && !ctx.allowed.has("deck.section");
+  if (left) at(ctx, "section").rec.drop("deck.section", "slide's section name dropped");
+  return left;
+};
+
 const narrowSlideShow = (d: SlideShow, ctx: Ctx): SlideShow => {
   const slides = d.slides.map((sl, n) => {
     const here = at(ctx, n);
@@ -1095,6 +1109,8 @@ const narrowSlideShow = (d: SlideShow, ctx: Ctx): SlideShow => {
     return new Slide({
       attr: narrowAttr(sl.attr, "Slide", here),
       layout,
+      hidden: showSlide(sl, here) ? Option.none() : sl.hidden,
+      section: leaveSection(sl, here) ? Option.none() : sl.section,
       shapes: sl.shapes.flatMap((sh, k) => narrowShape(sh, at(here, k))),
       notes: Option.map(notes, (bs) => narrowBlocks(bs, at(here, "notes"))),
     });
@@ -1232,6 +1248,10 @@ const FALLBACK: TagHandlers<Block, [Feature, Ctx], Block[]> = {
   },
   SlideShow: (b, feature, ctx) => {
     ctx.rec.convert(feature, "slides flattened to their block content");
+    b.slides.forEach((slide, n) => {
+      showSlide(slide, at(ctx, n));
+      leaveSection(slide, at(ctx, n));
+    });
     return narrowBlocks(
       b.slides.flatMap((s) => [
         ...s.shapes.flatMap(shapeBlocks),

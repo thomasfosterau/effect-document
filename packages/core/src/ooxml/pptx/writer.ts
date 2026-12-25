@@ -88,6 +88,7 @@ import {
 import { hasOtherAttributes, PictureFiles } from "../shared/media.ts";
 import { PartRels } from "./links.ts";
 import { writePicture } from "./pictures.ts";
+import { sectionsXml } from "./sections.ts";
 import { writeTable } from "./tables.ts";
 import { Pptx, type PptxFeature } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
@@ -421,9 +422,11 @@ class ShapeWriter {
   }
 }
 
+const isHidden = ({ hidden }: Slide): boolean => Option.getOrElse(hidden, () => false);
+
 const slideXml = (slide: Slide, shapes: ShapeWriter, layout: DeckLayout): string =>
   XML_DECL +
-  `<p:sld xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
+  `<p:sld xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}"${isHidden(slide) ? ' show="0"' : ""}>` +
   `<p:cSld><p:spTree>` +
   `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
   shapes.shapes(slide.shapes, layout) +
@@ -431,19 +434,20 @@ const slideXml = (slide: Slide, shapes: ShapeWriter, layout: DeckLayout): string
   `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
   `</p:sld>`;
 
-const presentationXml = (slideCount: number, notes: boolean, frame: Frame): string =>
+/** The id of the first slide in the presentation, the least there may be. */
+const FIRST_ID = 256;
+
+const presentationXml = (slides: ReadonlyArray<Slide>, notes: boolean, frame: Frame): string =>
   XML_DECL +
   `<p:presentation xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rIdMaster"/></p:sldMasterIdLst>` +
   (notes ? `<p:notesMasterIdLst><p:notesMasterId r:id="rIdNotes"/></p:notesMasterIdLst>` : "") +
   `<p:sldIdLst>` +
-  Array.from(
-    { length: slideCount },
-    (_, i) => `<p:sldId id="${256 + i}" r:id="rIdSlide${i + 1}"/>`,
-  ).join("") +
+  slides.map((_, i) => `<p:sldId id="${FIRST_ID + i}" r:id="rIdSlide${i + 1}"/>`).join("") +
   `</p:sldIdLst>` +
   `<p:sldSz cx="${frame.width}" cy="${frame.height}"/><p:notesSz cx="6858000" cy="9144000"/>` +
   textStyle("p:defaultTextStyle", frame.fontSize) +
+  sectionsXml(slides, FIRST_ID) +
   `</p:presentation>`;
 
 const presentationRelsXml = (slideCount: number, notes: boolean): string =>
@@ -622,7 +626,7 @@ export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeat
         const files = {
           "[Content_Types].xml": contentTypesXml(count, noted, layouts, pictures),
           "_rels/.rels": rootRelsXml(),
-          "ppt/presentation.xml": presentationXml(count, hasNotes, frame),
+          "ppt/presentation.xml": presentationXml(slides, hasNotes, frame),
           "ppt/_rels/presentation.xml.rels": presentationRelsXml(count, hasNotes),
           "ppt/slideMasters/slideMaster1.xml": slideMasterXml(frame, layouts),
           "ppt/slideMasters/_rels/slideMaster1.xml.rels": slideMasterRelsXml(layouts),

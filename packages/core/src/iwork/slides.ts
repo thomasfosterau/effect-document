@@ -152,7 +152,7 @@ const PLACEHOLDERS: ReadonlyMap<number, string> = new Map([
 
 /** Reads slides, counting what it leaves out. */
 export interface SlideReader {
-  readonly slide: (id: bigint) => Slide;
+  readonly slide: (id: bigint, hidden: boolean) => Slide;
   /** How many objects on slides were left out. */
   readonly skipped: () => number;
   /** How many shapes are turned, which is not read. */
@@ -239,12 +239,13 @@ export const makeSlideReader = (objects: Objects, body: BodyReader): SlideReader
   };
 
   return {
-    slide: (id) => {
+    slide: (id, hidden) => {
       const fields = slideFields(objects, id);
       const note = referenced(objects, fields, SLIDE.note, NOTE);
       const template = referenced(objects, fields, SLIDE.template_slide, KN_SLIDE_ARCHIVE);
       return new Slide({
         shapes: drawablesOf(objects, fields).flatMap(shape),
+        hidden: hidden ? Option.some(true) : Option.none(),
         layout: Option.map(getBytes(template, SLIDE.name), decodeUtf8),
         notes: Option.filter(
           Option.map(referenceAt(note, FIELDS["KN.NoteArchive"].containedStorage), body.blocks),

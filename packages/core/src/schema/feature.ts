@@ -81,6 +81,8 @@ export type DeckFeature =
   | "deck.slideShow"
   | "deck.notes"
   | "deck.layout"
+  | "deck.hidden"
+  | "deck.section"
   | "shape.textBox"
   | "shape.picture"
   | "shape.table"
@@ -385,6 +387,8 @@ export const ALL_DECK_FEATURES: ReadonlyArray<DeckFeature> = [
   "deck.slideShow",
   "deck.notes",
   "deck.layout",
+  "deck.hidden",
+  "deck.section",
   "shape.textBox",
   "shape.picture",
   "shape.table",

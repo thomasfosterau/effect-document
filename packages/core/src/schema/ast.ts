@@ -1233,10 +1233,16 @@ export const Shape: Schema.Codec<Shape, ShapeEncoded> = Schema.Union([
   Placeholder,
 ]);
 
-/** A single slide: shapes plus optional speaker notes. */
+/**
+ * A single slide: shapes plus optional speaker notes. A true `hidden` leaves
+ * it out of the show, and `section` names the section it is in: adjacent
+ * slides of one name are one section.
+ */
 export class Slide extends Schema.Class<Slide, { readonly brand: unique symbol }>("Slide")({
   attr: attrField,
   layout: optionField(Schema.String),
+  hidden: optionField(Schema.Boolean),
+  section: optionField(Schema.String),
   shapes: Schema.Array(Shape),
   notes: optionField(BlockArray),
 }) {}

@@ -49,6 +49,7 @@ export const SHOW_SLIDE_TREE_FIELD = FIELDS["KN.ShowArchive"].slideTree;
 export const SLIDE_TREE_ROOT_NODE_FIELD = FIELDS["KN.SlideTreeArchive"].rootSlideNode;
 export const SLIDE_TREE_SLIDES_FIELD = FIELDS["KN.SlideTreeArchive"].slides;
 export const SLIDE_NODE_CHILDREN_FIELD = FIELDS["KN.SlideNodeArchive"].children;
+export const SLIDE_NODE_SKIPPED_FIELD = FIELDS["KN.SlideNodeArchive"].isSkipped;
 export const SLIDE_NODE_SLIDE_FIELD = FIELDS["KN.SlideNodeArchive"].slide;
 
 /**

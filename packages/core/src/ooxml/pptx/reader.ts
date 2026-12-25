@@ -13,7 +13,8 @@
  * Bullets, margins and run marks a paragraph does not state are inherited
  * (`inheritance.ts`): from the shape's own list style, its layout and
  * master placeholders, the master's text styles and the presentation's
- * defaults. A slide's `layout` is its layout part's name.
+ * defaults. A slide's `layout` is its layout part's name, and its `section` the
+ * one the presentation lists it in.
  *
  * Pictures and tables become shapes among the others, in document order.
  * Linked runs become links, a link on a whole shape covering the text in it.
@@ -84,9 +85,10 @@ import {
   type SlideStyles,
 } from "./inheritance.ts";
 import { EMU_PER_POINT, slideSizeOf } from "./frame.ts";
-import { intAttr } from "./attributes.ts";
+import { intAttr, isOff } from "./attributes.ts";
 import { type Box, geometryOf, readBox, treeElements, type TreeElement } from "./boxes.ts";
 import { LinkReader } from "./links.ts";
+import { readSections } from "./sections.ts";
 import { pictureExtras, readPicture } from "./pictures.ts";
 import { readTable, tableSize } from "./tables.ts";
 import { MediaReader } from "../shared/media.ts";
@@ -497,6 +499,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
         const places = new Map(
           slideEls.map((sldId, i) => [rels.get(getAttr(sldId, "r:id") ?? "") ?? "", i + 1]),
         );
+        const sections = readSections(pres);
         const slides: Slide[] = [];
         const skipped: Array<string> = [];
         for (const sldId of slideEls) {
@@ -519,7 +522,15 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
             ...parts.links.skipped,
             ...reader.missing,
           );
-          slides.push(new Slide({ shapes, layout: styles.layoutName, notes: parts.notes }));
+          slides.push(
+            new Slide({
+              shapes,
+              layout: styles.layoutName,
+              hidden: isOff("show", slideRoot) ? Option.some(true) : Option.none(),
+              section: Option.fromUndefinedOr(sections.get(getAttr(sldId, "id") ?? "")),
+              notes: parts.notes,
+            }),
+          );
         }
 
         const { meta, diagnostics } = readPackageMeta(pkg, "pptx");
