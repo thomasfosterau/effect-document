@@ -18,8 +18,8 @@ import {
 } from "../../index.ts";
 import { type CellAlign, commonAlign, ownAlign } from "../shared/aligns.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/index.ts";
+import { type Frame, TEXT_SHARE } from "./frame.ts";
 import { intAttr } from "./inheritance.ts";
-import { TEXT_SHARE } from "./parts.ts";
 
 /** An `xsd:boolean` attribute that is there and true. */
 const isOn = (name: string, el?: XmlElement): boolean => {
@@ -122,9 +122,6 @@ export const readTable = (
 const NS_TABLE = "http://schemas.openxmlformats.org/drawingml/2006/table";
 /** PowerPoint's own default, Medium Style 2 - Accent 1. */
 const TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
-/** The height of a row of one line, in EMU, which PowerPoint grows to fit. */
-const ROW_HEIGHT = 370_840;
-
 const ALGN = { left: "l", center: "ctr", right: "r", default: "" } as const;
 
 const spanXml = (name: string, span: number): string => (span > 1 ? ` ${name}="${span}"` : "");
@@ -176,10 +173,10 @@ const cellXmls = (
     return [row + y, column + x, `<a:tc${spans}>${cellBody(n === 0 ? paras : "")}</a:tc>`];
   });
 
-/** A table on a slide whose text is `textWidth` wide; `parasOf` writes a cell's blocks as paragraphs. */
+/** A table on a slide; its rows are of one line's height, which PowerPoint grows to fit, and `parasOf` writes a cell's blocks as paragraphs. */
 export const writeTable = (
   table: Table,
-  textWidth: number,
+  { rowHeight, textWidth }: Frame,
   parasOf: (blocks: ReadonlyArray<Block>) => string,
 ): WrittenTable => {
   const grid = tableGrid(table);
@@ -203,10 +200,10 @@ export const writeTable = (
       `<a:graphic><a:graphicData uri="${NS_TABLE}"><a:tbl>` +
       `<a:tblPr${look} bandRow="1"><a:tableStyleId>${TABLE_STYLE}</a:tableStyleId></a:tblPr>` +
       `<a:tblGrid>${widths.map((w) => `<a:gridCol w="${w}"/>`).join("")}</a:tblGrid>` +
-      cells.map((row) => `<a:tr h="${ROW_HEIGHT}">${row.join("")}</a:tr>`).join("") +
+      cells.map((row) => `<a:tr h="${rowHeight}">${row.join("")}</a:tr>`).join("") +
       `</a:tbl></a:graphicData></a:graphic>`,
     width: widths.reduce((sum, w) => sum + w, 0),
-    height: ROW_HEIGHT * Math.max(1, cells.length),
+    height: rowHeight * Math.max(1, cells.length),
   };
 };
 

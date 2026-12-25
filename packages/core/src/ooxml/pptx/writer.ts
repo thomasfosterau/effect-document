@@ -67,9 +67,10 @@ import {
   slideMasterRelsXml,
   slideMasterXml,
   slideRelsXml,
-  TEXT_SHARE,
+  textStyle,
   themeXml,
 } from "./parts.ts";
+import { type Frame, frameOf, isFrameSize } from "./frame.ts";
 import { hasOtherAttributes, PictureFiles } from "../shared/media.ts";
 import { PartRels } from "./links.ts";
 import { writePicture } from "./pictures.ts";
@@ -124,8 +125,11 @@ const inlineToRuns = (n: Inline, f: Fmt, links: PartRels): string =>
 const aPara = (bullet: string, runs: string, lvl = 0, attrs = ""): string =>
   `<a:p><a:pPr${lvl > 0 ? ` lvl="${lvl}"` : ""}${attrs}>${bullet}</a:pPr>${runs}</a:p>`;
 
-/** The hanging indent of a list paragraph, in EMU (a quarter inch is PowerPoint's default). */
-const HANGING = 342900;
+/** What a part's paragraphs are written with: where its links go, and a list paragraph's hanging indent in EMU. */
+interface PartText {
+  readonly links: PartRels;
+  readonly hanging: number;
+}
 
 /**
  * The left margin of list level `lvl`, in EMU. An item's paragraph hangs its
@@ -133,7 +137,7 @@ const HANGING = 342900;
  * margin without a bullet, as PowerPoint writes them, so the reader can tell
  * them from paragraphs after the list.
  */
-const levelMargin = (lvl: number): number => HANGING * (lvl + 1);
+const levelMargin = (lvl: number, hanging: number): number => hanging * (lvl + 1);
 
 /** An item's first block, when it is a paragraph: its bulleted paragraph. */
 const isLead = (b?: Block): b is Para | Plain | Header =>
@@ -154,24 +158,24 @@ const MAX_LVL = 8;
  * paragraphs one `lvl` deeper. `inTitle`: the shape is a title placeholder,
  * whose text the reader takes as headers, so headers there need no bold.
  */
-const blockToParas = (b: Block, lvl: number, inTitle: boolean, links: PartRels): string => {
+const blockToParas = (b: Block, lvl: number, inTitle: boolean, part: PartText): string => {
   // outside the profile, in a document handed over with `trustAs`: dropped
-  return isNodeIn(Pptx, b) ? pptxBlock(b, lvl, inTitle, links) : "";
+  return isNodeIn(Pptx, b) ? pptxBlock(b, lvl, inTitle, part) : "";
 };
 
 /**
  * An item's block after its bulleted paragraph: a nested list one `lvl`
  * deeper, or a paragraph at the item's margin without a bullet.
  */
-const itemBlock = (b: Block, lvl: number, inTitle: boolean, links: PartRels): string =>
+const itemBlock = (b: Block, lvl: number, inTitle: boolean, part: PartText): string =>
   Predicate.isTagged(b, "BulletList") || Predicate.isTagged(b, "OrderedList")
-    ? blockToParas(b, Math.min(lvl + 1, MAX_LVL), inTitle, links)
+    ? blockToParas(b, Math.min(lvl + 1, MAX_LVL), inTitle, part)
     : isLead(b)
       ? aPara(
           "<a:buNone/>",
-          inlineRuns(b.content, {}, links),
+          inlineRuns(b.content, {}, part.links),
           lvl,
-          ` marL="${levelMargin(lvl)}" indent="0"`,
+          ` marL="${levelMargin(lvl, part.hanging)}" indent="0"`,
         )
       : "";
 
@@ -185,16 +189,16 @@ const listParas = (
   bullet: (index: number) => string,
   lvl: number,
   inTitle: boolean,
-  links: PartRels,
+  part: PartText,
 ): string =>
   items
     .map((it, index) => {
       const [first, ...rest] = it;
       const lead = isLead(first) ? first.content : [];
-      const attrs = ` marL="${levelMargin(lvl)}" indent="-${HANGING}"`;
+      const attrs = ` marL="${levelMargin(lvl, part.hanging)}" indent="-${part.hanging}"`;
       return (
-        aPara(bullet(index), inlineRuns(lead, {}, links), lvl, attrs) +
-        (isLead(first) ? rest : it).map((x) => itemBlock(x, lvl, inTitle, links)).join("")
+        aPara(bullet(index), inlineRuns(lead, {}, part.links), lvl, attrs) +
+        (isLead(first) ? rest : it).map((x) => itemBlock(x, lvl, inTitle, part)).join("")
       );
     })
     .join("");
@@ -204,17 +208,18 @@ const pptxBlock = (
   b: BlockOf<PptxFeature>,
   lvl: number,
   inTitle: boolean,
-  links: PartRels,
+  part: PartText,
 ): string =>
   Match.valueTags(b, {
-    Para: (p) => aPara("<a:buNone/>", inlineRuns(p.content, {}, links)),
-    Plain: (p) => aPara("<a:buNone/>", inlineRuns(p.content, {}, links)),
+    Para: (p) => aPara("<a:buNone/>", inlineRuns(p.content, {}, part.links)),
+    Plain: (p) => aPara("<a:buNone/>", inlineRuns(p.content, {}, part.links)),
     // A slide's title: plain title text, which the reader takes back as a
     // level-1 header. The profile allows a header nowhere else; one
     // outside a title placeholder, in a document that breaks the profile's
     // rules, is a bold paragraph, the nearest PPTX has.
-    Header: (h) => aPara("<a:buNone/>", inlineRuns(h.content, inTitle ? {} : { b: true }, links)),
-    BulletList: (l) => listParas(l.items, () => BULLET, lvl, inTitle, links),
+    Header: (h) =>
+      aPara("<a:buNone/>", inlineRuns(h.content, inTitle ? {} : { b: true }, part.links)),
+    BulletList: (l) => listParas(l.items, () => BULLET, lvl, inTitle, part),
     // The first item's `startAt` starts a new list, so adjacent ordered lists
     // stay separate, and carries the list's start.
     OrderedList: (l) =>
@@ -223,23 +228,11 @@ const pptxBlock = (
         (i) => autoNum(i === 0 ? Option.orElseSome(l.start, () => 1) : Option.none()),
         lvl,
         inTitle,
-        links,
+        part,
       ),
     // a slide show isn't prose: its slides are written as slides
     SlideShow: () => "",
   });
-
-/** The margin around a slide's shapes, and the width between them, in EMU. */
-const MARGIN = 457_200;
-const SLIDE = [9_144_000, 6_858_000] as const;
-const TEXT_WIDTH = SLIDE[0] * TEXT_SHARE;
-/** The height each text shape is given, and the space after a shape. */
-const TEXT_HEIGHT = 1_000_000;
-const GAP = 100_000;
-
-/** Where a shape as wide as `width` starts: at the margin, or centred when it is wider than the text. */
-const leftOf = (width: number): number =>
-  width > TEXT_WIDTH ? Math.max(0, Math.round((SLIDE[0] - width) / 2)) : MARGIN;
 
 /** What the writer changes in a deck's pictures and tables. */
 interface Changes {
@@ -250,43 +243,57 @@ interface Changes {
   tableRows: number;
   /** How many tables have a caption, which is written as a text box above it. */
   captions: number;
+  /** How many slide shows have another size than the deck's. */
+  resized: number;
 }
 
 /** Writes one slide's shapes, each below the last. */
 class ShapeWriter {
   private readonly rels: PartRels;
   private readonly changes: Changes;
-  private y = MARGIN;
+  private readonly frame: Frame;
+  private readonly part: PartText;
+  private y: number;
   // id 1 is the group shape
   private id = 1;
 
-  constructor(rels: PartRels, changes: Changes) {
+  constructor(rels: PartRels, changes: Changes, frame: Frame) {
     this.rels = rels;
     this.changes = changes;
+    this.frame = frame;
+    this.part = { links: rels, hanging: frame.hanging };
+    this.y = frame.top;
   }
 
   /** The id and position of the next shape, `height` high. */
   private place(height: number) {
     const { y } = this;
     this.id += 1;
-    this.y = y + height + GAP;
+    this.y = y + height + this.frame.gap;
     return { id: this.id, y };
   }
 
+  /** Where a shape as wide as `width` starts: where the text does, or centred when it is wider. */
+  private leftOf(width: number): number {
+    const { left, textWidth, width: slide } = this.frame;
+    return width > textWidth ? Math.max(0, Math.round((slide - width) / 2)) : left;
+  }
+
   private text(shape: TextBox | Placeholder): string {
-    const { id, y } = this.place(TEXT_HEIGHT);
+    const { left, textHeight, textWidth } = this.frame;
+    const { id, y } = this.place(textHeight);
     const isPlaceholder = Predicate.isTagged(shape, "Placeholder");
     const ph = isPlaceholder
       ? `<p:ph type="${escapeAttr(shape.placeholderType)}"${Option.match(shape.idx, { onNone: () => "", onSome: (i) => ` idx="${i}"` })}/>`
       : "";
     const inTitle = isPlaceholder && TITLE_PLACEHOLDER_TYPES.includes(shape.placeholderType);
     const paras =
-      shape.content.map((b) => blockToParas(b, 0, inTitle, this.rels)).join("") ||
+      shape.content.map((b) => blockToParas(b, 0, inTitle, this.part)).join("") ||
       "<a:p><a:pPr><a:buNone/></a:pPr></a:p>";
     return (
       `<p:sp>` +
       `<p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr${isPlaceholder ? "" : ' txBox="1"'}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
-      `<p:spPr><a:xfrm><a:off x="${MARGIN}" y="${y}"/><a:ext cx="${TEXT_WIDTH}" cy="${TEXT_HEIGHT}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+      `<p:spPr><a:xfrm><a:off x="${left}" y="${y}"/><a:ext cx="${textWidth}" cy="${textHeight}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
       `<p:txBody><a:bodyPr/><a:lstStyle/>${paras}</p:txBody>` +
       `</p:sp>`
     );
@@ -294,7 +301,11 @@ class ShapeWriter {
 
   private picture(shape: Picture): string {
     if (hasOtherAttributes(shape)) this.changes.attributed += 1;
-    const written = writePicture(shape, this.changes.pictures, this.rels, TEXT_WIDTH, SLIDE);
+    const { height: most, textWidth, width: widest } = this.frame;
+    const written = writePicture(shape, this.changes.pictures, this.rels, textWidth, [
+      widest,
+      most,
+    ]);
     if (Option.isNone(written)) {
       this.changes.pictures.missing += 1;
       const alt = Option.toArray(shape.alt).map((text) => new Str({ text }));
@@ -302,7 +313,7 @@ class ShapeWriter {
     }
     const { xml, width, height } = written.value;
     const { id, y } = this.place(height);
-    return xml(id, leftOf(width), Math.max(0, Math.min(y, SLIDE[1] - height)));
+    return xml(id, this.leftOf(width), Math.max(0, Math.min(y, most - height)));
   }
 
   private table({ table }: TableShape): string {
@@ -314,14 +325,14 @@ class ShapeWriter {
         return this.text(new TextBox({ content: [new Para({ content })] }));
       },
     });
-    const { xml, width, height } = writeTable(table, TEXT_WIDTH, (blocks) =>
-      blocks.map((b) => blockToParas(b, 0, false, this.rels)).join(""),
+    const { xml, width, height } = writeTable(table, this.frame, (blocks) =>
+      blocks.map((b) => blockToParas(b, 0, false, this.part)).join(""),
     );
     const { id, y } = this.place(height);
     return (
       `${caption}<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/>` +
       `<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` +
-      `<p:xfrm><a:off x="${leftOf(width)}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></p:xfrm>` +
+      `<p:xfrm><a:off x="${this.leftOf(width)}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></p:xfrm>` +
       `${xml}</p:graphicFrame>`
     );
   }
@@ -347,7 +358,7 @@ const slideXml = (slide: Slide, shapes: ShapeWriter): string =>
   `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
   `</p:sld>`;
 
-const presentationXml = (slideCount: number, notes: boolean): string =>
+const presentationXml = (slideCount: number, notes: boolean, frame: Frame): string =>
   XML_DECL +
   `<p:presentation xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rIdMaster"/></p:sldMasterIdLst>` +
@@ -358,7 +369,8 @@ const presentationXml = (slideCount: number, notes: boolean): string =>
     (_, i) => `<p:sldId id="${256 + i}" r:id="rIdSlide${i + 1}"/>`,
   ).join("") +
   `</p:sldIdLst>` +
-  `<p:sldSz cx="9144000" cy="6858000" type="screen4x3"/><p:notesSz cx="6858000" cy="9144000"/>` +
+  `<p:sldSz cx="${frame.width}" cy="${frame.height}"/><p:notesSz cx="6858000" cy="9144000"/>` +
+  textStyle("p:defaultTextStyle", frame.fontSize) +
   `</p:presentation>`;
 
 const presentationRelsXml = (slideCount: number, notes: boolean): string =>
@@ -384,9 +396,10 @@ const slideParts = (
   n: number,
   count: number,
   changes: Changes,
+  frame: Frame,
 ): ReadonlyArray<Part> => {
   const links = new PartRels(count, "");
-  const xml = slideXml(slide, new ShapeWriter(links, changes));
+  const xml = slideXml(slide, new ShapeWriter(links, changes, frame));
   const noted = Option.map(slide.notes, () => n);
   return [
     [`ppt/slides/slide${n}.xml`, xml],
@@ -395,10 +408,14 @@ const slideParts = (
   ];
 };
 
+/** The hanging indent of a list in the notes, whose page is of one size. */
+const NOTES_HANGING = 342_900;
+
 /** The parts of slide `n`'s notes. */
 const notesParts = (notes: ReadonlyArray<Block>, n: number, count: number): ReadonlyArray<Part> => {
   const links = new PartRels(count, "../slides/");
-  const paras = notes.map((b) => blockToParas(b, 0, false, links)).join("") || "<a:p/>";
+  const part = { links, hanging: NOTES_HANGING };
+  const paras = notes.map((b) => blockToParas(b, 0, false, part)).join("") || "<a:p/>";
   return [
     [`ppt/notesSlides/notesSlide${n}.xml`, notesSlideXml(paras)],
     [`ppt/notesSlides/_rels/notesSlide${n}.xml.rels`, notesSlideRelsXml(n, links.relationships)],
@@ -437,6 +454,7 @@ const changeDiagnostics = ({
   attributed,
   tableRows,
   captions,
+  resized,
 }: Changes): ReadonlyArray<Diagnostic> => {
   return [
     ...report(
@@ -463,6 +481,12 @@ const changeDiagnostics = ({
       "converted",
       "table caption(s) written as a text box above the table",
     ),
+    ...report(
+      resized,
+      "slideSize",
+      "converted",
+      "slide show(s) of a size PPTX has no slides of, or unlike the first one's: a deck has one size, of 1 to 56 inches a side",
+    ),
   ];
 };
 
@@ -480,12 +504,18 @@ export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeat
       attributed: 0,
       tableRows: 0,
       captions: 0,
+      resized: 0,
     };
     return Effect.try({
       try: () => {
         // Collect slides from any SlideShow blocks; wrap loose prose in a slide.
         const slides: Slide[] = [];
         const loose: Block[] = [];
+        const sizes = doc.blocks.flatMap((b) =>
+          Predicate.isTagged(b, "SlideShow") ? Option.toArray(b.size) : [],
+        );
+        const frame = frameOf(Arr.head(sizes));
+        changes.resized = sizes.filter((size) => !isFrameSize(size, frame)).length;
         for (const b of doc.blocks) {
           if (Predicate.isTagged(b, "SlideShow")) slides.push(...b.slides);
           else loose.push(b);
@@ -497,14 +527,16 @@ export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeat
         const count = slides.length;
         const noted = slides.flatMap((slide, i) => (Option.isSome(slide.notes) ? [i + 1] : []));
         const hasNotes = Arr.isReadonlyArrayNonEmpty(noted);
-        const written = slides.flatMap((slide, i) => slideParts(slide, i + 1, count, changes));
+        const written = slides.flatMap((slide, i) =>
+          slideParts(slide, i + 1, count, changes, frame),
+        );
         const pictures = changes.pictures.written;
         const files = {
           "[Content_Types].xml": contentTypesXml(count, noted, pictures),
           "_rels/.rels": rootRelsXml(),
-          "ppt/presentation.xml": presentationXml(count, hasNotes),
+          "ppt/presentation.xml": presentationXml(count, hasNotes, frame),
           "ppt/_rels/presentation.xml.rels": presentationRelsXml(count, hasNotes),
-          "ppt/slideMasters/slideMaster1.xml": slideMasterXml(),
+          "ppt/slideMasters/slideMaster1.xml": slideMasterXml(frame),
           "ppt/slideMasters/_rels/slideMaster1.xml.rels": slideMasterRelsXml(),
           "ppt/slideLayouts/slideLayout1.xml": slideLayoutXml(),
           "ppt/slideLayouts/_rels/slideLayout1.xml.rels": slideLayoutRelsXml(),

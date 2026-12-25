@@ -42,6 +42,9 @@ export const KN_SLIDE_NODE_ARCHIVE = TYPE_IDS["KN.SlideNodeArchive"][0];
  * and `SlideNodeArchive.children` / `slide`.
  */
 export const DOCUMENT_SHOW_FIELD = FIELDS["KN.DocumentArchive"].show;
+export const SHOW_SIZE_FIELD = FIELDS["KN.ShowArchive"].size;
+export const SIZE_WIDTH_FIELD = FIELDS["TSP.Size"].width;
+export const SIZE_HEIGHT_FIELD = FIELDS["TSP.Size"].height;
 export const SHOW_SLIDE_TREE_FIELD = FIELDS["KN.ShowArchive"].slideTree;
 export const SLIDE_TREE_ROOT_NODE_FIELD = FIELDS["KN.SlideTreeArchive"].rootSlideNode;
 export const SLIDE_TREE_SLIDES_FIELD = FIELDS["KN.SlideTreeArchive"].slides;

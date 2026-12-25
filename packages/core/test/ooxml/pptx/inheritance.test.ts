@@ -331,7 +331,7 @@ describe("PPTX inheritance", () => {
     Effect.gen(function* () {
       const defaults = `<p:defaultTextStyle>${lvl(1, BULLET)}</p:defaultTextStyle>`;
       const presentation = (xml: string) =>
-        xml.replace("</p:presentation>", `${defaults}</p:presentation>`);
+        xml.replace(/<p:defaultTextStyle>.*<\/p:defaultTextStyle>/, defaults);
       expect(yield* firstShape({ slide: tree(sp(para("a"))), presentation })).toEqual(["UL[a]"]);
       // a nearer style overrides it
       expect(

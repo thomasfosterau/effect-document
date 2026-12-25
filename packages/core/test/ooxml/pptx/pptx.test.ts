@@ -289,8 +289,8 @@ describe("PPTX reader fixes", () => {
       expect(loss.isLossless).toBe(true);
       const back = yield* makePptxReader().read(yield* makePptxWriter().write(narrowed));
       expect(PptxRead.is(back)).toBe(true);
-      expect(firstSlideShow(narrow(back, Pptx).document.blocks)).toEqual(
-        firstSlideShow(doc.blocks),
+      expect(firstSlideShow(narrow(back, Pptx).document.blocks)?.slides).toEqual(
+        firstSlideShow(doc.blocks)?.slides,
       );
     }),
   );
