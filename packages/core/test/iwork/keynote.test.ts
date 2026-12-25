@@ -19,6 +19,7 @@ import {
   plainText,
   resourceOf,
   type Shape,
+  ShapeGeometry,
   type Slide,
   str,
   strong,
@@ -78,8 +79,27 @@ const slideOf = (id: number, stacked: ReadonlyArray<number>, rest: ReadonlyArray
   ]);
 const shapeFields = (owned: number) =>
   reference(FIELDS["TSWP.ShapeInfoArchive"].owned_storage, owned);
-const textBox = (id: number, owned: number) =>
-  object(id, "TSWP.ShapeInfoArchive", shapeFields(owned));
+/** A place: its corner and size, and its angle. */
+type Place = readonly [x: number, y: number, width: number, height: number, angle?: number];
+const GEOMETRY = FIELDS["TSD.GeometryArchive"];
+const floats = (...values: ReadonlyArray<number>) =>
+  values.flatMap((value, i) => fixedField(i + 1, 5, f32(value)));
+const geometry = ([x, y, width, height, angle = 0]: Place) =>
+  lenField(DRAWABLE.geometry, [
+    ...lenField(GEOMETRY.position, floats(x, y)),
+    ...lenField(GEOMETRY.size, floats(width, height)),
+    ...fixedField(GEOMETRY.angle, 5, f32(angle)),
+  ]);
+const textBox = (id: number, owned: number, place?: Place) =>
+  object(id, "TSWP.ShapeInfoArchive", [
+    ...(place === undefined
+      ? []
+      : lenField(
+          FIELDS["TSWP.ShapeInfoArchive"].super,
+          lenField(FIELDS["TSD.ShapeArchive"].super, geometry(place)),
+        )),
+    ...shapeFields(owned),
+  ]);
 const placeholder = (id: number, owned: number, kind?: number) =>
   object(id, "KN.PlaceholderArchive", [
     ...lenField(HOLDER.super, shapeFields(owned)),
@@ -91,6 +111,12 @@ const group = (id: number, ...children: ReadonlyArray<number>) =>
     "TSD.GroupArchive",
     children.flatMap((child) => reference(FIELDS["TSD.GroupArchive"].children, child)),
   );
+/** A group of one, in its place. */
+const placedGroup = (id: number, place: Place, child: number) =>
+  object(id, "TSD.GroupArchive", [
+    ...lenField(FIELDS["TSD.GroupArchive"].super, geometry(place)),
+    ...reference(FIELDS["TSD.GroupArchive"].children, child),
+  ]);
 const picture = (id: number, data: number, size?: readonly [number, number]) =>
   object(id, "TSD.ImageArchive", [
     ...lenField(FIELDS["TSD.ImageArchive"].super, [
@@ -142,10 +168,46 @@ layer(NodeServices.layer)("Keynote slides", (it) => {
         ["title", [header(1, [str("Example Presentation")])]],
         ["body", [para([str("This is a subtitle.")])]],
       ]);
+      expect(slides[0]?.shapes[0]?.geometry).toEqual(
+        Option.some(new ShapeGeometry({ x: 100, y: 129, width: 824, height: 260 })),
+      );
       expect(slides[0]?.layout).toEqual(Option.some("Title & Subtitle"));
       // it has a note, without text
       expect(slides[0]?.notes).toEqual(Option.none());
       expect(codes).toEqual([]);
+    }),
+  );
+
+  it.effect("places shapes, those in a group from its corner, and reports what is turned", () =>
+    Effect.gen(function* () {
+      const { slides, codes } = yield* read(
+        deck(
+          [10],
+          [
+            slideOf(10, [11, 40, 13, 14]),
+            textBox(11, 21, [1, 2, 30, 40]),
+            storage(21, "own"),
+            placedGroup(40, [100, 200, 50, 50], 41),
+            placedGroup(41, [10, 20, 50, 50], 12),
+            textBox(12, 22, [1, 2, 30, 40]),
+            storage(22, "grouped"),
+            textBox(13, 23, [5, 5, 30, 40, 45]),
+            storage(23, "turned"),
+            textBox(14, 24),
+            storage(24, "nowhere"),
+          ],
+        ),
+      );
+      const places = slides[0]?.shapes.map((shape) =>
+        Option.map(shape.geometry, ({ x, y, width, height }) => [x, y, width, height]),
+      );
+      expect(places).toEqual([
+        Option.some([1, 2, 30, 40]),
+        Option.some([111, 222, 30, 40]),
+        Option.some([5, 5, 30, 40]),
+        Option.none(),
+      ]);
+      expect(codes).toEqual(["keynote.rotationSkipped"]);
     }),
   );
 

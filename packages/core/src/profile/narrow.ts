@@ -1024,6 +1024,13 @@ const shape =
     return [];
   };
 
+/** A shape's place, dropped where the profile has none. */
+const narrowGeometry = (geometry: Shape["geometry"], ctx: Ctx): Shape["geometry"] => {
+  if (Option.isNone(geometry) || ctx.allowed.has("shape.geometry")) return geometry;
+  at(ctx, "geometry").rec.drop("shape.geometry", "shape position and size dropped");
+  return Option.none();
+};
+
 const SHAPE: TagHandlers<Shape, [Ctx], Shape[]> = {
   TextBox: shape(
     "shape.textBox",
@@ -1031,13 +1038,20 @@ const SHAPE: TagHandlers<Shape, [Ctx], Shape[]> = {
     (s, ctx) =>
       new TextBox({
         attr: narrowAttr(s.attr, "TextBox", ctx),
+        geometry: narrowGeometry(s.geometry, ctx),
         content: narrowBlocks(s.content, ctx),
       }),
   ),
   Picture: shape(
     "shape.picture",
     "picture dropped",
-    (s, ctx) => new Picture({ attr: narrowAttr(s.attr, "Picture", ctx), src: s.src, alt: s.alt }),
+    (s, ctx) =>
+      new Picture({
+        attr: narrowAttr(s.attr, "Picture", ctx),
+        geometry: narrowGeometry(s.geometry, ctx),
+        src: s.src,
+        alt: s.alt,
+      }),
   ),
   TableShape: shape(
     "shape.table",
@@ -1045,6 +1059,7 @@ const SHAPE: TagHandlers<Shape, [Ctx], Shape[]> = {
     (s, ctx) =>
       new TableShape({
         attr: narrowAttr(s.attr, "TableShape", ctx),
+        geometry: narrowGeometry(s.geometry, ctx),
         table: narrowTable(s.table, ctx),
       }),
   ),
@@ -1054,6 +1069,7 @@ const SHAPE: TagHandlers<Shape, [Ctx], Shape[]> = {
     (s, ctx) =>
       new Placeholder({
         attr: narrowAttr(s.attr, "Placeholder", ctx),
+        geometry: narrowGeometry(s.geometry, ctx),
         placeholderType: s.placeholderType,
         idx: s.idx,
         content: narrowBlocks(s.content, ctx),

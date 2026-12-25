@@ -384,6 +384,14 @@ export const FIELDS = {
     thumbnailData: 12,
     traced_path: 19,
   },
+  "TSD.ShapeArchive": {
+    head_line_end: 4,
+    pathsource: 3,
+    strokePatternOffsetDistance: 6,
+    style: 2,
+    super: 1,
+    tail_line_end: 5,
+  },
   "TSK.CustomFormatArchive": {
     conditions: 4,
     default_format: 3,
@@ -539,6 +547,10 @@ export const FIELDS = {
     save_token: 8,
     versioned_components: 11,
     write_version: 6,
+  },
+  "TSP.Point": {
+    x: 1,
+    y: 2,
   },
   "TSP.Reference": {
     deprecated_is_external: 3,

@@ -84,7 +84,8 @@ export type DeckFeature =
   | "shape.textBox"
   | "shape.picture"
   | "shape.table"
-  | "shape.placeholder";
+  | "shape.placeholder"
+  | "shape.geometry";
 
 /**
  * Document-level features: what a document holds beside its blocks.
@@ -388,6 +389,7 @@ export const ALL_DECK_FEATURES: ReadonlyArray<DeckFeature> = [
   "shape.picture",
   "shape.table",
   "shape.placeholder",
+  "shape.geometry",
 ];
 
 /** Every document-level feature, for assembling profiles. */

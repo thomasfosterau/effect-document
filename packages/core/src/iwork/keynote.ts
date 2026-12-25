@@ -15,6 +15,7 @@ import {
   type Block,
   type Content,
   defineProfile,
+  type Diagnostic,
   type Doc,
   document,
   type FeaturesOf,
@@ -65,6 +66,7 @@ export const keynoteFeatures = [
   "shape.placeholder",
   "shape.table",
   "shape.picture",
+  "shape.geometry",
   // its width and height
   "attr.keyValue.picture",
   "doc.resources",
@@ -134,12 +136,16 @@ const componentSlides = (
     },
   );
 
-const report = (code: string, detail: string): Effect.Effect<void> =>
+const report = (
+  code: string,
+  detail: string,
+  severity: Diagnostic["severity"] = "dropped-content",
+): Effect.Effect<void> =>
   logDiagnostic({
     format: "keynote",
     stage: "read",
     code,
-    severity: "dropped-content",
+    severity,
     path: [],
     detail,
   });
@@ -209,6 +215,13 @@ export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<Keyn
         yield* report(
           "keynote.objectsSkipped",
           `${skipped} object(s) on slides (charts, movies, lines, shapes without text, missing images) are not read`,
+        );
+      const turned = reader.turned();
+      if (turned > 0)
+        yield* report(
+          "keynote.rotationSkipped",
+          `${turned} object(s) on slides are turned, or in a group that is, and are read upright`,
+          "dropped-formatting",
         );
       return trustAs<KeynoteFeature>(
         document(

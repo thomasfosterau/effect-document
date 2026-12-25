@@ -123,6 +123,8 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `Picture` | class | A picture shape. |
 | `TableShape` | class | A table shape (wraps a prose `Table`). |
 | `Placeholder` | class | A layout placeholder shape (title, body, ...). |
+| `ShapeGeometry` | class | Where a shape sits on its slide, in points (72 to an inch) from the slide's top left corner. The box is the shape's before it is flipped, and then turned about its centre. |
+| `ShapeFlip` | const | How a shape is flipped: left to right, top to bottom, or both. |
 | `Shape` | const | Any slide shape. |
 | `Slide` | class | A single slide. |
 | `SlideSize` | class | The size of a deck's slides, in points (72 to an inch). |
