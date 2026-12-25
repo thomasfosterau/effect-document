@@ -32,6 +32,20 @@ export const stored = (
   version = 5,
 ) => [version, type, ...Array.from({ length: 6 }, () => 0), ...u32(flags), ...fields];
 
+/** A cell of the layout before Numbers 5, whose type moved in its version 4. */
+export const storedOld = (
+  type: number,
+  flags: number,
+  fields: ReadonlyArray<number> = [],
+  version = 4,
+) => [
+  version,
+  ...(version === 4 ? [type, 99, 0] : [99, type, 0]),
+  ...u32(flags),
+  ...(version > 1 ? u32(0) : []),
+  ...fields,
+];
+
 /** A position without a stored cell. */
 export const GAP: ReadonlyArray<number> = [];
 
@@ -40,6 +54,7 @@ export interface TableSpec {
   readonly rows: ReadonlyArray<ReadonlyArray<ReadonlyArray<number>> | "absent">;
   readonly name?: string;
   readonly wide?: boolean;
+  /** Whether the cells are in the layout before Numbers 5. */
   readonly old?: boolean;
   /** Fields of the table model, before the ones the rest of this gives. */
   readonly model?: ReadonlyArray<number>;
@@ -90,8 +105,15 @@ const uuidMap = (sorted: number, indexes: number, count: number) => {
   ];
 };
 
+const ROW = FIELDS["TST.TileRowInfo"];
+
 /** A `TST.TileRowInfo` of these cells. */
-const tileRow = (index: number, cells: ReadonlyArray<ReadonlyArray<number>>, wide: boolean) => {
+const tileRow = (
+  index: number,
+  cells: ReadonlyArray<ReadonlyArray<number>>,
+  wide: boolean,
+  old: boolean,
+) => {
   const buffer: number[] = [];
   const offsets = cells.flatMap((cell) => {
     const at = cell === GAP ? -1 : buffer.length / (wide ? 4 : 1);
@@ -100,8 +122,8 @@ const tileRow = (index: number, cells: ReadonlyArray<ReadonlyArray<number>>, wid
   });
   return [
     ...varintField(1, index),
-    ...lenField(6, buffer),
-    ...lenField(7, offsets),
+    ...lenField(old ? ROW.cell_storage_buffer_pre_bnc : ROW.cell_storage_buffer, buffer),
+    ...lenField(old ? ROW.cell_offsets_pre_bnc : ROW.cell_offsets, offsets),
     ...varintField(8, wide ? 1 : 0),
   ];
 };
@@ -111,7 +133,9 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
   const columns = Math.max(0, ...spec.rows.map((r) => (r === "absent" ? 0 : r.length)));
   const tile = [
     ...spec.rows.flatMap((cells, i) =>
-      cells === "absent" ? [] : lenField(5, tileRow(i, cells, spec.wide === true)),
+      cells === "absent"
+        ? []
+        : lenField(5, tileRow(i, cells, spec.wide === true, spec.old === true)),
     ),
     ...varintField(7, spec.old === true ? 0 : 1),
   ];
@@ -123,7 +147,10 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...reference(4, id + 3),
     ...reference(17, id + 4),
     ...reference(FIELDS["TST.DataStore"].formula_table, id + 11),
-    ...reference(FIELDS["TST.DataStore"].format_table, id + 13),
+    ...reference(
+      FIELDS["TST.DataStore"][spec.old === true ? "format_table_pre_bnc" : "format_table"],
+      id + 13,
+    ),
   ];
   const model = [
     ...(spec.model ?? []),

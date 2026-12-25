@@ -42,7 +42,6 @@ Cells read as text, numbers (currency included), booleans, dates and errors, and
 | `numbers.richTextFlattened` | List items in a cell are read without their bullets or numbers. |
 | `numbers.commentsSkipped` | Cell comments are not read. |
 | `numbers.drawablesSkipped` | Charts, images, shapes and text boxes on a sheet are not read. |
-| `numbers.tablesSkipped` | A table saved by Numbers before version 5 is left empty. |
 | `numbers.cellsSkipped` | A cell of an unknown kind is left empty. |
 | `numbers.tableMalformed` | With `lenient`, a table that fails to decode is left empty. |
 
@@ -54,6 +53,8 @@ Formulas are read as Excel's: `CellFormula.formula` holds A1 references and Exce
 - refers to a table whose worksheet shares its name with another.
 
 The two apps differ in what some functions make of unusual arguments (Numbers adds up numbers in text, and reads dates in text by its own locale), so a recalculated result can differ from the stored one.
+
+In a table saved by Numbers before version 5, every formula is read as its last result.
 
 Text styled inside a cell is read as rich text, with the character styling and links listed under [Pages documents](#pages-documents); a cell whose text has none is plain text.
 
