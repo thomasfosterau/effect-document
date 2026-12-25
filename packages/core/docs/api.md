@@ -149,6 +149,8 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `textBox` | function | A `TextBox` shape holding prose blocks. |
 | `slide` | function | A `Slide` of `shapes`, with optional speaker `notes`. |
 | `slideShow` | function | A `SlideShow` block. |
+| `toSlides` | function | A document as a deck, with a slide for each heading of the slide level. |
+| `ToSlidesOptions` | interface | Options for `toSlides`: the slide `level`, whether to make a `titleSlide`, and the `size` of the slides. |
 | `document` | function | Construct a document from blocks, with optional metadata and media bag. |
 | `resourceOf` | function | The resource a `resource:` URL in a document refers to, as an `Option`. |
 | `withResource` | function | A document with a resource added to its media bag (deduplicated by content), and the URL to refer to it by. |

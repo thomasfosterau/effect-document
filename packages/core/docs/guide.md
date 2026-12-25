@@ -220,6 +220,26 @@ Readers and writers report what they meet along the way as **diagnostics**: a `D
 
 Failures are tagged errors in the error channel: `ParseError` (with the format, a `code` saying what kind of failure it is, and where known a source position), `WriteError`, `ProfileViolation` and `ConversionError` (a format with no reader or writer, or a loss under `onLoss: Option.some("fail")`). Every reader and writer is also available as a Context tag with a default `Layer` (`CsvReaderTag` / `CsvReaderLive`, …) for programs that inject them. A `ParseError`'s `code` is the same across readers: `InvalidContainer` (not a zip), `WrongFormat` (another format's file), `MissingPart`, `Encrypted`, `MalformedXml`, `MalformedBinary`, `MalformedText`, `LimitExceeded` (a configured limit, not malformed input) or `Unsupported`; its `position` can name a package `part`, a byte `offset`, an iWork `component` and `object`, or a `sheet` and `cell`, besides `row` and `column`. Each of these is an `Option`, and so are `code`, `position` and a `ConversionError`'s `loss`: `Option.flatMap(error.position, (p) => p.row)`. An error's `cause` is JavaScript's own `Error` property, so it stays a plain value, `undefined` when there is none.
 
+### Slides from prose
+
+A deck's slides are one `SlideShow` block, so prose converted to PPTX is a single slide unless it is split first. `toSlides` splits it by Pandoc's rules, and `convert`'s `transform` runs it between reading and narrowing (the paths of `loss` are then those of the deck):
+
+```ts
+import * as Option from "effect/Option";
+import { type Content, convert, toSlides } from "@thomasfosterau/effect-document";
+import { Docx, Pptx } from "@thomasfosterau/effect-document/ooxml";
+
+const toDeck = (input: Content) =>
+  convert({ from: Docx.format, to: Pptx.format, input, transform: Option.some(toSlides) });
+```
+
+- A heading of the slide level starts a slide and is its title. That level is the highest one with content directly under it, or `level: Option.some(2)`. A heading above it makes a slide of its own, one below stays in the slide's text, and a horizontal rule starts a slide without a title.
+- The title, subtitle, author and date in `Document.meta` make a first slide, unless `titleSlide: Option.some(false)`. Paragraphs the document opens with that only repeat them, as a Word title page does, are left out.
+- A table, a picture alone in its paragraph and a figure of one picture become shapes, in order with the text around them.
+- A `Div` of class `notes` becomes the slide's speaker notes.
+
+A link to a heading (`#name`) is kept as it is, so it no longer leads anywhere in the deck. To pass options, use `transform: Option.some((doc) => toSlides(doc, { level: Option.some(2) }))`.
+
 ## Detecting a format and finding its tables
 
 For a file of unknown type, `detect` asks each format you pass which of them the content is, and ranks the answers. Each format's own sniffer looks at the bytes, never the name. A file name or MIME type in `hints` only breaks ties, so a `.csv` that is really a workbook comes back as XLSX. Each candidate carries a `confidence` (0 to 1) and an `evidence` string a UI can show. A sniffer stays within its reader's zip limits, and `detect` never fails.
