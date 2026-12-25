@@ -8,7 +8,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { ShapeGeometry } from "../../index.ts";
 import { findChild, type XmlElement } from "../shared/index.ts";
-import { intAttr, isOn } from "./attributes.ts";
+import { intAttr, isOn } from "../shared/attributes.ts";
 import { EMU_PER_POINT } from "./frame.ts";
 
 /** A turn in degrees clockwise, and a flip, made before it. */

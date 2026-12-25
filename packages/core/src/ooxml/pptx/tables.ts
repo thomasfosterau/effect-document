@@ -20,7 +20,7 @@ import { type CellAlign, commonAlign, ownAlign } from "../shared/aligns.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/index.ts";
 import type { Box } from "./boxes.ts";
 import { type Frame, TEXT_SHARE } from "./frame.ts";
-import { intAttr, isOn } from "./attributes.ts";
+import { intAttr, isOn } from "../shared/attributes.ts";
 
 const ALIGNS = new Map<string, "left" | "right" | "center">([
   ["l", "left"],

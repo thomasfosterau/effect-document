@@ -1,7 +1,7 @@
 /** Attributes read as the values they hold. */
 
 import * as Option from "effect/Option";
-import { getAttr, type XmlElement } from "../shared/index.ts";
+import { getAttr, type XmlElement } from "./xml.ts";
 
 /** An integer attribute of `el` (if given), if it has a valid one. */
 export const intAttr = (name: string, el?: XmlElement): Option.Option<number> => {

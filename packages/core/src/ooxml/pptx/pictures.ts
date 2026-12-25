@@ -13,7 +13,7 @@ import {
   type PictureSource,
   sizeAttributes,
 } from "../shared/media.ts";
-import { intAttr } from "./attributes.ts";
+import { intAttr } from "../shared/attributes.ts";
 import { type Box, xfrmXml } from "./boxes.ts";
 import type { LinkReader, PartRels } from "./links.ts";
 

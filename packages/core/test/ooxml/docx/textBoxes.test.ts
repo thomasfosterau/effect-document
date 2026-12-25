@@ -92,6 +92,11 @@ describe("reading DOCX text boxes", () => {
       expected: ["Table: a\nbox", "Para: c"],
     },
     {
+      name: "one before its paragraph's caption",
+      body: p(box(p(t("box"))), "") + p(t("c"), `<w:pStyle w:val="Caption"/>`),
+      expected: ["Para: box", "Para: c"],
+    },
+    {
       name: "one in deleted text, which is dropped with it",
       body: p(t("a") + `<w:del>${box(p(t("box")))}</w:del>`),
       expected: ["Para: a"],

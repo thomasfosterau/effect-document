@@ -18,7 +18,7 @@
  *
  * Pictures and tables become shapes among the others, in document order.
  * Linked runs become links, a link on a whole shape covering the text in it.
- * A diagram is a text box listing its text (`diagrams.ts`).
+ * A diagram is a text box listing its text (`shared/diagrams.ts`).
  * Speaker notes are the text of the notes slide's body placeholder.
  */
 
@@ -33,14 +33,9 @@ import {
   type Block,
   type Content,
   contentToBytes,
-  type Diagnostic,
   type Doc,
   document,
-  Emph,
   Header,
-  type Inline,
-  LineBreak,
-  Link,
   logDiagnostics,
   makeReaderTag,
   Para,
@@ -52,14 +47,10 @@ import {
   Slide,
   SlideShow,
   type SlideSize,
-  str,
-  Strikeout,
-  Strong,
   TableShape,
   type Target,
   TextBox,
   trustAs,
-  Underline,
   type Sniffer,
 } from "../../index.ts";
 import {
@@ -68,7 +59,6 @@ import {
   type OpcLimits,
   OpcReader,
   readPackageMeta,
-  type Relationship,
   relsPartOf,
   type XmlElement,
   findChild,
@@ -81,16 +71,16 @@ import {
 import {
   buOf,
   EMPTY_LEVEL,
-  type Fmt,
   Inheritance,
   type ResolvedLevel,
   type ResolvedLevels,
   type SlideStyles,
 } from "./inheritance.ts";
 import { EMU_PER_POINT, slideSizeOf } from "./frame.ts";
-import { intAttr, isOff } from "./attributes.ts";
+import { intAttr, isOff } from "../shared/attributes.ts";
 import { type Box, geometryOf, readBox, treeElements, type TreeElement } from "./boxes.ts";
-import { readDiagram } from "./diagrams.ts";
+import { diagramsRead, readDiagram, relsOf } from "../shared/diagrams.ts";
+import { paragraphInlines } from "../shared/drawingText.ts";
 import { LinkReader } from "./links.ts";
 import { readSections } from "./sections.ts";
 import { pictureExtras, readPicture } from "./pictures.ts";
@@ -128,74 +118,11 @@ const MAIN_CONTENT_TYPES = [
   "application/vnd.ms-powerpoint.template.macroEnabled.main+xml",
 ];
 
-const wrap = (node: Inline, f: Fmt): Inline => {
-  let x = node;
-  if (f.i) x = new Emph({ content: [x] });
-  if (f.b) x = new Strong({ content: [x] });
-  if (f.u) x = new Underline({ content: [x] });
-  if (f.strike) x = new Strikeout({ content: [x] });
-  return x;
-};
-
-/** An `xsd:boolean` attribute: "true"/"1" or "false"/"0". */
-const isTrue = (v: string): boolean => v === "1" || v === "true";
-
-/** A run's marks: its own `a:rPr` attributes, then the level's (`base`) for any it does not set. */
-const runFmt = (r: XmlElement, base: Fmt): Fmt => {
-  const rPr = findChild(r, "rPr");
-  if (rPr === undefined) return base;
-  const b = getAttr(rPr, "b");
-  const i = getAttr(rPr, "i");
-  const u = getAttr(rPr, "u");
-  const strike = getAttr(rPr, "strike");
-  if (b === undefined && i === undefined && u === undefined && strike === undefined) return base;
-  return {
-    b: b === undefined ? base.b : isTrue(b),
-    i: i === undefined ? base.i : isTrue(i),
-    u: u === undefined ? base.u : u !== "none",
-    strike: strike === undefined ? base.strike : strike !== "noStrike",
-  };
-};
-
 /** The links a text body's runs may have: their own, or that of the shape around them. */
 interface TextLinks {
   readonly links: LinkReader;
   readonly shape: Option.Option<Target>;
 }
-
-const sameTarget = (a: Target, b: Target): boolean =>
-  a.url === b.url && Option.getOrElse(a.title, () => "") === Option.getOrElse(b.title, () => "");
-
-/** Adds `node` to a paragraph; a link goes on through runs next to each other that link to the same place. */
-const pushLinked = (out: Array<Inline>, node: Inline, link: Option.Option<Target>): void => {
-  if (Option.isNone(link)) {
-    out.push(node);
-    return;
-  }
-  const last = out.at(-1);
-  if (last !== undefined && Predicate.isTagged(last, "Link") && sameTarget(last.target, link.value))
-    out[out.length - 1] = new Link({ content: [...last.content, node], target: last.target });
-  else out.push(new Link({ content: [node], target: link.value }));
-};
-
-const paragraphInlines = (p: XmlElement, base: Fmt, { links, shape }: TextLinks): Inline[] => {
-  const out: Inline[] = [];
-  const linkOf = (run: XmlElement): Option.Option<Target> => {
-    const rPr = findChild(run, "rPr");
-    const click = rPr === undefined ? undefined : findChild(rPr, "hlinkClick");
-    return click === undefined ? shape : links.target(click);
-  };
-  for (const child of p.children) {
-    // Fields (slide numbers, dates) carry their current text like a run.
-    if (child.name === "r" || child.name === "fld") {
-      const t = findChild(child, "t");
-      if (t !== undefined) pushLinked(out, wrap(str(t.text), runFmt(child, base)), linkOf(child));
-    } else if (child.name === "br") {
-      pushLinked(out, new LineBreak(), linkOf(child));
-    }
-  }
-  return out;
-};
 
 const ZERO = () => 0;
 const ONE = () => 1;
@@ -252,7 +179,9 @@ const txBodyToBlocks = (
     const pPr = findChild(p, "pPr");
     const lvl = paragraphLevel(pPr);
     const level = levels[lvl] ?? EMPTY_LEVEL;
-    const inlines = paragraphInlines(p, level.fmt, links);
+    const inlines = paragraphInlines(p, level.fmt, (click) =>
+      click === undefined ? links.shape : links.links.target(click),
+    );
     const own = intAttr("marL", pPr);
     const marL = Option.isSome(own) ? own : level.marL;
     const item = itemOf(level, lvl, marL, Arr.isReadonlyArrayEmpty(inlines), pPr);
@@ -347,13 +276,6 @@ const graphicKind = (frame: XmlElement): string =>
   Option.exists(graphicOf(frame), ({ name }) => name === "chart") ? "charts" : OBJECTS;
 const OBJECTS = "diagrams and embedded objects";
 
-/** A part's relationships, none when they can't be read. */
-const relsOf = (pkg: OpcReader, part: string): ReadonlyArray<Relationship> =>
-  Result.getOrElse(
-    Result.try(() => pkg.rels(part)),
-    () => [],
-  );
-
 /** Whether blocks are only the empty paragraph a text body can't do without. */
 const isBlank = (blocks: ReadonlyArray<Block>): boolean =>
   blocks.every((b) => Predicate.isTagged(b, "Para") && Arr.isReadonlyArrayEmpty(b.content));
@@ -407,22 +329,10 @@ class ShapeReader {
     const read = Option.flatMap(data, ({ target }) => {
       const rels = relsOf(this.pkg, target);
       const links = this.links.of(rels);
-      const text = Result.getOrElse(
-        Result.try(() =>
-          Option.flatMap(this.pkg.xml(target), (model) =>
-            readDiagram(model, (t) =>
-              txBodyToBlocks(t, false, [], { links, shape: Option.none() }),
-            ),
-          ),
-        ),
-        () => Option.none(),
+      const text = readDiagram(this.pkg, target, rels, (t) =>
+        txBodyToBlocks(t, false, [], { links, shape: Option.none() }),
       );
-      if (Option.isSome(text)) {
-        if (rels.some(({ type }) => type.endsWith("/image")))
-          this.missing.push("diagrams' pictures");
-        if (text.value.labelled) this.missing.push("text on diagrams' arrows");
-        this.missing.push(...links.skipped);
-      }
+      if (Option.isSome(text)) this.missing.push(...text.value.missing, ...links.skipped);
       return text;
     });
     if (Option.isNone(read)) {
@@ -526,21 +436,6 @@ const slideParts = (
   };
 };
 
-/** The report of `count` diagrams read as lists. */
-const diagramsRead = (count: number): ReadonlyArray<Diagnostic> =>
-  count === 0
-    ? []
-    : [
-        {
-          format: "pptx",
-          stage: "read",
-          code: "pptx.diagramText",
-          severity: "converted",
-          path: [],
-          detail: `${count} diagram(s) read as a list of their text`,
-        },
-      ];
-
 /** Create a PPTX Reader. */
 export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxReadFeature> => {
   const read = (input: Content): Effect.Effect<Doc<PptxReadFeature>, ParseError> =>
@@ -619,7 +514,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           diagnostics: [
             ...inheritance.diagnostics,
             ...skippedContent("pptx", skipped),
-            ...diagramsRead(diagrams),
+            ...diagramsRead("pptx", diagrams),
             ...diagnostics,
           ],
         };
