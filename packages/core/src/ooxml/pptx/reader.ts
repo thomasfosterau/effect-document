@@ -14,6 +14,9 @@
  * (`inheritance.ts`): from the shape's own list style, its layout and
  * master placeholders, the master's text styles and the presentation's
  * defaults. A slide's `layout` is its layout part's name.
+ *
+ * Linked runs become links, a link on a whole shape covering the text in it.
+ * Speaker notes are the text of the notes slide's body placeholder.
  */
 
 import { sniffOpc } from "../shared/sniff.ts";
@@ -21,6 +24,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import {
   type Block,
@@ -32,6 +36,7 @@ import {
   Header,
   type Inline,
   LineBreak,
+  Link,
   logDiagnostics,
   makeReaderTag,
   Para,
@@ -45,6 +50,7 @@ import {
   str,
   Strikeout,
   Strong,
+  type Target,
   TextBox,
   trustAs,
   Underline,
@@ -76,6 +82,7 @@ import {
   type SlideStyles,
   treeElements,
 } from "./inheritance.ts";
+import { LinkReader } from "./links.ts";
 import { PptxRead, type PptxReadFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
@@ -125,15 +132,41 @@ const runFmt = (r: XmlElement, base: Fmt): Fmt => {
   };
 };
 
-const paragraphInlines = (p: XmlElement, base: Fmt): Inline[] => {
+/** The links a text body's runs may have: their own, or that of the shape around them. */
+interface TextLinks {
+  readonly links: LinkReader;
+  readonly shape: Option.Option<Target>;
+}
+
+const sameTarget = (a: Target, b: Target): boolean =>
+  a.url === b.url && Option.getOrElse(a.title, () => "") === Option.getOrElse(b.title, () => "");
+
+/** Adds `node` to a paragraph; a link goes on through runs next to each other that link to the same place. */
+const pushLinked = (out: Array<Inline>, node: Inline, link: Option.Option<Target>): void => {
+  if (Option.isNone(link)) {
+    out.push(node);
+    return;
+  }
+  const last = out.at(-1);
+  if (last !== undefined && Predicate.isTagged(last, "Link") && sameTarget(last.target, link.value))
+    out[out.length - 1] = new Link({ content: [...last.content, node], target: last.target });
+  else out.push(new Link({ content: [node], target: link.value }));
+};
+
+const paragraphInlines = (p: XmlElement, base: Fmt, { links, shape }: TextLinks): Inline[] => {
   const out: Inline[] = [];
+  const linkOf = (run: XmlElement): Option.Option<Target> => {
+    const rPr = findChild(run, "rPr");
+    const click = rPr === undefined ? undefined : findChild(rPr, "hlinkClick");
+    return click === undefined ? shape : links.target(click);
+  };
   for (const child of p.children) {
     // Fields (slide numbers, dates) carry their current text like a run.
     if (child.name === "r" || child.name === "fld") {
       const t = findChild(child, "t");
-      if (t !== undefined) out.push(wrap(str(t.text), runFmt(child, base)));
+      if (t !== undefined) pushLinked(out, wrap(str(t.text), runFmt(child, base)), linkOf(child));
     } else if (child.name === "br") {
-      out.push(new LineBreak());
+      pushLinked(out, new LineBreak(), linkOf(child));
     }
   }
   return out;
@@ -187,13 +220,14 @@ const txBodyToBlocks = (
   txBody: XmlElement,
   asHeaders: boolean,
   levels: ResolvedLevels,
+  links: TextLinks,
 ): Block[] => {
   const lists = new ListStack();
   findChildren(txBody, "p").forEach((p) => {
     const pPr = findChild(p, "pPr");
     const lvl = paragraphLevel(pPr);
     const level = levels[lvl] ?? EMPTY_LEVEL;
-    const inlines = paragraphInlines(p, level.fmt);
+    const inlines = paragraphInlines(p, level.fmt, links);
     const own = intAttr("marL", pPr);
     const marL = Option.isSome(own) ? own : level.marL;
     const item = itemOf(level, lvl, marL, Arr.isReadonlyArrayEmpty(inlines), pPr);
@@ -210,13 +244,25 @@ const txBodyToBlocks = (
   return lists.closeAll();
 };
 
-const shapeOf = (sp: XmlElement, styles: SlideStyles): Shape => {
+/** The link of a whole shape. */
+const shapeLink = (sp: XmlElement, links: LinkReader): Option.Option<Target> => {
+  const nvSpPr = findChild(sp, "nvSpPr");
+  const cNvPr = nvSpPr === undefined ? undefined : findChild(nvSpPr, "cNvPr");
+  return links.target(cNvPr === undefined ? undefined : findChild(cNvPr, "hlinkClick"));
+};
+
+/** A shape's `p:ph`, when it is a placeholder. */
+const placeholderOf = (sp: XmlElement): Option.Option<XmlElement> => {
   const nvSpPr = findChild(sp, "nvSpPr");
   const nvPr = nvSpPr === undefined ? undefined : findChild(nvSpPr, "nvPr");
-  const ph = nvPr === undefined ? undefined : findChild(nvPr, "ph");
+  return Option.fromUndefinedOr(nvPr === undefined ? undefined : findChild(nvPr, "ph"));
+};
+
+const shapeOf = (sp: XmlElement, styles: SlideStyles, links: LinkReader): Shape => {
+  const ph = placeholderOf(sp);
   // A <p:ph> without a type is an "obj" placeholder (ST_PlaceholderType default).
-  const type = ph === undefined ? Option.none() : Option.some(getAttr(ph, "type") ?? "obj");
-  const idx = intAttr("idx", ph);
+  const type = Option.map(ph, (el) => getAttr(el, "type") ?? "obj");
+  const idx = Option.flatMap(ph, (el) => intAttr("idx", el));
   const txBody = findChild(sp, "txBody");
   const asHeaders = Option.exists(type, (t) => TITLE_PLACEHOLDER_TYPES.includes(t));
   const lstStyle = txBody === undefined ? undefined : findChild(txBody, "lstStyle");
@@ -227,6 +273,7 @@ const shapeOf = (sp: XmlElement, styles: SlideStyles): Shape => {
           txBody,
           asHeaders,
           styles.levelsFor(type, idx, Option.fromUndefinedOr(lstStyle)),
+          { links, shape: shapeLink(sp, links) },
         );
   return Option.match(type, {
     onNone: () => new TextBox({ content }),
@@ -253,41 +300,66 @@ const skippedKind = (el: XmlElement): ReadonlyArray<string> =>
         ? ["diagrams and embedded objects"]
         : [];
 
-/** Whether a notes slide has text in its notes placeholder (apps attach an empty one to every slide). */
-const hasNotes = (notes: XmlElement): boolean => {
+/** A notes slide's notes: the text of its body placeholder, which apps leave empty on slides without any. */
+const notesBlocks = (notes: XmlElement, links: LinkReader): ReadonlyArray<Block> => {
   const cSld = findChild(notes, "cSld");
   const spTree = cSld === undefined ? undefined : findChild(cSld, "spTree");
-  return (spTree === undefined ? [] : treeElements(spTree)).some((sp) => {
-    const nvSpPr = findChild(sp, "nvSpPr");
-    const nvPr = nvSpPr === undefined ? undefined : findChild(nvSpPr, "nvPr");
-    const ph = nvPr === undefined ? undefined : findChild(nvPr, "ph");
+  const blocks = (spTree === undefined ? [] : treeElements(spTree)).flatMap((sp) => {
     const txBody = findChild(sp, "txBody");
-    return (
-      ph !== undefined &&
-      getAttr(ph, "type") === "body" &&
-      txBody !== undefined &&
-      Arr.isReadonlyArrayNonEmpty(
-        findChildren(txBody, "p").flatMap((p) => paragraphInlines(p, EMPTY_LEVEL.fmt)),
-      )
-    );
+    return Option.exists(placeholderOf(sp), (ph) => getAttr(ph, "type") === "body") &&
+      txBody !== undefined
+      ? txBodyToBlocks(txBody, false, [], { links, shape: shapeLink(sp, links) })
+      : [];
   });
+  return blocks.every((b) => Predicate.isTagged(b, "Para") && Arr.isReadonlyArrayEmpty(b.content))
+    ? []
+    : blocks;
 };
 
+/** What a slide's related parts hold. */
+interface SlideParts {
+  readonly links: LinkReader;
+  readonly notes: Option.Option<ReadonlyArray<Block>>;
+  /** The kinds of content left out. */
+  readonly skipped: ReadonlyArray<string>;
+}
+
 /**
- * What a slide's related parts hold that the reader leaves out: speaker notes
- * and comments. A part it cannot read never fails the read, which does not
- * need it: unreadable notes count as notes.
+ * A slide's links and notes, and whether it has comments, which are left out.
+ * A part that can't be read never fails the read: unreadable notes are
+ * reported as left out.
  */
-const skippedParts = (pkg: OpcReader, slide: string): ReadonlyArray<string> =>
-  Result.getOrElse(
-    Result.try(() => pkg.rels(slide)),
-    () => [],
-  ).flatMap((rel) => {
-    if (rel.type.endsWith("/comments")) return ["comments"];
-    if (!rel.type.endsWith("/notesSlide")) return [];
-    const noted = Result.try(() => Option.exists(pkg.xml(rel.target), hasNotes));
-    return Result.getOrElse(noted, () => true) ? ["speaker notes"] : [];
-  });
+const slideParts = (
+  pkg: OpcReader,
+  slide: string,
+  slides: ReadonlyMap<string, number>,
+): SlideParts => {
+  const relsOf = (part: string) =>
+    Result.getOrElse(
+      Result.try(() => pkg.rels(part)),
+      () => [],
+    );
+  const rels = relsOf(slide);
+  const skipped = rels.some((rel) => rel.type.endsWith("/comments")) ? ["comments"] : [];
+  const notes: Array<Block> = [];
+  for (const { target } of rels.filter((rel) => rel.type.endsWith("/notesSlide"))) {
+    const links = new LinkReader(relsOf(target), slides);
+    const read = Result.try(() =>
+      Option.match(pkg.xml(target), {
+        onNone: () => [],
+        onSome: (root) => notesBlocks(root, links),
+      }),
+    );
+    if (Result.isSuccess(read)) notes.push(...read.success);
+    else skipped.push("speaker notes");
+    skipped.push(...links.skipped);
+  }
+  return {
+    links: new LinkReader(rels, slides),
+    notes: Arr.isReadonlyArrayNonEmpty(notes) ? Option.some(notes) : Option.none(),
+    skipped,
+  };
+};
 
 /** Create a PPTX Reader. */
 export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxReadFeature> => {
@@ -314,6 +386,9 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           }),
         );
         const inheritance = new Inheritance(pkg, pres);
+        const places = new Map(
+          slideEls.map((sldId, i) => [rels.get(getAttr(sldId, "r:id") ?? "") ?? "", i + 1]),
+        );
         const slides: Slide[] = [];
         const skipped: Array<string> = [];
         for (const sldId of slideEls) {
@@ -327,9 +402,12 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           const spTree = cSld === undefined ? undefined : findChild(cSld, "spTree");
           const styles = inheritance.forSlide(target);
           const elements = spTree === undefined ? [] : treeElements(spTree);
-          const shapes = elements.filter((el) => el.name === "sp").map((sp) => shapeOf(sp, styles));
-          skipped.push(...elements.flatMap(skippedKind), ...skippedParts(pkg, target));
-          slides.push(new Slide({ shapes, layout: styles.layoutName }));
+          const parts = slideParts(pkg, target, places);
+          const shapes = elements
+            .filter((el) => el.name === "sp")
+            .map((sp) => shapeOf(sp, styles, parts.links));
+          skipped.push(...elements.flatMap(skippedKind), ...parts.skipped, ...parts.links.skipped);
+          slides.push(new Slide({ shapes, layout: styles.layoutName, notes: parts.notes }));
         }
 
         const { meta, diagnostics } = readPackageMeta(pkg, "pptx");

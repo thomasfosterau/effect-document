@@ -26,7 +26,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `inline.code` | – | – | – | – | – | – | RW | RW | – | – | – |
 | `inline.math` | – | – | – | – | – | – | – | RW | – | – | – |
 | `inline.rawInline` | – | – | – | – | – | – | – | RW | – | – | – |
-| `inline.link` | – | – | RW | RW | – | – | RW | RW | – | R | R |
+| `inline.link` | – | – | RW | RW | RW | – | RW | RW | – | R | R |
 | `inline.image` | – | – | – | RW | – | – | – | RW | – | R | – |
 | `inline.note` | – | – | – | RW | – | – | – | RW | – | R | – |
 | `inline.span` | – | – | – | RW | – | – | – | RW | – | – | – |
@@ -59,7 +59,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `cell.richText` | – | – | RW | – | – | – | – | – | – | – | R |
 | `cell.style` | – | – | RW | – | – | – | – | – | – | – | R |
 | `deck.slideShow` | – | – | – | – | RW | – | – | – | R | – | – |
-| `deck.notes` | – | – | – | – | – | – | – | – | – | – | – |
+| `deck.notes` | – | – | – | – | RW | – | – | – | – | – | – |
 | `deck.layout` | – | – | – | – | R | – | – | – | – | – | – |
 | `shape.textBox` | – | – | – | – | RW | – | – | – | R | – | – |
 | `shape.picture` | – | – | – | – | – | – | – | – | – | – | – |

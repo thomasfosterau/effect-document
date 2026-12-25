@@ -1,14 +1,14 @@
 /**
  * The PPTX profile: a presentation subset - a `SlideShow` of slides, each
  * holding text-box and placeholder shapes whose content is paragraphs/headings/
- * lists with bold/italic/underline/strike runs.
+ * lists with bold/italic/underline/strike runs and links, and speaker notes
+ * of the same.
  *
- * Speaker notes (`deck.notes`), pictures and table shapes are out of this v1
- * subset, so converting a richer deck to PPTX narrows those away. A heading
+ * Pictures and table shapes are out of this v1 subset, so converting a richer deck to PPTX narrows those away. A heading
  * is a slide's title: the reader takes a title placeholder's paragraphs as
  * level-1 headers, and the writer writes a header there as plain title text,
  * so the profile allows `block.header` only at level 1, only inside a title
- * placeholder and not inside a list, as structural rules. A header anywhere
+ * placeholder and not inside a list or the notes, as structural rules. A header anywhere
  * else narrows to a paragraph, with the rule's reason in the loss report.
  */
 
@@ -18,6 +18,7 @@ import { defineProfile, type FeaturesOf, type ProfileOptions } from "../../index
 /** The features the PPTX profile allows, as a list. */
 export const pptxFeatures = [
   "deck.slideShow",
+  "deck.notes",
   "shape.textBox",
   "shape.placeholder",
   "block.para",
@@ -33,6 +34,7 @@ export const pptxFeatures = [
   "inline.strong",
   "inline.underline",
   "inline.strikeout",
+  "inline.link",
 ] as const;
 
 /** The placeholder types whose text is a slide's title, which the reader takes as headers. */

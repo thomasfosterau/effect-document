@@ -4,7 +4,8 @@
  * Renders the document's `SlideShow` (and any loose top-level prose, wrapped in
  * a slide) as PresentationML slides: each shape becomes a `<p:sp>` with a text
  * body of paragraphs/runs. Bundles the constant master/layout/theme parts so
- * the result is a structurally valid deck.
+ * the result is a structurally valid deck, with a notes master when a slide
+ * has notes.
  */
 
 import * as Option from "effect/Option";
@@ -47,9 +48,14 @@ import {
 import {
   NS_A,
   NS_P,
+  REL_NOTES_MASTER,
   REL_SLIDE,
   REL_SLIDE_MASTER,
   contentTypesXml,
+  notesMasterRelsXml,
+  notesMasterXml,
+  notesSlideRelsXml,
+  notesSlideXml,
   rootRelsXml,
   slideLayoutRelsXml,
   slideLayoutXml,
@@ -58,6 +64,7 @@ import {
   slideRelsXml,
   themeXml,
 } from "./parts.ts";
+import { LinkWriter } from "./links.ts";
 import { Pptx, type PptxFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
 
@@ -66,33 +73,43 @@ interface Fmt {
   i?: boolean;
   u?: boolean;
   strike?: boolean;
+  /** The `a:hlinkClick` of the link the run is in. */
+  link?: string;
 }
 
 const aRun = (text: string, f: Fmt): string =>
-  `<a:r><a:rPr lang="en-US"${f.b ? ' b="1"' : ""}${f.i ? ' i="1"' : ""}${f.u ? ' u="sng"' : ""}${f.strike ? ' strike="sngStrike"' : ""}/><a:t>${escapeXml(text)}</a:t></a:r>`;
+  `<a:r><a:rPr lang="en-US"${f.b ? ' b="1"' : ""}${f.i ? ' i="1"' : ""}${f.u ? ' u="sng"' : ""}${f.strike ? ' strike="sngStrike"' : ""}${f.link ? `>${f.link}</a:rPr>` : "/>"}<a:t>${escapeXml(text)}</a:t></a:r>`;
 
-const inlineRuns = (ns: ReadonlyArray<Inline>, f: Fmt): string =>
-  ns.map((n) => inlineToRuns(n, f)).join("");
+const inlineRuns = (ns: ReadonlyArray<Inline>, f: Fmt, links: LinkWriter): string =>
+  ns.map((n) => inlineToRuns(n, f, links)).join("");
 
 /**
  * An inline of the PPTX profile. The table is exhaustive over the profile's
  * inlines, so a feature added to the profile without a rendering here is a
  * compile error.
  */
-const pptxInline = (n: InlineOf<PptxFeature>, f: Fmt): string =>
+const pptxInline = (n: InlineOf<PptxFeature>, f: Fmt, links: LinkWriter): string =>
   Match.valueTags(n, {
     Str: (s) => aRun(s.text, f),
     Space: () => aRun(" ", f),
     SoftBreak: () => aRun(" ", f),
-    LineBreak: () => "<a:br/>",
-    Emph: (m) => inlineRuns(m.content, { ...f, i: true }),
-    Strong: (m) => inlineRuns(m.content, { ...f, b: true }),
-    Underline: (m) => inlineRuns(m.content, { ...f, u: true }),
-    Strikeout: (m) => inlineRuns(m.content, { ...f, strike: true }),
+    LineBreak: () => (f.link ? `<a:br><a:rPr lang="en-US">${f.link}</a:rPr></a:br>` : "<a:br/>"),
+    Emph: (m) => inlineRuns(m.content, { ...f, i: true }, links),
+    Strong: (m) => inlineRuns(m.content, { ...f, b: true }, links),
+    Underline: (m) => inlineRuns(m.content, { ...f, u: true }, links),
+    Strikeout: (m) => inlineRuns(m.content, { ...f, strike: true }, links),
+    // a link inside a link is text of the outer one
+    Link: (l) =>
+      inlineRuns(
+        l.content,
+        f.link === undefined ? { ...f, link: links.click(l.target) } : f,
+        links,
+      ),
   });
 
 /** Inlines outside the profile (in a document handed over with `trustAs`) are dropped. */
-const inlineToRuns = (n: Inline, f: Fmt): string => (isNodeIn(Pptx, n) ? pptxInline(n, f) : "");
+const inlineToRuns = (n: Inline, f: Fmt, links: LinkWriter): string =>
+  isNodeIn(Pptx, n) ? pptxInline(n, f, links) : "";
 
 /** A paragraph: its bullet element, runs, level and any further `a:pPr` attributes (`marL`, `indent`). */
 const aPara = (bullet: string, runs: string, lvl = 0, attrs = ""): string =>
@@ -128,22 +145,22 @@ const MAX_LVL = 8;
  * paragraphs one `lvl` deeper. `inTitle`: the shape is a title placeholder,
  * whose text the reader takes as headers, so headers there need no bold.
  */
-const blockToParas = (b: Block, lvl: number, inTitle: boolean): string => {
+const blockToParas = (b: Block, lvl: number, inTitle: boolean, links: LinkWriter): string => {
   // outside the profile, in a document handed over with `trustAs`: dropped
-  return isNodeIn(Pptx, b) ? pptxBlock(b, lvl, inTitle) : "";
+  return isNodeIn(Pptx, b) ? pptxBlock(b, lvl, inTitle, links) : "";
 };
 
 /**
  * An item's block after its bulleted paragraph: a nested list one `lvl`
  * deeper, or a paragraph at the item's margin without a bullet.
  */
-const itemBlock = (b: Block, lvl: number, inTitle: boolean): string =>
+const itemBlock = (b: Block, lvl: number, inTitle: boolean, links: LinkWriter): string =>
   Predicate.isTagged(b, "BulletList") || Predicate.isTagged(b, "OrderedList")
-    ? blockToParas(b, Math.min(lvl + 1, MAX_LVL), inTitle)
+    ? blockToParas(b, Math.min(lvl + 1, MAX_LVL), inTitle, links)
     : isLead(b)
       ? aPara(
           "<a:buNone/>",
-          inlineRuns(b.content, {}),
+          inlineRuns(b.content, {}, links),
           lvl,
           ` marL="${levelMargin(lvl)}" indent="0"`,
         )
@@ -159,6 +176,7 @@ const listParas = (
   bullet: (index: number) => string,
   lvl: number,
   inTitle: boolean,
+  links: LinkWriter,
 ): string =>
   items
     .map((it, index) => {
@@ -166,23 +184,28 @@ const listParas = (
       const lead = isLead(first) ? first.content : [];
       const attrs = ` marL="${levelMargin(lvl)}" indent="-${HANGING}"`;
       return (
-        aPara(bullet(index), inlineRuns(lead, {}), lvl, attrs) +
-        (isLead(first) ? rest : it).map((x) => itemBlock(x, lvl, inTitle)).join("")
+        aPara(bullet(index), inlineRuns(lead, {}, links), lvl, attrs) +
+        (isLead(first) ? rest : it).map((x) => itemBlock(x, lvl, inTitle, links)).join("")
       );
     })
     .join("");
 
 /** A block of the PPTX profile; exhaustive over the profile's blocks. */
-const pptxBlock = (b: BlockOf<PptxFeature>, lvl: number, inTitle: boolean): string =>
+const pptxBlock = (
+  b: BlockOf<PptxFeature>,
+  lvl: number,
+  inTitle: boolean,
+  links: LinkWriter,
+): string =>
   Match.valueTags(b, {
-    Para: (p) => aPara("<a:buNone/>", inlineRuns(p.content, {})),
-    Plain: (p) => aPara("<a:buNone/>", inlineRuns(p.content, {})),
+    Para: (p) => aPara("<a:buNone/>", inlineRuns(p.content, {}, links)),
+    Plain: (p) => aPara("<a:buNone/>", inlineRuns(p.content, {}, links)),
     // A slide's title: plain title text, which the reader takes back as a
     // level-1 header. The profile allows a header nowhere else; one
     // outside a title placeholder, in a document that breaks the profile's
     // rules, is a bold paragraph, the nearest PPTX has.
-    Header: (h) => aPara("<a:buNone/>", inlineRuns(h.content, inTitle ? {} : { b: true })),
-    BulletList: (l) => listParas(l.items, () => BULLET, lvl, inTitle),
+    Header: (h) => aPara("<a:buNone/>", inlineRuns(h.content, inTitle ? {} : { b: true }, links)),
+    BulletList: (l) => listParas(l.items, () => BULLET, lvl, inTitle, links),
     // The first item's `startAt` starts a new list, so adjacent ordered lists
     // stay separate, and carries the list's start.
     OrderedList: (l) =>
@@ -191,6 +214,7 @@ const pptxBlock = (b: BlockOf<PptxFeature>, lvl: number, inTitle: boolean): stri
         (i) => autoNum(i === 0 ? Option.orElseSome(l.start, () => 1) : Option.none()),
         lvl,
         inTitle,
+        links,
       ),
     // a slide show isn't prose: its slides are written as slides
     SlideShow: () => "",
@@ -208,7 +232,7 @@ const shapeContent = (shape: Shape): ReadonlyArray<Block> =>
       })
     : [];
 
-const shapeXml = (shape: Shape, idx: number): string => {
+const shapeXml = (shape: Shape, idx: number, links: LinkWriter): string => {
   const id = idx + 2; // id 1 is the group shape
   const y = 457200 + idx * 1100000;
   const isPlaceholder = Predicate.isTagged(shape, "Placeholder");
@@ -219,7 +243,7 @@ const shapeXml = (shape: Shape, idx: number): string => {
   const content = shapeContent(shape);
   const inTitle = isPlaceholder && TITLE_PLACEHOLDER_TYPES.includes(shape.placeholderType);
   const paras =
-    content.map((b) => blockToParas(b, 0, inTitle)).join("") ||
+    content.map((b) => blockToParas(b, 0, inTitle, links)).join("") ||
     "<a:p><a:pPr><a:buNone/></a:pPr></a:p>";
   return (
     `<p:sp>` +
@@ -230,20 +254,21 @@ const shapeXml = (shape: Shape, idx: number): string => {
   );
 };
 
-const slideXml = (slide: Slide): string =>
+const slideXml = (slide: Slide, links: LinkWriter): string =>
   XML_DECL +
   `<p:sld xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `<p:cSld><p:spTree>` +
   `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
-  slide.shapes.map((sp, i) => shapeXml(sp, i)).join("") +
+  slide.shapes.map((sp, i) => shapeXml(sp, i, links)).join("") +
   `</p:spTree></p:cSld>` +
   `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
   `</p:sld>`;
 
-const presentationXml = (slideCount: number): string =>
+const presentationXml = (slideCount: number, notes: boolean): string =>
   XML_DECL +
   `<p:presentation xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rIdMaster"/></p:sldMasterIdLst>` +
+  (notes ? `<p:notesMasterIdLst><p:notesMasterId r:id="rIdNotes"/></p:notesMasterIdLst>` : "") +
   `<p:sldIdLst>` +
   Array.from(
     { length: slideCount },
@@ -253,16 +278,51 @@ const presentationXml = (slideCount: number): string =>
   `<p:sldSz cx="9144000" cy="6858000" type="screen4x3"/><p:notesSz cx="6858000" cy="9144000"/>` +
   `</p:presentation>`;
 
-const presentationRelsXml = (slideCount: number): string =>
+const presentationRelsXml = (slideCount: number, notes: boolean): string =>
   XML_DECL +
   `<Relationships xmlns="${NS_PKG_REL}">` +
   `<Relationship Id="rIdMaster" Type="${REL_SLIDE_MASTER}" Target="slideMasters/slideMaster1.xml"/>` +
+  (notes
+    ? `<Relationship Id="rIdNotes" Type="${REL_NOTES_MASTER}" Target="notesMasters/notesMaster1.xml"/>`
+    : "") +
   Array.from(
     { length: slideCount },
     (_, i) =>
       `<Relationship Id="rIdSlide${i + 1}" Type="${REL_SLIDE}" Target="slides/slide${i + 1}.xml"/>`,
   ).join("") +
   `</Relationships>`;
+
+/** A part of the package: its path and content. */
+type Part = readonly [path: string, xml: string];
+
+/** A slide's parts: the slide, number `n` of `count`, and its notes if it has any. */
+const slideParts = (slide: Slide, n: number, count: number): ReadonlyArray<Part> => {
+  const links = new LinkWriter(count, "");
+  const xml = slideXml(slide, links);
+  const noted = Option.map(slide.notes, () => n);
+  return [
+    [`ppt/slides/slide${n}.xml`, xml],
+    [`ppt/slides/_rels/slide${n}.xml.rels`, slideRelsXml(noted, links.relationships)],
+    ...Option.match(slide.notes, { onNone: () => [], onSome: (b) => notesParts(b, n, count) }),
+  ];
+};
+
+/** The parts of slide `n`'s notes. */
+const notesParts = (notes: ReadonlyArray<Block>, n: number, count: number): ReadonlyArray<Part> => {
+  const links = new LinkWriter(count, "../slides/");
+  const paras = notes.map((b) => blockToParas(b, 0, false, links)).join("") || "<a:p/>";
+  return [
+    [`ppt/notesSlides/notesSlide${n}.xml`, notesSlideXml(paras)],
+    [`ppt/notesSlides/_rels/notesSlide${n}.xml.rels`, notesSlideRelsXml(n, links.relationships)],
+  ];
+};
+
+/** The master of the notes pages, which a deck with notes needs, and its theme. */
+const notesMasterParts = (): ReadonlyArray<Part> => [
+  ["ppt/notesMasters/notesMaster1.xml", notesMasterXml()],
+  ["ppt/notesMasters/_rels/notesMaster1.xml.rels", notesMasterRelsXml()],
+  ["ppt/theme/theme2.xml", themeXml()],
+];
 
 /** Options for the PPTX writer. */
 export interface PptxWriterOptions {
@@ -286,23 +346,24 @@ export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeat
           slides.push(new Slide({ shapes: [new TextBox({ content: loose })] }));
         if (Arr.isReadonlyArrayEmpty(slides)) slides.push(new Slide({ shapes: [] }));
 
+        const count = slides.length;
+        const noted = slides.flatMap((slide, i) => (Option.isSome(slide.notes) ? [i + 1] : []));
+        const hasNotes = Arr.isReadonlyArrayNonEmpty(noted);
         const files = {
-          "[Content_Types].xml": contentTypesXml(slides.length),
+          "[Content_Types].xml": contentTypesXml(count, noted),
           "_rels/.rels": rootRelsXml(),
-          "ppt/presentation.xml": presentationXml(slides.length),
-          "ppt/_rels/presentation.xml.rels": presentationRelsXml(slides.length),
+          "ppt/presentation.xml": presentationXml(count, hasNotes),
+          "ppt/_rels/presentation.xml.rels": presentationRelsXml(count, hasNotes),
           "ppt/slideMasters/slideMaster1.xml": slideMasterXml(),
           "ppt/slideMasters/_rels/slideMaster1.xml.rels": slideMasterRelsXml(),
           "ppt/slideLayouts/slideLayout1.xml": slideLayoutXml(),
           "ppt/slideLayouts/_rels/slideLayout1.xml.rels": slideLayoutRelsXml(),
           "ppt/theme/theme1.xml": themeXml(),
           ...propsParts(doc.meta),
-          ...Object.fromEntries(
-            slides.flatMap((slide, i) => [
-              [`ppt/slides/slide${i + 1}.xml`, slideXml(slide)],
-              [`ppt/slides/_rels/slide${i + 1}.xml.rels`, slideRelsXml()],
-            ]),
-          ),
+          ...Object.fromEntries([
+            ...(hasNotes ? notesMasterParts() : []),
+            ...slides.flatMap((slide, i) => slideParts(slide, i + 1, count)),
+          ]),
         };
 
         return bytes(zipParts(files, level));

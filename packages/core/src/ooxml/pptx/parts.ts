@@ -4,6 +4,8 @@
  * constant; only the slides and the presentation/relationship parts vary.
  */
 
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import {
   NS_CONTENT_TYPES,
   NS_PKG_REL,
@@ -23,6 +25,10 @@ const CT_SLIDE_MASTER =
   "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml";
 const CT_SLIDE_LAYOUT =
   "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml";
+const CT_NOTES_MASTER =
+  "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml";
+const CT_NOTES_SLIDE =
+  "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml";
 const CT_THEME = "application/vnd.openxmlformats-officedocument.theme+xml";
 const CT_RELS = "application/vnd.openxmlformats-package.relationships+xml";
 
@@ -31,6 +37,10 @@ export const REL_SLIDE = NS_REL_DOC + "/slide";
 export const REL_SLIDE_MASTER = NS_REL_DOC + "/slideMaster";
 const REL_SLIDE_LAYOUT = NS_REL_DOC + "/slideLayout";
 const REL_THEME = NS_REL_DOC + "/theme";
+export const REL_NOTES_MASTER = NS_REL_DOC + "/notesMaster";
+const REL_NOTES_SLIDE = NS_REL_DOC + "/notesSlide";
+
+const COLOR_MAP = `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>`;
 
 const emptySpTree =
   `<p:spTree>` +
@@ -80,7 +90,7 @@ export const slideMasterXml = (): string =>
   XML_DECL +
   `<p:sldMaster xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `<p:cSld>${emptySpTree}</p:cSld>` +
-  `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>` +
+  COLOR_MAP +
   `<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>` +
   `</p:sldMaster>`;
 
@@ -104,11 +114,71 @@ export const slideLayoutRelsXml = (): string =>
   `<Relationship Id="rId1" Type="${REL_SLIDE_MASTER}" Target="../slideMasters/slideMaster1.xml"/>` +
   `</Relationships>`;
 
-export const slideRelsXml = (): string =>
+/** A slide's relationships: its layout, its notes slide's number if it has one, and its links'. */
+export const slideRelsXml = (notes: Option.Option<number>, links: string): string =>
   XML_DECL +
   `<Relationships xmlns="${NS_PKG_REL}">` +
   `<Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout1.xml"/>` +
+  Option.match(notes, {
+    onNone: () => "",
+    onSome: (n) =>
+      `<Relationship Id="rId2" Type="${REL_NOTES_SLIDE}" Target="../notesSlides/notesSlide${n}.xml"/>`,
+  }) +
+  links +
   `</Relationships>`;
+
+/** A shape of the notes page: a picture of the slide, or its notes in `txBody`. */
+const notesShape = (
+  id: number,
+  name: string,
+  placeholder: string,
+  [y, height]: readonly [number, number],
+  txBody: string,
+): string =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/>` +
+  `<p:cNvSpPr>${txBody === "" ? `<a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/>` : `<a:spLocks noGrp="1"/>`}</p:cNvSpPr>` +
+  `<p:nvPr><p:ph ${placeholder}/></p:nvPr></p:nvSpPr>` +
+  `<p:spPr><a:xfrm><a:off x="685800" y="${y}"/><a:ext cx="5486400" cy="${height}"/></a:xfrm>` +
+  `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${txBody}</p:sp>`;
+
+/** The notes page's shapes, its notes being the paragraphs `paras`. */
+const notesTree = (paras: string): string =>
+  `<p:cSld><p:spTree>` +
+  `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
+  notesShape(2, "Slide Image", `type="sldImg"`, [1143000, 4114800], "") +
+  notesShape(
+    3,
+    "Notes",
+    `type="body" idx="1"`,
+    [5486400, 3200400],
+    `<p:txBody><a:bodyPr/><a:lstStyle/>${paras}</p:txBody>`,
+  ) +
+  `</p:spTree></p:cSld>`;
+
+export const notesMasterXml = (): string =>
+  XML_DECL +
+  `<p:notesMaster xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
+  notesTree(`<a:p><a:endParaRPr lang="en-US"/></a:p>`) +
+  `${COLOR_MAP}</p:notesMaster>`;
+
+export const notesMasterRelsXml = (): string =>
+  XML_DECL +
+  `<Relationships xmlns="${NS_PKG_REL}">` +
+  `<Relationship Id="rId1" Type="${REL_THEME}" Target="../theme/theme2.xml"/>` +
+  `</Relationships>`;
+
+export const notesSlideXml = (paras: string): string =>
+  XML_DECL +
+  `<p:notes xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
+  `${notesTree(paras)}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`;
+
+/** The relationships of slide `n`'s notes slide. */
+export const notesSlideRelsXml = (n: number, links: string): string =>
+  XML_DECL +
+  `<Relationships xmlns="${NS_PKG_REL}">` +
+  `<Relationship Id="rId1" Type="${REL_NOTES_MASTER}" Target="../notesMasters/notesMaster1.xml"/>` +
+  `<Relationship Id="rId2" Type="${REL_SLIDE}" Target="../slides/slide${n}.xml"/>` +
+  `${links}</Relationships>`;
 
 export const rootRelsXml = (): string =>
   XML_DECL +
@@ -117,7 +187,8 @@ export const rootRelsXml = (): string =>
   propsRelationships("rId2", "rId3") +
   `</Relationships>`;
 
-export const contentTypesXml = (slideCount: number): string => {
+/** The content types of a deck of `slideCount` slides, those numbered in `notes` having notes. */
+export const contentTypesXml = (slideCount: number, notes: ReadonlyArray<number>): string => {
   const slides = Array.from(
     { length: slideCount },
     (_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="${CT_SLIDE}"/>`,
@@ -132,6 +203,16 @@ export const contentTypesXml = (slideCount: number): string => {
     `<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${CT_SLIDE_LAYOUT}"/>` +
     `<Override PartName="/ppt/theme/theme1.xml" ContentType="${CT_THEME}"/>` +
     slides +
+    (Arr.isReadonlyArrayEmpty(notes)
+      ? ""
+      : `<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="${CT_NOTES_MASTER}"/>` +
+        `<Override PartName="/ppt/theme/theme2.xml" ContentType="${CT_THEME}"/>`) +
+    notes
+      .map(
+        (n) =>
+          `<Override PartName="/ppt/notesSlides/notesSlide${n}.xml" ContentType="${CT_NOTES_SLIDE}"/>`,
+      )
+      .join("") +
     PROPS_CONTENT_TYPES +
     `</Types>`
   );
