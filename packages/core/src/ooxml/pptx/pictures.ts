@@ -13,7 +13,8 @@ import {
   type PictureSource,
   sizeAttributes,
 } from "../shared/media.ts";
-import { intAttr } from "./inheritance.ts";
+import { intAttr } from "./attributes.ts";
+import { type Box, xfrmXml } from "./boxes.ts";
 import type { LinkReader, PartRels } from "./links.ts";
 
 const REL_IMAGE = NS_REL_DOC + "/image";
@@ -42,6 +43,7 @@ export const readPicture = (
   pic: XmlElement,
   links: LinkReader,
   media: MediaReader,
+  geometry: Picture["geometry"],
   grouped: boolean,
 ): Option.Option<Picture> => {
   const blip = childAt(pic, "blipFill", "blip");
@@ -66,6 +68,7 @@ export const readPicture = (
     src,
     (url) =>
       new Picture({
+        geometry,
         src: url,
         alt: Option.orElse(filledAttr(about, "descr"), () => filledAttr(about, "title")),
         attr: Option.map(size, sizeAttributes),
@@ -73,9 +76,9 @@ export const readPicture = (
   );
 };
 
-/** A picture as written: its `p:pic` for a position, and its width and height in EMU. */
+/** A picture as written: its `p:pic` for a place, and its width and height in EMU. */
 export interface WrittenPicture {
-  readonly xml: (id: number, x: number, y: number) => string;
+  readonly xml: (id: number, box: Box) => string;
   readonly width: number;
   readonly height: number;
 }
@@ -108,11 +111,11 @@ export const writePicture = (
     return {
       width,
       height,
-      xml: (id, x, y) =>
+      xml: (id, box) =>
         `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id}"${descr}/>` +
         `<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
         `<p:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
-        `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></a:xfrm>` +
+        `<p:spPr>${xfrmXml("a:xfrm", box)}` +
         `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
     };
   });

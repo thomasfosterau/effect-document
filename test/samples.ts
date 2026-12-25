@@ -60,6 +60,7 @@ import {
   orderedList,
   para,
   Picture,
+  ShapeGeometry,
   Slide,
   slide,
   slideShow,
@@ -71,6 +72,7 @@ import {
   Superscript,
   table,
   TableShape,
+  TextBox,
   textBox,
   trustAs,
   Underline,
@@ -281,6 +283,16 @@ const DECK: Partial<Record<Feature, Block[]>> = {
   ],
   "shape.placeholder": [
     slideShow([slide([new Placeholder({ placeholderType: "body", content: [para([s("x")])] })])]),
+  ],
+  "shape.geometry": [
+    slideShow([
+      slide([
+        new TextBox({
+          geometry: Option.some(new ShapeGeometry({ x: 72, y: 36, width: 288, height: 72 })),
+          content: [para([s("x")])],
+        }),
+      ]),
+    ]),
   ],
   // a deck's heading is a slide's title, in a title placeholder
   "block.header": [

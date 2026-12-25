@@ -96,6 +96,9 @@ const read = (content: Content) =>
     const first = yield* Effect.fromOption(Arr.head(deck.slides));
     return {
       layout: first.layout,
+      places: first.shapes.map(({ geometry }) =>
+        Option.map(geometry, ({ x, y, width, height }) => [x, y, width, height]),
+      ),
       shapes: first.shapes.map((sh): ReadonlyArray<Block> =>
         Predicate.isTagged(sh, "TextBox") || Predicate.isTagged(sh, "Placeholder")
           ? sh.content
@@ -135,9 +138,40 @@ const marks = (i?: Inline): ReadonlyArray<string> =>
     ? [i._tag, ...marks(i.content[0])]
     : [];
 
+/** `shape`, 10 points square, at (`x`, `x`) in points. */
+const placed = (x: number, shape: string) =>
+  shape.replace(
+    "<p:spPr/>",
+    `<p:spPr><a:xfrm><a:off x="${x * 12_700}" y="${x * 12_700}"/><a:ext cx="127000" cy="127000"/></a:xfrm></p:spPr>`,
+  );
+/** Where `placed` puts a shape. */
+const at = (x: number) => Option.some([x, x, 10, 10]);
+const TITLE_PH = `<p:ph type="title"/>`;
+
 const BODY_PH = `<p:ph idx="1"/>`;
 
 describe("PPTX inheritance", () => {
+  it.effect("a placeholder without a place has its layout's, or else its master's", () =>
+    Effect.gen(function* () {
+      const picture = `<p:pic><p:nvPicPr><p:cNvPr id="9" name="p"/><p:cNvPicPr/><p:nvPr>${BODY_PH}</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:link="rId1"/></p:blipFill><p:spPr/></p:pic>`;
+      const content = yield* deckOf({
+        slide: tree(
+          placed(1, sp(para("own"), BODY_PH)),
+          sp(para("layout's"), BODY_PH),
+          sp(para("master's"), TITLE_PH),
+          picture,
+          sp(para("nowhere")),
+        ),
+        layout: layout("L", placed(2, sp("", BODY_PH)), sp("", TITLE_PH)),
+        master: master({
+          shapes: [placed(3, sp("", TITLE_PH)), placed(4, sp("", `<p:ph type="body" idx="1"/>`))],
+        }),
+      });
+      const { places } = yield* read(content);
+      expect(places).toEqual([at(1), at(2), at(3), at(2), Option.none()]);
+    }),
+  );
+
   it.effect("a body placeholder takes its bullets from the master's bodyStyle", () =>
     Effect.gen(function* () {
       const shown = yield* firstShape({

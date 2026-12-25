@@ -65,6 +65,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `shape.picture` | – | – | – | – | RW | – | – | – | R | – | – |
 | `shape.table` | – | – | – | – | RW | – | – | – | R | – | – |
 | `shape.placeholder` | – | – | – | – | RW | – | – | – | R | – | – |
+| `shape.geometry` | – | – | – | – | RW | – | – | – | R | – | – |
 | `doc.resources` | – | – | – | RW | RW | – | – | – | R | – | – |
 | `doc.font` | – | – | RW | – | – | – | – | – | – | – | – |
 | `review.comments` | – | – | RW | – | – | – | – | – | – | – | – |

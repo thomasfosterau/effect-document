@@ -59,3 +59,12 @@ message GroupArchive {
   repeated .TSP.Reference children = 2;
   optional .TSP.Reference fake_shape_for_empty_group = 3;
 }
+
+message ShapeArchive {
+  required .TSD.DrawableArchive super = 1;
+  optional .TSP.Reference style = 2;
+  optional .TSD.PathSourceArchive pathsource = 3;
+  optional .TSD.LineEndArchive head_line_end = 4 [deprecated = true];
+  optional .TSD.LineEndArchive tail_line_end = 5 [deprecated = true];
+  optional float strokePatternOffsetDistance = 6;
+}

@@ -18,14 +18,9 @@ import {
 } from "../../index.ts";
 import { type CellAlign, commonAlign, ownAlign } from "../shared/aligns.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/index.ts";
+import type { Box } from "./boxes.ts";
 import { type Frame, TEXT_SHARE } from "./frame.ts";
-import { intAttr } from "./inheritance.ts";
-
-/** An `xsd:boolean` attribute that is there and true. */
-const isOn = (name: string, el?: XmlElement): boolean => {
-  const value = el === undefined ? "" : getAttr(el, name);
-  return value === "1" || value === "true";
-};
+import { intAttr, isOn } from "./attributes.ts";
 
 const ALIGNS = new Map<string, "left" | "right" | "center">([
   ["l", "left"],
@@ -76,6 +71,18 @@ const widthsOf = (tbl: XmlElement, slideWidth: number): ReadonlyArray<Option.Opt
       : // a thousandth is finer than a slide shows
         Option.some(Math.round((width / textWidth) * 1000) / 1000),
   );
+};
+
+const sumOf = (name: string, els: ReadonlyArray<XmlElement>): number =>
+  els.reduce((sum, el) => sum + Option.getOrElse(intAttr(name, el), () => 0), 0);
+
+/** The width and height of an `a:tbl`, in EMU: its columns' and rows', whatever its frame says. */
+export const tableSize = (tbl: XmlElement): readonly [width: number, height: number] => {
+  const grid = findChild(tbl, "tblGrid");
+  return [
+    sumOf("w", grid === undefined ? [] : findChildren(grid, "gridCol")),
+    sumOf("h", findChildren(tbl, "tr")),
+  ];
 };
 
 /** An `a:tbl` on a slide `slideWidth` wide; `blocksOf` reads a cell's text body. */
@@ -173,15 +180,33 @@ const cellXmls = (
     return [row + y, column + x, `<a:tc${spans}>${cellBody(n === 0 ? paras : "")}</a:tc>`];
   });
 
-/** A table on a slide; its rows are of one line's height, which PowerPoint grows to fit, and `parasOf` writes a cell's blocks as paragraphs. */
+/** Columns that fill the width of a table's place, if it has one. */
+const placedWidths = (
+  widths: ReadonlyArray<number>,
+  place: Option.Option<Box>,
+): ReadonlyArray<number> => {
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  return Option.match(place, {
+    onNone: () => widths,
+    onSome: ({ width: most }) =>
+      widths.map((width) => Math.max(1, Math.round((width * most) / total))),
+  });
+};
+
+/** A table on a slide; its rows share the height of its `place`, or are of one line's height, which PowerPoint grows to fit, and `parasOf` writes a cell's blocks as paragraphs. */
 export const writeTable = (
   table: Table,
-  { rowHeight, textWidth }: Frame,
+  { rowHeight: usualHeight, textWidth }: Frame,
+  place: Option.Option<Box>,
   parasOf: (blocks: ReadonlyArray<Block>) => string,
 ): WrittenTable => {
   const grid = tableGrid(table);
   const count = Math.max(1, ...grid.flat().map(({ column, colSpan }) => column + colSpan));
-  const widths = columnWidths(table, count, textWidth);
+  const widths = placedWidths(columnWidths(table, count, textWidth), place);
+  const rowHeight = Option.match(place, {
+    onNone: () => usualHeight,
+    onSome: ({ height }) => Math.floor(height / Math.max(1, grid.length)),
+  });
   const cells = grid.map(() => Arr.makeBy(count, () => `<a:tc>${cellBody("")}</a:tc>`));
   grid.forEach((row, r) =>
     row.forEach((placed) => {

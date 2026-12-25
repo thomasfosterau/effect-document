@@ -119,18 +119,22 @@ export interface Show {
 /** A show that can't be found, or says nothing. */
 export const NO_SHOW: Show = { slides: [], size: Option.none() };
 
-/** The width and height of the `TSP.Size` in a message's field `field`, unless either is zero. */
-export const sizeAt = (
+/** The numbers of the message in a message's field `field`: a `TSP.Point`, or a `TSP.Size`. */
+export const pairAt = (
   fields: ReadonlyArray<Field>,
   field: number,
-): Option.Option<readonly [width: number, height: number]> =>
+  [first, second]: readonly [first: number, second: number],
+): Option.Option<readonly [first: number, second: number]> =>
   Option.flatMap(getBytes(fields, field), (payload) => {
-    const size = parseMessage(payload);
-    return Option.filter(
-      Option.all([getFloat(size, SIZE_WIDTH_FIELD), getFloat(size, SIZE_HEIGHT_FIELD)]),
-      (sides) => sides.every((side) => side > 0),
-    );
+    const pair = parseMessage(payload);
+    return Option.all([getFloat(pair, first), getFloat(pair, second)]);
   });
+
+/** The width and height of the `TSP.Size` in a message's field `field`, unless either is zero. */
+export const sizeAt = (fields: ReadonlyArray<Field>, field: number) =>
+  Option.filter(pairAt(fields, field, [SIZE_WIDTH_FIELD, SIZE_HEIGHT_FIELD]), (sides) =>
+    sides.every((side) => side > 0),
+  );
 
 /**
  * The show of a Keynote bundle, with no slides when the document root, its

@@ -28,6 +28,7 @@ export const pptxFeatures = [
   "attr.keyValue.picture",
   // with one row of head and of foot at most, and no caption
   "shape.table",
+  "shape.geometry",
   "block.para",
   "block.plain",
   "block.header",

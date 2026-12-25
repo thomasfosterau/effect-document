@@ -32,6 +32,7 @@ import {
   narrow,
 } from "@thomasfosterau/effect-document";
 import { Pptx, PptxRead, makePptxReader, makePptxWriter } from "../../../src/ooxml/pptx/index.ts";
+import { unplaced } from "./unplaced.ts";
 
 type PptxF = FeaturesOf<typeof Pptx>;
 
@@ -289,8 +290,9 @@ describe("PPTX reader fixes", () => {
       expect(loss.isLossless).toBe(true);
       const back = yield* makePptxReader().read(yield* makePptxWriter().write(narrowed));
       expect(PptxRead.is(back)).toBe(true);
-      expect(firstSlideShow(narrow(back, Pptx).document.blocks)?.slides).toEqual(
-        firstSlideShow(doc.blocks)?.slides,
+      const slides = firstSlideShow(narrow(back, Pptx).document.blocks)?.slides;
+      expect(slides?.map(({ shapes }) => shapes.map(unplaced))).toEqual(
+        firstSlideShow(doc.blocks)?.slides.map(({ shapes }) => shapes),
       );
     }),
   );
@@ -371,7 +373,7 @@ describe("PPTX speaker notes and links", () => {
       ];
       const back = firstSlideShow((yield* readBack(slides)).blocks);
       expect(back?.slides.map((s) => s.notes)).toEqual(slides.map((s) => s.notes));
-      expect(back?.slides.map((s) => s.shapes)).toEqual(slides.map((s) => s.shapes));
+      expect(back?.slides.map((s) => s.shapes.map(unplaced))).toEqual(slides.map((s) => s.shapes));
     }),
   );
 

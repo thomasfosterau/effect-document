@@ -79,16 +79,16 @@ import {
   EMPTY_LEVEL,
   type Fmt,
   Inheritance,
-  intAttr,
   type ResolvedLevel,
   type ResolvedLevels,
   type SlideStyles,
-  treeElements,
 } from "./inheritance.ts";
 import { EMU_PER_POINT, slideSizeOf } from "./frame.ts";
+import { intAttr } from "./attributes.ts";
+import { type Box, geometryOf, readBox, treeElements, type TreeElement } from "./boxes.ts";
 import { LinkReader } from "./links.ts";
 import { pictureExtras, readPicture } from "./pictures.ts";
-import { readTable } from "./tables.ts";
+import { readTable, tableSize } from "./tables.ts";
 import { MediaReader } from "../shared/media.ts";
 import { PptxRead, type PptxReadFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
@@ -263,6 +263,12 @@ const txBodyToBlocks = (
   return lists.closeAll();
 };
 
+/** The place a shape or picture gives itself. */
+const ownBox = (el: XmlElement): Option.Option<Box> => {
+  const spPr = findChild(el, "spPr");
+  return readBox(spPr === undefined ? undefined : findChild(spPr, "xfrm"));
+};
+
 /** The link of a whole shape. */
 const shapeLink = (sp: XmlElement, links: LinkReader): Option.Option<Target> => {
   const nvSpPr = findChild(sp, "nvSpPr");
@@ -270,18 +276,36 @@ const shapeLink = (sp: XmlElement, links: LinkReader): Option.Option<Target> => 
   return links.target(cNvPr === undefined ? undefined : findChild(cNvPr, "hlinkClick"));
 };
 
-/** A shape's `p:ph`, when it is a placeholder. */
-const placeholderOf = (sp: XmlElement): Option.Option<XmlElement> => {
-  const nvSpPr = findChild(sp, "nvSpPr");
-  const nvPr = nvSpPr === undefined ? undefined : findChild(nvSpPr, "nvPr");
+/** The `p:ph` of a shape or picture, when it is a placeholder. */
+const placeholderOf = (el: XmlElement): Option.Option<XmlElement> => {
+  const about = findChild(el, "nvSpPr") ?? findChild(el, "nvPicPr");
+  const nvPr = about === undefined ? undefined : findChild(about, "nvPr");
   return Option.fromUndefinedOr(nvPr === undefined ? undefined : findChild(nvPr, "ph"));
 };
 
-const shapeOf = (sp: XmlElement, styles: SlideStyles, links: LinkReader): Shape => {
-  const ph = placeholderOf(sp);
-  // A <p:ph> without a type is an "obj" placeholder (ST_PlaceholderType default).
-  const type = Option.map(ph, (el) => getAttr(el, "type") ?? "obj");
-  const idx = Option.flatMap(ph, (el) => intAttr("idx", el));
+/** A `p:ph`'s type, "obj" when it gives none (ST_PlaceholderType's default), and `idx`. */
+const placeholderKey = (ph: XmlElement) => ({
+  type: getAttr(ph, "type") ?? "obj",
+  idx: intAttr("idx", ph),
+});
+
+/** Where a shape or picture is on the slide: its own place, or that of the placeholder it fills. */
+const placeOf = ({ el, onSlide }: TreeElement, styles: SlideStyles): Shape["geometry"] =>
+  Option.map(
+    Option.orElse(ownBox(el), () =>
+      Option.flatMap(placeholderOf(el), (ph) => {
+        const { type, idx } = placeholderKey(ph);
+        return styles.boxFor(type, idx);
+      }),
+    ),
+    (box) => geometryOf(onSlide(box)),
+  );
+
+const shapeOf = (element: TreeElement, styles: SlideStyles, links: LinkReader): Shape => {
+  const { el: sp } = element;
+  const ph = Option.map(placeholderOf(sp), placeholderKey);
+  const type = Option.map(ph, (key) => key.type);
+  const idx = Option.flatMap(ph, (key) => key.idx);
   const txBody = findChild(sp, "txBody");
   const asHeaders = Option.exists(type, (t) => TITLE_PLACEHOLDER_TYPES.includes(t));
   const lstStyle = txBody === undefined ? undefined : findChild(txBody, "lstStyle");
@@ -294,9 +318,10 @@ const shapeOf = (sp: XmlElement, styles: SlideStyles, links: LinkReader): Shape 
           styles.levelsFor(type, idx, Option.fromUndefinedOr(lstStyle)),
           { links, shape: shapeLink(sp, links) },
         );
+  const geometry = placeOf(element, styles);
   return Option.match(type, {
-    onNone: () => new TextBox({ content }),
-    onSome: (placeholderType) => new Placeholder({ placeholderType, idx, content }),
+    onNone: () => new TextBox({ geometry, content }),
+    onSome: (placeholderType) => new Placeholder({ geometry, placeholderType, idx, content }),
   });
 };
 
@@ -337,7 +362,7 @@ class ShapeReader {
     this.slideWidth = slideWidth;
   }
 
-  private table(tbl: XmlElement): Shape {
+  private table(tbl: XmlElement, { el, onSlide }: TreeElement): Shape {
     const table = readTable(tbl, this.slideWidth, (txBody) => {
       const lstStyle = Option.fromUndefinedOr(findChild(txBody, "lstStyle"));
       const levels = this.styles.levelsFor(Option.none(), Option.none(), lstStyle);
@@ -347,16 +372,22 @@ class ShapeReader {
       });
       return isBlank(blocks) ? [] : blocks;
     });
-    return new TableShape({ table });
+    const [width, height] = tableSize(tbl);
+    const geometry = Option.map(readBox(findChild(el, "xfrm")), (box) =>
+      geometryOf(onSlide({ ...box, width, height })),
+    );
+    return new TableShape({ geometry, table });
   }
 
-  /** An element of the shape tree as a shape, if it is read as one; `grouped` when it is in a group. */
-  shape(el: XmlElement, grouped: boolean): ReadonlyArray<Shape> {
-    if (el.name === "sp") return [shapeOf(el, this.styles, this.links)];
+  /** An element of the shape tree as a shape, if it is read as one. */
+  shape(element: TreeElement): ReadonlyArray<Shape> {
+    const { el, grouped } = element;
+    if (el.name === "sp") return [shapeOf(element, this.styles, this.links)];
     if (el.name === "graphicFrame")
-      return Option.toArray(Option.map(tableOf(el), (tbl) => this.table(tbl)));
+      return Option.toArray(Option.map(tableOf(el), (tbl) => this.table(tbl, element)));
     if (el.name !== "pic") return [];
-    const picture = readPicture(el, this.links, this.media, grouped);
+    const geometry = placeOf(element, this.styles);
+    const picture = readPicture(el, this.links, this.media, geometry, grouped);
     if (Option.isNone(picture)) this.missing.push("pictures without a file");
     return Option.toArray(picture);
   }
@@ -377,7 +408,7 @@ const skippedKind = (el: XmlElement): ReadonlyArray<string> =>
 const notesBlocks = (notes: XmlElement, links: LinkReader): ReadonlyArray<Block> => {
   const cSld = findChild(notes, "cSld");
   const spTree = cSld === undefined ? undefined : findChild(cSld, "spTree");
-  const blocks = (spTree === undefined ? [] : treeElements(spTree)).flatMap((sp) => {
+  const blocks = (spTree === undefined ? [] : treeElements(spTree)).flatMap(({ el: sp }) => {
     const txBody = findChild(sp, "txBody");
     return Option.exists(placeholderOf(sp), (ph) => getAttr(ph, "type") === "body") &&
       txBody !== undefined
@@ -481,10 +512,9 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           const elements = spTree === undefined ? [] : treeElements(spTree);
           const parts = slideParts(pkg, target, places);
           const reader = new ShapeReader(styles, parts.links, media, slideWidth);
-          const own = new Set(spTree === undefined ? [] : spTree.children);
-          const shapes = elements.flatMap((el) => reader.shape(el, !own.has(el)));
+          const shapes = elements.flatMap((element) => reader.shape(element));
           skipped.push(
-            ...elements.flatMap(skippedKind),
+            ...elements.flatMap(({ el }) => skippedKind(el)),
             ...parts.skipped,
             ...parts.links.skipped,
             ...reader.missing,

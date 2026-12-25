@@ -363,16 +363,27 @@ export interface WorksheetEncoded {
 }
 
 // Presentation encoded forms
+/** The JSON (encoded) form of {@link ShapeGeometry}. */
+export interface ShapeGeometryEncoded {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rotation?: number | undefined;
+  readonly flip?: ShapeFlip | undefined;
+}
 /** The JSON (encoded) form of {@link TextBox}. */
 export interface TextBoxEncoded {
   readonly _tag: "TextBox";
   readonly attr?: Attrs | undefined;
+  readonly geometry?: ShapeGeometryEncoded | undefined;
   readonly content: ReadonlyArray<BlockEncoded>;
 }
 /** The JSON (encoded) form of {@link Picture}. */
 export interface PictureEncoded {
   readonly _tag: "Picture";
   readonly attr?: Attrs | undefined;
+  readonly geometry?: ShapeGeometryEncoded | undefined;
   readonly src: string;
   readonly alt?: string | undefined;
 }
@@ -380,12 +391,14 @@ export interface PictureEncoded {
 export interface TableShapeEncoded {
   readonly _tag: "TableShape";
   readonly attr?: Attrs | undefined;
+  readonly geometry?: ShapeGeometryEncoded | undefined;
   readonly table: TableEncoded;
 }
 /** The JSON (encoded) form of {@link Placeholder}. */
 export interface PlaceholderEncoded {
   readonly _tag: "Placeholder";
   readonly attr?: Attrs | undefined;
+  readonly geometry?: ShapeGeometryEncoded | undefined;
   readonly placeholderType: string;
   readonly idx?: number | undefined;
   readonly content: ReadonlyArray<BlockEncoded>;
@@ -1149,11 +1162,34 @@ export class Worksheet extends Schema.TaggedClass<Worksheet, { readonly brand: u
 // Presentation nodes
 // ============================================================================
 
+/** How a shape is flipped: left to right, top to bottom, or both. */
+export const ShapeFlip = Schema.Literals(["horizontal", "vertical", "both"]);
+export type ShapeFlip = (typeof ShapeFlip)["Type"];
+
+/**
+ * Where a shape sits on its slide, in points (72 to an inch) from the slide's
+ * top left corner. The box is the shape's before it is flipped, and then
+ * turned about its centre.
+ */
+export class ShapeGeometry extends Schema.Class<ShapeGeometry, { readonly brand: unique symbol }>(
+  "ShapeGeometry",
+)({
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+  /** Degrees clockwise. */
+  rotation: optionField(Schema.Finite),
+  flip: optionField(ShapeFlip),
+}) {}
+const geometryField = optionField(ShapeGeometry);
+
 /** A text box shape. */
 export class TextBox extends Schema.TaggedClass<TextBox, { readonly brand: unique symbol }>()(
   "TextBox",
   {
     attr: attrField,
+    geometry: geometryField,
     content: BlockArray,
   },
 ) {}
@@ -1162,6 +1198,7 @@ export class Picture extends Schema.TaggedClass<Picture, { readonly brand: uniqu
   "Picture",
   {
     attr: attrField,
+    geometry: geometryField,
     src: Schema.String,
     alt: optionField(Schema.String),
   },
@@ -1171,6 +1208,7 @@ export class TableShape extends Schema.TaggedClass<TableShape, { readonly brand:
   "TableShape",
   {
     attr: attrField,
+    geometry: geometryField,
     table: Schema.suspend((): Schema.Codec<Table, TableEncoded> => Table),
   },
 ) {}
@@ -1180,6 +1218,7 @@ export class Placeholder extends Schema.TaggedClass<
   { readonly brand: unique symbol }
 >()("Placeholder", {
   attr: attrField,
+  geometry: geometryField,
   placeholderType: Schema.String,
   idx: optionField(Schema.Finite),
   content: BlockArray,

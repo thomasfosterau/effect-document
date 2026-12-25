@@ -23,6 +23,8 @@ import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import type { Diagnostic } from "../../index.ts";
+import { intAttr } from "./attributes.ts";
+import { type Box, readBox, treeElements } from "./boxes.ts";
 import { findChild, getAttr, type OpcReader, type XmlElement } from "../shared/index.ts";
 
 /** The marks a run carries, which the schema keeps: bold, italic, underline, strike. */
@@ -82,15 +84,6 @@ export const EMPTY_LEVEL: ResolvedLevel = {
 /** An attribute of `el`, if it has one. */
 const attrOf = (el: XmlElement, name: string): Option.Option<string> =>
   Option.fromUndefinedOr(getAttr(el, name));
-
-/** An integer attribute of `el` (if given), if it has a valid one. */
-export const intAttr = (name: string, el?: XmlElement): Option.Option<number> =>
-  el === undefined
-    ? Option.none()
-    : Option.filter(
-        Option.map(attrOf(el, name), (v) => Number.parseInt(v, 10)),
-        Number.isFinite,
-      );
 
 /** The kind of bullet an `a:pPr` child sets, if it is a bullet element other than `buAutoNum`. */
 const buKind = (name: string): Option.Option<Bu["kind"]> =>
@@ -202,6 +195,7 @@ interface PlaceholderEntry {
   readonly type: string;
   readonly idx: Option.Option<number>;
   readonly lst: Option.Option<Levels>;
+  readonly box: Option.Option<Box>;
   /** What a slide shape matching this placeholder inherits, built on first use. */
   base: Option.Option<Base>;
 }
@@ -225,11 +219,13 @@ const placeholderEntry = (sp: XmlElement): Option.Option<PlaceholderEntry> => {
   const ph = nvPr === undefined ? undefined : findChild(nvPr, "ph");
   if (ph === undefined) return Option.none();
   const txBody = findChild(sp, "txBody");
+  const spPr = findChild(sp, "spPr");
   return Option.some({
     // A <p:ph> without a type is an "obj" placeholder (ST_PlaceholderType default).
     type: getAttr(ph, "type") ?? "obj",
     idx: intAttr("idx", ph),
     lst: parseLevels(txBody === undefined ? undefined : findChild(txBody, "lstStyle")),
+    box: readBox(spPr === undefined ? undefined : findChild(spPr, "xfrm")),
     base: Option.none(),
   });
 };
@@ -287,22 +283,9 @@ const styleKind = (type: Option.Option<string>): StyleKind =>
           : "bodyStyle",
   });
 
-/**
- * A shape tree's elements in document order, groups' members after the
- * group. The traversal is an unfold over an explicit stack, so a deeply
- * nested group tree cannot overflow the call stack.
- */
-export const treeElements = (spTree: XmlElement): XmlElement[] =>
-  Arr.unfold(spTree.children.toReversed(), (stack) =>
-    Option.map(Option.fromUndefinedOr(stack.pop()), (el) => {
-      if (el.name === "grpSp") el.children.toReversed().forEach((c) => stack.push(c));
-      return [el, stack] as const;
-    }),
-  );
-
 /** The `<p:sp>` shapes of a shape tree in document order, those in groups included. */
 const shapeElements = (spTree: XmlElement): XmlElement[] =>
-  treeElements(spTree).filter((el) => el.name === "sp");
+  treeElements(spTree).flatMap(({ el }) => (el.name === "sp" ? [el] : []));
 
 const shapesOf = (root: XmlElement): XmlElement[] => {
   const cSld = findChild(root, "cSld");
@@ -338,7 +321,26 @@ export interface SlideStyles {
     idx: Option.Option<number>,
     lstStyle: Option.Option<XmlElement>,
   ) => ResolvedLevels;
+  /** Where a placeholder of `type` and `idx` sits when it doesn't say. */
+  readonly boxFor: (type: string, idx: Option.Option<number>) => Option.Option<Box>;
 }
+
+/** The place of the layout's placeholder of `type` and `idx`, or of the one it matches on the master. */
+const boxIn = (
+  layout: Option.Option<LayoutInfo>,
+  type: string,
+  idx: Option.Option<number>,
+): Option.Option<Box> => {
+  const own = Option.flatMap(layout, ({ index }) => index.find(type, idx));
+  const from = Option.getOrElse(own, () => ({ type, idx, box: Option.none<Box>() }));
+  return Option.orElse(from.box, () =>
+    Option.flatMap(layout, ({ master }) =>
+      Option.flatMap(master, ({ index }) =>
+        Option.flatMap(index.find(from.type, from.idx), ({ box }) => box),
+      ),
+    ),
+  );
+};
 
 const REL_LAYOUT = "/slideLayout";
 const REL_MASTER = "/slideMaster";
@@ -484,6 +486,7 @@ export class Inheritance {
     return {
       layoutName: Option.flatMap(layout, (l) => l.name),
       levelsFor: (type, idx, lst) => this.levelsFor(layout, type, idx, lst),
+      boxFor: (type, idx) => boxIn(layout, type, idx),
     };
   }
 

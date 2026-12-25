@@ -32,6 +32,7 @@ import {
   type Placeholder,
   type Plain,
   type Shape,
+  ShapeGeometry,
   Str,
   type TableShape,
   Slide,
@@ -70,6 +71,7 @@ import {
   textStyle,
   themeXml,
 } from "./parts.ts";
+import { boxOf, upright, xfrmXml } from "./boxes.ts";
 import { type Frame, frameOf, isFrameSize } from "./frame.ts";
 import { hasOtherAttributes, PictureFiles } from "../shared/media.ts";
 import { PartRels } from "./links.ts";
@@ -247,7 +249,13 @@ interface Changes {
   resized: number;
 }
 
-/** Writes one slide's shapes, each below the last. */
+/** Where the caption of a table goes: a line above it. */
+const captionPlace = ({ x, y, width }: ShapeGeometry): ShapeGeometry =>
+  new ShapeGeometry({ x, y: Math.max(0, y - CAPTION), width, height: CAPTION });
+/** The height of a caption, in points. */
+const CAPTION = 30;
+
+/** Writes one slide's shapes, each in its place, or below the last. */
 class ShapeWriter {
   private readonly rels: PartRels;
   private readonly changes: Changes;
@@ -265,12 +273,16 @@ class ShapeWriter {
     this.y = frame.top;
   }
 
-  /** The id and position of the next shape, `height` high. */
-  private place(height: number) {
-    const { y } = this;
+  /**
+   * The id and place of the next shape: its own, or below the last without
+   * one, `width` by `height`.
+   */
+  private place(geometry: Shape["geometry"], width: number, height: number) {
     this.id += 1;
+    const { id, y } = this;
+    if (Option.isSome(geometry)) return { id, box: boxOf(geometry.value) };
     this.y = y + height + this.frame.gap;
-    return { id: this.id, y };
+    return { id, box: upright(this.leftOf(width), y, width, height) };
   }
 
   /** Where a shape as wide as `width` starts: where the text does, or centred when it is wider. */
@@ -280,8 +292,7 @@ class ShapeWriter {
   }
 
   private text(shape: TextBox | Placeholder): string {
-    const { left, textHeight, textWidth } = this.frame;
-    const { id, y } = this.place(textHeight);
+    const { id, box } = this.place(shape.geometry, this.frame.textWidth, this.frame.textHeight);
     const isPlaceholder = Predicate.isTagged(shape, "Placeholder");
     const ph = isPlaceholder
       ? `<p:ph type="${escapeAttr(shape.placeholderType)}"${Option.match(shape.idx, { onNone: () => "", onSome: (i) => ` idx="${i}"` })}/>`
@@ -293,7 +304,7 @@ class ShapeWriter {
     return (
       `<p:sp>` +
       `<p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr${isPlaceholder ? "" : ' txBox="1"'}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
-      `<p:spPr><a:xfrm><a:off x="${left}" y="${y}"/><a:ext cx="${textWidth}" cy="${textHeight}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+      `<p:spPr>${xfrmXml("a:xfrm", box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
       `<p:txBody><a:bodyPr/><a:lstStyle/>${paras}</p:txBody>` +
       `</p:sp>`
     );
@@ -309,31 +320,46 @@ class ShapeWriter {
     if (Option.isNone(written)) {
       this.changes.pictures.missing += 1;
       const alt = Option.toArray(shape.alt).map((text) => new Str({ text }));
-      return this.text(new TextBox({ content: [new Para({ content: alt })] }));
+      return this.text(
+        new TextBox({ geometry: shape.geometry, content: [new Para({ content: alt })] }),
+      );
     }
     const { xml, width, height } = written.value;
-    const { id, y } = this.place(height);
-    return xml(id, this.leftOf(width), Math.max(0, Math.min(y, most - height)));
+    const { id, box } = this.place(shape.geometry, width, height);
+    // one placed below the others stays on the slide
+    return xml(
+      id,
+      Option.isSome(shape.geometry)
+        ? box
+        : { ...box, y: Math.max(0, Math.min(box.y, most - height)) },
+    );
   }
 
-  private table({ table }: TableShape): string {
+  private table({ geometry, table }: TableShape): string {
     if (table.head.length > 1 || table.foot.length > 1) this.changes.tableRows += 1;
     const caption = Option.match(table.caption, {
       onNone: () => "",
       onSome: (content) => {
         this.changes.captions += 1;
-        return this.text(new TextBox({ content: [new Para({ content })] }));
+        return this.text(
+          new TextBox({
+            geometry: Option.map(geometry, captionPlace),
+            content: [new Para({ content })],
+          }),
+        );
       },
     });
-    const { xml, width, height } = writeTable(table, this.frame, (blocks) =>
-      blocks.map((b) => blockToParas(b, 0, false, this.part)).join(""),
+    const { xml, width, height } = writeTable(
+      table,
+      this.frame,
+      Option.map(geometry, boxOf),
+      (blocks) => blocks.map((b) => blockToParas(b, 0, false, this.part)).join(""),
     );
-    const { id, y } = this.place(height);
+    const { id, box } = this.place(geometry, width, height);
     return (
       `${caption}<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/>` +
       `<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` +
-      `<p:xfrm><a:off x="${this.leftOf(width)}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></p:xfrm>` +
-      `${xml}</p:graphicFrame>`
+      `${xfrmXml("p:xfrm", upright(box.x, box.y, width, height))}${xml}</p:graphicFrame>`
     );
   }
 

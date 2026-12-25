@@ -221,6 +221,7 @@ const SHAPE_CHILDREN: Walk<Shape> = {
 const walkShape = (s: Shape, acc: Set<Feature>, stack: Stack): void => {
   addTag(s._tag, acc);
   addAttr(attrOf(s), s._tag, acc);
+  if (Option.isSome(s.geometry)) acc.add("shape.geometry");
   dispatchTag(SHAPE_CHILDREN, s, acc, stack);
 };
 

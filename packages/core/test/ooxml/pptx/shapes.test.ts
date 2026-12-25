@@ -38,6 +38,7 @@ import {
 } from "@thomasfosterau/effect-document";
 import { Markdown } from "@thomasfosterau/effect-document/profiles";
 import { makePptxReader, makePptxWriter, type Pptx } from "../../../src/ooxml/pptx/index.ts";
+import { unplaced } from "./unplaced.ts";
 
 /** The header of a PNG of a size in pixels, all of it that is read. */
 const png = (width: number, height: number): Uint8Array => {
@@ -65,7 +66,7 @@ const partsOf = (content: Content) => {
 };
 const shapesOf = (doc: Document): ReadonlyArray<Shape> =>
   doc.blocks.flatMap((b) =>
-    Predicate.isTagged(b, "SlideShow") ? b.slides.flatMap((s) => s.shapes) : [],
+    Predicate.isTagged(b, "SlideShow") ? b.slides.flatMap((s) => s.shapes.map(unplaced)) : [],
   );
 const read = (content: Content) => collectDiagnostics(makePptxReader().read(content));
 
