@@ -1,5 +1,13 @@
 # @thomasfosterau/effect-document
 
+## 0.8.0
+
+### Minor Changes
+
+- [#423](https://github.com/thomasfosterau/effect-document/pull/423) [`30d36b2`](https://github.com/thomasfosterau/effect-document/commit/30d36b20222637a7cf663d40f897a1de6f5eb4fd) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PPTX writer gives a deck real layouts (Title Slide, Title and Text, Title Only, Blank) in place of a single blank one. A title without a `geometry`, and the body text or subtitle when nothing else needs room, take their place from the layout, so titles sit at one height, a title slide is centred, and slides follow a new template. Text is marked with the language in the document's metadata (`meta.lang`); without one it is no longer marked as US English.
+
+- [#425](https://github.com/thomasfosterau/effect-document/pull/425) [`f050a1f`](https://github.com/thomasfosterau/effect-document/commit/f050a1f1b822fdbc6967a9210b62b0b36b12a5d9) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Slide` gains `hidden` and `section` (features `deck.hidden` and `deck.section`): the PPTX reader and writer keep hidden slides and the names of a deck's sections, and the Keynote reader reads skipped slides as hidden. A conversion that shows hidden slides, or leaves section names out, reports it as a loss.
+
 ## 0.7.0
 
 ### Minor Changes
