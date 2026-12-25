@@ -72,12 +72,13 @@ import {
   themeXml,
 } from "./parts.ts";
 import { boxOf, upright, xfrmXml } from "./boxes.ts";
+import { bodyProperties, fittedHeights, isTitle } from "./fit.ts";
 import { type Frame, frameOf, isFrameSize } from "./frame.ts";
 import { hasOtherAttributes, PictureFiles } from "../shared/media.ts";
 import { PartRels } from "./links.ts";
 import { writePicture } from "./pictures.ts";
 import { writeTable } from "./tables.ts";
-import { Pptx, type PptxFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
+import { Pptx, type PptxFeature } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
 
 interface Fmt {
@@ -255,7 +256,7 @@ const captionPlace = ({ x, y, width }: ShapeGeometry): ShapeGeometry =>
 /** The height of a caption, in points. */
 const CAPTION = 30;
 
-/** Writes one slide's shapes, each in its place, or below the last. */
+/** Writes one slide's shapes, each in its place, or below the last such without one. */
 class ShapeWriter {
   private readonly rels: PartRels;
   private readonly changes: Changes;
@@ -291,13 +292,14 @@ class ShapeWriter {
     return width > textWidth ? Math.max(0, Math.round((slide - width) / 2)) : left;
   }
 
-  private text(shape: TextBox | Placeholder): string {
-    const { id, box } = this.place(shape.geometry, this.frame.textWidth, this.frame.textHeight);
+  private text(shape: TextBox | Placeholder, height: number): string {
+    const { id, box } = this.place(shape.geometry, this.frame.textWidth, height);
     const isPlaceholder = Predicate.isTagged(shape, "Placeholder");
     const ph = isPlaceholder
       ? `<p:ph type="${escapeAttr(shape.placeholderType)}"${Option.match(shape.idx, { onNone: () => "", onSome: (i) => ` idx="${i}"` })}/>`
       : "";
-    const inTitle = isPlaceholder && TITLE_PLACEHOLDER_TYPES.includes(shape.placeholderType);
+    const inTitle = isTitle(shape);
+    const { fontSize, titleSize } = this.frame;
     const paras =
       shape.content.map((b) => blockToParas(b, 0, inTitle, this.part)).join("") ||
       "<a:p><a:pPr><a:buNone/></a:pPr></a:p>";
@@ -305,14 +307,14 @@ class ShapeWriter {
       `<p:sp>` +
       `<p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr${isPlaceholder ? "" : ' txBox="1"'}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
       `<p:spPr>${xfrmXml("a:xfrm", box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
-      `<p:txBody><a:bodyPr/><a:lstStyle/>${paras}</p:txBody>` +
+      `<p:txBody>${bodyProperties(shape.content, box, inTitle ? titleSize : fontSize)}<a:lstStyle/>${paras}</p:txBody>` +
       `</p:sp>`
     );
   }
 
-  private picture(shape: Picture): string {
+  private picture(shape: Picture, most: number): string {
     if (hasOtherAttributes(shape)) this.changes.attributed += 1;
-    const { height: most, textWidth, width: widest } = this.frame;
+    const { textWidth, width: widest } = this.frame;
     const written = writePicture(shape, this.changes.pictures, this.rels, textWidth, [
       widest,
       most,
@@ -322,17 +324,12 @@ class ShapeWriter {
       const alt = Option.toArray(shape.alt).map((text) => new Str({ text }));
       return this.text(
         new TextBox({ geometry: shape.geometry, content: [new Para({ content: alt })] }),
+        most,
       );
     }
     const { xml, width, height } = written.value;
     const { id, box } = this.place(shape.geometry, width, height);
-    // one placed below the others stays on the slide
-    return xml(
-      id,
-      Option.isSome(shape.geometry)
-        ? box
-        : { ...box, y: Math.max(0, Math.min(box.y, most - height)) },
-    );
+    return xml(id, box);
   }
 
   private table({ geometry, table }: TableShape): string {
@@ -346,6 +343,7 @@ class ShapeWriter {
             geometry: Option.map(geometry, captionPlace),
             content: [new Para({ content })],
           }),
+          this.frame.textHeight,
         );
       },
     });
@@ -363,14 +361,25 @@ class ShapeWriter {
     );
   }
 
-  /** A shape as XML, exhaustive over the shapes there are. */
-  shape(shape: Shape): string {
+  /** A shape as XML, exhaustive over the shapes there are; `height` is for one without a place. */
+  private shape(shape: Shape, height: number): string {
     return Match.valueTags(shape, {
-      TextBox: (s) => this.text(s),
-      Placeholder: (s) => this.text(s),
-      Picture: (s) => this.picture(s),
+      TextBox: (s) => this.text(s, height),
+      Placeholder: (s) => this.text(s, height),
+      Picture: (s) => this.picture(s, height),
       TableShape: (s) => this.table(s),
     });
+  }
+
+  /** A slide's shapes as XML. */
+  shapes(shapes: ReadonlyArray<Shape>): string {
+    const heights = fittedHeights(shapes, this.frame, this.changes.pictures);
+    return Arr.zipWith(shapes, heights, (shape, height) =>
+      this.shape(
+        shape,
+        Option.getOrElse(height, () => this.frame.height),
+      ),
+    ).join("");
   }
 }
 
@@ -379,7 +388,7 @@ const slideXml = (slide: Slide, shapes: ShapeWriter): string =>
   `<p:sld xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `<p:cSld><p:spTree>` +
   `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
-  slide.shapes.map((sp) => shapes.shape(sp)).join("") +
+  shapes.shapes(slide.shapes) +
   `</p:spTree></p:cSld>` +
   `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
   `</p:sld>`;

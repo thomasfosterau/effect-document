@@ -179,7 +179,7 @@ describe("PPTX pictures", () => {
     }),
   );
 
-  it.effect("fits a picture on the slide, and keeps the next shape below", () =>
+  it.effect("fits shapes on the slide, each below the last", () =>
     Effect.gen(function* () {
       const [content] = yield* write(
         sized({ width: "20in", height: "15in" }),
@@ -192,9 +192,13 @@ describe("PPTX pictures", () => {
         xml.matchAll(/<a:off x="(\d+)" y="(\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"/g),
         ([, ...n]) => n.map(Number),
       );
-      expect(boxes[0]).toEqual([609_600, 0, 9_144_000, 6_858_000]);
-      const [, y = 0] = boxes[1] ?? [];
-      expect(y).toBeGreaterThan(6_858_000);
+      expect(boxes).toHaveLength(4);
+      const [first] = boxes;
+      // twenty inches by fifteen, made smaller
+      expect((first?.[2] ?? 0) / (first?.[3] ?? 1)).toBeCloseTo(4 / 3, 4);
+      const ends = boxes.map(([, y = 0, , height = 0]) => y + height);
+      expect(ends.at(-1)).toBeLessThan(6_858_000);
+      expect(boxes.slice(1).every(([, y = 0], i) => y > (ends[i] ?? 0))).toBe(true);
     }),
   );
 

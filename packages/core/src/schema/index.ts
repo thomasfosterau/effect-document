@@ -9,6 +9,7 @@ export * from "./attributes.ts";
 export * from "./ast.ts";
 export * from "./document.ts";
 export * from "./builders.ts";
+export * from "./slides.ts";
 export * from "./resource.ts";
 export * from "./image.ts";
 export * from "./sheet.ts";

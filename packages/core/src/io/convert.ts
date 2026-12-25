@@ -13,6 +13,7 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type { Document } from "../schema/document.ts";
 import { type Feature } from "../schema/feature.ts";
 import { losesNothing, type LossReport, lossReport } from "../profile/loss.ts";
 import { narrow } from "../profile/narrow.ts";
@@ -30,6 +31,11 @@ export interface ConvertOptions<A extends Feature, B extends Feature> {
   readonly to: Format<any, B>;
   /** Source content. */
   readonly input: Content;
+  /**
+   * A change to make to the document that was read, before it is narrowed to
+   * the target: `toSlides`, to write prose as a deck.
+   */
+  readonly transform?: Option.Option<(document: Document) => Document>;
   /**
    * What to do when narrowing to the target loses something:
    * `"allow"` (the default) returns the content with the report, `"warn"`
@@ -125,6 +131,7 @@ export const convert = <A extends Feature, B extends Feature>({
   from,
   to,
   input,
+  transform,
   onLoss: whenLost,
 }: ConvertOptions<A, B>): Effect.Effect<ConvertResult, ConvertError> =>
   Effect.gen(function* () {
@@ -133,7 +140,11 @@ export const convert = <A extends Feature, B extends Feature>({
     const writer = yield* supported(to.writer, `Format "${to.id}" does not support writing`);
 
     const [source, readNotes] = yield* collectDiagnostics(reader.read(input));
-    const narrowed = narrow(source, to.writeProfile);
+    const changed = Option.match(transform ?? Option.none(), {
+      onNone: (): Document => source,
+      onSome: (change) => change(source),
+    });
+    const narrowed = narrow(changed, to.writeProfile);
     const document = narrowed.document;
     const beforeWrite = lossReport(narrowed.loss.entries, readNotes);
     yield* checkLoss(beforeWrite, from.id, to.id, onLoss);
