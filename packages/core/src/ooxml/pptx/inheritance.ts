@@ -23,17 +23,10 @@ import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import type { Diagnostic } from "../../index.ts";
-import { intAttr } from "./attributes.ts";
+import { intAttr } from "../shared/attributes.ts";
 import { type Box, readBox, treeElements } from "./boxes.ts";
 import { findChild, getAttr, type OpcReader, type XmlElement } from "../shared/index.ts";
-
-/** The marks a run carries, which the schema keeps: bold, italic, underline, strike. */
-export interface Fmt {
-  readonly b: boolean;
-  readonly i: boolean;
-  readonly u: boolean;
-  readonly strike: boolean;
-}
+import { type Fmt, NO_MARKS } from "../shared/drawingText.ts";
 
 /** A paragraph's bullet: none (`buNone`, which cancels an inherited one), a character or picture, or auto-numbering from `startAt`. */
 export interface Bu {
@@ -72,7 +65,6 @@ const LEVEL_COUNT = 9;
 const LEVEL_NAMES = Arr.makeBy(LEVEL_COUNT, (n) => `lvl${n + 1}pPr`);
 
 const NO_LEVEL: Option.Option<Level> = Option.none();
-const NO_MARKS: Fmt = { b: false, i: false, u: false, strike: false };
 
 /** A level that sets nothing, for a table index out of range (never read: `lvl` is clamped to 0-8). */
 export const EMPTY_LEVEL: ResolvedLevel = {

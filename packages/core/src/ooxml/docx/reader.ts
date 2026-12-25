@@ -88,6 +88,7 @@ import {
   TEXT_WIDTH,
   textWidthOf,
 } from "./tables.ts";
+import { diagramsRead } from "../shared/diagrams.ts";
 import { settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
 
@@ -209,10 +210,10 @@ interface References {
   readonly rels: ReadonlyMap<string, string>;
   /** The note a reference is to; none, and reported, when it is not there. */
   readonly note: (kind: NoteKind, id: string) => Option.Option<Note>;
-  /** The document's pictures and text boxes. */
+  /** The document's pictures, text boxes and diagrams. */
   readonly drawings: DocumentDrawings;
-  /** Where the content of text boxes met on the way is put, to go after the paragraph. */
-  readonly textBoxes: Set<XmlElement>;
+  /** Where the content of text boxes, and diagrams, met on the way are put, to go after the paragraph. */
+  readonly anchored: Set<XmlElement>;
 }
 
 /**
@@ -327,9 +328,9 @@ class InlineCollector {
   }
 
   private drawing(el: XmlElement): void {
-    const { images, textBoxes } = this.refs.drawings.drawing(el, this.refs.rels);
+    const { images, anchored } = this.refs.drawings.drawing(el, this.refs.rels);
     images.forEach((image) => this.push(image));
-    textBoxes.forEach((box) => this.refs.textBoxes.add(box));
+    anchored.forEach((content) => this.refs.anchored.add(content));
   }
 
   private instrText(text: string): void {
@@ -543,15 +544,26 @@ const captionStyles = (
       .map((style) => getAttr(style, "styleId") ?? ""),
   ]);
 
-/** Every element under `root`, root first (an explicit stack: bodies nest tables). */
-const elementsOf = (root: XmlElement): ReadonlyArray<XmlElement> => {
+/** Every element under `root` in document order, root first, leaving out what is in those named `except` (an explicit stack: bodies nest tables). */
+const elementsOf = (root: XmlElement, except = ""): ReadonlyArray<XmlElement> => {
   const stack: Array<XmlElement> = [root];
   return Arr.unfold(undefined, () => {
     const el = stack.pop();
     if (el === undefined) return Option.none();
-    stack.push(...el.children);
+    if (el.name !== except) stack.push(...el.children.toReversed());
     return Option.some([el, undefined] as const);
   });
+};
+
+/** The instructions of a paragraph's fields, not of those in its text boxes; one may be split across runs. */
+const fieldsOf = (p: XmlElement): ReadonlyArray<string> => {
+  const fields: Array<string> = [];
+  for (const el of elementsOf(p, "txbxContent")) {
+    if (el.name === "fldSimple") fields.push(getAttr(el, "instr") ?? "");
+    else if (el.name === "fldChar" && getAttr(el, "fldCharType") === "begin") fields.push("");
+    else if (el.name === "instrText") fields.push((fields.pop() ?? "") + el.text);
+  }
+  return fields;
 };
 
 /** The bookmarks internal links in `body` go to: hyperlink anchors and `HYPERLINK \l` fields. */
@@ -560,16 +572,7 @@ const linkAnchors = (body: XmlElement): HashSet.HashSet<string> =>
     elementsOf(body).flatMap((el): ReadonlyArray<string> => {
       const anchor = el.name === "hyperlink" ? getAttr(el, "anchor") : undefined;
       if (anchor !== undefined) return [anchor];
-      // a field's instruction may be split across runs: read a paragraph's whole
-      const instr =
-        el.name === "fldSimple"
-          ? (getAttr(el, "instr") ?? "")
-          : el.name === "p"
-            ? elementsOf(el)
-                .filter((x) => x.name === "instrText")
-                .map((x) => x.text)
-                .join("")
-            : "";
+      const instr = el.name === "p" ? fieldsOf(el).join("\n") : "";
       return Array.from(instr.matchAll(/HYPERLINK\b[^"]*?\\l\s+"([^"]*)"/gi), (m) => m[1] ?? "");
     }),
   );
@@ -857,35 +860,55 @@ const tableIndent = (tbl: XmlElement): Option.Option<number> =>
     childInt(tblPr, "tblInd", "w"),
   );
 
-/** Whether a paragraph is in a caption's style and says something. */
-const isCaption = (p: XmlElement, styles: HashSet.HashSet<string>): boolean =>
-  HashSet.has(styles, paragraphStyle(p)) &&
+/** The fields that number captions, by what Word and LibreOffice call each kind in English. */
+const CAPTION_FIELDS = {
+  table: /^\s*SEQ\s+Table\b/i,
+  image: /^\s*SEQ\s+(?:Figure|Illustration)\b/i,
+};
+
+/** Whether a paragraph is numbered as a caption of a `kind`, and is no heading or list item, nor holds a picture. */
+const isNumberedCaption = (p: XmlElement, kind: keyof typeof CAPTION_FIELDS): boolean =>
+  fieldsOf(p).some((instr) => CAPTION_FIELDS[kind].test(instr)) &&
+  Option.isNone(headingLevel(paragraphStyle(p))) &&
+  Option.isNone(listInfo(p)) &&
+  !elementsOf(p).some((el) => DRAWING_ELEMENTS.includes(el.name));
+
+/** Whether a paragraph is in a caption's style, or numbered as one, and says something. */
+const isCaption = (
+  p: XmlElement,
+  styles: HashSet.HashSet<string>,
+  kind: keyof typeof CAPTION_FIELDS,
+): boolean =>
+  (HashSet.has(styles, paragraphStyle(p)) || isNumberedCaption(p, kind)) &&
   elementsOf(p).some((el) => el.name === "t" && el.text.trim() !== "");
 
 /**
  * Convert an element's `w:p`/`w:tbl` children (and those of block-level
  * content controls) into blocks, grouping list items into lists nested by
- * `w:ilvl`. A text box's blocks go after the paragraph it is anchored to.
+ * `w:ilvl`. The blocks of a text box or diagram go after the paragraph it is anchored to.
  */
 const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => {
-  const textBoxes = new Set<XmlElement>();
-  const ctx: Ctx = { ...outer, textBoxes };
+  const anchored = new Set<XmlElement>();
+  const ctx: Ctx = { ...outer, anchored };
   const lists = new ListStack();
   const structural = [markParagraph(parent), closingParagraph(parent)].flatMap(Option.toArray);
   const isLeftOut = (p: XmlElement, i: number, siblings: ReadonlyArray<XmlElement>) =>
     structural.includes(p) || isSeparator(p, i, siblings);
 
-  /** `blocks`, then those of the text boxes met reading them; a paragraph that says nothing but holds a box is dropped. */
-  const withTextBoxes = (blocks: Block[]): Block[] => {
-    if (textBoxes.size === 0) return blocks;
-    const boxes = Array.from(textBoxes);
-    textBoxes.clear();
+  /** `blocks`, then those of the text boxes and diagrams met reading them; a paragraph that says nothing but holds one is dropped. */
+  const withAnchored = (blocks: Block[]): Block[] => {
+    if (anchored.size === 0) return blocks;
+    const met = Array.from(anchored);
+    anchored.clear();
     const inner: Depth = { level: depth.level + 1, max: depth.max };
     return [
       ...blocks.filter(
         (b) => !Predicate.isTagged(b, "Para") || Arr.isReadonlyArrayNonEmpty(b.content),
       ),
-      ...boxes.flatMap((box) => bodyToBlocks(box, ctx, inner)),
+      ...met.flatMap((el) => {
+        const diagram = ctx.drawings.diagrams.get(el);
+        return diagram === undefined ? bodyToBlocks(el, ctx, inner) : [diagram.list];
+      }),
     ];
   };
 
@@ -904,24 +927,24 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
       },
       listItemBlock(p, ctx),
     );
-    if (textBoxes.size > 0) lists.place(indent, () => withTextBoxes([]));
+    if (anchored.size > 0) lists.place(indent, () => withAnchored([]));
   };
 
   const paragraph = (p: XmlElement): void => {
     const li = listInfo(p);
     if (Option.isNone(li))
-      lists.place(leftIndent(p), () => withTextBoxes(paragraphToBlocks(p, ctx)));
+      lists.place(leftIndent(p), () => withAnchored(paragraphToBlocks(p, ctx)));
     else listParagraph(p, li.value);
   };
 
   const visit = (el: XmlElement): void => {
-    const captions = tableCaptions(el.children, (p) => isCaption(p, ctx.captions));
+    const captions = tableCaptions(el.children, (p) => isCaption(p, ctx.captions, "table"));
     const figures = figureCaptions(
       el.children,
       new Set(captions.values()),
       // an item's or a heading's picture stays in it
       (p) => Option.isNone(listInfo(p)) && Option.isNone(headingLevel(paragraphStyle(p))),
-      (p) => isCaption(p, ctx.figureCaptions),
+      (p) => isCaption(p, ctx.figureCaptions, "image"),
     );
     const taken = new Set([...captions.values(), ...figures.values()]);
     for (const [i, child] of el.children.entries()) {
@@ -929,18 +952,21 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
       const caption = figures.get(child);
       if (caption !== undefined)
         lists.place(leftIndent(child), () =>
-          withTextBoxes(
-            Option.getOrElse(figureOf(child, caption, ctx), () =>
-              el.children
+          Option.match(figureOf(child, caption, ctx), {
+            onSome: withAnchored,
+            onNone: () => {
+              // met again below, each with its own paragraph
+              anchored.clear();
+              return el.children
                 .filter((p) => p === child || p === caption)
-                .flatMap((p) => paragraphToBlocks(p, ctx)),
-            ),
-          ),
+                .flatMap((p) => withAnchored(paragraphToBlocks(p, ctx)));
+            },
+          }),
         );
       else if (child.name === "p") paragraph(child);
       else if (child.name === "tbl")
         lists.place(tableIndent(child), () =>
-          withTextBoxes([
+          withAnchored([
             tableToBlock(child, Option.fromUndefinedOr(captions.get(child)), ctx, depth),
           ]),
         );
@@ -972,7 +998,7 @@ const SKIPPED_CONTENT = new Map([
   ["altChunk", "imported files"],
 ]);
 
-/** The kind of each thing in `body` the reader leaves out, in document order; deleted text is not looked into, nor a drawing that was read, but for the content of its text boxes. */
+/** The kind of each thing in `body` the reader leaves out, in document order; deleted text is not looked into, nor a drawing that was read, but for the content of its text boxes and diagrams. */
 const skippedKinds = (body: XmlElement, drawings: DocumentDrawings): ReadonlyArray<string> => {
   const out: Array<string> = [];
   const stack: Array<XmlElement> = [body];
@@ -981,7 +1007,7 @@ const skippedKinds = (body: XmlElement, drawings: DocumentDrawings): ReadonlyArr
     const kind = SKIPPED_CONTENT.get(el.name);
     // an embedded object is left out though its picture is read
     if (kind !== undefined && (!drawings.read.has(el) || el.name === "object")) out.push(kind);
-    const inside = kind === undefined ? el.children : (drawings.textBoxes.get(el) ?? []);
+    const inside = kind === undefined ? el.children : (drawings.anchored.get(el) ?? []);
     for (let i = inside.length - 1; i >= 0; i--) stack.push(inside[i]!);
   }
   return out;
@@ -1036,7 +1062,7 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
           captions: captionStyles(styles, "table"),
           figureCaptions: captionStyles(styles, "image"),
           drawings,
-          textBoxes: new Set(),
+          anchored: new Set(),
           tableStyles: new TableStyles(styles),
           cellStyles: new CellStyles(),
           textWidth: body === undefined ? TEXT_WIDTH : textWidthOf(body),
@@ -1048,10 +1074,16 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
           ...[...Option.toArray(Option.fromUndefinedOr(body)), ...notes.read].flatMap((el) =>
             skippedKinds(el, drawings),
           ),
+          ...Array.from(drawings.diagrams.values()).flatMap(({ missing }) => missing),
         ]);
         return {
           doc: trustAs<DocxFeature>(document(blocks, meta, drawings.resources)),
-          diagnostics: [...skipped, ...notes.diagnostics, ...diagnostics],
+          diagnostics: [
+            ...skipped,
+            ...diagramsRead("docx", drawings.diagrams.size),
+            ...notes.diagnostics,
+            ...diagnostics,
+          ],
         };
       },
       catch: (cause) =>

@@ -629,6 +629,11 @@ describe("DOCX correctness", () => {
           h("_Toc456", "Unlisted"),
           h("_GoBack", "Edited"),
           `<w:p><w:hyperlink w:anchor="_Toc123">${r("see")}</w:hyperlink></w:p>`,
+          // so is one that a field goes to, its instruction in several runs
+          h("_Ref7", "Referred to"),
+          `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>HYPERLINK </w:instrText></w:r>` +
+            `<w:r><w:instrText>\\l "_Ref7"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>` +
+            `${r("see")}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`,
         ].join(""),
       );
       const ids = back.blocks.flatMap((b) =>
@@ -636,7 +641,7 @@ describe("DOCX correctness", () => {
           ? [Option.getOrUndefined(Option.flatMap(b.attr, (a) => a.id))]
           : [],
       );
-      expect(ids).toEqual(["intro", "_Toc123", undefined, undefined]);
+      expect(ids).toEqual(["intro", "_Toc123", undefined, undefined, "_Ref7"]);
       const again = yield* roundtrip([
         new Header({
           level: 2,

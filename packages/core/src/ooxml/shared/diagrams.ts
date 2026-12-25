@@ -6,18 +6,27 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { type Block, blocksToText, BulletList, Plain } from "../../index.ts";
-import { findChild, findChildren, getAttr, type XmlElement } from "../shared/index.ts";
+import * as Result from "effect/Result";
+import { type Block, blocksToText, BulletList, type Diagnostic, Plain } from "../../index.ts";
 import { intAttr } from "./attributes.ts";
+import type { OpcReader, Relationship } from "./opc.ts";
+import { findChild, findChildren, getAttr, type XmlElement } from "./xml.ts";
 
 /** How deep a diagram's points may nest: people nest them a few levels, and anything deeper is malformed. */
 const MAX_DEPTH = 64;
 
 /** A diagram's text. */
-export interface DiagramText {
+interface DiagramText {
   readonly list: BulletList;
   /** Whether arrows between points have text, which the list has no place for. */
   readonly labelled: boolean;
+}
+
+/** A diagram as it is read. */
+export interface Diagram {
+  readonly list: BulletList;
+  /** What is left out of it. */
+  readonly missing: ReadonlyArray<string>;
 }
 
 const childrenOf = (el: XmlElement, list: string, item: string): ReadonlyArray<XmlElement> => {
@@ -49,7 +58,7 @@ const hasText = (block: Block): boolean => blocksToText([block]).trim() !== "";
  * The text of a `dgm:dataModel` as a bullet list, a point's own points nested
  * under it; none when it has no text. `read` reads a point's text.
  */
-export const readDiagram = (
+const textOfModel = (
   model: XmlElement,
   read: (text: XmlElement) => ReadonlyArray<Block>,
 ): Option.Option<DiagramText> => {
@@ -90,3 +99,48 @@ export const readDiagram = (
   );
   return Option.some({ list: new BulletList({ items }), labelled });
 };
+
+/** A part's relationships, none when they can't be read. */
+export const relsOf = (pkg: OpcReader, part: string): ReadonlyArray<Relationship> =>
+  Result.getOrElse(
+    Result.try(() => pkg.rels(part)),
+    () => [],
+  );
+
+/** The diagram whose data is `part`, with the relationships `rels`; none when it has no text, or can't be read. */
+export const readDiagram = (
+  pkg: OpcReader,
+  part: string,
+  rels: ReadonlyArray<Relationship>,
+  read: (text: XmlElement) => ReadonlyArray<Block>,
+): Option.Option<Diagram> =>
+  Result.getOrElse(
+    Result.try(() =>
+      Option.map(
+        Option.flatMap(pkg.xml(part), (model) => textOfModel(model, read)),
+        ({ list, labelled }): Diagram => ({
+          list,
+          missing: [
+            ...(rels.some(({ type }) => type.endsWith("/image")) ? ["diagrams' pictures"] : []),
+            ...(labelled ? ["text on diagrams' arrows"] : []),
+          ],
+        }),
+      ),
+    ),
+    () => Option.none(),
+  );
+
+/** The report of `count` diagrams read as lists. */
+export const diagramsRead = (format: string, count: number): ReadonlyArray<Diagnostic> =>
+  count === 0
+    ? []
+    : [
+        {
+          format,
+          stage: "read",
+          code: `${format}.diagramText`,
+          severity: "converted",
+          path: [],
+          detail: `${count} diagram(s) read as a list of their text`,
+        },
+      ];

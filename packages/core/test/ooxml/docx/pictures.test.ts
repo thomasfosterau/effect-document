@@ -100,6 +100,11 @@ const FILE = `r:embed="rIdP"`;
 /** A picture of a group, with a size of its own. */
 const sized = (cx: number) =>
   `<pic:pic><a:blip ${FILE}/><pic:spPr><a:xfrm><a:ext cx="${cx}" cy="914400"/></a:xfrm></pic:spPr></pic:pic>`;
+/** A caption in no style, numbered by a field, its instruction in two runs. */
+const numbered = (label: string, props = "", extra = "") =>
+  `<w:p><w:pPr>${props}</w:pPr>${t(label)}<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
+  `<w:r><w:instrText> SEQ </w:instrText></w:r><w:r><w:instrText>${label} \\* ARABIC</w:instrText></w:r>` +
+  `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${t("1")}<w:r><w:fldChar w:fldCharType="end"/></w:r>${extra}</w:p>`;
 const caption = (text: string) => p(t(text), "Caption");
 const alternate = (choice: string, fallback: string) =>
   `<mc:AlternateContent><mc:Choice>${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
@@ -247,6 +252,36 @@ describe("reading DOCX pictures", () => {
     {
       name: "a picture with text, which has no caption",
       body: p(r(picture) + t("x")) + caption("c"),
+      expected: ["Para", "Para"],
+    },
+    {
+      name: "a caption that only its number marks",
+      body: p(r(picture)) + numbered("Figure"),
+      expected: ["Figure"],
+    },
+    {
+      name: "one that LibreOffice numbers",
+      body: numbered("Illustration") + p(r(picture)),
+      expected: ["Figure"],
+    },
+    {
+      name: "a table's numbered caption, which is not the picture's",
+      body: p(r(picture)) + numbered("Table") + p(t("x")),
+      expected: ["Para", "Para", "Para"],
+    },
+    {
+      name: "a table's numbered caption",
+      body: numbered("Table") + `<w:tbl><w:tr><w:tc>${p(t("x"))}</w:tc></w:tr></w:tbl>`,
+      expected: ["Table"],
+    },
+    {
+      name: "a numbered heading, which is no caption",
+      body: p(r(picture)) + numbered("Figure", `<w:pStyle w:val="Heading1"/>`),
+      expected: ["Para", "Header"],
+    },
+    {
+      name: "a picture with its caption in one paragraph, which is not the next one's",
+      body: p(r(picture)) + numbered("Figure", "", r(picture)),
       expected: ["Para", "Para"],
     },
     {
