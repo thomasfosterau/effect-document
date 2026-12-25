@@ -3,7 +3,8 @@
  *
  * A native PowerPoint (.pptx / PresentationML) reader and writer for a
  * presentation subset: slides of text-box / placeholder shapes whose content is
- * paragraphs, headings and lists with bold/italic/underline/strike runs.
+ * paragraphs, headings and lists with bold/italic/underline/strike runs and
+ * links, and their speaker notes.
  */
 
 import * as Option from "effect/Option";

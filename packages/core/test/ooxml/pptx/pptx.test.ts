@@ -3,20 +3,24 @@ import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as Effect from "effect/Effect";
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Block,
   type Content,
   blocksToText,
   bulletList,
   bytes,
+  collectDiagnostics,
   document,
   header,
+  LineBreak,
+  link,
   OrderedList,
   orderedList,
   Placeholder,
   type FeaturesOf,
   para,
+  Plain,
   plainText,
   slide,
   type Slide,
@@ -330,6 +334,98 @@ describe("PPTX reader fixes", () => {
       expect(firstSlideShow(back.blocks)!.slides[0]!.shapes[0]).toMatchObject({
         content: [nested],
       });
+    }),
+  );
+});
+
+const to = (url: string, text: string, title?: string) => link([str(text)], url, title);
+/** A run, with its link. */
+const run = (text: string, click = "") => `<a:r><a:rPr>${click}</a:rPr><a:t>${text}</a:t></a:r>`;
+const click = (attrs: string) => `<a:hlinkClick ${attrs}/>`;
+/** An external relationship to `id`.example. */
+const rel = (id: string) =>
+  `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://${id}.example" TargetMode="External"/>`;
+
+describe("PPTX speaker notes and links", () => {
+  it.effect("round-trips notes, and links in slides and notes", () =>
+    Effect.gen(function* () {
+      const slides = [
+        slide(
+          [
+            textBox([
+              para([
+                str("see "),
+                link([str("a"), strong([str("b")])], "https://example.com/?a=1&b=2", "A <tip>"),
+                // next to each other, but not to the same place
+                to("https://example.com/", "c"),
+                to("#slide-2", "next"),
+              ]),
+              bulletList([[plainText("x")], [new Plain({ content: [to("mailto:a@b.c", "y")] })]]),
+            ]),
+          ],
+          [para([str("say "), to("#slide-1", "this")]), bulletList([[plainText("z")]])],
+        ),
+        slide([
+          textBox([para([to("#elsewhere", "not a slide"), to("#slide-3", "no such slide")])]),
+        ]),
+      ];
+      const back = firstSlideShow((yield* readBack(slides)).blocks);
+      expect(back?.slides.map((s) => s.notes)).toEqual(slides.map((s) => s.notes));
+      expect(back?.slides.map((s) => s.shapes)).toEqual(slides.map((s) => s.shapes));
+    }),
+  );
+
+  it.effect("names a linked slide without a folder, which LibreOffice needs", () =>
+    Effect.gen(function* () {
+      const content = yield* makePptxWriter().write(
+        deckOf(slide([textBox([para([to("#slide-1", "here")])])])),
+      );
+      assert(Predicate.isTagged(content, "Bytes"));
+      const rels = unzipSync(content.bytes)["ppt/slides/_rels/slide1.xml.rels"];
+      expect(strFromU8(rels ?? new Uint8Array())).toContain('Target="slide1.xml"');
+    }),
+  );
+
+  it.effect("a link inside a link, or to nowhere, is written as text", () =>
+    Effect.gen(function* () {
+      const inner = link([str("a"), to("https://b.example", "b")], "https://a.example");
+      expect(yield* shapeBack([para([inner, to("", "c")])])).toEqual([
+        para([link([str("a"), str("b")], "https://a.example"), str("c")]),
+      ]);
+    }),
+  );
+
+  it.effect("reads a whole shape's link, and leaves out links that are actions", () =>
+    Effect.gen(function* () {
+      const content = yield* makePptxWriter().write(deckOf(slide([textBox([])])));
+      assert(Predicate.isTagged(content, "Bytes"));
+      const files = unzipSync(content.bytes);
+      files["ppt/slides/slide1.xml"] = strToU8(
+        `<p:sld ${NS} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree>` +
+          `<p:sp><p:nvSpPr><p:cNvPr id="2" name="s">${click('r:id="u"')}</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/>` +
+          `<p:txBody><a:bodyPr/><a:p>${run("a")}<a:br/>${run("b", click('r:id="v"'))}</a:p></p:txBody></p:sp>` +
+          sp(
+            `<a:p>${run("next", click('r:id="" action="ppaction://hlinkshowjump?jump=nextslide"'))}` +
+              `${run("gone", click('r:id="none"'))}${run("none", click('r:id="" action="ppaction://noaction"'))}</a:p>`,
+          ) +
+          `</p:spTree></p:cSld></p:sld>`,
+      );
+      files["ppt/slides/_rels/slide1.xml.rels"] = strToU8(
+        `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("u")}${rel("v")}</Relationships>`,
+      );
+      const [doc, found] = yield* collectDiagnostics(makePptxReader().read(bytes(zipSync(files))));
+      expect(firstSlideShow(doc.blocks)?.slides[0]?.shapes).toEqual([
+        textBox([
+          para([
+            link([str("a"), new LineBreak()], "https://u.example"),
+            to("https://v.example", "b"),
+          ]),
+        ]),
+        textBox([para([str("next"), str("gone"), str("none")])]),
+      ]);
+      expect(found.flatMap((d) => (d.code === "pptx.contentSkipped" ? [d.detail] : []))).toEqual([
+        "links that are actions or lead nowhere are not read: 2 left out",
+      ]);
     }),
   );
 });

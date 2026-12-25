@@ -15,6 +15,7 @@ import {
   blocksToText,
   bytes,
   collectDiagnostics,
+  collectFeatures,
   type Content,
   document,
   type Inline,
@@ -474,7 +475,7 @@ const frame = (held: string) =>
   `<p:graphicFrame><a:graphic><a:graphicData>${held}</a:graphicData></a:graphic></p:graphicFrame>`;
 
 describe("PPTX content the reader leaves out", () => {
-  it.effect("counts pictures, tables, charts and notes, groups included", () =>
+  it.effect("counts pictures, tables and charts, groups included", () =>
     Effect.gen(function* () {
       const content = yield* withNotes(
         "say this",
@@ -487,7 +488,6 @@ describe("PPTX content the reader leaves out", () => {
         "pictures are not read: 2 left out",
         "tables are not read: 1 left out",
         "charts are not read: 1 left out",
-        "speaker notes are not read: 1 left out",
       ]);
     }),
   );
@@ -500,9 +500,12 @@ describe("PPTX content the reader leaves out", () => {
     }),
   );
 
-  it.effect("says nothing of an empty notes slide", () =>
+  it.effect("an empty notes slide is no notes", () =>
     Effect.gen(function* () {
-      expect(yield* skippedDetails(yield* withNotes(""))).toEqual([]);
+      const content = yield* withNotes("");
+      expect(yield* skippedDetails(content)).toEqual([]);
+      const doc = yield* makePptxReader().read(content);
+      expect(collectFeatures(doc).has("deck.notes")).toBe(false);
     }),
   );
 });

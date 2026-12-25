@@ -1,0 +1,111 @@
+/**
+ * Links in slides and notes: `a:hlinkClick`, whose relationship names an
+ * address or, with a slide jump's action, another slide. A link to slide `n`
+ * of the deck, counted from 1, is `#slide-n`.
+ */
+
+import * as Option from "effect/Option";
+import type { Target } from "../../index.ts";
+import {
+  escapeAttr,
+  getAttr,
+  NS_REL_DOC,
+  type Relationship,
+  type XmlElement,
+} from "../shared/index.ts";
+import { REL_SLIDE } from "./parts.ts";
+
+const REL_HYPERLINK = NS_REL_DOC + "/hyperlink";
+
+const SLIDE_JUMP = "ppaction://hlinksldjump";
+/** The actions that only open their relationship's target: another deck, or a file. */
+const OPENS = ["ppaction://hlinkpres", "ppaction://hlinkfile"];
+/** What a shape is given to do nothing when clicked. */
+const NO_ACTION = "ppaction://noaction";
+
+const NO_LINK = Option.none<Target>();
+
+/** Reads the links of one part from its relationships. */
+export class LinkReader {
+  /** What the links left out do: run a program or a macro, move to the next slide, or go to a part that is missing. */
+  readonly skipped: Array<string> = [];
+  private readonly rels: ReadonlyMap<string, Relationship>;
+  private readonly slides: ReadonlyMap<string, number>;
+
+  /** `slides` gives each slide's place in the deck, from 1, by its part. */
+  constructor(rels: ReadonlyArray<Relationship>, slides: ReadonlyMap<string, number>) {
+    this.rels = new Map(rels.map((rel) => [rel.id, rel]));
+    this.slides = slides;
+  }
+
+  private url(click: XmlElement): Option.Option<string> {
+    const action = getAttr(click, "action") ?? "";
+    const rel = Option.fromUndefinedOr(this.rels.get(getAttr(click, "r:id") ?? ""));
+    if (action.startsWith(SLIDE_JUMP))
+      return Option.flatMap(rel, ({ target }) =>
+        Option.map(Option.fromUndefinedOr(this.slides.get(target)), (n) => `#slide-${n}`),
+      );
+    return action === "" || OPENS.some((opens) => action.startsWith(opens))
+      ? Option.map(
+          Option.filter(rel, ({ external, target }) => external && target !== ""),
+          ({ target }) => target,
+        )
+      : Option.none();
+  }
+
+  /** Where an `a:hlinkClick` goes; `None` without one, or for one that is left out. */
+  target(click?: XmlElement): Option.Option<Target> {
+    if (click === undefined || getAttr(click, "action") === NO_ACTION) return NO_LINK;
+    const url = this.url(click);
+    if (Option.isNone(url)) {
+      this.skipped.push("links that are actions or lead nowhere");
+      return NO_LINK;
+    }
+    const title = getAttr(click, "tooltip") ?? "";
+    return Option.some({
+      url: url.value,
+      title: title === "" ? Option.none() : Option.some(title),
+    });
+  }
+}
+
+/** Collects the relationships of the links in one part as it is written. */
+export class LinkWriter {
+  private readonly rels: Array<string> = [];
+  private readonly slideCount: number;
+  private readonly slides: string;
+
+  /** `slides` is the path from the part's folder to the slides': none from a slide, as LibreOffice takes any other for a file. */
+  constructor(slideCount: number, slides: string) {
+    this.slideCount = slideCount;
+    this.slides = slides;
+  }
+
+  private add(type: string, target: string, mode: string): string {
+    const id = `rIdLink${this.rels.length + 1}`;
+    this.rels.push(
+      `<Relationship Id="${id}" Type="${type}" Target="${escapeAttr(target)}"${mode}/>`,
+    );
+    return id;
+  }
+
+  /** The `a:hlinkClick` of the runs that link to `target`; none for an empty address. */
+  click({ url, title }: Target): string {
+    if (url === "") return "";
+    const slide = Number(/^#slide-([1-9]\d*)$/.exec(url)?.[1] ?? 0);
+    const jumps = slide > 0 && slide <= this.slideCount;
+    const id = jumps
+      ? this.add(REL_SLIDE, `${this.slides}slide${slide}.xml`, "")
+      : this.add(REL_HYPERLINK, url, ` TargetMode="External"`);
+    const tooltip = Option.match(title, {
+      onNone: () => "",
+      onSome: (text) => ` tooltip="${escapeAttr(text)}"`,
+    });
+    return `<a:hlinkClick r:id="${id}"${jumps ? ` action="${SLIDE_JUMP}"` : ""}${tooltip}/>`;
+  }
+
+  /** The `Relationship` elements of the links written so far. */
+  get relationships(): string {
+    return this.rels.join("");
+  }
+}
