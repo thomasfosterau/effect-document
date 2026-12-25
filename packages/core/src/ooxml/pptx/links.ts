@@ -38,6 +38,11 @@ export class LinkReader {
     this.slides = slides;
   }
 
+  /** A reader for another part of the deck, with the relationships `rels`. */
+  of(rels: ReadonlyArray<Relationship>): LinkReader {
+    return new LinkReader(rels, this.slides);
+  }
+
   /** The relationship `id`, if the part has it. */
   relationship(id: string): Option.Option<Relationship> {
     return Option.fromUndefinedOr(this.rels.get(id));
