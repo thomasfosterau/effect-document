@@ -61,12 +61,8 @@ import {
   zipParts,
 } from "../shared/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
-import {
-  DRAWING_NAMESPACES,
-  drawingXml,
-  hasOtherAttributes,
-  PictureFiles,
-} from "./pictureParts.ts";
+import { DRAWING_NAMESPACES, drawingXml } from "./pictureParts.ts";
+import { hasOtherAttributes, PictureFiles } from "../shared/media.ts";
 import { cellStyleXml, hasUnwrittenStyle, styleOf } from "./cellStyle.ts";
 import { TEXT_WIDTH } from "./tables.ts";
 import { settingOr } from "../../io/settings.ts";

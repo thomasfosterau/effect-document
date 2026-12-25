@@ -25,7 +25,7 @@ const NO_ACTION = "ppaction://noaction";
 
 const NO_LINK = Option.none<Target>();
 
-/** Reads the links of one part from its relationships. */
+/** Reads the links of one part, and what else its relationships name. */
 export class LinkReader {
   /** What the links left out do: run a program or a macro, move to the next slide, or go to a part that is missing. */
   readonly skipped: Array<string> = [];
@@ -38,9 +38,14 @@ export class LinkReader {
     this.slides = slides;
   }
 
+  /** The relationship `id`, if the part has it. */
+  relationship(id: string): Option.Option<Relationship> {
+    return Option.fromUndefinedOr(this.rels.get(id));
+  }
+
   private url(click: XmlElement): Option.Option<string> {
     const action = getAttr(click, "action") ?? "";
-    const rel = Option.fromUndefinedOr(this.rels.get(getAttr(click, "r:id") ?? ""));
+    const rel = this.relationship(getAttr(click, "r:id") ?? "");
     if (action.startsWith(SLIDE_JUMP))
       return Option.flatMap(rel, ({ target }) =>
         Option.map(Option.fromUndefinedOr(this.slides.get(target)), (n) => `#slide-${n}`),
@@ -69,8 +74,8 @@ export class LinkReader {
   }
 }
 
-/** Collects the relationships of the links in one part as it is written. */
-export class LinkWriter {
+/** Collects the relationships of one part as it is written: those of its links and pictures. */
+export class PartRels {
   private readonly rels: Array<string> = [];
   private readonly slideCount: number;
   private readonly slides: string;
@@ -81,10 +86,11 @@ export class LinkWriter {
     this.slides = slides;
   }
 
-  private add(type: string, target: string, mode: string): string {
-    const id = `rIdLink${this.rels.length + 1}`;
+  /** Adds a relationship, giving its id. */
+  add(type: string, target: string, external: boolean): string {
+    const id = `rIdPart${this.rels.length + 1}`;
     this.rels.push(
-      `<Relationship Id="${id}" Type="${type}" Target="${escapeAttr(target)}"${mode}/>`,
+      `<Relationship Id="${id}" Type="${type}" Target="${escapeAttr(target)}"${external ? ` TargetMode="External"` : ""}/>`,
     );
     return id;
   }
@@ -95,8 +101,8 @@ export class LinkWriter {
     const slide = Number(/^#slide-([1-9]\d*)$/.exec(url)?.[1] ?? 0);
     const jumps = slide > 0 && slide <= this.slideCount;
     const id = jumps
-      ? this.add(REL_SLIDE, `${this.slides}slide${slide}.xml`, "")
-      : this.add(REL_HYPERLINK, url, ` TargetMode="External"`);
+      ? this.add(REL_SLIDE, `${this.slides}slide${slide}.xml`, false)
+      : this.add(REL_HYPERLINK, url, true);
     const tooltip = Option.match(title, {
       onNone: () => "",
       onSome: (text) => ` tooltip="${escapeAttr(text)}"`,
@@ -104,7 +110,7 @@ export class LinkWriter {
     return `<a:hlinkClick r:id="${id}"${jumps ? ` action="${SLIDE_JUMP}"` : ""}${tooltip}/>`;
   }
 
-  /** The `Relationship` elements of the links written so far. */
+  /** The `Relationship` elements written so far. */
   get relationships(): string {
     return this.rels.join("");
   }

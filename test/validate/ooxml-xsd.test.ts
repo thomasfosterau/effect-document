@@ -34,6 +34,10 @@ import {
   document,
   image,
   note,
+  Picture,
+  slide,
+  slideShow,
+  TableShape,
   para,
   str,
   Style,
@@ -192,6 +196,15 @@ const PICTURES = [
   ]),
 ];
 
+/** A slide of the same table and pictures. */
+const SHAPES = slideShow([
+  slide([
+    new TableShape({ table: MERGED_TABLE }),
+    new Picture({ src: "data:image/svg+xml;base64,PHN2Zy8+", alt: Option.some("Alt") }),
+    new Picture({ src: "https://example.com/a.png" }),
+  ]),
+]);
+
 /**
  * Namespaces of Microsoft extension parts, which ECMA-376 has no schema for
  * (MS-XLSX's threaded comments and person list): their parts are not
@@ -256,9 +269,11 @@ const partsOf = ({ writer, family }: (typeof WRITERS)[number]) =>
             Predicate.isTagged(content, "Bytes") ? xmlParts("metadata", content.bytes) : [],
         );
     const merged =
-      family === "prose"
+      family === "prose" || family === "deck"
         ? yield* Effect.map(
-            writer.write(trustAs(document([MERGED_TABLE, ...PICTURES]))),
+            writer.write(
+              trustAs(document(family === "deck" ? [SHAPES] : [MERGED_TABLE, ...PICTURES])),
+            ),
             (content) =>
               Predicate.isTagged(content, "Bytes")
                 ? xmlParts("merged table and pictures", content.bytes)

@@ -8,6 +8,7 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { ColSpec } from "../../index.ts";
+import { type CellAlign, commonAlign } from "../shared/aligns.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
 /** The width of the text on a page that gives no size, in twentieths of a point: Letter less an inch either side. */
@@ -15,9 +16,6 @@ export const TEXT_WIDTH = 9360;
 
 /** The most columns a cell spans: Word's tables have at most 63, and a made-up span would fill the memory. */
 const MAX_SPAN = 1000;
-
-/** How a cell's text is aligned, where the table says so. */
-export type CellAlign = Option.Option<"left" | "right" | "center">;
 
 /** ST_OnOff's explicit "off" values. */
 export const OFF: ReadonlyArray<string> = ["0", "false", "off"];
@@ -128,14 +126,6 @@ const isSized = (tc: XmlElement): boolean =>
     (el) => getAttr(el, "type") !== "auto" && Number.parseFloat(getAttr(el, "w") ?? "") > 0,
   );
 
-/** The one alignment all of `aligns` are; none when they differ, or there are none. */
-const common = (aligns: ReadonlyArray<CellAlign>): CellAlign => {
-  const [first = Option.none(), ...rest] = aligns;
-  return rest.every((align) => Option.getOrNull(align) === Option.getOrNull(first))
-    ? first
-    : Option.none();
-};
-
 /**
  * A table's columns: the width of those a cell sets one for, as a fraction of
  * `textWidth`, and the alignment all the cells of a column's `body` have (its
@@ -165,7 +155,7 @@ export const columnsOf = (
   const specs = widths.map((col, c) => {
     const width = Number.parseFloat(getAttr(col, "w") ?? "");
     return new ColSpec({
-      align: common(aligns.get(c) ?? []),
+      align: commonAlign(aligns.get(c) ?? []),
       // a thousandth is finer than Word shows, and coarser than a twentieth of a point
       width:
         sized.has(c) && width > 0
@@ -176,15 +166,6 @@ export const columnsOf = (
   return specs.some(({ align, width }) => Option.isSome(align) || Option.isSome(width))
     ? specs
     : [];
-};
-
-/** What a cell's alignment adds to its column's: none for the same one, and `left` for a cell without one where the column has another. */
-export const ownAlign = (align: CellAlign, column: Option.Option<ColSpec>): CellAlign => {
-  const usual = Option.getOrNull(Option.flatMap(column, (spec) => spec.align));
-  const own = Option.getOrNull(align);
-  return own === usual || (own === null && usual === "left")
-    ? Option.none()
-    : Option.some(own ?? "left");
 };
 
 /** The width of the text on the pages of a document's last section. */

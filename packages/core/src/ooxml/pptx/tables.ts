@@ -1,0 +1,214 @@
+/**
+ * Tables: a graphic frame's `a:tbl` and a document's `Table`. Every row of an
+ * `a:tbl` has a cell for each column, those a merged cell covers marked
+ * `hMerge` or `vMerge`. Its first row is a head when it is styled as one, and
+ * its last a foot.
+ */
+
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import {
+  type Block,
+  ColSpec,
+  type PlacedCell,
+  Table,
+  TableCell,
+  tableGrid,
+  TableRow,
+} from "../../index.ts";
+import { type CellAlign, commonAlign, ownAlign } from "../shared/aligns.ts";
+import { findChild, findChildren, getAttr, type XmlElement } from "../shared/index.ts";
+import { intAttr } from "./inheritance.ts";
+import { TEXT_SHARE } from "./parts.ts";
+
+/** An `xsd:boolean` attribute that is there and true. */
+const isOn = (name: string, el?: XmlElement): boolean => {
+  const value = el === undefined ? "" : getAttr(el, name);
+  return value === "1" || value === "true";
+};
+
+const ALIGNS = new Map<string, "left" | "right" | "center">([
+  ["l", "left"],
+  ["ctr", "center"],
+  ["r", "right"],
+]);
+
+/** The alignment all of a cell's paragraphs give themselves. */
+const alignOf = (tc: XmlElement): CellAlign => {
+  const txBody = findChild(tc, "txBody");
+  return commonAlign(
+    (txBody === undefined ? [] : findChildren(txBody, "p")).map((p) => {
+      const pPr = findChild(p, "pPr");
+      return Option.fromUndefinedOr(
+        pPr === undefined ? undefined : ALIGNS.get(getAttr(pPr, "algn") ?? ""),
+      );
+    }),
+  );
+};
+
+/** The cells of a row that no merged cell covers, with their columns. */
+const ownCells = (tr: XmlElement): ReadonlyArray<readonly [column: number, tc: XmlElement]> =>
+  findChildren(tr, "tc").flatMap((tc, column) =>
+    isOn("hMerge", tc) || isOn("vMerge", tc) ? [] : [[column, tc] as const],
+  );
+
+/** A `gridSpan` or `rowSpan`, when it is more than one of the `most` there are. */
+const spanOf = (tc: XmlElement, name: string, most: number): Option.Option<number> =>
+  intAttr(name, tc).pipe(
+    Option.map((span) => Math.min(span, most)),
+    Option.filter((span) => span > 1),
+  );
+
+/**
+ * The columns' widths, as fractions of the width of a slide's text; none for
+ * equal columns that fill it, as a table that says nothing of them has.
+ */
+const widthsOf = (tbl: XmlElement, slideWidth: number): ReadonlyArray<Option.Option<number>> => {
+  const grid = findChild(tbl, "tblGrid");
+  const textWidth = slideWidth * TEXT_SHARE;
+  const widths = (grid === undefined ? [] : findChildren(grid, "gridCol")).map((col) =>
+    Option.getOrElse(intAttr("w", col), () => 0),
+  );
+  const usual = Math.floor(textWidth / widths.length);
+  return widths.map((width) =>
+    width <= 0 || widths.every((w) => w === usual)
+      ? Option.none()
+      : // a thousandth is finer than a slide shows
+        Option.some(Math.round((width / textWidth) * 1000) / 1000),
+  );
+};
+
+/** An `a:tbl` on a slide `slideWidth` wide; `blocksOf` reads a cell's text body. */
+export const readTable = (
+  tbl: XmlElement,
+  slideWidth: number,
+  blocksOf: (txBody: XmlElement) => ReadonlyArray<Block>,
+): Table => {
+  const tblPr = findChild(tbl, "tblPr");
+  const trs = findChildren(tbl, "tr");
+  const headed = isOn("firstRow", tblPr) && trs.length > 1 ? 1 : 0;
+  const footed = isOn("lastRow", tblPr) && trs.length > headed + 1 ? 1 : 0;
+  const cells = trs.map(ownCells);
+  const widths = widthsOf(tbl, slideWidth);
+  const body = cells.slice(headed, cells.length - footed).flat();
+  const specs = widths.map((width, column) => {
+    const aligns = body.flatMap(([at, tc]) => (at === column ? [alignOf(tc)] : []));
+    return new ColSpec({ align: commonAlign(aligns), width });
+  });
+  const rows = cells.map(
+    (row, r) =>
+      new TableRow({
+        cells: row.map(([column, tc]) => {
+          const txBody = findChild(tc, "txBody");
+          return new TableCell({
+            align: ownAlign(alignOf(tc), Option.fromUndefinedOr(specs[column])),
+            rowSpan: spanOf(tc, "rowSpan", trs.length - r),
+            colSpan: spanOf(tc, "gridSpan", Math.max(1, widths.length - column)),
+            content: txBody === undefined ? [] : blocksOf(txBody),
+          });
+        }),
+      }),
+  );
+  return new Table({
+    colSpecs: specs.some(({ align, width }) => Option.isSome(align) || Option.isSome(width))
+      ? specs
+      : [],
+    head: rows.slice(0, headed),
+    body: rows.slice(headed, rows.length - footed),
+    foot: rows.slice(rows.length - footed),
+  });
+};
+
+const NS_TABLE = "http://schemas.openxmlformats.org/drawingml/2006/table";
+/** PowerPoint's own default, Medium Style 2 - Accent 1. */
+const TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
+/** The height of a row of one line, in EMU, which PowerPoint grows to fit. */
+const ROW_HEIGHT = 370_840;
+
+const ALGN = { left: "l", center: "ctr", right: "r", default: "" } as const;
+
+const spanXml = (name: string, span: number): string => (span > 1 ? ` ${name}="${span}"` : "");
+
+/** A table as written: its `a:graphic`, and its width and height in EMU. */
+export interface WrittenTable {
+  readonly xml: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The width of each of `count` columns, in EMU. */
+const columnWidths = (table: Table, count: number, textWidth: number): ReadonlyArray<number> => {
+  const given = Arr.makeBy(count, (c) =>
+    Option.flatMap(Option.fromUndefinedOr(table.colSpecs[c]), ({ width }) =>
+      Option.filter(width, (w) => w > 0),
+    ),
+  );
+  // the columns without a width share what the others leave, or have the usual one
+  const taken = given.reduce((sum, width) => sum + Option.getOrElse(width, () => 0), 0);
+  const open = given.filter(Option.isNone).length;
+  const usual = taken < 1 ? (1 - taken) / Math.max(1, open) : 1 / count;
+  return given.map((width) =>
+    Math.max(1, Math.floor(textWidth * Option.getOrElse(width, () => usual))),
+  );
+};
+
+/** A cell's text aligned as it or its column says. */
+const alignedParas = (table: Table, { cell, column }: PlacedCell, paras: string): string => {
+  const align = Option.orElse(cell.align, () =>
+    Option.flatMap(Option.fromUndefinedOr(table.colSpecs[column]), (spec) => spec.align),
+  );
+  const algn = Option.match(align, { onNone: () => "", onSome: (a) => ALGN[a] });
+  // every paragraph is written with its properties, which hold its alignment
+  return algn === "" ? paras : paras.replaceAll("<a:pPr", `<a:pPr algn="${algn}"`);
+};
+
+/** The `a:tc`s of a cell, each with its row and column: its own, and one for each place it covers. */
+const cellXmls = (
+  { column, rowSpan, colSpan }: PlacedCell,
+  row: number,
+  paras: string,
+): ReadonlyArray<readonly [row: number, column: number, xml: string]> =>
+  Arr.makeBy(rowSpan * colSpan, (n) => {
+    const [y, x] = [Math.floor(n / colSpan), n % colSpan];
+    const spans =
+      (x === 0 ? spanXml("gridSpan", colSpan) : ` hMerge="1"`) +
+      (y === 0 ? spanXml("rowSpan", rowSpan) : ` vMerge="1"`);
+    return [row + y, column + x, `<a:tc${spans}>${cellBody(n === 0 ? paras : "")}</a:tc>`];
+  });
+
+/** A table on a slide whose text is `textWidth` wide; `parasOf` writes a cell's blocks as paragraphs. */
+export const writeTable = (
+  table: Table,
+  textWidth: number,
+  parasOf: (blocks: ReadonlyArray<Block>) => string,
+): WrittenTable => {
+  const grid = tableGrid(table);
+  const count = Math.max(1, ...grid.flat().map(({ column, colSpan }) => column + colSpan));
+  const widths = columnWidths(table, count, textWidth);
+  const cells = grid.map(() => Arr.makeBy(count, () => `<a:tc>${cellBody("")}</a:tc>`));
+  grid.forEach((row, r) =>
+    row.forEach((placed) => {
+      const paras = parasOf(placed.cell.content) || "<a:p><a:pPr/></a:p>";
+      cellXmls(placed, r, alignedParas(table, placed, paras)).forEach(([y, x, xml]) => {
+        const line = cells[y];
+        if (line !== undefined) line[x] = xml;
+      });
+    }),
+  );
+  const look =
+    (Arr.isReadonlyArrayNonEmpty(table.head) ? ` firstRow="1"` : "") +
+    (Arr.isReadonlyArrayNonEmpty(table.foot) ? ` lastRow="1"` : "");
+  return {
+    xml:
+      `<a:graphic><a:graphicData uri="${NS_TABLE}"><a:tbl>` +
+      `<a:tblPr${look} bandRow="1"><a:tableStyleId>${TABLE_STYLE}</a:tableStyleId></a:tblPr>` +
+      `<a:tblGrid>${widths.map((w) => `<a:gridCol w="${w}"/>`).join("")}</a:tblGrid>` +
+      cells.map((row) => `<a:tr h="${ROW_HEIGHT}">${row.join("")}</a:tr>`).join("") +
+      `</a:tbl></a:graphicData></a:graphic>`,
+    width: widths.reduce((sum, w) => sum + w, 0),
+    height: ROW_HEIGHT * Math.max(1, cells.length),
+  };
+};
+
+const cellBody = (paras: string): string =>
+  `<a:txBody><a:bodyPr/><a:lstStyle/>${paras === "" ? "<a:p/>" : paras}</a:txBody><a:tcPr/>`;

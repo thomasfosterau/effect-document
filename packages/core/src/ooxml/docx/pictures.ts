@@ -6,20 +6,11 @@
 
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import {
-  addResource,
-  Attributes,
-  Image,
-  type Inline,
-  Link,
-  Resource,
-  type Resources,
-  resourceUrl,
-  str,
-} from "../../index.ts";
+import { Image, type Inline, Link, type Resources, str } from "../../index.ts";
+import { emuOf } from "../shared/lengths.ts";
+import { filledAttr, MediaReader, sizeAttributes } from "../shared/media.ts";
 import type { OpcReader } from "../shared/opc.ts";
 import { findAll, findChild, getAttr, type XmlElement } from "../shared/xml.ts";
-import { emuOf, inches } from "./lengths.ts";
 import { CONTENT } from "./tables.ts";
 
 /** The elements of a run that may hold a picture. */
@@ -43,12 +34,6 @@ interface Found {
   readonly link: Option.Option<string>;
 }
 
-const attrOf = (el: Option.Option<XmlElement>, name: string): Option.Option<string> =>
-  Option.filter(
-    Option.flatMapNullishOr(el, (e) => getAttr(e, name)),
-    (value) => value.trim() !== "",
-  );
-
 const childOf = (el: Option.Option<XmlElement>, name: string): Option.Option<XmlElement> =>
   Option.flatMapNullishOr(el, (e) => findChild(e, name));
 
@@ -69,15 +54,15 @@ const drawn = (placed: XmlElement): ReadonlyArray<Found> => {
   const pictures = findAll(placed, "pic");
   return pictures.flatMap((pic) => {
     const blip = descendant(pic, "blip");
-    const embedded = attrOf(blip, "embed");
+    const embedded = filledAttr(blip, "embed");
     const named = descendant(pic, "cNvPr");
     // what is said of a drawing is said of its picture when it holds one
     const alone = findAll(placed, "graphicData").some((data) => data.children.includes(pic));
     const said = (name: string) =>
-      Option.orElse(alone ? attrOf(about, name) : Option.none(), () => attrOf(named, name));
+      Option.orElse(alone ? filledAttr(about, name) : Option.none(), () => filledAttr(named, name));
     return Option.toArray(
       Option.map(
-        Option.orElse(embedded, () => attrOf(blip, "link")),
+        Option.orElse(embedded, () => filledAttr(blip, "link")),
         (rel): Found => ({
           rel,
           linked: Option.isNone(embedded),
@@ -86,8 +71,8 @@ const drawn = (placed: XmlElement): ReadonlyArray<Found> => {
           size: Option.orElse(alone ? extentOf(childOf(own, "extent")) : Option.none(), () =>
             extentOf(Option.flatMap(descendant(pic, "xfrm"), (xfrm) => descendant(xfrm, "ext"))),
           ),
-          link: Option.orElse(attrOf(childOf(about, "hlinkClick"), "id"), () =>
-            attrOf(childOf(named, "hlinkClick"), "id"),
+          link: Option.orElse(filledAttr(childOf(about, "hlinkClick"), "id"), () =>
+            filledAttr(childOf(named, "hlinkClick"), "id"),
           ),
         }),
       ),
@@ -108,11 +93,11 @@ const shaped = (el: XmlElement): ReadonlyArray<Found> =>
     const image = childOf(Option.some(shape), "imagedata");
     const style = getAttr(shape, "style") ?? "";
     return Option.toArray(
-      Option.map(attrOf(image, "id"), (rel): Found => ({
+      Option.map(filledAttr(image, "id"), (rel): Found => ({
         rel,
         linked: false,
-        alt: attrOf(Option.some(shape), "alt"),
-        title: attrOf(image, "title"),
+        alt: filledAttr(Option.some(shape), "alt"),
+        title: filledAttr(image, "title"),
         size: Option.all([styled(style, "width"), styled(style, "height")]),
         link: Option.none(),
       })),
@@ -142,67 +127,19 @@ const isPictureOnly = (el: XmlElement): boolean => {
   );
 };
 
-const EXTENSIONS = new Map([
-  ["png", "image/png"],
-  ["jpg", "image/jpeg"],
-  ["jpeg", "image/jpeg"],
-  ["gif", "image/gif"],
-  ["bmp", "image/bmp"],
-  ["tif", "image/tiff"],
-  ["tiff", "image/tiff"],
-  ["svg", "image/svg+xml"],
-  ["emf", "image/x-emf"],
-  ["wmf", "image/x-wmf"],
-]);
-
-/** The extension of a file of a media type, `bin` for one not known here. */
-export const extensionOf = (mediaType: string): string =>
-  Option.getOrElse(
-    Option.map(
-      Arr.findFirst(EXTENSIONS, ([, type]) => type === mediaType),
-      ([extension]) => (extension === "jpg" ? "jpeg" : extension),
-    ),
-    () => "bin",
-  );
-
 /** The pictures of a document, and the files read for them. */
 export class DocumentPictures {
-  /** The files read, by id. */
-  resources: Resources = {};
   /** The elements whose pictures were all read, which are not reported as left out. */
   readonly read = new Set<XmlElement>();
-  /** The address of each part's file, once read. */
-  private readonly files = new Map<string, Option.Option<string>>();
-  private readonly pkg: OpcReader;
+  private readonly files: MediaReader;
 
   constructor(pkg: OpcReader) {
-    this.pkg = pkg;
+    this.files = new MediaReader(pkg);
   }
 
-  private fileUrl(path: string): Option.Option<string> {
-    const known = this.files.get(path);
-    if (known !== undefined) return known;
-    const name = path.replace(/^\//, "");
-    const extension = /[^.]*$/.exec(name)?.[0].toLowerCase() ?? "";
-    const url = Option.map(this.pkg.bytes(path), (bytes) => {
-      const { resources, id } = addResource(
-        this.resources,
-        new Resource({
-          bytes,
-          mediaType: Option.getOrElse(
-            Option.orElse(Option.fromUndefinedOr(EXTENSIONS.get(extension)), () =>
-              this.pkg.contentType(path),
-            ),
-            () => "application/octet-stream",
-          ),
-          filename: Option.some(name),
-        }),
-      );
-      this.resources = resources;
-      return resourceUrl(id);
-    });
-    this.files.set(path, url);
-    return url;
+  /** The files read, by id. */
+  get resources(): Resources {
+    return this.files.resources;
   }
 
   /** The images a run's child holds; `rels` are the relationships of the part it is in. */
@@ -212,14 +149,10 @@ export class DocumentPictures {
     const images = found.flatMap(({ rel, linked, alt, title, size, link }) =>
       Option.toArray(
         Option.map(
-          Option.flatMap(target(rel), (to) => (linked ? Option.some(to) : this.fileUrl(to))),
+          Option.flatMap(target(rel), (to) => (linked ? Option.some(to) : this.files.url(to))),
           (url): Inline => {
             const image = new Image({
-              attr: Option.map(size, ([width, height]) =>
-                Attributes.make({
-                  data: Option.some({ width: inches(width), height: inches(height) }),
-                }),
-              ),
+              attr: Option.map(size, sizeAttributes),
               alt: Option.toArray(alt).map((text) => str(text)),
               target: { url, title },
             });

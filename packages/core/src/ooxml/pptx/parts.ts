@@ -6,7 +6,9 @@
 
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import type { PictureFiles } from "../shared/media.ts";
 import {
+  escapeAttr,
   NS_CONTENT_TYPES,
   NS_PKG_REL,
   NS_REL_DOC,
@@ -17,6 +19,9 @@ import {
 
 export const NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main";
 export const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
+/** The share of a slide's width its text has, the rest being margins. */
+export const TEXT_SHARE = 0.9;
 
 const CT_PRESENTATION =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
@@ -187,8 +192,12 @@ export const rootRelsXml = (): string =>
   propsRelationships("rId2", "rId3") +
   `</Relationships>`;
 
-/** The content types of a deck of `slideCount` slides, those numbered in `notes` having notes. */
-export const contentTypesXml = (slideCount: number, notes: ReadonlyArray<number>): string => {
+/** The content types of a deck of `slideCount` slides, those numbered in `notes` having notes, and its picture `files`. */
+export const contentTypesXml = (
+  slideCount: number,
+  notes: ReadonlyArray<number>,
+  files: PictureFiles["written"],
+): string => {
   const slides = Array.from(
     { length: slideCount },
     (_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="${CT_SLIDE}"/>`,
@@ -211,6 +220,12 @@ export const contentTypesXml = (slideCount: number, notes: ReadonlyArray<number>
       .map(
         (n) =>
           `<Override PartName="/ppt/notesSlides/notesSlide${n}.xml" ContentType="${CT_NOTES_SLIDE}"/>`,
+      )
+      .join("") +
+    files
+      .map(
+        ({ target, resource }) =>
+          `<Override PartName="/ppt/${target}" ContentType="${escapeAttr(resource.mediaType)}"/>`,
       )
       .join("") +
     PROPS_CONTENT_TYPES +
