@@ -10,7 +10,7 @@
  * around a whole heading as its id, and other bookmarked text as a `Span`
  * with the bookmark as its id), simple and
  * complex fields (a HYPERLINK field becomes a link), tables, and the content
- * of tracked insertions and content controls. Tracked deletions are dropped,
+ * of tracked insertions, content controls and text boxes. Tracked deletions are dropped,
  * and a page break ends the paragraph.
  */
 
@@ -77,7 +77,7 @@ import { CellStyles } from "./cellStyle.ts";
 import { tableLooks, TableStyles } from "./tableStyle.ts";
 import { DocumentNotes, isNoteMark, NOTE_REFERENCES, type NoteKind, targetsOf } from "./notes.ts";
 import { ownAlign } from "../shared/aligns.ts";
-import { DocumentPictures, figureCaptions, PICTURE_ELEMENTS } from "./pictures.ts";
+import { DocumentDrawings, figureCaptions, DRAWING_ELEMENTS } from "./pictures.ts";
 import {
   alignOf,
   columnsOf,
@@ -96,7 +96,7 @@ export interface DocxReaderOptions {
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
   readonly limits?: Option.Option<OpcLimits>;
   /**
-   * The deepest nesting (e.g. tables inside tables) the reader accepts before
+   * The deepest nesting (e.g. tables and text boxes inside one another) the reader accepts before
    * failing with a `"LimitExceeded"` ParseError. Defaults to
    * `DEFAULT_MAX_NESTING_DEPTH` (128).
    */
@@ -209,8 +209,10 @@ interface References {
   readonly rels: ReadonlyMap<string, string>;
   /** The note a reference is to; none, and reported, when it is not there. */
   readonly note: (kind: NoteKind, id: string) => Option.Option<Note>;
-  /** The document's pictures. */
-  readonly pictures: DocumentPictures;
+  /** The document's pictures and text boxes. */
+  readonly drawings: DocumentDrawings;
+  /** Where the content of text boxes met on the way is put, to go after the paragraph. */
+  readonly textBoxes: Set<XmlElement>;
 }
 
 /**
@@ -316,13 +318,18 @@ class InlineCollector {
     if (Option.isSome(text)) this.text(text.value, f);
     else if (note !== undefined) this.noteReference(child, note);
     else if (isNoteMark(child)) this.afterMark = true;
-    else if (PICTURE_ELEMENTS.includes(child.name))
-      this.refs.pictures.images(child, this.refs.rels).forEach((image) => this.push(image));
+    else if (DRAWING_ELEMENTS.includes(child.name)) this.drawing(child);
     else if (child.name === "br")
       this.push(getAttr(child, "type") === "page" ? PAGE_BREAK : new LineBreak());
     else if (child.name === "cr") this.push(new LineBreak());
     else if (child.name === "instrText") this.instrText(child.text);
     else if (child.name === "fldChar") this.fldChar(getAttr(child, "fldCharType"));
+  }
+
+  private drawing(el: XmlElement): void {
+    const { images, textBoxes } = this.refs.drawings.drawing(el, this.refs.rels);
+    images.forEach((image) => this.push(image));
+    textBoxes.forEach((box) => this.refs.textBoxes.add(box));
   }
 
   private instrText(text: string): void {
@@ -702,22 +709,22 @@ const listItemBlock = (p: XmlElement, ctx: Ctx): Block => {
     : new Plain({ content });
 };
 
-/** Thrown when tables nest deeper than the reader's `maxDepth`. */
+/** Thrown when tables and text boxes nest deeper than the reader's `maxDepth`. */
 class NestingLimit extends Error {}
 
 /**
- * The deepest chain of nested `w:tbl` elements under `el`, counted with an
+ * The deepest chain of nested tables and text boxes under `el`, counted with an
  * explicit stack: the recursive conversion below would exhaust Node's call
  * stack on a document nested far past `maxDepth` before it could refuse it.
  */
-const tableNesting = (el: XmlElement): number => {
+const containerNesting = (el: XmlElement): number => {
   let deepest = 0;
   const stack: Array<readonly [XmlElement, number]> = [[el, 0]];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const [node, outer] = next;
-    const tables = node.name === "tbl" ? outer + 1 : outer;
-    deepest = Math.max(deepest, tables);
-    for (const child of node.children) stack.push([child, tables]);
+    const level = node.name === "tbl" || node.name === "txbxContent" ? outer + 1 : outer;
+    deepest = Math.max(deepest, level);
+    for (const child of node.children) stack.push([child, level]);
   }
   return deepest;
 };
@@ -804,10 +811,10 @@ const tableToBlock = (
   });
 };
 
-/** The elements whose blocks are a cell's or a note's, which Word ends with a paragraph. */
-const ENDS_WITH_PARAGRAPH: ReadonlyArray<string> = ["tc", "footnote", "endnote"];
+/** The elements whose blocks are a cell's, a note's or a text box's, which Word ends with a paragraph. */
+const ENDS_WITH_PARAGRAPH: ReadonlyArray<string> = ["tc", "footnote", "endnote", "txbxContent"];
 
-/** The empty paragraph a cell or note that ends with a table must have after it: no content of its own. */
+/** The empty paragraph a cell, note or text box that ends with a table must have after it: no content of its own. */
 const closingParagraph = (parent: XmlElement): Option.Option<XmlElement> => {
   const last = parent.children.at(-1);
   return ENDS_WITH_PARAGRAPH.includes(parent.name) &&
@@ -858,16 +865,34 @@ const isCaption = (p: XmlElement, styles: HashSet.HashSet<string>): boolean =>
 /**
  * Convert an element's `w:p`/`w:tbl` children (and those of block-level
  * content controls) into blocks, grouping list items into lists nested by
- * `w:ilvl`.
+ * `w:ilvl`. A text box's blocks go after the paragraph it is anchored to.
  */
-const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
+const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => {
+  const textBoxes = new Set<XmlElement>();
+  const ctx: Ctx = { ...outer, textBoxes };
   const lists = new ListStack();
   const structural = [markParagraph(parent), closingParagraph(parent)].flatMap(Option.toArray);
   const isLeftOut = (p: XmlElement, i: number, siblings: ReadonlyArray<XmlElement>) =>
     structural.includes(p) || isSeparator(p, i, siblings);
 
+  /** `blocks`, then those of the text boxes met reading them; a paragraph that says nothing but holds a box is dropped. */
+  const withTextBoxes = (blocks: Block[]): Block[] => {
+    if (textBoxes.size === 0) return blocks;
+    const boxes = Array.from(textBoxes);
+    textBoxes.clear();
+    const inner: Depth = { level: depth.level + 1, max: depth.max };
+    return [
+      ...blocks.filter(
+        (b) => !Predicate.isTagged(b, "Para") || Arr.isReadonlyArrayNonEmpty(b.content),
+      ),
+      ...boxes.flatMap((box) => bodyToBlocks(box, ctx, inner)),
+    ];
+  };
+
   /** A numbered paragraph: a new item, in a new list when its `numId` or kind changes at its level. */
-  const listParagraph = (p: XmlElement, li: { numId: string; ilvl: number }): void =>
+  const listParagraph = (p: XmlElement, li: { numId: string; ilvl: number }): void => {
+    // a paragraph or table indented to the level continues the item
+    const indent = Option.some(ctx.numbering.indent(li.numId, li.ilvl));
     lists.item(
       {
         kind: ctx.numbering.kind(li.numId, li.ilvl),
@@ -875,15 +900,17 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
         key: li.numId,
         restart: false,
         start: ctx.numbering.start(li.numId, li.ilvl),
-        // a paragraph or table indented to the level continues the item
-        indent: Option.some(ctx.numbering.indent(li.numId, li.ilvl)),
+        indent,
       },
       listItemBlock(p, ctx),
     );
+    if (textBoxes.size > 0) lists.place(indent, () => withTextBoxes([]));
+  };
 
   const paragraph = (p: XmlElement): void => {
     const li = listInfo(p);
-    if (Option.isNone(li)) lists.place(leftIndent(p), () => paragraphToBlocks(p, ctx));
+    if (Option.isNone(li))
+      lists.place(leftIndent(p), () => withTextBoxes(paragraphToBlocks(p, ctx)));
     else listParagraph(p, li.value);
   };
 
@@ -902,17 +929,21 @@ const bodyToBlocks = (parent: XmlElement, ctx: Ctx, depth: Depth): Block[] => {
       const caption = figures.get(child);
       if (caption !== undefined)
         lists.place(leftIndent(child), () =>
-          Option.getOrElse(figureOf(child, caption, ctx), () =>
-            el.children
-              .filter((p) => p === child || p === caption)
-              .flatMap((p) => paragraphToBlocks(p, ctx)),
+          withTextBoxes(
+            Option.getOrElse(figureOf(child, caption, ctx), () =>
+              el.children
+                .filter((p) => p === child || p === caption)
+                .flatMap((p) => paragraphToBlocks(p, ctx)),
+            ),
           ),
         );
       else if (child.name === "p") paragraph(child);
       else if (child.name === "tbl")
-        lists.place(tableIndent(child), () => [
-          tableToBlock(child, Option.fromUndefinedOr(captions.get(child)), ctx, depth),
-        ]);
+        lists.place(tableIndent(child), () =>
+          withTextBoxes([
+            tableToBlock(child, Option.fromUndefinedOr(captions.get(child)), ctx, depth),
+          ]),
+        );
       else if (child.name === "sdt") {
         const sdtContent = findChild(child, "sdtContent");
         if (sdtContent !== undefined) visit(sdtContent);
@@ -941,20 +972,17 @@ const SKIPPED_CONTENT = new Map([
   ["altChunk", "imported files"],
 ]);
 
-/** The kind of each thing in `body` the reader leaves out, in document order; deleted text is not looked into, nor a drawing whose `pictures` were read. */
-const skippedKinds = (
-  body: XmlElement,
-  pictures: ReadonlySet<XmlElement>,
-): ReadonlyArray<string> => {
+/** The kind of each thing in `body` the reader leaves out, in document order; deleted text is not looked into, nor a drawing that was read, but for the content of its text boxes. */
+const skippedKinds = (body: XmlElement, drawings: DocumentDrawings): ReadonlyArray<string> => {
   const out: Array<string> = [];
   const stack: Array<XmlElement> = [body];
   for (let el = stack.pop(); el !== undefined; el = stack.pop()) {
     if (el.name === "del" || el.name === "moveFrom") continue;
-    // an embedded object is left out though its picture is read
-    if (pictures.has(el) && el.name !== "object") continue;
     const kind = SKIPPED_CONTENT.get(el.name);
-    if (kind !== undefined) out.push(kind);
-    else for (let i = el.children.length - 1; i >= 0; i--) stack.push(el.children[i]!);
+    // an embedded object is left out though its picture is read
+    if (kind !== undefined && (!drawings.read.has(el) || el.name === "object")) out.push(kind);
+    const inside = kind === undefined ? el.children : (drawings.textBoxes.get(el) ?? []);
+    for (let i = inside.length - 1; i >= 0; i--) stack.push(inside[i]!);
   }
   return out;
 };
@@ -980,13 +1008,13 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
 
         const body = findChild(root, "body");
         const roots = [...Option.toArray(Option.fromUndefinedOr(body)), ...notes.all];
-        if (roots.some((el) => tableNesting(el) > maxDepth)) throw new NestingLimit();
+        if (roots.some((el) => containerNesting(el) > maxDepth)) throw new NestingLimit();
         const top: Depth = { level: 1, max: maxDepth };
         const noNote = (kind: NoteKind) => {
           notes.missing.push(`${kind}s`);
           return Option.none<Note>();
         };
-        const pictures = new DocumentPictures(pkg);
+        const drawings = new DocumentDrawings(pkg);
         const styles = Option.flatMap(
           Arr.findLast(docRels, (r) => r.type.endsWith("/styles")),
           (r) => pkg.xml(r.target),
@@ -1007,7 +1035,8 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
             .reduce<HashSet.HashSet<string>>(HashSet.union, HashSet.empty()),
           captions: captionStyles(styles, "table"),
           figureCaptions: captionStyles(styles, "image"),
-          pictures,
+          drawings,
+          textBoxes: new Set(),
           tableStyles: new TableStyles(styles),
           cellStyles: new CellStyles(),
           textWidth: body === undefined ? TEXT_WIDTH : textWidthOf(body),
@@ -1017,11 +1046,11 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         const skipped = skippedContent("docx", [
           ...notes.missing,
           ...[...Option.toArray(Option.fromUndefinedOr(body)), ...notes.read].flatMap((el) =>
-            skippedKinds(el, pictures.read),
+            skippedKinds(el, drawings),
           ),
         ]);
         return {
-          doc: trustAs<DocxFeature>(document(blocks, meta, pictures.resources)),
+          doc: trustAs<DocxFeature>(document(blocks, meta, drawings.resources)),
           diagnostics: [...skipped, ...notes.diagnostics, ...diagnostics],
         };
       },
