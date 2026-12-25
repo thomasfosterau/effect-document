@@ -26,6 +26,8 @@ const EXPECTED = [
       ["ZZZ_Sheet_1::ZZZ_Table_2", 20, []],
     ],
   ],
+  // a shared document, with its log of operations
+  ["issue-32.numbers", [["Sheet 1", 20, []]]],
   [
     "issue-102-v15.1.numbers",
     [

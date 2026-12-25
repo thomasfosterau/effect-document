@@ -87,7 +87,10 @@ const noComponents = (names: ReadonlyArray<string>): IworkError =>
     : codecError("NotIwork", "not an iWork document: the package has no Index/*.iwa components");
 
 const isIndexZip = (name: string): boolean => name.toLowerCase().endsWith("index.zip");
-const isComponent = (name: string): boolean => name.endsWith(".iwa");
+/** Collaborators' operations, which a shared document can carry: compressed data of another kind, despite its name. */
+const OPERATION_LOG = /(?:^|\/)OperationStorage(?:-\d+)*\.iwa$/;
+
+const isComponent = (name: string): boolean => name.endsWith(".iwa") && !OPERATION_LOG.test(name);
 
 /** {@link BundleLimits} with every limit filled in. */
 export interface ResolvedBundleLimits {
