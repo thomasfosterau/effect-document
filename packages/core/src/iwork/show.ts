@@ -139,6 +139,10 @@ export const showOrder = (
 /** The slide id a slide component is named after: `Index/Slide-8060.iwa` and `Slide-8060-2.iwa` are slide 8060's. */
 const SLIDE_ID = /\/Slide-(\d+)(?:-\d+)?\.iwa$/;
 
+/** The slide a component is named after. */
+export const slideIdOf = (path: string): Option.Option<bigint> =>
+  Option.map(Option.fromUndefinedOr(SLIDE_ID.exec(path)?.[1]), BigInt);
+
 /**
  * Slide component paths in show order: each by the position of the
  * slide it is named after (a component's identifier is its root object's, the
@@ -150,8 +154,10 @@ export const inShowOrder = (
   order: ReadonlyArray<bigint>,
 ): ReadonlyArray<string> => {
   const rank = (path: string): number => {
-    const id = SLIDE_ID.exec(path)?.[1];
-    const at = id === undefined ? -1 : order.indexOf(BigInt(id));
+    const at = Option.match(slideIdOf(path), {
+      onNone: () => -1,
+      onSome: (id) => order.indexOf(id),
+    });
     return at === -1 ? order.length : at;
   };
   // a stable sort keeps the natural order within each rank

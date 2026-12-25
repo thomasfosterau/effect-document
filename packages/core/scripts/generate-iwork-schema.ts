@@ -44,6 +44,7 @@ export const NUMBERS_FUNCTIONS = "numbers-parser/functionmap.py";
  */
 export const WANTED_TYPE_IDS: ReadonlyArray<string> = [
   "KN.DocumentArchive",
+  "KN.NoteArchive",
   "KN.PlaceholderArchive",
   "KN.ShowArchive",
   "KN.SlideArchive",
@@ -51,6 +52,7 @@ export const WANTED_TYPE_IDS: ReadonlyArray<string> = [
   "TN.DocumentArchive",
   "TN.SheetArchive",
   "TSCE.FormulaOwnerDependenciesArchive",
+  "TSD.GroupArchive",
   "TSD.ImageArchive",
   "TSK.CustomFormatListArchive",
   "TSP.PackageMetadata",
@@ -124,7 +126,10 @@ export const WANTED_FIELDS: ReadonlyArray<string> = [
   "TST.TileStorage",
   "TST.TileStorage.Tile",
   "KN.DocumentArchive",
+  "KN.NoteArchive",
+  "KN.PlaceholderArchive",
   "KN.ShowArchive",
+  "KN.SlideArchive",
   "KN.SlideNodeArchive",
   "KN.SlideTreeArchive",
   "TN.DocumentArchive",
@@ -137,7 +142,10 @@ export const WANTED_FIELDS: ReadonlyArray<string> = [
   "TSP.MessageInfo",
   "TSP.PackageMetadata",
   "TSP.Reference",
+  "TSP.Size",
   "TSD.DrawableArchive",
+  "TSD.GeometryArchive",
+  "TSD.GroupArchive",
   "TSD.ImageArchive",
   "TSP.DataReference",
   "TSS.StyleArchive",
@@ -158,6 +166,7 @@ export const WANTED_FIELDS: ReadonlyArray<string> = [
 
 /** The enums whose values the readers use, by full name. */
 export const WANTED_ENUMS: ReadonlyArray<string> = [
+  "KN.PlaceholderArchive.Kind",
   "TSCE.ASTNodeArrayArchive.ASTNodeType",
   "TSWP.CharacterStylePropertiesArchive.CapitalizationType",
   "TSWP.CharacterStylePropertiesArchive.SuperscriptType",

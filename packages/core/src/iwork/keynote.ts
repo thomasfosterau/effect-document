@@ -1,12 +1,9 @@
 /**
  * effect-document: keynote (read-only, experimental)
  *
- * Reads text from Apple Keynote (.key) presentations: each `Slide-*.iwa`
- * component becomes a slide, and its `TSWP.StorageArchive` text is extracted
- * into a text-box of paragraphs. Slides follow the show's slide tree,
- * through the object resolver; a package without one keeps its components'
- * numeric order.
- * Styling and exact title/body roles are not yet reconstructed.
+ * Reads the slides of Apple Keynote (.key) presentations in the show's order:
+ * titles, text, tables, images and presenter notes. A package without slide
+ * objects (a partial one) is read as the text of its slide components.
  */
 
 import * as Arr from "effect/Array";
@@ -22,6 +19,7 @@ import {
   document,
   type FeaturesOf,
   type Format,
+  logDiagnostic,
   makeReaderTag,
   Para,
   type ParseError,
@@ -32,19 +30,26 @@ import {
   TextBox,
   trustAs,
 } from "../index.ts";
-import { componentPaths } from "./bundle.ts";
+import { BODY_TYPES, makeBodyReader, placedImages } from "./body.ts";
+import { componentPaths, decodeComponent, type IworkBundle } from "./bundle.ts";
+import { type IworkError, withLocation } from "./errors.ts";
+import { readImages, reportMalformed, tolerantly } from "./placed.ts";
 import {
+  attempt,
   eachComponent,
   type IworkReaderOptions,
+  loadObjects,
   openInput,
   reportFormatVersion,
   toParseError,
 } from "./read.ts";
-import { inShowOrder, showOrder } from "./show.ts";
+import { inShowOrder, showOrder, slideIdOf } from "./show.ts";
+import { isSlide, makeSlideReader, slideImages, SLIDE_TYPES } from "./slides.ts";
 import { sniffKeynote } from "./sniff.ts";
 
 export { sniffKeynote } from "./sniff.ts";
 import { TSWP_STORAGE_ARCHIVE } from "./registry.ts";
+import { makeTableReader, noLosses, reportTableLosses, TABLE_TYPES } from "./tables.ts";
 import { storageParagraphs } from "./text.ts";
 import { settingOr } from "../io/settings.ts";
 
@@ -53,13 +58,36 @@ export type { IworkReaderOptions } from "./read.ts";
 /** The features the Keynote profile allows, as a list. */
 export const keynoteFeatures = [
   "deck.slideShow",
+  "deck.notes",
+  // the name of the template slide
+  "deck.layout",
   "shape.textBox",
+  "shape.placeholder",
+  "shape.table",
+  "shape.picture",
+  // its width and height
+  "attr.keyValue.picture",
+  "doc.resources",
   "block.para",
   "block.plain",
+  "block.header",
+  "block.bulletList",
+  "block.orderedList",
+  // placed in text
+  "block.table",
+  "inline.image",
   "inline.str",
   "inline.space",
   "inline.softBreak",
   "inline.lineBreak",
+  "inline.emph",
+  "inline.strong",
+  "inline.underline",
+  "inline.strikeout",
+  "inline.superscript",
+  "inline.subscript",
+  "inline.smallCaps",
+  "inline.link",
 ] as const;
 
 /** The Keynote (read) profile. */
@@ -73,6 +101,48 @@ const SLIDE_COMPONENT = /\/Slide-\d+(?:-\d+)?\.iwa$/;
 /** A storage's paragraphs, one `Para` each. */
 const storageBlocks = (payload: Uint8Array): Block[] =>
   storageParagraphs(payload).map((line) => new Para({ content: [new Str({ text: line })] }));
+
+/** The message types the reader keeps. */
+const WANTED: ReadonlySet<number> = new Set([...SLIDE_TYPES, ...BODY_TYPES, ...TABLE_TYPES]);
+
+/** A slide for each slide component, of its text, for a package without slide objects. */
+const componentSlides = (
+  bundle: IworkBundle,
+  paths: ReadonlyArray<string>,
+  options: IworkReaderOptions,
+): Effect.Effect<ReadonlyArray<Slide>, ParseError> =>
+  Effect.map(
+    eachComponent(
+      "keynote",
+      bundle,
+      // loading the objects has reported those that can't be decoded
+      paths.filter((path) => Result.isSuccess(decodeComponent(bundle, path))),
+      options,
+      (obj) =>
+        obj.messages.flatMap((msg) =>
+          TSWP_STORAGE_ARCHIVE.has(msg.type) ? storageBlocks(msg.payload) : [],
+        ),
+    ),
+    (decoded) => {
+      const slides = decoded.map(
+        ({ items }) =>
+          new Slide({
+            shapes: Arr.isReadonlyArrayNonEmpty(items) ? [new TextBox({ content: items })] : [],
+          }),
+      );
+      return Arr.isReadonlyArrayNonEmpty(slides) ? slides : [new Slide({ shapes: [] })];
+    },
+  );
+
+const report = (code: string, detail: string): Effect.Effect<void> =>
+  logDiagnostic({
+    format: "keynote",
+    stage: "read",
+    code,
+    severity: "dropped-content",
+    path: [],
+    detail,
+  });
 
 /** Create a Keynote Reader. A component that fails to decode fails the read unless `lenient`. */
 export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<KeynoteFeature> => {
@@ -91,23 +161,61 @@ export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<Keyn
               )
             : Effect.fail(toParseError("keynote", e)),
       });
-      const paths = Option.match(order, {
-        onNone: () => natural,
-        onSome: (ids) => inShowOrder(natural, ids),
-      });
-      const decoded = yield* eachComponent("keynote", bundle, paths, options, (obj) =>
-        obj.messages.flatMap((msg) =>
-          TSWP_STORAGE_ARCHIVE.has(msg.type) ? storageBlocks(msg.payload) : [],
-        ),
+      const paths = inShowOrder(
+        natural,
+        Option.getOrElse(order, () => []),
       );
-      const slides = decoded.map(
-        ({ items }) =>
-          new Slide({
-            shapes: Arr.isReadonlyArrayNonEmpty(items) ? [new TextBox({ content: items })] : [],
-          }),
+      const objects = yield* loadObjects("keynote", bundle, options, WANTED);
+      // the show's slides, then those it doesn't list
+      const listed = Arr.dedupe([
+        ...Option.getOrElse(order, (): ReadonlyArray<bigint> => []),
+        ...paths.flatMap((path) => Option.toArray(slideIdOf(path))),
+      ]).filter((id) => isSlide(objects, id));
+      if (Arr.isReadonlyArrayEmpty(listed)) {
+        const slides = yield* componentSlides(bundle, paths, options);
+        return trustAs<KeynoteFeature>(document([new SlideShow({ slides })]));
+      }
+      const lenient = settingOr(options.lenient, false);
+      const images = yield* readImages(
+        "keynote",
+        bundle,
+        () => new Set([...placedImages(objects), ...slideImages(objects, listed)]),
+        lenient,
       );
-      if (Arr.isReadonlyArrayEmpty(slides)) slides.push(new Slide({ shapes: [] }));
-      return trustAs<KeynoteFeature>(document([new SlideShow({ slides })]));
+      const losses = noLosses();
+      const malformed: IworkError[] = [];
+      const readTable = tolerantly(makeTableReader(objects, losses, true), lenient, malformed);
+      const body = makeBodyReader({ objects, images, readTable });
+      const reader = makeSlideReader(objects, body);
+      const slides = yield* Effect.forEach(
+        listed,
+        (id) => {
+          const slide = attempt(() => reader.slide(id));
+          if (Result.isSuccess(slide)) return Effect.succeed([slide.success]);
+          const failure = withLocation(slide.failure, { objectId: Option.some(id) });
+          return lenient
+            ? Effect.as(
+                report(
+                  "keynote.slideMalformed",
+                  `leaving out a slide, which failed to decode: ${failure.message}`,
+                ),
+                [],
+              )
+            : Effect.fail(toParseError("keynote", failure));
+        },
+        { concurrency: 1 },
+      );
+      yield* reportTableLosses("keynote", losses);
+      yield* reportMalformed("keynote", malformed);
+      const skipped = reader.skipped() + body.skipped();
+      if (skipped > 0)
+        yield* report(
+          "keynote.objectsSkipped",
+          `${skipped} object(s) on slides (charts, movies, lines, shapes without text, missing images) are not read`,
+        );
+      return trustAs<KeynoteFeature>(
+        document([new SlideShow({ slides: Arr.flatten(slides) })], {}, body.resources()),
+      );
     });
   return { format: "keynote", profile: Keynote, read, readStream: Option.none() };
 };

@@ -19,20 +19,17 @@ import {
   document,
   type FeaturesOf,
   type Format,
-  imageInfo,
   logDiagnostic,
   type LossSeverity,
   makeReaderTag,
   type ParseError,
   type Reader,
-  Resource,
   trustAs,
 } from "../index.ts";
 import { BODY_TYPES, makeBodyReader, placedImages } from "./body.ts";
-import type { IworkBundle } from "./bundle.ts";
-import { type IworkError, withLocation } from "./errors.ts";
-import { dataInfoOf, readPackageMetadata } from "./metadata.ts";
+import type { IworkError } from "./errors.ts";
 import { type Objects, payloadOf } from "./objects.ts";
+import { readImages, reportMalformed, tolerantly } from "./placed.ts";
 import { parseMessage } from "./protobuf.ts";
 import {
   attempt,
@@ -52,14 +49,7 @@ import {
   TP_DOCUMENT_BODY_STORAGE_FIELD,
   TSWP_STORAGE_ARCHIVE,
 } from "./registry.ts";
-import {
-  EMPTY_TABLE,
-  makeTableReader,
-  noLosses,
-  type NumbersTable,
-  reportTableLosses,
-  TABLE_TYPES,
-} from "./tables.ts";
+import { makeTableReader, noLosses, reportTableLosses, TABLE_TYPES } from "./tables.ts";
 import { storageKind } from "./text.ts";
 import { settingOr } from "../io/settings.ts";
 
@@ -125,26 +115,6 @@ const textBoxes = (objects: Objects): ReadonlyArray<bigint> =>
     ),
   );
 
-/** The media types of the images Pages holds that `imageInfo` doesn't know. */
-const EXTENSION_TYPES = new Map([
-  ["bmp", "image/bmp"],
-  ["heic", "image/heic"],
-  ["heif", "image/heif"],
-  ["pdf", "application/pdf"],
-  ["tif", "image/tiff"],
-  ["tiff", "image/tiff"],
-  ["webp", "image/webp"],
-]);
-
-/** An image's media type: what its bytes say, or else its file's extension. */
-const mediaTypeOf = (bytes: Uint8Array, fileName: string): string =>
-  Option.match(imageInfo(bytes), {
-    onNone: () =>
-      EXTENSION_TYPES.get(fileName.slice(fileName.lastIndexOf(".") + 1).toLowerCase()) ??
-      "application/octet-stream",
-    onSome: (info) => info.mediaType,
-  });
-
 const report = (code: string, severity: LossSeverity, detail: string): Effect.Effect<void> =>
   logDiagnostic({ format: "pages", stage: "read", code, severity, path: [], detail });
 
@@ -157,74 +127,18 @@ const report = (code: string, severity: LossSeverity, detail: string): Effect.Ef
 export const makePagesReader = (options: IworkReaderOptions = {}): Reader<PagesFeature> => {
   const lenient = settingOr(options.lenient, false);
 
-  /** `readTable`, noting a malformed table in `malformed` and leaving it empty when `lenient`. */
-  const tolerantly =
-    (readTable: ReturnType<typeof makeTableReader>, malformed: IworkError[]) =>
-    (id: bigint): Option.Option<NumbersTable> => {
-      const table = attempt(() => readTable(id));
-      if (Result.isSuccess(table)) return table.success;
-      const failure = withLocation(table.failure, { objectId: Option.some(id) });
-      if (!lenient) throw failure;
-      malformed.push(failure);
-      return Option.some(EMPTY_TABLE);
-    };
-
-  /** The data files of the images placed in the text; the ones the package doesn't hold are left out. */
-  const readImages = (bundle: IworkBundle, objects: Objects) =>
-    Effect.gen(function* () {
-      const placed = Array.from(placedImages(objects));
-      if (Arr.isReadonlyArrayEmpty(placed)) return new Map<bigint, Resource>();
-      const metadata = readPackageMetadata(bundle);
-      if (Result.isFailure(metadata) && !lenient)
-        return yield* toParseError("pages", metadata.failure);
-      const infos = Option.flatten(Result.getSuccess(metadata));
-      const files = placed.flatMap((id) =>
-        Arr.fromOption(
-          Option.flatMap(infos, (m) => dataInfoOf(m, id)).pipe(
-            Option.flatMap((info) =>
-              Option.map(
-                Option.filter(info.path, (path) => bundle.entries.includes(path)),
-                (path) => ({ id, path, name: info.preferredFileName }),
-              ),
-            ),
-          ),
-        ),
-      );
-      const read = yield* Effect.forEach(
-        files,
-        ({ id, path, name }) =>
-          bundle.readEntry(path).pipe(
-            Effect.map((bytes) =>
-              Option.some([
-                id,
-                new Resource({
-                  bytes,
-                  mediaType: mediaTypeOf(bytes, path),
-                  filename: Option.liftPredicate(name, (n) => n !== ""),
-                }),
-              ] as const),
-            ),
-            Effect.catch((e) =>
-              lenient ? Effect.succeedNone : Effect.fail(toParseError("pages", e)),
-            ),
-          ),
-        { concurrency: 1 },
-      );
-      return new Map(Arr.getSomes(read));
-    });
-
   const read = (input: Content): Effect.Effect<Doc<PagesFeature>, ParseError> =>
     Effect.gen(function* () {
       const bundle = yield* openInput("pages", input, options);
       yield* reportFormatVersion("pages", bundle);
       const objects = yield* loadObjects("pages", bundle, options, WANTED);
-      const images = yield* readImages(bundle, objects);
+      const images = yield* readImages("pages", bundle, () => placedImages(objects), lenient);
       const losses = noLosses();
       const malformed: IworkError[] = [];
       const reader = makeBodyReader({
         objects,
         images,
-        readTable: tolerantly(makeTableReader(objects, losses, true), malformed),
+        readTable: tolerantly(makeTableReader(objects, losses, true), lenient, malformed),
       });
       const body = bodyStorage(objects);
       if (Option.isNone(body))
@@ -240,16 +154,7 @@ export const makePagesReader = (options: IworkReaderOptions = {}): Reader<PagesF
       const blocks = attempt(() => storages.flatMap(reader.blocks));
       if (Result.isFailure(blocks)) return yield* toParseError("pages", blocks.failure);
       yield* reportTableLosses("pages", losses);
-      yield* Effect.forEach(
-        malformed,
-        (e) =>
-          report(
-            "pages.tableMalformed",
-            "dropped-content",
-            `leaving out a table, which failed to decode: ${e.message}`,
-          ),
-        { concurrency: 1, discard: true },
-      );
+      yield* reportMalformed("pages", malformed);
       if (reader.skipped() > 0)
         yield* report(
           "pages.attachmentsSkipped",

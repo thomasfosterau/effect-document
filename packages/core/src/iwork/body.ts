@@ -88,7 +88,7 @@ export const BODY_TYPES: ReadonlySet<number> = new Set([
 ]);
 
 /** The data file an image shows. */
-const imageData = (image: ReadonlyArray<Field>): Option.Option<bigint> =>
+export const imageData = (image: ReadonlyArray<Field>): Option.Option<bigint> =>
   getBytes(image, IMAGE.data).pipe(
     Option.orElse(() => getBytes(image, IMAGE.originalData)),
     Option.flatMap((data) => getBigInt(parseMessage(data), FIELDS["TSP.DataReference"].identifier)),
@@ -104,6 +104,12 @@ export const placedImages = (objects: Objects): ReadonlySet<bigint> =>
         ),
       ),
     ),
+  );
+
+/** The storage of a shape's text. */
+export const shapeStorage = (shape: ReadonlyArray<Field>): Option.Option<bigint> =>
+  Option.orElse(referenceAt(shape, SHAPE.owned_storage), () =>
+    referenceAt(shape, SHAPE.deprecated_storage),
   );
 
 /** The fields of the drawable an attachment places, or none when it isn't one of `types`. */
@@ -392,6 +398,12 @@ export interface CellText {
 export interface BodyReader {
   /** The blocks of the storage with this identifier; none when it was already read. */
   readonly blocks: (id: bigint) => Block[];
+  /** The blocks of the storage of a title: headings of level 1, whatever their style. */
+  readonly title: (id: bigint) => Block[];
+  /** The table with this identifier, or none when the object isn't one or has no cells. */
+  readonly table: (id: bigint) => Option.Option<Table>;
+  /** An image, from its fields; none when its file wasn't read. */
+  readonly image: (image: ReadonlyArray<Field>) => Option.Option<Image>;
   /** The text of a spreadsheet cell's storage: its lines, and whether any had a list's label. */
   readonly cellText: (id: bigint) => CellText;
   /** The images the blocks read so far refer to. */
@@ -425,6 +437,12 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
       },
     );
 
+  const tableAt = (id: bigint): Option.Option<Table> =>
+    readTable(id).pipe(
+      Option.filter(({ size }) => size.rows > 0),
+      Option.map((table) => tableBlock(table, blocks)),
+    );
+
   /** A table's block, or the blocks of a text box; `None` for an object that is neither, or has no text. */
   const placedBlocks = (attachment: Uint8Array): Option.Option<Block[]> => {
     const table = Option.flatMap(
@@ -433,10 +451,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
     );
     if (Option.isSome(table))
       return Option.some(table.value.size.rows === 0 ? [] : [tableBlock(table.value, blocks)]);
-    const shape = drawableOf(objects, attachment, SHAPE_TYPE);
-    return Option.orElse(referenceAt(shape, SHAPE.owned_storage), () =>
-      referenceAt(shape, SHAPE.deprecated_storage),
-    ).pipe(
+    return shapeStorage(drawableOf(objects, attachment, SHAPE_TYPE)).pipe(
       Option.map(blocks),
       Option.filter((found) => !Arr.isReadonlyArrayEmpty(found)),
     );
@@ -521,7 +536,10 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
         })
       : [];
 
-  const blocks = (id: bigint): Block[] => {
+  const blocks = (id: bigint): Block[] => storageBlocks(id, styles.heading);
+
+  /** A storage's blocks, `headingOf` giving the heading level of a paragraph style. */
+  const storageBlocks = (id: bigint, headingOf: typeof styles.heading): Block[] => {
     const payload = payloadOf(objects, Option.some(id), TSWP_STORAGE_ARCHIVE);
     if (read.has(id) || Option.isNone(payload) || depth === MAX_DEPTH) return [];
     read.add(id);
@@ -535,7 +553,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
       const style = storage.styles.at(from);
       const level = Option.getOrElse(storage.listLevels.at(from), () => 0);
       const start = Option.getOrElse(storage.listStarts.at(from), () => 0);
-      const heading = Option.flatMap(style, styles.heading);
+      const heading = Option.flatMap(style, headingOf);
       // a heading's own look is its style's, so only what a run changes is kept
       const base = Option.isSome(heading)
         ? PLAIN
@@ -615,5 +633,13 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
     };
   };
 
-  return { blocks, cellText, resources: () => resources, skipped: () => skipped };
+  return {
+    blocks,
+    title: (id) => storageBlocks(id, () => Option.some(1)),
+    table: tableAt,
+    image: imageOf,
+    cellText,
+    resources: () => resources,
+    skipped: () => skipped,
+  };
 };
