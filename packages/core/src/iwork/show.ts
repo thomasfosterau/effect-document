@@ -9,17 +9,21 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
+import { SlideSize } from "../index.ts";
 import type { IworkObject } from "./archive.ts";
 import { decodeComponent, type IworkBundle } from "./bundle.ts";
 import type { IworkError } from "./errors.ts";
-import { type Field, getBytes, parseMessage } from "./protobuf.ts";
+import { type Field, getBytes, getFloat, parseMessage } from "./protobuf.ts";
 import {
   DOCUMENT_COMPONENT,
   DOCUMENT_SHOW_FIELD,
   KN_DOCUMENT_ARCHIVE,
   KN_SHOW_ARCHIVE,
   KN_SLIDE_NODE_ARCHIVE,
+  SHOW_SIZE_FIELD,
   SHOW_SLIDE_TREE_FIELD,
+  SIZE_HEIGHT_FIELD,
+  SIZE_WIDTH_FIELD,
   SLIDE_NODE_CHILDREN_FIELD,
   SLIDE_NODE_SLIDE_FIELD,
   SLIDE_TREE_ROOT_NODE_FIELD,
@@ -104,15 +108,37 @@ const topNodes = (
   });
 };
 
+/** A Keynote show. */
+export interface Show {
+  /** The ids of its slides, in order. */
+  readonly slides: ReadonlyArray<bigint>;
+  /** The size of a slide. */
+  readonly size: Option.Option<SlideSize>;
+}
+
+/** A show that can't be found, or says nothing. */
+export const NO_SHOW: Show = { slides: [], size: Option.none() };
+
+/** The width and height of the `TSP.Size` in a message's field `field`, unless either is zero. */
+export const sizeAt = (
+  fields: ReadonlyArray<Field>,
+  field: number,
+): Option.Option<readonly [width: number, height: number]> =>
+  Option.flatMap(getBytes(fields, field), (payload) => {
+    const size = parseMessage(payload);
+    return Option.filter(
+      Option.all([getFloat(size, SIZE_WIDTH_FIELD), getFloat(size, SIZE_HEIGHT_FIELD)]),
+      (sides) => sides.every((side) => side > 0),
+    );
+  });
+
 /**
- * The slide ids of a Keynote bundle in show order: `None` when the
- * document root, its show or its slide tree can't be found (an older or
- * partial package), so the reader falls back to component order. Fails only
- * on a component that is there but malformed.
+ * The show of a Keynote bundle, with no slides when the document root, its
+ * show or its slide tree can't be found (an older or partial package), so the
+ * reader falls back to component order. Fails only on a component that is
+ * there but malformed.
  */
-export const showOrder = (
-  bundle: IworkBundle,
-): Result.Result<Option.Option<ReadonlyArray<bigint>>, IworkError> =>
+export const readShow = (bundle: IworkBundle): Result.Result<Show, IworkError> =>
   Result.flatMap(decodeComponent(bundle, DOCUMENT_COMPONENT), (objects) => {
     const root = Arr.findFirst(objects, (o) =>
       o.messages.some((m) => m.type === KN_DOCUMENT_ARCHIVE),
@@ -120,16 +146,21 @@ export const showOrder = (
     const showId = Option.flatMap(root, (o) =>
       Option.flatMap(messageOf(o, KN_DOCUMENT_ARCHIVE), (f) => referenceAt(f, DOCUMENT_SHOW_FIELD)),
     );
-    if (Option.isNone(showId)) return Result.succeed(Option.none());
+    if (Option.isNone(showId)) return Result.succeed(NO_SHOW);
     return Result.flatMap(makeObjectResolver(bundle), (resolver) =>
       Result.flatMap(resolved(resolver, showId.value, KN_SHOW_ARCHIVE), (show) =>
         Option.match(show, {
-          onNone: () => Result.succeed(Option.none()),
+          onNone: () => Result.succeed(NO_SHOW),
           onSome: (fields) =>
             Result.flatMap(topNodes(resolver, fields), (nodes) =>
-              Result.map(slidesUnder(resolver, nodes, [], 0), (ids) =>
-                Arr.isReadonlyArrayEmpty(ids) ? Option.none() : Option.some(ids),
-              ),
+              Result.map(slidesUnder(resolver, nodes, [], 0), (slides) => ({
+                slides,
+                // Keynote measures in points
+                size: Option.map(
+                  sizeAt(fields, SHOW_SIZE_FIELD),
+                  ([width, height]) => new SlideSize({ width, height }),
+                ),
+              })),
             ),
         }),
       ),

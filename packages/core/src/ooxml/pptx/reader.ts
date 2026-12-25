@@ -48,6 +48,7 @@ import {
   type Shape,
   Slide,
   SlideShow,
+  type SlideSize,
   str,
   Strikeout,
   Strong,
@@ -84,6 +85,7 @@ import {
   type SlideStyles,
   treeElements,
 } from "./inheritance.ts";
+import { EMU_PER_POINT, slideSizeOf } from "./frame.ts";
 import { LinkReader } from "./links.ts";
 import { pictureExtras, readPicture } from "./pictures.ts";
 import { readTable } from "./tables.ts";
@@ -100,6 +102,15 @@ export interface PptxReaderOptions {
 
 /** The width in EMU of a deck's slides when it doesn't say: 10 inches. */
 const DEFAULT_SLIDE_WIDTH = 9_144_000;
+
+/** The size of a deck's slides, in points. */
+const sizeOf = (presentation: XmlElement): Option.Option<SlideSize> => {
+  const size = findChild(presentation, "sldSz");
+  return Option.all([intAttr("cx", size), intAttr("cy", size)]).pipe(
+    Option.filter((sides) => sides.every((side) => side > 0)),
+    Option.map(([width, height]) => slideSizeOf(width, height)),
+  );
+};
 
 /** Main-part content types this reader accepts. */
 const MAIN_CONTENT_TYPES = [
@@ -447,10 +458,11 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
         );
         const inheritance = new Inheritance(pkg, pres);
         const media = new MediaReader(pkg);
-        const slideWidth = Option.getOrElse(
-          intAttr("cx", findChild(pres, "sldSz")),
-          () => DEFAULT_SLIDE_WIDTH,
-        );
+        const size = sizeOf(pres);
+        const slideWidth = Option.match(size, {
+          onNone: () => DEFAULT_SLIDE_WIDTH,
+          onSome: ({ width }) => width * EMU_PER_POINT,
+        });
         const places = new Map(
           slideEls.map((sldId, i) => [rels.get(getAttr(sldId, "r:id") ?? "") ?? "", i + 1]),
         );
@@ -483,7 +495,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
         const { meta, diagnostics } = readPackageMeta(pkg, "pptx");
         return {
           doc: trustAs<PptxReadFeature>(
-            document([new SlideShow({ slides })], meta, media.resources),
+            document([new SlideShow({ size, slides })], meta, media.resources),
           ),
           diagnostics: [
             ...inheritance.diagnostics,

@@ -191,7 +191,7 @@ describe("PPTX pictures", () => {
         xml.matchAll(/<a:off x="(\d+)" y="(\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"/g),
         ([, ...n]) => n.map(Number),
       );
-      expect(boxes[0]).toEqual([0, 0, 9_144_000, 6_858_000]);
+      expect(boxes[0]).toEqual([609_600, 0, 9_144_000, 6_858_000]);
       const [, y = 0] = boxes[1] ?? [];
       expect(y).toBeGreaterThan(6_858_000);
     }),

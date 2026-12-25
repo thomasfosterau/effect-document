@@ -18,16 +18,16 @@ import {
 } from "../index.ts";
 import { type BodyReader, imageData, shapeStorage } from "./body.ts";
 import { embedded, type Objects, payloadOf, referenced } from "./objects.ts";
-import { decodeUtf8, type Field, getBytes, getFloat, getVarint, parseMessage } from "./protobuf.ts";
+import { decodeUtf8, type Field, getBytes, getVarint, parseMessage } from "./protobuf.ts";
 import { KN_PLACEHOLDER_ARCHIVE, KN_SLIDE_ARCHIVE, TSWP_SHAPE_INFO_ARCHIVE } from "./registry.ts";
 import { referenceAt, referencesAt } from "./resolver.ts";
 import { ENUMS, FIELDS, TYPE_IDS } from "./schema.generated.ts";
+import { sizeAt } from "./show.ts";
 
 const SLIDE = FIELDS["KN.SlideArchive"];
 const HOLDER = FIELDS["KN.PlaceholderArchive"];
 const KIND = ENUMS["KN.PlaceholderArchive.Kind"];
 const DRAWABLE = FIELDS["TSD.DrawableArchive"];
-const SIZE = FIELDS["TSP.Size"];
 
 const NOTE: ReadonlySet<number> = new Set(TYPE_IDS["KN.NoteArchive"]);
 const GROUP: ReadonlySet<number> = new Set(TYPE_IDS["TSD.GroupArchive"]);
@@ -91,12 +91,9 @@ export const slideImages = (
 
 /** A drawable's width and height in points, as attributes. */
 const sizeOf = (drawable: ReadonlyArray<Field>): Option.Option<Attributes> => {
-  const size = embedded(embedded(drawable, DRAWABLE.geometry), FIELDS["TSD.GeometryArchive"].size);
-  return Option.all([getFloat(size, SIZE.width), getFloat(size, SIZE.height)]).pipe(
-    Option.filter((sides) => sides.every((side) => side > 0)),
-    Option.map(([width, height]) =>
-      Attributes.make({ data: Option.some({ width: points(width), height: points(height) }) }),
-    ),
+  const geometry = embedded(drawable, DRAWABLE.geometry);
+  return Option.map(sizeAt(geometry, FIELDS["TSD.GeometryArchive"].size), ([width, height]) =>
+    Attributes.make({ data: Option.some({ width: points(width), height: points(height) }) }),
   );
 };
 

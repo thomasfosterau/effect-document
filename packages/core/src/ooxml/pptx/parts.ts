@@ -6,6 +6,7 @@
 
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import type { Frame } from "./frame.ts";
 import type { PictureFiles } from "../shared/media.ts";
 import {
   escapeAttr,
@@ -19,9 +20,6 @@ import {
 
 export const NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main";
 export const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
-
-/** The share of a slide's width its text has, the rest being margins. */
-export const TEXT_SHARE = 0.9;
 
 const CT_PRESENTATION =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
@@ -91,12 +89,18 @@ export const themeXml = (): string => {
   );
 };
 
-export const slideMasterXml = (): string =>
+/** A list style, named `element`, whose every level has text of a size in hundredths of a point. */
+export const textStyle = (element: string, size: number): string =>
+  `<${element}>${Arr.makeBy(9, (i) => `<a:lvl${i + 1}pPr><a:defRPr sz="${size}"/></a:lvl${i + 1}pPr>`).join("")}</${element}>`;
+
+/** The master, which says the size of titles and other text. */
+export const slideMasterXml = ({ fontSize, titleSize }: Frame): string =>
   XML_DECL +
   `<p:sldMaster xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `<p:cSld>${emptySpTree}</p:cSld>` +
   COLOR_MAP +
   `<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>` +
+  `<p:txStyles>${textStyle("p:titleStyle", titleSize)}${textStyle("p:bodyStyle", fontSize)}${textStyle("p:otherStyle", fontSize)}</p:txStyles>` +
   `</p:sldMaster>`;
 
 export const slideLayoutXml = (): string =>
@@ -164,7 +168,8 @@ export const notesMasterXml = (): string =>
   XML_DECL +
   `<p:notesMaster xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   notesTree(`<a:p><a:endParaRPr lang="en-US"/></a:p>`) +
-  `${COLOR_MAP}</p:notesMaster>`;
+  // PowerPoint's size for notes, whatever that of the slides' text
+  `${COLOR_MAP}${textStyle("p:notesStyle", 1200)}</p:notesMaster>`;
 
 export const notesMasterRelsXml = (): string =>
   XML_DECL +

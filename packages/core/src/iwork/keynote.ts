@@ -43,7 +43,7 @@ import {
   reportFormatVersion,
   toParseError,
 } from "./read.ts";
-import { inShowOrder, showOrder, slideIdOf } from "./show.ts";
+import { inShowOrder, NO_SHOW, readShow, slideIdOf } from "./show.ts";
 import { isSlide, makeSlideReader, slideImages, SLIDE_TYPES } from "./slides.ts";
 import { sniffKeynote } from "./sniff.ts";
 
@@ -151,29 +151,26 @@ export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<Keyn
       const bundle = yield* openInput("keynote", input, options);
       yield* reportFormatVersion("keynote", bundle);
       const natural = componentPaths(bundle, (n) => SLIDE_COMPONENT.test(n));
-      const order = yield* Result.match(showOrder(bundle), {
-        onSuccess: (ids) => Effect.succeed(ids),
+      const show = yield* Result.match(readShow(bundle), {
+        onSuccess: (found) => Effect.succeed(found),
         onFailure: (e) =>
           settingOr(options.lenient, false)
             ? Effect.as(
                 Effect.logWarning(`keynote: reading slides in component order: ${e.message}`),
-                Option.none<ReadonlyArray<bigint>>(),
+                NO_SHOW,
               )
             : Effect.fail(toParseError("keynote", e)),
       });
-      const paths = inShowOrder(
-        natural,
-        Option.getOrElse(order, () => []),
-      );
+      const paths = inShowOrder(natural, show.slides);
       const objects = yield* loadObjects("keynote", bundle, options, WANTED);
       // the show's slides, then those it doesn't list
       const listed = Arr.dedupe([
-        ...Option.getOrElse(order, (): ReadonlyArray<bigint> => []),
+        ...show.slides,
         ...paths.flatMap((path) => Option.toArray(slideIdOf(path))),
       ]).filter((id) => isSlide(objects, id));
       if (Arr.isReadonlyArrayEmpty(listed)) {
         const slides = yield* componentSlides(bundle, paths, options);
-        return trustAs<KeynoteFeature>(document([new SlideShow({ slides })]));
+        return trustAs<KeynoteFeature>(document([new SlideShow({ size: show.size, slides })]));
       }
       const lenient = settingOr(options.lenient, false);
       const images = yield* readImages(
@@ -214,7 +211,11 @@ export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<Keyn
           `${skipped} object(s) on slides (charts, movies, lines, shapes without text, missing images) are not read`,
         );
       return trustAs<KeynoteFeature>(
-        document([new SlideShow({ slides: Arr.flatten(slides) })], {}, body.resources()),
+        document(
+          [new SlideShow({ size: show.size, slides: Arr.flatten(slides) })],
+          {},
+          body.resources(),
+        ),
       );
     });
   return { format: "keynote", profile: Keynote, read, readStream: Option.none() };

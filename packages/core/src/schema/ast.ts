@@ -1201,7 +1201,7 @@ export class Slide extends Schema.Class<Slide, { readonly brand: unique symbol }
   shapes: Schema.Array(Shape),
   notes: optionField(BlockArray),
 }) {}
-/** Deck-level geometry (EMU or px, by convention of the producing format). */
+/** The size of a deck's slides, in points (72 to an inch). */
 export class SlideSize extends Schema.Class<SlideSize, { readonly brand: unique symbol }>(
   "SlideSize",
 )({

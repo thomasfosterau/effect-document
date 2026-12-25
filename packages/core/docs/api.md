@@ -125,7 +125,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `Placeholder` | class | A layout placeholder shape (title, body, ...). |
 | `Shape` | const | Any slide shape. |
 | `Slide` | class | A single slide. |
-| `SlideSize` | class | Deck-level geometry (EMU or px, by convention of the producing format). |
+| `SlideSize` | class | The size of a deck's slides, in points (72 to an inch). |
 | `SlideShow` | class | A presentation deck. |
 | `Block` | const | Any block-level node (prose, spreadsheet, or presentation). |
 | `Meta` | const | Document metadata (title, author, arbitrary key/values). |

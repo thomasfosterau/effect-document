@@ -5,11 +5,12 @@ import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import { assert, describe, expect, test } from "vite-plus/test";
+import { SlideSize } from "@thomasfosterau/effect-document";
 import { decodeComponent, type IworkBundle, openBundle } from "../../src/iwork/bundle.ts";
 import { codecError } from "../../src/iwork/errors.ts";
 import { dataInfoOf, METADATA_COMPONENT, readPackageMetadata } from "../../src/iwork/metadata.ts";
 import { makeObjectResolver, referenceAt } from "../../src/iwork/resolver.ts";
-import { inShowOrder, showOrder } from "../../src/iwork/show.ts";
+import { inShowOrder, NO_SHOW, readShow } from "../../src/iwork/show.ts";
 import { KN_SLIDE_ARCHIVE } from "../../src/iwork/registry.ts";
 import { parseMessage } from "../../src/iwork/protobuf.ts";
 import { fixture } from "./fixture.ts";
@@ -148,15 +149,18 @@ layer(NodeServices.layer)((it) => {
   describe("Keynote show order", () => {
     it.effect("a real deck's slide tree names its slide", () =>
       Effect.gen(function* () {
-        expect(ok(showOrder(yield* bundleOf("simple-oneslide.key")))).toEqual(Option.some([8060n]));
+        expect(ok(readShow(yield* bundleOf("simple-oneslide.key")))).toEqual({
+          slides: [8060n],
+          size: Option.some(new SlideSize({ width: 1024, height: 768 })),
+        });
       }),
     );
 
-    it.effect("is None without a document root to start from", () =>
+    it.effect("is nothing without a document root to start from", () =>
       Effect.gen(function* () {
         expect(
-          ok(showOrder(bundleWith({ "Index/Slide.iwa": yield* fixture("simple-oneslide.iwa") }))),
-        ).toEqual(Option.none());
+          ok(readShow(bundleWith({ "Index/Slide.iwa": yield* fixture("simple-oneslide.iwa") }))),
+        ).toEqual(NO_SHOW);
       }),
     );
 
