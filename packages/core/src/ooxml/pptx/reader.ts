@@ -15,6 +15,7 @@
  * master placeholders, the master's text styles and the presentation's
  * defaults. A slide's `layout` is its layout part's name.
  *
+ * Pictures and tables become shapes among the others, in document order.
  * Linked runs become links, a link on a whole shape covering the text in it.
  * Speaker notes are the text of the notes slide's body placeholder.
  */
@@ -50,6 +51,7 @@ import {
   str,
   Strikeout,
   Strong,
+  TableShape,
   type Target,
   TextBox,
   trustAs,
@@ -83,6 +85,9 @@ import {
   treeElements,
 } from "./inheritance.ts";
 import { LinkReader } from "./links.ts";
+import { pictureExtras, readPicture } from "./pictures.ts";
+import { readTable } from "./tables.ts";
+import { MediaReader } from "../shared/media.ts";
 import { PptxRead, type PptxReadFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
 import { settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
@@ -92,6 +97,9 @@ export interface PptxReaderOptions {
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
   readonly limits?: Option.Option<OpcLimits>;
 }
+
+/** The width in EMU of a deck's slides when it doesn't say: 10 inches. */
+const DEFAULT_SLIDE_WIDTH = 9_144_000;
 
 /** Main-part content types this reader accepts. */
 const MAIN_CONTENT_TYPES = [
@@ -282,19 +290,73 @@ const shapeOf = (sp: XmlElement, styles: SlideStyles, links: LinkReader): Shape 
 };
 
 /** What a `p:graphicFrame` holds. */
-const graphicKind = (frame: XmlElement): string => {
+const graphicOf = (frame: XmlElement): Option.Option<XmlElement> => {
   const graphic = findChild(frame, "graphic");
   const data = graphic === undefined ? undefined : findChild(graphic, "graphicData");
-  const held = data?.children[0]?.name;
-  return held === "tbl" ? "tables" : held === "chart" ? "charts" : "diagrams and embedded objects";
+  return Option.fromUndefinedOr(data?.children[0]);
 };
+
+/** The table a `p:graphicFrame` holds. */
+const tableOf = (frame: XmlElement): Option.Option<XmlElement> =>
+  Option.filter(graphicOf(frame), ({ name }) => name === "tbl");
+
+/** The kind of content a `p:graphicFrame` holds, when that is no table. */
+const graphicKind = (frame: XmlElement): string =>
+  Option.exists(graphicOf(frame), ({ name }) => name === "chart")
+    ? "charts"
+    : "diagrams and embedded objects";
+
+/** Whether blocks are only the empty paragraph a text body can't do without. */
+const isBlank = (blocks: ReadonlyArray<Block>): boolean =>
+  blocks.every((b) => Predicate.isTagged(b, "Para") && Arr.isReadonlyArrayEmpty(b.content));
+
+/** The shapes of one slide, and what it leaves out of them. */
+class ShapeReader {
+  /** How many pictures have no file. */
+  readonly missing: Array<string> = [];
+  private readonly styles: SlideStyles;
+  private readonly links: LinkReader;
+  private readonly media: MediaReader;
+  private readonly slideWidth: number;
+
+  constructor(styles: SlideStyles, links: LinkReader, media: MediaReader, slideWidth: number) {
+    this.styles = styles;
+    this.links = links;
+    this.media = media;
+    this.slideWidth = slideWidth;
+  }
+
+  private table(tbl: XmlElement): Shape {
+    const table = readTable(tbl, this.slideWidth, (txBody) => {
+      const lstStyle = Option.fromUndefinedOr(findChild(txBody, "lstStyle"));
+      const levels = this.styles.levelsFor(Option.none(), Option.none(), lstStyle);
+      const blocks = txBodyToBlocks(txBody, false, levels, {
+        links: this.links,
+        shape: Option.none(),
+      });
+      return isBlank(blocks) ? [] : blocks;
+    });
+    return new TableShape({ table });
+  }
+
+  /** An element of the shape tree as a shape, if it is read as one; `grouped` when it is in a group. */
+  shape(el: XmlElement, grouped: boolean): ReadonlyArray<Shape> {
+    if (el.name === "sp") return [shapeOf(el, this.styles, this.links)];
+    if (el.name === "graphicFrame")
+      return Option.toArray(Option.map(tableOf(el), (tbl) => this.table(tbl)));
+    if (el.name !== "pic") return [];
+    const picture = readPicture(el, this.links, this.media, grouped);
+    if (Option.isNone(picture)) this.missing.push("pictures without a file");
+    return Option.toArray(picture);
+  }
+}
 
 /** The kind of content a shape-tree element is that the reader leaves out, if it is one. Connectors hold none. */
 const skippedKind = (el: XmlElement): ReadonlyArray<string> =>
   el.name === "pic"
-    ? ["pictures"]
+    ? pictureExtras(el)
     : el.name === "graphicFrame"
-      ? [graphicKind(el)]
+      ? Option.match(tableOf(el), { onNone: () => [graphicKind(el)], onSome: () => [] })
       : // content newer than the format, with a fallback for older readers
         el.name === "AlternateContent" || el.name === "contentPart"
         ? ["diagrams and embedded objects"]
@@ -311,9 +373,7 @@ const notesBlocks = (notes: XmlElement, links: LinkReader): ReadonlyArray<Block>
       ? txBodyToBlocks(txBody, false, [], { links, shape: shapeLink(sp, links) })
       : [];
   });
-  return blocks.every((b) => Predicate.isTagged(b, "Para") && Arr.isReadonlyArrayEmpty(b.content))
-    ? []
-    : blocks;
+  return isBlank(blocks) ? [] : blocks;
 };
 
 /** What a slide's related parts hold. */
@@ -386,6 +446,11 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           }),
         );
         const inheritance = new Inheritance(pkg, pres);
+        const media = new MediaReader(pkg);
+        const slideWidth = Option.getOrElse(
+          intAttr("cx", findChild(pres, "sldSz")),
+          () => DEFAULT_SLIDE_WIDTH,
+        );
         const places = new Map(
           slideEls.map((sldId, i) => [rels.get(getAttr(sldId, "r:id") ?? "") ?? "", i + 1]),
         );
@@ -403,16 +468,23 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           const styles = inheritance.forSlide(target);
           const elements = spTree === undefined ? [] : treeElements(spTree);
           const parts = slideParts(pkg, target, places);
-          const shapes = elements
-            .filter((el) => el.name === "sp")
-            .map((sp) => shapeOf(sp, styles, parts.links));
-          skipped.push(...elements.flatMap(skippedKind), ...parts.skipped, ...parts.links.skipped);
+          const reader = new ShapeReader(styles, parts.links, media, slideWidth);
+          const own = new Set(spTree === undefined ? [] : spTree.children);
+          const shapes = elements.flatMap((el) => reader.shape(el, !own.has(el)));
+          skipped.push(
+            ...elements.flatMap(skippedKind),
+            ...parts.skipped,
+            ...parts.links.skipped,
+            ...reader.missing,
+          );
           slides.push(new Slide({ shapes, layout: styles.layoutName, notes: parts.notes }));
         }
 
         const { meta, diagnostics } = readPackageMeta(pkg, "pptx");
         return {
-          doc: trustAs<PptxReadFeature>(document([new SlideShow({ slides })], meta)),
+          doc: trustAs<PptxReadFeature>(
+            document([new SlideShow({ slides })], meta, media.resources),
+          ),
           diagnostics: [
             ...inheritance.diagnostics,
             ...skippedContent("pptx", skipped),

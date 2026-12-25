@@ -475,19 +475,18 @@ const frame = (held: string) =>
   `<p:graphicFrame><a:graphic><a:graphicData>${held}</a:graphicData></a:graphic></p:graphicFrame>`;
 
 describe("PPTX content the reader leaves out", () => {
-  it.effect("counts pictures, tables and charts, groups included", () =>
+  it.effect("counts pictures without a file, charts and connectors, groups included", () =>
     Effect.gen(function* () {
       const content = yield* withNotes(
         "say this",
         "<p:pic/>",
-        `<p:grpSp><p:pic/>${frame("<a:tbl/>")}</p:grpSp>`,
+        `<p:grpSp><p:pic/>${frame("<c:chart/>")}</p:grpSp>`,
         frame("<c:chart/>"),
         "<p:cxnSp/>",
       );
       expect(yield* skippedDetails(content)).toEqual([
-        "pictures are not read: 2 left out",
-        "tables are not read: 1 left out",
-        "charts are not read: 1 left out",
+        "charts are not read: 2 left out",
+        "pictures without a file are not read: 2 left out",
       ]);
     }),
   );

@@ -76,13 +76,13 @@ import { Docx, type DocxFeature } from "./profile.ts";
 import { CellStyles } from "./cellStyle.ts";
 import { tableLooks, TableStyles } from "./tableStyle.ts";
 import { DocumentNotes, isNoteMark, NOTE_REFERENCES, type NoteKind, targetsOf } from "./notes.ts";
+import { ownAlign } from "../shared/aligns.ts";
 import { DocumentPictures, figureCaptions, PICTURE_ELEMENTS } from "./pictures.ts";
 import {
   alignOf,
   columnsOf,
   gridRows,
   headRows,
-  ownAlign,
   propAttr,
   tableCaptions,
   TEXT_WIDTH,

@@ -1119,13 +1119,21 @@ const blockFeature = (tag: Block["_tag"]): Feature => TAG_FEATURE[tag];
 const narrowBlocks = (blocks: ReadonlyArray<Block>, ctx: Ctx): Block[] =>
   blocks.flatMap((b, i) => narrowBlock(b, at(ctx, i)));
 
+/** A slide's picture as an image of prose. */
+const pictureImage = ({ attr, alt, src }: Picture): Image =>
+  new Image({
+    attr,
+    alt: Option.toArray(alt).map((text) => new Str({ text })),
+    target: { url: src },
+  });
+
 /** A slide shape's block content, for flattening a deck into prose. */
 const shapeBlocks = (sh: Shape): ReadonlyArray<Block> =>
   Predicate.isTagged(sh, "TextBox") || Predicate.isTagged(sh, "Placeholder")
     ? sh.content
     : Predicate.isTagged(sh, "TableShape")
       ? [sh.table]
-      : [];
+      : [new Para({ content: [pictureImage(sh)] })];
 
 /** Rewrite a block the profile lacks (`feature`) as blocks it may have, re-narrowed. */
 const FALLBACK: TagHandlers<Block, [Feature, Ctx], Block[]> = {

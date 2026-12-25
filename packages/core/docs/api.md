@@ -19,7 +19,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `StyleFeature` | type | A per-node style facet: `attr.style` on one kind of node only (`attr.style.tableCell`). |
 | `styleFeatureOf` | function | The style facet of a node's tag. |
 | `ALL_STYLE_FEATURES` | const | Every per-node style facet. |
-| `KeyValueFeature` | type | A per-node custom-attribute facet: `attr.keyValue` on one kind of node only (`attr.keyValue.image`). |
+| `KeyValueFeature` | type | A per-node custom-attribute facet: `attr.keyValue` on one kind of node only (`attr.keyValue.image`, `attr.keyValue.picture`). |
 | `keyValueFeatureOf` | function | The custom-attribute facet of a node's tag. |
 | `ALL_KEY_VALUE_FEATURES` | const | Every per-node custom-attribute facet. |
 | `WithIdFeatures` | type | A feature set with `attr.id` standing for every `IdFeature`, `attr.style` for every `StyleFeature` and `attr.keyValue` for every `KeyValueFeature`, as `defineProfile` reads it. |

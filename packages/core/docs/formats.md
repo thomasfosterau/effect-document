@@ -62,16 +62,16 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `deck.notes` | – | – | – | – | RW | – | – | – | – | – | – |
 | `deck.layout` | – | – | – | – | R | – | – | – | – | – | – |
 | `shape.textBox` | – | – | – | – | RW | – | – | – | R | – | – |
-| `shape.picture` | – | – | – | – | – | – | – | – | – | – | – |
-| `shape.table` | – | – | – | – | – | – | – | – | – | – | – |
+| `shape.picture` | – | – | – | – | RW | – | – | – | – | – | – |
+| `shape.table` | – | – | – | – | RW | – | – | – | – | – | – |
 | `shape.placeholder` | – | – | – | – | RW | – | – | – | – | – | – |
-| `doc.resources` | – | – | – | RW | – | – | – | – | – | – | – |
+| `doc.resources` | – | – | – | RW | RW | – | – | – | – | – | – |
 | `doc.font` | – | – | RW | – | – | – | – | – | – | – | – |
 | `review.comments` | – | – | RW | – | – | – | – | – | – | – | – |
 | `review.threads` | – | – | RW | – | – | – | – | – | – | – | – |
 | `attr.id` | – | – | – | R*W* | – | – | – | RW | – | – | – |
 | `attr.classes` | – | – | – | – | – | – | – | RW | – | – | – |
-| `attr.keyValue` | – | – | R | R*W* | – | – | – | RW | – | – | – |
+| `attr.keyValue` | – | – | R | R*W* | R*W* | – | – | RW | – | – | – |
 | `attr.style` | – | – | – | R*W* | – | – | – | – | – | – | – |
 
 <!-- feature-matrix:end -->

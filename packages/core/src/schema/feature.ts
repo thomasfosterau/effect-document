@@ -149,9 +149,9 @@ export type StyleFeature = "attr.style.tableCell";
 
 /**
  * Per-node custom-attribute facets: an `attr.keyValue` allowed on one kind of
- * node only (DOCX keeps an image's `width` and `height`).
+ * node only (DOCX keeps an image's `width` and `height`, PPTX a picture's).
  */
-export type KeyValueFeature = "attr.keyValue.image";
+export type KeyValueFeature = "attr.keyValue.image" | "attr.keyValue.picture";
 
 /** Any capability the universal document schema can express. */
 export type Feature =
@@ -298,7 +298,11 @@ export const styleFeatureOf = (tag: string): StyleFeature | "attr.style" =>
 
 /** The custom-attribute facet of a node with the given tag; `attr.keyValue` itself for a tag with none of its own. */
 export const keyValueFeatureOf = (tag: string): KeyValueFeature | "attr.keyValue" =>
-  tag === "Image" ? "attr.keyValue.image" : "attr.keyValue";
+  tag === "Image"
+    ? "attr.keyValue.image"
+    : tag === "Picture"
+      ? "attr.keyValue.picture"
+      : "attr.keyValue";
 
 /**
  * A feature set with `attr.id` standing for every {@link IdFeature},
@@ -402,7 +406,10 @@ export const ALL_ID_FEATURES: ReadonlyArray<IdFeature> = Rec.values(ID_FEATURE);
 export const ALL_STYLE_FEATURES: ReadonlyArray<StyleFeature> = ["attr.style.tableCell"];
 
 /** Every per-node custom-attribute facet. */
-export const ALL_KEY_VALUE_FEATURES: ReadonlyArray<KeyValueFeature> = ["attr.keyValue.image"];
+export const ALL_KEY_VALUE_FEATURES: ReadonlyArray<KeyValueFeature> = [
+  "attr.keyValue.image",
+  "attr.keyValue.picture",
+];
 
 /** A feature list with `attr.id`, `attr.style` and `attr.keyValue` expanded to their per-node facets, as {@link WithIdFeatures} does at the type level. */
 export const withIdFeatures = (features: ReadonlyArray<Feature>): ReadonlyArray<Feature> => [

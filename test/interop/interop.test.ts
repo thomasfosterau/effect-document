@@ -41,6 +41,9 @@ import {
   type Document,
   rowEntries,
   rowsOf,
+  slide,
+  type SlideShow,
+  slideShow,
   text as textContent,
   type Worksheet,
 } from "@thomasfosterau/effect-document";
@@ -201,6 +204,14 @@ const shownSheetText = (ws: Worksheet): string =>
         .join(" ")
     : "";
 
+/** The text of slides without their pictures, whose alternate text isn't shown. */
+const shownSlidesText = ({ slides }: SlideShow): string =>
+  blocksToText([
+    slideShow(
+      slides.map(({ shapes }) => slide(shapes.filter((s) => !Predicate.isTagged(s, "Picture")))),
+    ),
+  ]);
+
 /**
  * The words an application shows of a document, which prints a sheet's
  * shown cells only (LibreOffice leaves hidden sheets, rows and columns out
@@ -210,7 +221,11 @@ const shownWordsOf = (doc: Document): ReadonlyArray<string> =>
   wordsIn(
     doc.blocks
       .map((b: Block) =>
-        Predicate.isTagged(b, "Worksheet") ? shownSheetText(b) : blocksToText([b]),
+        Predicate.isTagged(b, "Worksheet")
+          ? shownSheetText(b)
+          : Predicate.isTagged(b, "SlideShow")
+            ? shownSlidesText(b)
+            : blocksToText([b]),
       )
       .join(" "),
   );

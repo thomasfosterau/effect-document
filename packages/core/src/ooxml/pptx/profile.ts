@@ -4,7 +4,7 @@
  * lists with bold/italic/underline/strike runs and links, and speaker notes
  * of the same.
  *
- * Pictures and table shapes are out of this v1 subset, so converting a richer deck to PPTX narrows those away. A heading
+ * A slide's pictures and tables are its shapes; text holds neither. A heading
  * is a slide's title: the reader takes a title placeholder's paragraphs as
  * level-1 headers, and the writer writes a header there as plain title text,
  * so the profile allows `block.header` only at level 1, only inside a title
@@ -21,6 +21,13 @@ export const pptxFeatures = [
   "deck.notes",
   "shape.textBox",
   "shape.placeholder",
+  // its file in the media bag, or linked
+  "shape.picture",
+  "doc.resources",
+  // its width and height
+  "attr.keyValue.picture",
+  // with one row of head and of foot at most, and no caption
+  "shape.table",
   "block.para",
   "block.plain",
   "block.header",
