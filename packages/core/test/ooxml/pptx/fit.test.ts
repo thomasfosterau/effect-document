@@ -51,11 +51,11 @@ const laidOut = (...shapes: ReadonlyArray<Shape>) =>
     },
   );
 
-describe("PPTX layout", () => {
+describe("PPTX fitting", () => {
   it.effect("leaves short text its usual box and size", () =>
     Effect.gen(function* () {
       const { boxes, scales } = yield* laidOut(title, textBox(lines(1)));
-      expect(boxes.map(([top, end]) => end - top)).toEqual([1_000_000, 1_000_000]);
+      expect(boxes.map(([top, end]) => end - top)).toEqual([1_000_000]);
       expect(scales).toEqual([]);
     }),
   );

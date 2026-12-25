@@ -74,16 +74,19 @@ export class LinkReader {
   }
 }
 
-/** Collects the relationships of one part as it is written: those of its links and pictures. */
+/** Collects the relationships of one part as it is written, those of its links and pictures, and gives its language. */
 export class PartRels {
   private readonly rels: Array<string> = [];
   private readonly slideCount: number;
   private readonly slides: string;
+  /** The `lang` attribute of the part's text, none when its language isn't known. */
+  readonly lang: string;
 
   /** `slides` is the path from the part's folder to the slides': none from a slide, as LibreOffice takes any other for a file. */
-  constructor(slideCount: number, slides: string) {
+  constructor(slideCount: number, slides: string, lang: string) {
     this.slideCount = slideCount;
     this.slides = slides;
+    this.lang = lang;
   }
 
   /** Adds a relationship, giving its id. */
