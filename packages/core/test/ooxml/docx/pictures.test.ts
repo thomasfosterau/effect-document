@@ -215,7 +215,7 @@ describe("reading DOCX pictures", () => {
       name: "a text box with a picture",
       xml: inline(`<wps:txbx><w:txbxContent>${p(r(picture))}</w:txbxContent></wps:txbx>`),
       images: 1,
-      left: 1,
+      left: 0,
     },
   ])("$name: $images read, $left reported", ({ xml, images, left }) =>
     Effect.gen(function* () {

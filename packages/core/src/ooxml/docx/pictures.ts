@@ -1,7 +1,8 @@
 /**
- * Pictures: DrawingML's (`w:drawing`), and the VML ones of older documents and
+ * Drawings: DrawingML's (`w:drawing`), and the VML ones of older documents and
  * embedded objects (`w:pict`, `w:object`). A picture is read as an `Image`
- * where it is anchored, its file in the document's media bag.
+ * where it is anchored, its file in the document's media bag; a text box's
+ * content is found for the reader to convert.
  */
 
 import * as Arr from "effect/Array";
@@ -13,8 +14,8 @@ import type { OpcReader } from "../shared/opc.ts";
 import { findAll, findChild, getAttr, type XmlElement } from "../shared/xml.ts";
 import { CONTENT } from "./tables.ts";
 
-/** The elements of a run that may hold a picture. */
-export const PICTURE_ELEMENTS: ReadonlyArray<string> = [
+/** The elements of a run that may hold a picture or a text box. */
+export const DRAWING_ELEMENTS: ReadonlyArray<string> = [
   "drawing",
   "pict",
   "object",
@@ -37,6 +38,27 @@ interface Found {
 const childOf = (el: Option.Option<XmlElement>, name: string): Option.Option<XmlElement> =>
   Option.flatMapNullishOr(el, (e) => findChild(e, name));
 
+/**
+ * Every element of a drawing, in order. What is in a text box's content is
+ * the box's, not the drawing's, so it is not looked into; of a part in several
+ * forms, only the newest is.
+ */
+const partsOf = (drawing: XmlElement): ReadonlyArray<XmlElement> => {
+  const stack: Array<XmlElement> = [drawing];
+  return Arr.unfold(undefined, () => {
+    const el = stack.pop();
+    if (el === undefined) return Option.none();
+    if (el.name !== "txbxContent")
+      stack.push(
+        ...(el.name === "AlternateContent" ? el.children.slice(0, 1) : el.children).toReversed(),
+      );
+    return Option.some([el, undefined] as const);
+  });
+};
+
+const partsNamed = (el: XmlElement, name: string): ReadonlyArray<XmlElement> =>
+  partsOf(el).filter((part) => part.name === name);
+
 const descendant = (el: XmlElement, name: string): Option.Option<XmlElement> =>
   Arr.head(findAll(el, name));
 
@@ -51,7 +73,7 @@ const extentOf = (el: Option.Option<XmlElement>): Option.Option<readonly [number
 const drawn = (placed: XmlElement): ReadonlyArray<Found> => {
   const own = Option.some(placed);
   const about = childOf(own, "docPr");
-  const pictures = findAll(placed, "pic");
+  const pictures = partsNamed(placed, "pic");
   return pictures.flatMap((pic) => {
     const blip = descendant(pic, "blip");
     const embedded = filledAttr(blip, "embed");
@@ -89,7 +111,7 @@ const styled = (style: string, name: string): Option.Option<number> =>
 
 /** The pictures of a VML drawing: the image of each shape. */
 const shaped = (el: XmlElement): ReadonlyArray<Found> =>
-  findAll(el, "shape").flatMap((shape) => {
+  partsNamed(el, "shape").flatMap((shape) => {
     const image = childOf(Option.some(shape), "imagedata");
     const style = getAttr(shape, "style") ?? "";
     return Option.toArray(
@@ -104,33 +126,53 @@ const shaped = (el: XmlElement): ReadonlyArray<Found> =>
     );
   });
 
-/** The pictures of a run's child, in order. */
-const picturesIn = (el: XmlElement): ReadonlyArray<Found> => {
-  if (el.name === "drawing") return el.children.flatMap(drawn);
-  if (el.name !== "AlternateContent") return shaped(el);
-  // the first form with a picture: newer markup, then what older programs show
-  return Option.getOrElse(
-    Arr.findFirst(
-      el.children.map((form) => form.children.flatMap(picturesIn)),
-      (found) => Arr.isReadonlyArrayNonEmpty(found),
-    ),
-    () => [],
+/** The pictures of a drawing, in order. */
+const picturesIn = (drawing: XmlElement): ReadonlyArray<Found> =>
+  drawing.name === "drawing" ? drawing.children.flatMap(drawn) : shaped(drawing);
+
+/** The content of each text box of a drawing that says something, in order. */
+const textBoxesIn = (drawing: XmlElement): ReadonlyArray<XmlElement> =>
+  partsNamed(drawing, "txbxContent").filter((box) =>
+    Arr.isReadonlyArrayNonEmpty(findAll(box, "r")),
+  );
+
+/** What a run's child holds that can be read. */
+interface Contents {
+  readonly pictures: ReadonlyArray<Found>;
+  readonly textBoxes: ReadonlyArray<XmlElement>;
+  /** Whether it is there in its newest form, not in what stands for a chart in older programs. */
+  readonly newest: boolean;
+}
+
+const hasContents = ({ pictures, textBoxes }: Contents): boolean =>
+  Arr.isReadonlyArrayNonEmpty(pictures) || Arr.isReadonlyArrayNonEmpty(textBoxes);
+
+/** The contents of a run's child: of a drawing in several forms, those of the first that has any. */
+const contentsOf = (el: XmlElement): Option.Option<Contents> => {
+  const forms = el.name === "AlternateContent" ? el.children.map((form) => form.children) : [[el]];
+  return Arr.findFirst(
+    forms.map((drawings, i) => ({
+      pictures: drawings.flatMap(picturesIn),
+      textBoxes: drawings.flatMap(textBoxesIn),
+      newest: i === 0,
+    })),
+    hasContents,
   );
 };
 
-/** Whether a run's child is pictures and nothing else: not what stands for a chart, nor with a text box. */
-const isPictureOnly = (el: XmlElement): boolean => {
-  const drawings = el.name === "AlternateContent" ? (el.children[0]?.children ?? []) : [el];
-  return (
-    Arr.isReadonlyArrayNonEmpty(drawings.flatMap(picturesIn)) &&
-    drawings.every((drawing) => Arr.isReadonlyArrayEmpty(findAll(drawing, "txbxContent")))
-  );
-};
+/** What a run's child holds. */
+interface Drawing {
+  readonly images: ReadonlyArray<Inline>;
+  /** The content of its text boxes. */
+  readonly textBoxes: ReadonlyArray<XmlElement>;
+}
 
-/** The pictures of a document, and the files read for them. */
-export class DocumentPictures {
-  /** The elements whose pictures were all read, which are not reported as left out. */
+/** The drawings of a document, and the files read for them. */
+export class DocumentDrawings {
+  /** The elements whose pictures and text boxes were all read, which are not reported as left out. */
   readonly read = new Set<XmlElement>();
+  /** The text boxes read, by the element that holds them. */
+  readonly textBoxes = new Map<XmlElement, ReadonlyArray<XmlElement>>();
   private readonly files: MediaReader;
 
   constructor(pkg: OpcReader) {
@@ -142,10 +184,12 @@ export class DocumentPictures {
     return this.files.resources;
   }
 
-  /** The images a run's child holds; `rels` are the relationships of the part it is in. */
-  images(el: XmlElement, rels: ReadonlyMap<string, string>): ReadonlyArray<Inline> {
+  /** The pictures and text boxes a run's child holds; `rels` are the relationships of the part it is in. */
+  drawing(el: XmlElement, rels: ReadonlyMap<string, string>): Drawing {
+    const contents = contentsOf(el);
+    if (Option.isNone(contents)) return { images: [], textBoxes: [] };
+    const { pictures: found, textBoxes, newest } = contents.value;
     const target = (rel: string) => Option.fromUndefinedOr(rels.get(rel));
-    const found = picturesIn(el);
     const images = found.flatMap(({ rel, linked, alt, title, size, link }) =>
       Option.toArray(
         Option.map(
@@ -164,9 +208,9 @@ export class DocumentPictures {
         ),
       ),
     );
-    if (images.length === found.length && Arr.isReadonlyArrayNonEmpty(images) && isPictureOnly(el))
-      this.read.add(el);
-    return images;
+    this.textBoxes.set(el, textBoxes);
+    if (images.length === found.length && newest) this.read.add(el);
+    return { images, textBoxes };
   }
 }
 
@@ -176,7 +220,7 @@ const isPictureParagraph = (p: XmlElement): boolean => {
   let pictured = false;
   for (let el = stack.pop(); el !== undefined; el = stack.pop()) {
     if (el.name === "t" && el.text.trim() !== "") return false;
-    pictured ||= PICTURE_ELEMENTS.includes(el.name);
+    pictured ||= DRAWING_ELEMENTS.includes(el.name);
     stack.push(...el.children);
   }
   return pictured;
