@@ -34,6 +34,8 @@ export interface Frame {
   readonly fontSize: number;
   /** The size of a title: 32 points on a slide 7.5 inches high. */
   readonly titleSize: number;
+  /** The height of a title's place: two lines of it. */
+  readonly titleHeight: number;
 }
 
 /** A size in EMU within what a slide may have, keeping its proportions where they allow it. */
@@ -71,6 +73,7 @@ export const frameOf = (size: Option.Option<SlideSize>): Frame => {
     hanging: scaled(342_900),
     fontSize: Math.max(100, scaled(18) * 100),
     titleSize: Math.max(100, scaled(32) * 100),
+    titleHeight: scaled(1_143_000),
   };
 };
 

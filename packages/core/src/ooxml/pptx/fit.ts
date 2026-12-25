@@ -7,11 +7,10 @@
 import * as Arr from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import { type Block, blocksToText, type Shape, tableGrid } from "../../index.ts";
 import { drawnSize, type PictureFiles } from "../shared/media.ts";
 import { EMU_PER_POINT, type Frame } from "./frame.ts";
-import { TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
+import { isTitle, type Slot } from "./layouts.ts";
 
 /** A text box's margins, those of both sides together, in EMU. */
 const INSET_X = 182_880;
@@ -46,11 +45,6 @@ export const bodyProperties = (
   );
   return `<a:bodyPr><a:normAutofit fontScale="${scale * 1000}"/></a:bodyPr>`;
 };
-
-/** Whether a shape is a slide's title. */
-export const isTitle = (shape: Shape): boolean =>
-  Predicate.isTagged(shape, "Placeholder") &&
-  TITLE_PLACEHOLDER_TYPES.includes(shape.placeholderType);
 
 /** What a shape takes: `usual` where there is room, `least` where there isn't, and what can take less. */
 interface Need {
@@ -92,19 +86,24 @@ const shareOf = (room: number, wanted: number, least: number): number =>
   Math.min(1, Math.max(least, room / Math.max(1, wanted)));
 
 /**
- * The height of each of a slide's shapes, `None` for one that has a place:
- * what each usually takes, and less when that is more than the slide has.
+ * The height of each of a slide's shapes, `None` for one that has a place of
+ * its own or a slot of the layout: what each usually takes, and less when that
+ * is more than there is below `top`.
  */
 export const fittedHeights = (
   shapes: ReadonlyArray<Shape>,
+  slots: ReadonlyArray<Option.Option<Slot>>,
+  top: number,
   frame: Frame,
   files: PictureFiles,
 ): ReadonlyArray<Option.Option<number>> => {
-  const needs = shapes.map((shape) =>
-    Option.isSome(shape.geometry) ? Option.none<Need>() : Option.some(needOf(shape, frame, files)),
+  const needs = Arr.zipWith(shapes, slots, (shape, slot) =>
+    Option.isSome(shape.geometry) || Option.isSome(slot)
+      ? Option.none<Need>()
+      : Option.some(needOf(shape, frame, files)),
   );
   const known = Arr.getSomes(needs);
-  const room = frame.height - 2 * frame.top - frame.gap * Math.max(0, known.length - 1);
+  const room = frame.height - frame.top - top - frame.gap * Math.max(0, known.length - 1);
   const total = (of: (need: Need) => number) => known.reduce((sum, need) => sum + of(need), 0);
   if (total(({ usual }) => usual) <= room)
     return needs.map((need) => Option.map(need, ({ usual }) => usual));

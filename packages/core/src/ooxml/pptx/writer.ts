@@ -71,9 +71,20 @@ import {
   textStyle,
   themeXml,
 } from "./parts.ts";
-import { boxOf, upright, xfrmXml } from "./boxes.ts";
-import { bodyProperties, fittedHeights, isTitle } from "./fit.ts";
+import { type Box, boxOf, upright, xfrmXml } from "./boxes.ts";
+import { bodyProperties, fittedHeights } from "./fit.ts";
 import { type Frame, frameOf, isFrameSize } from "./frame.ts";
+import {
+  type DeckLayout,
+  type DeckLayouts,
+  inherits,
+  isTitle,
+  layoutFor,
+  layoutList,
+  layoutsOf,
+  type Slot,
+  slotsFor,
+} from "./layouts.ts";
 import { hasOtherAttributes, PictureFiles } from "../shared/media.ts";
 import { PartRels } from "./links.ts";
 import { writePicture } from "./pictures.ts";
@@ -90,8 +101,8 @@ interface Fmt {
   link?: string;
 }
 
-const aRun = (text: string, f: Fmt): string =>
-  `<a:r><a:rPr lang="en-US"${f.b ? ' b="1"' : ""}${f.i ? ' i="1"' : ""}${f.u ? ' u="sng"' : ""}${f.strike ? ' strike="sngStrike"' : ""}${f.link ? `>${f.link}</a:rPr>` : "/>"}<a:t>${escapeXml(text)}</a:t></a:r>`;
+const aRun = (text: string, f: Fmt, lang: string): string =>
+  `<a:r><a:rPr${lang}${f.b ? ' b="1"' : ""}${f.i ? ' i="1"' : ""}${f.u ? ' u="sng"' : ""}${f.strike ? ' strike="sngStrike"' : ""}${f.link ? `>${f.link}</a:rPr>` : "/>"}<a:t>${escapeXml(text)}</a:t></a:r>`;
 
 const inlineRuns = (ns: ReadonlyArray<Inline>, f: Fmt, links: PartRels): string =>
   ns.map((n) => inlineToRuns(n, f, links)).join("");
@@ -103,10 +114,10 @@ const inlineRuns = (ns: ReadonlyArray<Inline>, f: Fmt, links: PartRels): string 
  */
 const pptxInline = (n: InlineOf<PptxFeature>, f: Fmt, links: PartRels): string =>
   Match.valueTags(n, {
-    Str: (s) => aRun(s.text, f),
-    Space: () => aRun(" ", f),
-    SoftBreak: () => aRun(" ", f),
-    LineBreak: () => (f.link ? `<a:br><a:rPr lang="en-US">${f.link}</a:rPr></a:br>` : "<a:br/>"),
+    Str: (s) => aRun(s.text, f, links.lang),
+    Space: () => aRun(" ", f, links.lang),
+    SoftBreak: () => aRun(" ", f, links.lang),
+    LineBreak: () => (f.link ? `<a:br><a:rPr${links.lang}>${f.link}</a:rPr></a:br>` : "<a:br/>"),
     Emph: (m) => inlineRuns(m.content, { ...f, i: true }, links),
     Strong: (m) => inlineRuns(m.content, { ...f, b: true }, links),
     Underline: (m) => inlineRuns(m.content, { ...f, u: true }, links),
@@ -256,6 +267,10 @@ const captionPlace = ({ x, y, width }: ShapeGeometry): ShapeGeometry =>
 /** The height of a caption, in points. */
 const CAPTION = 30;
 
+/** The properties of a text shape in `box`. */
+const shapeAt = (box: Box): string =>
+  `${xfrmXml("a:xfrm", box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
+
 /** Writes one slide's shapes, each in its place, or below the last such without one. */
 class ShapeWriter {
   private readonly rels: PartRels;
@@ -292,8 +307,25 @@ class ShapeWriter {
     return width > textWidth ? Math.max(0, Math.round((slide - width) / 2)) : left;
   }
 
+  /** A placeholder in its slot of the layout. */
+  private inSlot(shape: Placeholder, slot: Slot): string {
+    this.id += 1;
+    const { box } = slot;
+    return this.textShape(shape, this.id, box, inherits(shape, slot) ? "" : shapeAt(box));
+  }
+
   private text(shape: TextBox | Placeholder, height: number): string {
     const { id, box } = this.place(shape.geometry, this.frame.textWidth, height);
+    return this.textShape(shape, id, box, shapeAt(box));
+  }
+
+  /** A text shape in `box`, which `properties` says unless the layout does. */
+  private textShape(
+    shape: TextBox | Placeholder,
+    id: number,
+    box: Box,
+    properties: string,
+  ): string {
     const isPlaceholder = Predicate.isTagged(shape, "Placeholder");
     const ph = isPlaceholder
       ? `<p:ph type="${escapeAttr(shape.placeholderType)}"${Option.match(shape.idx, { onNone: () => "", onSome: (i) => ` idx="${i}"` })}/>`
@@ -306,7 +338,7 @@ class ShapeWriter {
     return (
       `<p:sp>` +
       `<p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr${isPlaceholder ? "" : ' txBox="1"'}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
-      `<p:spPr>${xfrmXml("a:xfrm", box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+      `<p:spPr>${properties}</p:spPr>` +
       `<p:txBody>${bodyProperties(shape.content, box, inTitle ? titleSize : fontSize)}<a:lstStyle/>${paras}</p:txBody>` +
       `</p:sp>`
     );
@@ -372,23 +404,29 @@ class ShapeWriter {
   }
 
   /** A slide's shapes as XML. */
-  shapes(shapes: ReadonlyArray<Shape>): string {
-    const heights = fittedHeights(shapes, this.frame, this.changes.pictures);
-    return Arr.zipWith(shapes, heights, (shape, height) =>
-      this.shape(
-        shape,
-        Option.getOrElse(height, () => this.frame.height),
-      ),
+  shapes(shapes: ReadonlyArray<Shape>, layout: DeckLayout): string {
+    const { frame } = this;
+    const slots = slotsFor(shapes, layout);
+    // a title in its place has the others below it
+    if (slots.some(Option.isSome)) this.y = frame.top + frame.titleHeight + frame.gap;
+    const heights = fittedHeights(shapes, slots, this.y, frame, this.changes.pictures);
+    return Arr.zipWith(shapes, Arr.zip(slots, heights), (shape, [slot, height]) =>
+      Option.isSome(slot) && Predicate.isTagged(shape, "Placeholder")
+        ? this.inSlot(shape, slot.value)
+        : this.shape(
+            shape,
+            Option.getOrElse(height, () => frame.height),
+          ),
     ).join("");
   }
 }
 
-const slideXml = (slide: Slide, shapes: ShapeWriter): string =>
+const slideXml = (slide: Slide, shapes: ShapeWriter, layout: DeckLayout): string =>
   XML_DECL +
   `<p:sld xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `<p:cSld><p:spTree>` +
   `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
-  shapes.shapes(slide.shapes) +
+  shapes.shapes(slide.shapes, layout) +
   `</p:spTree></p:cSld>` +
   `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
   `</p:sld>`;
@@ -425,21 +463,31 @@ const presentationRelsXml = (slideCount: number, notes: boolean): string =>
 /** A part of the package: its path and content. */
 type Part = readonly [path: string, xml: string];
 
-/** A slide's parts: the slide, number `n` of `count`, and its notes if it has any. */
-const slideParts = (
-  slide: Slide,
-  n: number,
-  count: number,
-  changes: Changes,
-  frame: Frame,
-): ReadonlyArray<Part> => {
-  const links = new PartRels(count, "");
-  const xml = slideXml(slide, new ShapeWriter(links, changes, frame));
+/** What every slide of a deck is written with. */
+interface Deck {
+  /** How many slides it has. */
+  readonly count: number;
+  readonly frame: Frame;
+  readonly layouts: DeckLayouts;
+  /** The `lang` attribute of its text. */
+  readonly lang: string;
+}
+
+/** A deck's `lang` attribute: its metadata's language, where that is a language tag. */
+const langOf = ({ lang }: Doc<PptxFeature>["meta"]): string =>
+  Predicate.isString(lang) && /^[a-z]{2,8}(?:-[a-z\d]{1,8})*$/i.test(lang) ? ` lang="${lang}"` : "";
+
+/** A slide's parts: the slide, number `n` of the deck, and its notes if it has any. */
+const slideParts = (slide: Slide, n: number, changes: Changes, deck: Deck): ReadonlyArray<Part> => {
+  const { count, frame, layouts, lang } = deck;
+  const links = new PartRels(count, "", lang);
+  const layout = layoutFor(slide.shapes, layouts);
+  const xml = slideXml(slide, new ShapeWriter(links, changes, frame), layout);
   const noted = Option.map(slide.notes, () => n);
   return [
     [`ppt/slides/slide${n}.xml`, xml],
-    [`ppt/slides/_rels/slide${n}.xml.rels`, slideRelsXml(noted, links.relationships)],
-    ...Option.match(slide.notes, { onNone: () => [], onSome: (b) => notesParts(b, n, count) }),
+    [`ppt/slides/_rels/slide${n}.xml.rels`, slideRelsXml(layout, noted, links.relationships)],
+    ...Option.match(slide.notes, { onNone: () => [], onSome: (b) => notesParts(b, n, deck) }),
   ];
 };
 
@@ -447,8 +495,12 @@ const slideParts = (
 const NOTES_HANGING = 342_900;
 
 /** The parts of slide `n`'s notes. */
-const notesParts = (notes: ReadonlyArray<Block>, n: number, count: number): ReadonlyArray<Part> => {
-  const links = new PartRels(count, "../slides/");
+const notesParts = (
+  notes: ReadonlyArray<Block>,
+  n: number,
+  { count, lang }: Deck,
+): ReadonlyArray<Part> => {
+  const links = new PartRels(count, "../slides/", lang);
   const part = { links, hanging: NOTES_HANGING };
   const paras = notes.map((b) => blockToParas(b, 0, false, part)).join("") || "<a:p/>";
   return [
@@ -560,25 +612,28 @@ export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeat
         if (Arr.isReadonlyArrayEmpty(slides)) slides.push(new Slide({ shapes: [] }));
 
         const count = slides.length;
+        const layouts = layoutsOf(frame);
         const noted = slides.flatMap((slide, i) => (Option.isSome(slide.notes) ? [i + 1] : []));
         const hasNotes = Arr.isReadonlyArrayNonEmpty(noted);
         const written = slides.flatMap((slide, i) =>
-          slideParts(slide, i + 1, count, changes, frame),
+          slideParts(slide, i + 1, changes, { count, frame, layouts, lang: langOf(doc.meta) }),
         );
         const pictures = changes.pictures.written;
         const files = {
-          "[Content_Types].xml": contentTypesXml(count, noted, pictures),
+          "[Content_Types].xml": contentTypesXml(count, noted, layouts, pictures),
           "_rels/.rels": rootRelsXml(),
           "ppt/presentation.xml": presentationXml(count, hasNotes, frame),
           "ppt/_rels/presentation.xml.rels": presentationRelsXml(count, hasNotes),
-          "ppt/slideMasters/slideMaster1.xml": slideMasterXml(frame),
-          "ppt/slideMasters/_rels/slideMaster1.xml.rels": slideMasterRelsXml(),
-          "ppt/slideLayouts/slideLayout1.xml": slideLayoutXml(),
-          "ppt/slideLayouts/_rels/slideLayout1.xml.rels": slideLayoutRelsXml(),
+          "ppt/slideMasters/slideMaster1.xml": slideMasterXml(frame, layouts),
+          "ppt/slideMasters/_rels/slideMaster1.xml.rels": slideMasterRelsXml(layouts),
           "ppt/theme/theme1.xml": themeXml(),
           ...propsParts(doc.meta),
           ...Object.fromEntries([
             ...(hasNotes ? notesMasterParts() : []),
+            ...layoutList(layouts).flatMap((layout): ReadonlyArray<Part> => [
+              [`ppt/slideLayouts/slideLayout${layout.part}.xml`, slideLayoutXml(layout)],
+              [`ppt/slideLayouts/_rels/slideLayout${layout.part}.xml.rels`, slideLayoutRelsXml()],
+            ]),
             ...written,
             ...pictures.map(({ target, resource }) => [`ppt/${target}`, resource.bytes] as const),
           ]),

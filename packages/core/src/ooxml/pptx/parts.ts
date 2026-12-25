@@ -1,12 +1,13 @@
 /**
  * Static PresentationML parts that every deck needs but that carry no document
- * content: one slide master, one (blank) slide layout, and a theme. They are
- * constant; only the slides and the presentation/relationship parts vary.
+ * content: one slide master, its slide layouts, and a theme. They vary only
+ * with the size of the slides.
  */
 
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { Frame } from "./frame.ts";
+import { type DeckLayout, type DeckLayouts, layoutList, slotShapes } from "./layouts.ts";
 import type { PictureFiles } from "../shared/media.ts";
 import {
   escapeAttr,
@@ -44,12 +45,6 @@ export const REL_NOTES_MASTER = NS_REL_DOC + "/notesMaster";
 const REL_NOTES_SLIDE = NS_REL_DOC + "/notesSlide";
 
 const COLOR_MAP = `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>`;
-
-const emptySpTree =
-  `<p:spTree>` +
-  `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
-  `<p:grpSpPr/>` +
-  `</p:spTree>`;
 
 export const themeXml = (): string => {
   const accents = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"]
@@ -93,28 +88,40 @@ export const themeXml = (): string => {
 export const textStyle = (element: string, size: number): string =>
   `<${element}>${Arr.makeBy(9, (i) => `<a:lvl${i + 1}pPr><a:defRPr sz="${size}"/></a:lvl${i + 1}pPr>`).join("")}</${element}>`;
 
-/** The master, which says the size of titles and other text. */
-export const slideMasterXml = ({ fontSize, titleSize }: Frame): string =>
+/** A shape tree holding `shapes`. */
+const spTree = (shapes: string): string =>
+  `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+  `<p:grpSpPr/>${shapes}</p:spTree>`;
+
+/** The master, which says the size of titles and other text, and where they go. */
+export const slideMasterXml = ({ fontSize, titleSize }: Frame, layouts: DeckLayouts): string =>
   XML_DECL +
   `<p:sldMaster xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
-  `<p:cSld>${emptySpTree}</p:cSld>` +
+  `<p:cSld>${spTree(slotShapes(layouts.titleAndText.slots))}</p:cSld>` +
   COLOR_MAP +
-  `<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>` +
+  `<p:sldLayoutIdLst>${layoutList(layouts)
+    .map(({ part }) => `<p:sldLayoutId id="${2147483648 + part}" r:id="rId${part}"/>`)
+    .join("")}</p:sldLayoutIdLst>` +
   `<p:txStyles>${textStyle("p:titleStyle", titleSize)}${textStyle("p:bodyStyle", fontSize)}${textStyle("p:otherStyle", fontSize)}</p:txStyles>` +
   `</p:sldMaster>`;
 
-export const slideLayoutXml = (): string =>
+export const slideLayoutXml = ({ name, type, slots }: DeckLayout): string =>
   XML_DECL +
-  `<p:sldLayout xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}" type="blank" preserve="1">` +
-  `<p:cSld name="Blank">${emptySpTree}</p:cSld>` +
+  `<p:sldLayout xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}" type="${type}" preserve="1">` +
+  `<p:cSld name="${name}">${spTree(slotShapes(slots))}</p:cSld>` +
   `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
   `</p:sldLayout>`;
 
-export const slideMasterRelsXml = (): string =>
+export const slideMasterRelsXml = (layouts: DeckLayouts): string =>
   XML_DECL +
   `<Relationships xmlns="${NS_PKG_REL}">` +
-  `<Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout1.xml"/>` +
-  `<Relationship Id="rId2" Type="${REL_THEME}" Target="../theme/theme1.xml"/>` +
+  layoutList(layouts)
+    .map(
+      ({ part }) =>
+        `<Relationship Id="rId${part}" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout${part}.xml"/>`,
+    )
+    .join("") +
+  `<Relationship Id="rIdTheme" Type="${REL_THEME}" Target="../theme/theme1.xml"/>` +
   `</Relationships>`;
 
 export const slideLayoutRelsXml = (): string =>
@@ -124,10 +131,14 @@ export const slideLayoutRelsXml = (): string =>
   `</Relationships>`;
 
 /** A slide's relationships: its layout, its notes slide's number if it has one, and its links'. */
-export const slideRelsXml = (notes: Option.Option<number>, links: string): string =>
+export const slideRelsXml = (
+  { part }: DeckLayout,
+  notes: Option.Option<number>,
+  links: string,
+): string =>
   XML_DECL +
   `<Relationships xmlns="${NS_PKG_REL}">` +
-  `<Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout1.xml"/>` +
+  `<Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout${part}.xml"/>` +
   Option.match(notes, {
     onNone: () => "",
     onSome: (n) =>
@@ -167,7 +178,7 @@ const notesTree = (paras: string): string =>
 export const notesMasterXml = (): string =>
   XML_DECL +
   `<p:notesMaster xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
-  notesTree(`<a:p><a:endParaRPr lang="en-US"/></a:p>`) +
+  notesTree(`<a:p><a:endParaRPr/></a:p>`) +
   // PowerPoint's size for notes, whatever that of the slides' text
   `${COLOR_MAP}${textStyle("p:notesStyle", 1200)}</p:notesMaster>`;
 
@@ -201,6 +212,7 @@ export const rootRelsXml = (): string =>
 export const contentTypesXml = (
   slideCount: number,
   notes: ReadonlyArray<number>,
+  layouts: DeckLayouts,
   files: PictureFiles["written"],
 ): string => {
   const slides = Array.from(
@@ -214,7 +226,12 @@ export const contentTypesXml = (
     `<Default Extension="xml" ContentType="application/xml"/>` +
     `<Override PartName="/ppt/presentation.xml" ContentType="${CT_PRESENTATION}"/>` +
     `<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${CT_SLIDE_MASTER}"/>` +
-    `<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${CT_SLIDE_LAYOUT}"/>` +
+    layoutList(layouts)
+      .map(
+        ({ part }) =>
+          `<Override PartName="/ppt/slideLayouts/slideLayout${part}.xml" ContentType="${CT_SLIDE_LAYOUT}"/>`,
+      )
+      .join("") +
     `<Override PartName="/ppt/theme/theme1.xml" ContentType="${CT_THEME}"/>` +
     slides +
     (Arr.isReadonlyArrayEmpty(notes)
