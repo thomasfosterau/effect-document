@@ -1,6 +1,6 @@
 # Formats
 
-Each format family is a subpath of this package, kept off the root barrel. `/csv`, `/rtf`, `/ooxml*` and `/iwork*` are written on [`@thomasfosterau/effect-parse`](https://www.npmjs.com/package/@thomasfosterau/effect-parse), an optional peer you install to use them; `/ooxml*`, `/pdf*` and `/iwork*` load [fflate](https://www.npmjs.com/package/fflate) (ZIP and DEFLATE), a dependency. The root entry, `/schema`, `/profile`, `/profiles`, `/io` and `/pandoc` load neither.
+Each format family is a subpath of this package, kept off the root barrel. `/csv`, `/rtf`, `/Markdown`, `/ooxml*` and `/iwork*` are written on [`@thomasfosterau/effect-parse`](https://www.npmjs.com/package/@thomasfosterau/effect-parse), an optional peer you install to use them; `/ooxml*`, `/pdf*` and `/iwork*` load [fflate](https://www.npmjs.com/package/fflate) (ZIP and DEFLATE), a dependency. The root entry, `/schema`, `/profile`, `/profiles`, `/io` and `/pandoc` load neither.
 
 ## Feature support
 

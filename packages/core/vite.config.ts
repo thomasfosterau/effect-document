@@ -20,6 +20,7 @@ export const options: PackageConfigOptions = {
     rtf: "src/rtf/index.ts",
     pandoc: "src/pandoc/index.ts",
     encoding: "src/encoding/index.ts",
+    Markdown: "src/markdown/Markdown.ts",
     ooxml: "src/ooxml/index.ts",
     "ooxml/xlsx": "src/ooxml/xlsx/index.ts",
     "ooxml/docx": "src/ooxml/docx/index.ts",

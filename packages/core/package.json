@@ -84,6 +84,10 @@
       "types": "./dist/encoding.d.ts",
       "default": "./dist/encoding.js"
     },
+    "./Markdown": {
+      "types": "./dist/Markdown.d.ts",
+      "default": "./dist/Markdown.js"
+    },
     "./ooxml": {
       "types": "./dist/ooxml.d.ts",
       "default": "./dist/ooxml.js"

@@ -11,7 +11,7 @@ A universal document schema for [Effect](https://effect.website) 4: one AST span
 pnpm add effect @thomasfosterau/effect-document @thomasfosterau/effect-parse
 ```
 
-`effect` is a peer; `@thomasfosterau/effect-parse` is an optional peer, needed by `/csv`, `/rtf`, `/ooxml*` and `/iwork*`.
+`effect` is a peer; `@thomasfosterau/effect-parse` is an optional peer, needed by `/csv`, `/rtf`, `/Markdown`, `/ooxml*` and `/iwork*`.
 
 ## Usage
 
@@ -30,7 +30,7 @@ A writer for `Doc<CsvFeature>` won't compile against a document that may hold fe
 
 | Package | Entries |
 | --- | --- |
-| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/csv`, `/ooxml*`, `/rtf`, `/pdf*`, `/pandoc`, `/iwork*` (read-only), `/encoding` |
+| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/csv`, `/ooxml*`, `/rtf`, `/pdf*`, `/pandoc`, `/iwork*` (read-only), `/Markdown` (its syntax tree), `/encoding` |
 
 The [feature support matrix](packages/core/docs/formats.md) shows what each format reads and writes; runnable programs are in [`examples/`](examples).
 
