@@ -1,5 +1,29 @@
 # @thomasfosterau/effect-document
 
+## 0.9.0
+
+### Minor Changes
+
+- [#429](https://github.com/thomasfosterau/effect-document/pull/429) [`490bea0`](https://github.com/thomasfosterau/effect-document/commit/490bea007758cc9d46f393ec79e6b99f47f1844e) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The DOCX reader reads the text of SmartArt diagrams, as a nested list after the paragraph each is anchored to, where it left them out. A document with one gets a `docx.diagramText` diagnostic, as the diagram's look is not kept.
+
+  A paragraph next to a picture or table that is numbered by a `SEQ Figure` or `SEQ Table` field is now its caption, whatever its style. A drawing that can't be read stays before its caption, and so does the text of a text box.
+
+- [#428](https://github.com/thomasfosterau/effect-document/pull/428) [`d4ab6cc`](https://github.com/thomasfosterau/effect-document/commit/d4ab6ccd91fcff399ca86d81940fe66e540e48b8) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The DOCX reader reads the content of text boxes, and of shapes with text, where it left them out: their paragraphs, lists, tables and pictures go after the paragraph the box is anchored to. A picture in a text box is now read there too, not in the paragraph that holds the box.
+
+- [#430](https://github.com/thomasfosterau/effect-document/pull/430) [`74f1a01`](https://github.com/thomasfosterau/effect-document/commit/74f1a012ae2a18e7709ddcc80a2f623777f81df3) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The new `/Markdown` subpath parses Markdown to a typed syntax tree: CommonMark 0.31.2, with GitHub's extensions, footnotes and `$…$` maths, each optional. It is the parser that was `@thomasfosterau/effect-parse/Markdown`, and needs that package as `/csv` does.
+
+  - The tree is [mdast](https://github.com/syntax-tree/mdast)'s, with source offsets, `Option`s for absent values and a schema for each node.
+  - `html: Option.some(false)` reads tags and comments as text, so the tree has no `html` nodes.
+  - It is not yet a format that `convert` takes.
+
+  Coming from `@thomasfosterau/effect-parse/Markdown`: options are `Option`s, and `extensions` is a whole set, so `{ extensions: { tables: true } }` is now `{ extensions: Option.some({ ...Markdown.commonmark, tables: true }) }`.
+
+- [#426](https://github.com/thomasfosterau/effect-document/pull/426) [`9f8df08`](https://github.com/thomasfosterau/effect-document/commit/9f8df0824a9c8e35498df3e9998b4d16725a716b) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PPTX reader reads the text of SmartArt diagrams, as a text box holding a nested list, where it left diagrams out. Each deck with one gets a `pptx.diagramText` diagnostic, as the diagram's look is not kept.
+
+### Patch Changes
+
+- [#429](https://github.com/thomasfosterau/effect-document/pull/429) [`490bea0`](https://github.com/thomasfosterau/effect-document/commit/490bea007758cc9d46f393ec79e6b99f47f1844e) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The DOCX reader keeps the id of a hidden bookmark that a `HYPERLINK` field goes to when Word has split the field's instruction across runs.
+
 ## 0.8.0
 
 ### Minor Changes
