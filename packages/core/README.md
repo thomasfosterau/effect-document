@@ -9,11 +9,11 @@ A type-safe, profile-based universal document schema for [Effect](https://effect
 
 ```sh
 pnpm add effect @thomasfosterau/effect-document
-# for /csv, /rtf, /ooxml or /iwork:
+# for /csv, /rtf, /ooxml, /iwork or /Markdown:
 pnpm add @thomasfosterau/effect-parse
 ```
 
-`effect` (`^4.0.0`) is a peer dependency; `@thomasfosterau/effect-parse` (`^0.5.0`) is an optional peer, needed only by the formats written on it.
+`effect` (`^4.0.0`) is a peer dependency; `@thomasfosterau/effect-parse` (`^0.6.2`) is an optional peer, needed only by the formats written on it.
 
 ## Example
 
@@ -47,12 +47,13 @@ No format is on the root entry, so importing it loads none of them.
 | `/pdf` (also `/pdf/cos`) | PDF, on a self-contained PDF object layer |
 | `/pandoc` | Pandoc's JSON document model |
 | `/iwork` (also `/iwork/pages`, `/iwork/numbers`, `/iwork/keynote`, `/iwork/codec`) | Experimental, read-only Keynote, Pages and Numbers |
+| `/Markdown` | Markdown (CommonMark, GitHub's extensions, footnotes and maths) to a typed syntax tree; not yet a format `convert` takes |
 | `/encoding` | Text encoding detection and strict decoding |
 
 ## Guides
 
 - [Documents, profiles and conversion](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/guide.md)
-- [Formats and the feature support matrix](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/formats.md): [CSV](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/csv.md), [OOXML](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/ooxml.md), [RTF](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/rtf.md), [PDF](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/pdf.md), [Pandoc JSON](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/pandoc.md), [iWork](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/iwork.md)
+- [Formats and the feature support matrix](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/formats.md): [CSV](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/csv.md), [OOXML](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/ooxml.md), [RTF](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/rtf.md), [PDF](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/pdf.md), [Pandoc JSON](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/pandoc.md), [iWork](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/iwork.md), [Markdown](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/markdown.md)
 - [API reference](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/api.md) and [performance](https://github.com/thomasfosterau/effect-document/blob/trunk/packages/core/docs/performance.md)
 
 ## License

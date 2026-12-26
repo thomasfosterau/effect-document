@@ -55,6 +55,7 @@ export default defineConfig({
         "error",
         {
           additionalTestBlockFunctions: [
+            "it.prop",
             "it.effect",
             "it.live",
             "it.effect.each",
@@ -110,9 +111,14 @@ export default defineConfig({
           // The JSON forms of the nodes, where an absent field is no key, and JSON's own `null`.
           "**/src/schema/ast.ts",
           "**/src/schema/attributes.ts",
-          // Decoders and encoders that run per cell, XML element, PDF token or glyph.
+          // Decoders and encoders that run per cell, XML element, PDF token, glyph or Markdown character.
           "**/src/schema/codec.ts",
           "**/src/iwork/protobuf.ts",
+          "**/src/markdown/blocks.ts",
+          "**/src/markdown/entities.ts",
+          "**/src/markdown/grammar.ts",
+          "**/src/markdown/inlines.ts",
+          "**/src/markdown/literals.ts",
           "**/src/iwork/tables.ts",
           "**/src/ooxml/shared/xml.ts",
           "**/src/ooxml/xlsx/rows.ts",
@@ -126,6 +132,21 @@ export default defineConfig({
           "**/src/pdf/text/layout.ts",
         ],
         rules: { "effect/prefer-option-over-null": "off" },
+      },
+      // The Markdown tree's nodes are mdast's, and keep its field names (`ordered`, `spread`).
+      // Inline and block nodes hold each other, so their types are interfaces the schemas are
+      // annotated with: `typeof X.Type` would be circular.
+      {
+        files: ["**/src/markdown/Markdown.ts"],
+        rules: {
+          "effect/require-is-prefix-for-boolean-schema-field": "off",
+          "effect/require-schema-type-alias": "off",
+        },
+      },
+      // The Markdown parser picks a construct by its first character, at every character.
+      {
+        files: ["**/src/markdown/blocks.ts", "**/src/markdown/inlines.ts"],
+        rules: { "effect/prefer-match-over-switch": "off" },
       },
       // What decoders are given is `unknown` until they have checked it, and so are a node's
       // own fields to the codec, which works from the schemas of every kind of node.
@@ -316,7 +337,7 @@ export default defineConfig({
       // Sequential, so one benchmark never runs beside another.
       bench: {
         command:
-          "node --expose-gc bench/csv.bench.ts && node --expose-gc bench/xlsx.bench.ts && node --expose-gc bench/docx.bench.ts && node --expose-gc bench/pptx.bench.ts && node --expose-gc bench/rtf.bench.ts && node --expose-gc bench/pdf.bench.ts && node --expose-gc bench/iwork.bench.ts && node --expose-gc bench/convert.bench.ts",
+          "node --expose-gc bench/csv.bench.ts && node --expose-gc bench/xlsx.bench.ts && node --expose-gc bench/docx.bench.ts && node --expose-gc bench/pptx.bench.ts && node --expose-gc bench/rtf.bench.ts && node --expose-gc bench/pdf.bench.ts && node --expose-gc bench/iwork.bench.ts && node --expose-gc bench/markdown.bench.ts && node --expose-gc bench/convert.bench.ts",
         dependsOn: ["@thomasfosterau/effect-document#build"],
         cache: false,
       },
@@ -359,6 +380,11 @@ export default defineConfig({
       },
       "bench:iwork": {
         command: "node --expose-gc bench/iwork.bench.ts",
+        dependsOn: ["@thomasfosterau/effect-document#build"],
+        cache: false,
+      },
+      "bench:markdown": {
+        command: "node --expose-gc bench/markdown.bench.ts",
         dependsOn: ["@thomasfosterau/effect-document#build"],
         cache: false,
       },

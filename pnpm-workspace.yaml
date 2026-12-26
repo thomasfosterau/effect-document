@@ -31,6 +31,7 @@ catalog:
   # Benchmark baselines (bench/ only): maintained libraries, each released
   # within the last two years.
   "@types/d3-dsv": ^3.0.7
+  "@types/markdown-it": ^14.1.2
   "@types/papaparse": ^5.5.2
   "@types/pdfkit": ^0.17.7
   csv-parse: ^7.0.3
@@ -39,6 +40,9 @@ catalog:
   docx: ^9.16.1
   exceljs: ^4.4.0
   mammoth: ^1.12.0
+  markdown-it: ^14.1.0
+  mdast-util-from-markdown: ^2.0.2
+  micromark: ^4.0.2
   papaparse: ^5.7.1
   pdfjs-dist: ^6.5.0
   # the most used maintained PDF writer (pdf-lib was last published in 2021)
@@ -67,7 +71,7 @@ catalog:
 # The ranges the published package declares.
 catalogs:
   peers:
-    # Optional: reached only from `/csv`, `/rtf`, `/ooxml*` and `/iwork*`.
+    # Optional: reached only from `/csv`, `/rtf`, `/Markdown`, `/ooxml*` and `/iwork*`.
     "@thomasfosterau/effect-parse": ^0.6.2
     effect: ^4.1.5
 

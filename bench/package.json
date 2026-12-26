@@ -15,6 +15,9 @@
     "effect": "catalog:",
     "exceljs": "catalog:",
     "mammoth": "catalog:",
+    "markdown-it": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
+    "micromark": "catalog:",
     "papaparse": "catalog:",
     "pdfjs-dist": "catalog:",
     "pdfkit": "catalog:",
@@ -25,6 +28,7 @@
   },
   "devDependencies": {
     "@types/d3-dsv": "catalog:",
+    "@types/markdown-it": "catalog:",
     "@types/papaparse": "catalog:",
     "@types/pdfkit": "catalog:"
   }
