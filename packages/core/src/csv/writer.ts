@@ -82,9 +82,10 @@ export interface CsvWriterOptions {
    * Guard against CSV (formula) injection: prefix `'` to non-number fields that
    * start with `=`, `+`, `-`, `@`, a tab or a CR, and quote them. Spreadsheet
    * apps run such fields as formulas when the file is opened (for example
-   * `=HYPERLINK(...)`), so set this when writing untrusted data that people will
-   * open in Excel, Numbers or Google Sheets. It changes the values, so leave it
-   * off for files read by programs. Off by default.
+   * `=HYPERLINK(...)`), so this is on by default for data that people will open
+   * in Excel, Numbers or Google Sheets. It changes the values, so set
+   * `Option.some(false)` for files that programs read back verbatim, such as
+   * raw round-tripping.
    */
   readonly escapeFormulae?: Option.Option<boolean>;
   /** Start the output with a byte order mark, which Excel needs to detect UTF-8. */
@@ -156,7 +157,7 @@ const writerSettings = (options: CsvWriterOptions): WriterSettings => ({
   formatNumber: settingOr(options.formatNumber, formatCsvNumber),
   escapeChar: optionOf(options.escapeChar),
   lineCommentMarker: Option.filter(optionOf(options.lineCommentMarker), (m) => m !== ""),
-  escapeFormulae: settingOr(options.escapeFormulae, false),
+  escapeFormulae: settingOr(options.escapeFormulae, true),
   bom: settingOr(options.bom, false),
   headers: optionOf(options.headers),
   padRows: settingOr(options.padRows, false),
@@ -280,7 +281,7 @@ interface RowContext {
   /** {@link breaksSyntax} for `dialect`. */
   readonly breaks: (value: string) => boolean;
   /**
-   * The default options: `minimal` quoting, no escape character, no formula
+   * The plain options: `minimal` quoting, no escape character, no formula
    * escaping and no comment marker, under which a field can never fail and
    * its quoting depends on its text alone (the fast path of `renderSheetRow`).
    */

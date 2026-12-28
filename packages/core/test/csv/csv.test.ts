@@ -1624,7 +1624,42 @@ describe("CSV writer", () => {
     }),
   );
 
-  it.effect("escapeFormulae prefixes and quotes formula-like text", () =>
+  it.effect("formula-like text is escaped and quoted by default", () =>
+    Effect.gen(function* () {
+      const row = [
+        cell.text('=HYPERLINK("x")'),
+        cell.text("+1"),
+        cell.text("-a"),
+        cell.text("@b"),
+        cell.text("\tc"),
+        cell.text("\rd"),
+        cell.number(-1),
+        cell.text("ok"),
+      ];
+      const escaped = `"'=HYPERLINK(""x"")","'+1","'-a","'@b","'\tc","'\rd",-1,ok\n`;
+      expect(yield* written([row])).toBe(escaped);
+      // an explicit opt-in agrees with the default
+      expect(yield* written([row], { escapeFormulae: Option.some(true) })).toBe(escaped);
+    }),
+  );
+
+  it.effect("escapes each formula-leading character: =, +, -, @, tab and CR", () =>
+    Effect.gen(function* () {
+      const prefixes = ["=", "+", "-", "@", "\t", "\r"];
+      const outs = yield* Effect.forEach(
+        prefixes,
+        (prefix) => written([[cell.text(`${prefix}cmd()`)]]),
+        { concurrency: "unbounded" },
+      );
+      expect(outs).toEqual(prefixes.map((p) => `"'${p}cmd()"\n`));
+      // a field that merely holds one is untouched
+      expect(yield* written([[cell.text("a=b"), cell.text("c-d"), cell.text(" e")]])).toBe(
+        'a=b,c-d," e"\n',
+      );
+    }),
+  );
+
+  it.effect("escapeFormulae: Option.some(false) opts out for raw round-tripping", () =>
     Effect.gen(function* () {
       const row = [
         cell.text('=HYPERLINK("x")'),
@@ -1635,10 +1670,24 @@ describe("CSV writer", () => {
         cell.number(-1),
         cell.text("ok"),
       ];
-      expect(yield* written([row])).toBe('"=HYPERLINK(""x"")",+1,-a,@b,"\tc",-1,ok\n');
-      expect(yield* written([row], { escapeFormulae: Option.some(true) })).toBe(
-        `"'=HYPERLINK(""x"")","'+1","'-a","'@b","'\tc",-1,ok\n`,
+      expect(yield* written([row], { escapeFormulae: Option.some(false) })).toBe(
+        '"=HYPERLINK(""x"")",+1,-a,@b,"\tc",-1,ok\n',
       );
+    }),
+  );
+
+  it.effect("renderCsvStream escapes formulae by default and honours the opt-out", () =>
+    Effect.gen(function* () {
+      const rows = [[cell.text("=1+1")], [cell.text("plain")]];
+      const collect = (options?: CsvWriterOptions) =>
+        Stream.runCollect(
+          renderCsvStream(Stream.fromIterable(rows.map((cells, i) => sheetRow(i, cells))), options),
+        );
+      expect([...(yield* collect())]).toEqual([`"'=1+1"\n`, "plain\n"]);
+      expect([...(yield* collect({ escapeFormulae: Option.some(false) }))]).toEqual([
+        "=1+1\n",
+        "plain\n",
+      ]);
     }),
   );
 
