@@ -1679,12 +1679,12 @@ describe("CSV writer", () => {
   it.effect("renderCsvStream escapes formulae by default and honours the opt-out", () =>
     Effect.gen(function* () {
       const rows = [[cell.text("=1+1")], [cell.text("plain")]];
-      const collect = (options?: CsvWriterOptions) =>
+      const collectChunks = (options?: CsvWriterOptions) =>
         Stream.runCollect(
           renderCsvStream(Stream.fromIterable(rows.map((cells, i) => sheetRow(i, cells))), options),
         );
-      expect([...(yield* collect())]).toEqual([`"'=1+1"\n`, "plain\n"]);
-      expect([...(yield* collect({ escapeFormulae: Option.some(false) }))]).toEqual([
+      expect([...(yield* collectChunks())]).toEqual([`"'=1+1"\n`, "plain\n"]);
+      expect([...(yield* collectChunks({ escapeFormulae: Option.some(false) }))]).toEqual([
         "=1+1\n",
         "plain\n",
       ]);
