@@ -1,7 +1,8 @@
 /**
  * `read(write(grid))` on raw string grids: any grid of fields,
  * written under each quoting mode that can write every field, scans back to
- * itself, whole or streamed in chunks split anywhere.
+ * itself, whole or streamed in chunks split anywhere. Formula escaping is off:
+ * the grids are raw text and the round-trip is verbatim.
  */
 
 import * as Option from "effect/Option";
@@ -46,7 +47,11 @@ const written = (
   quoting: CsvQuoting,
 ) =>
   Effect.map(
-    makeCsvWriter({ dialect: Option.some(dialect), quoting: Option.some(quoting) }).write(
+    makeCsvWriter({
+      dialect: Option.some(dialect),
+      quoting: Option.some(quoting),
+      escapeFormulae: Option.some(false),
+    }).write(
       // a raw grid: each row a plain row of plain string cells
       trustAs(document([worksheetFromRows("Sheet1", grid)])),
     ),
