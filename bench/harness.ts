@@ -378,7 +378,7 @@ const runChild = async (groups: ReadonlyArray<GroupSource>, which: string): Prom
 export const runGroups = async (
   title: string,
   groups: ReadonlyArray<GroupSource>,
-): Promise<void> => {
+): Promise<unknown> => {
   const chosen = groups.filter((g) => g.name.includes(filter));
   if (child !== undefined) return runChild(chosen, child);
   console.log(`\n# ${title}\n`);
@@ -398,7 +398,7 @@ export const runGroups = async (
       printTable(group, samples, await memory(group.cases));
     }
   }
-  return void sink;
+  return sink;
 };
 
 /** A deterministic PRNG (mulberry32), so every run benchmarks the same data. */

@@ -775,7 +775,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       fallback--;
       return;
     }
-    if (Predicate.isTagged(token, "Hex")) return pushByte(token.byte);
+    if (Predicate.isTagged(token, "Hex")) {
+      pushByte(token.byte);
+      return;
+    }
     flushBytes();
     if (group) flushText();
     if (Predicate.isTagged(token, "Open")) stack.push(cloneState(top()));

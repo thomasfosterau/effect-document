@@ -329,7 +329,10 @@ class Reader {
     const { pos, text } = this;
     this.lastTicks ??= this.findTicks(pos);
     const open = this.runEnd(C.Backtick, pos);
-    if ((this.lastTicks.get(open - pos) ?? -1) < open) return void this.add("source", open);
+    if ((this.lastTicks.get(open - pos) ?? -1) < open) {
+      this.add("source", open);
+      return;
+    }
     let start = open;
     let end = open;
     while (end - start !== open - pos || start === open) {
@@ -357,7 +360,10 @@ class Reader {
     const open = this.runEnd(C.Dollar, pos);
     const close =
       open - pos > 2 ? -1 : open - pos === 2 ? this.displayEnd(open) : this.dollarEnd(open);
-    if (close < 0) return void this.add("source", open);
+    if (close < 0) {
+      this.add("source", open);
+      return;
+    }
     this.add("math", close + open - pos, text.slice(open, close).trim());
   }
 
@@ -389,7 +395,10 @@ class Reader {
       append(piece, new Piece("text", pos + 1, state.pos - 1, link.text));
       return;
     }
-    if (!this.settings.html) return void this.add("source", pos + 1);
+    if (!this.settings.html) {
+      this.add("source", pos + 1);
+      return;
+    }
     const end =
       Grammar.runAt(Grammar.htmlTag, state, pos) === Fail ? this.htmlSpanEnd() : state.pos;
     if (end < 0) this.add("source", pos + 1);
@@ -525,11 +534,17 @@ class Reader {
   private closeBracket(): void {
     const { pos } = this;
     const opener = this.brackets.pop();
-    if (opener === undefined) return void this.add("source", pos + 1);
+    if (opener === undefined) {
+      this.add("source", pos + 1);
+      return;
+    }
     const isActive = opener.image || this.brackets.length >= this.inactive;
     this.inactive = Math.min(this.inactive, this.brackets.length);
     const target = isActive ? this.readTarget(opener) : undefined;
-    if (target !== undefined) return this.closeLink(opener, target);
+    if (target !== undefined) {
+      this.closeLink(opener, target);
+      return;
+    }
     this.state.pos = pos + 1;
     if (this.settings.footnotes && this.closeFootnote(opener)) return;
     this.add("source", pos + 1);

@@ -497,12 +497,20 @@ const walk = (
   /** Visit a queued value: resolve its kind, read its own fields, queue its children. */
   const visit = ({ value, ref, path }: Work): void => {
     const k = direction.kindOf(value, ref);
-    if (SchemaIssue.isIssue(k)) return fail(at(path, k));
+    if (SchemaIssue.isIssue(k)) {
+      fail(at(path, k));
+      return;
+    }
     const own = direction.own(k, value);
-    if (Result.isFailure(own)) return fail(at(path, own.failure.issue));
+    if (Result.isFailure(own)) {
+      fail(at(path, own.failure.issue));
+      return;
+    }
     // `own` succeeded, so `value` is an object (a struct accepts nothing else)
-    if (!Predicate.isObject(value))
-      return fail(at(path, new SchemaIssue.InvalidType(refSchema(ref).ast, value)));
+    if (!Predicate.isObject(value)) {
+      fail(at(path, new SchemaIssue.InvalidType(refSchema(ref).ast, value)));
+      return;
+    }
     const templates = k.children.map((child) => field(value, child, path));
     frames.push({ kind: k, path, own: own.success, templates });
   };
