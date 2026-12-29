@@ -19,6 +19,7 @@ import {
 } from "../../src/iwork/bundle.ts";
 import { IworkError, isIworkError } from "../../src/iwork/errors.ts";
 import { chunk, dechunk } from "../../src/iwork/iwa.ts";
+import { decompressLzvn } from "../../src/iwork/lzfse.ts";
 import {
   getBigInt,
   getDouble,
@@ -32,6 +33,7 @@ import {
 import { compressBlock, decompressBlock } from "../../src/iwork/snappy.ts";
 import * as Keynote from "../../src/iwork/keynote.ts";
 import {
+  bvxContainer,
   f32,
   f64,
   fixedField,
@@ -94,6 +96,26 @@ const survives = (f: () => void, input: Uint8Array): void => {
   if (Result.isFailure(r) && !(r.failure instanceof IworkError))
     assert.fail(`defect on input [${Array.from(input).join(",")}]: ${String(r.failure)}`);
 };
+
+const le32 = (v: number): number[] => [
+  v & 0xff,
+  (v >> 8) & 0xff,
+  (v >> 16) & 0xff,
+  (v >> 24) & 0xff,
+];
+
+/** A container of one `bvxn` block holding `payload` and declaring `nRaw` raw bytes. */
+const bvxn = (payload: ReadonlyArray<number>, nRaw: number, end = true): Uint8Array =>
+  new Uint8Array([
+    0x62,
+    0x76,
+    0x78,
+    0x6e,
+    ...le32(nRaw),
+    ...le32(payload.length),
+    ...payload,
+    ...(end ? [0x62, 0x76, 0x78, 0x24] : []),
+  ]);
 
 layer(NodeServices.layer)((it) => {
   describe("Snappy: malformed blocks fail with a typed error", () => {
@@ -169,6 +191,97 @@ layer(NodeServices.layer)((it) => {
       const e = failure(() => dechunk(iwa));
       expect(e.offset).toEqual(Option.some(4 + 3));
       const big = chunk(new Uint8Array(1000));
+      expect(failure(() => dechunk(big, { maxLength: Option.some(999) })).reason).toBe(
+        "LimitExceeded",
+      );
+      expect(dechunk(big, { maxLength: Option.some(1000) }).length).toBe(1000);
+    });
+  });
+
+  describe("LZFSE container (bvx*): malformed blocks fail with a typed error", () => {
+    const eos = [0x06, 0, 0, 0, 0, 0, 0, 0];
+
+    test("a truncated magic, header, raw block or payload fails at its offset", () => {
+      expect(failure(() => dechunk(new Uint8Array([0x62, 0x76, 0x78]))).reason).toBe("Truncated");
+      expect(
+        failure(() => dechunk(new Uint8Array([0x62, 0x76, 0x78, 0x6e, 1, 0, 0]))).message,
+      ).toMatch(/block header/);
+      // raw block declaring 5 bytes with only 2 present
+      expect(
+        failure(() => dechunk(new Uint8Array([0x62, 0x76, 0x78, 0x2d, 5, 0, 0, 0, 1, 2]))).message,
+      ).toMatch(/raw block of 5 bytes/);
+      // bvxn header declaring a 10-byte payload with only 3 present
+      const cut = new Uint8Array([0x62, 0x76, 0x78, 0x6e, 0, 0, 0, 0, 10, 0, 0, 0, 1, 2, 3]);
+      expect(failure(() => dechunk(cut)).message).toMatch(/compressed payload of 10 bytes/);
+      expect(failure(() => dechunk(cut)).reason).toBe("Truncated");
+    });
+
+    test("lzvn: a missing or truncated end-of-stream opcode is truncated", () => {
+      expect(failure(() => decompressLzvn(new Uint8Array([0xe1, 0x61]), 1)).message).toMatch(
+        /without an end-of-stream opcode/,
+      );
+      expect(failure(() => decompressLzvn(new Uint8Array([0x06, 0]), 0)).message).toMatch(
+        /end-of-stream opcode/,
+      );
+      expect(failure(() => decompressLzvn(new Uint8Array([0xe1, 0x61]), 1)).reason).toBe(
+        "Truncated",
+      );
+    });
+
+    test("lzvn: a literal past the end of the payload is truncated", () => {
+      const e = failure(() => decompressLzvn(new Uint8Array([0xe5, 0x61]), 5));
+      expect(e.reason).toBe("Truncated");
+      expect(e.message).toMatch(/literal of 5 bytes/);
+    });
+
+    test("lzvn: match distances of 0 or past the output written are rejected", () => {
+      // pre_d (L=1, M=3) with no previous distance: D = 0
+      expect(
+        failure(() => decompressLzvn(new Uint8Array([0x46, 0x61, ...eos]), 4)).message,
+      ).toMatch(/match distance 0/);
+      // sml_d (L=1, M=3, D=2) after writing 1 byte
+      const e = failure(() => decompressLzvn(new Uint8Array([0x40, 0x02, 0x61, ...eos]), 4));
+      expect(e.reason).toBe("Malformed");
+      expect(e.message).toMatch(/match distance 2 is outside the 1 bytes written/);
+    });
+
+    test("lzvn: overruns of the declared output are rejected", () => {
+      // literal of 2 into a 1-byte output
+      expect(
+        failure(() => decompressLzvn(new Uint8Array([0xe2, 0x61, 0x62, ...eos]), 1)).message,
+      ).toMatch(/literal of 2 bytes overruns the declared 1-byte output/);
+      // match of 3 after 1 literal byte into a 3-byte output
+      expect(
+        failure(() => decompressLzvn(new Uint8Array([0x40, 0x01, 0x61, ...eos]), 3)).message,
+      ).toMatch(/match of 3 bytes overruns the declared 3-byte output/);
+    });
+
+    test("lzvn: short output, trailing bytes and undefined opcodes are malformed", () => {
+      expect(
+        failure(() => decompressLzvn(new Uint8Array([0xe1, 0x61, ...eos]), 5)).message,
+      ).toMatch(/produced 1 bytes, the header declared 5/);
+      expect(
+        failure(() => decompressLzvn(new Uint8Array([0xe1, 0x61, ...eos, 0x00]), 1)).message,
+      ).toMatch(/bytes after the end-of-stream opcode/);
+      expect(failure(() => decompressLzvn(new Uint8Array([0xd0]), 0)).message).toMatch(
+        /undefined opcode 0xd0/,
+      );
+      expect(failure(() => decompressLzvn(new Uint8Array([0x1e]), 0)).message).toMatch(
+        /undefined opcode 0x1e/,
+      );
+    });
+
+    test("the container must end with an end-of-stream block, and nothing after it", () => {
+      const whole = bvxContainer([1, 2], "raw");
+      expect(failure(() => dechunk(whole.subarray(0, whole.length - 4))).reason).toBe("Truncated");
+      expect(failure(() => dechunk(new Uint8Array([...whole, 0]))).message).toMatch(
+        /bytes after the end-of-stream block/,
+      );
+    });
+
+    test("a block declaring more than the limit is refused before allocating", () => {
+      expect(failure(() => dechunk(bvxn([], 2 ** 31))).reason).toBe("LimitExceeded");
+      const big = bvxContainer(new Uint8Array(1000), "raw");
       expect(failure(() => dechunk(big, { maxLength: Option.some(999) })).reason).toBe(
         "LimitExceeded",
       );
@@ -478,6 +591,17 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         const { iwa } = yield* inputs();
         const rand = prng(2);
+        for (let i = 0; i < 1000; i++) {
+          const input = i % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, iwa);
+          survives(() => dechunk(input), input);
+        }
+      }),
+    );
+
+    it.effect("dechunk over the bvxn (LZFSE container) fixture", () =>
+      Effect.gen(function* () {
+        const iwa = yield* fixture("bvxn-operationstorage.iwa");
+        const rand = prng(5);
         for (let i = 0; i < 1000; i++) {
           const input = i % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, iwa);
           survives(() => dechunk(input), input);

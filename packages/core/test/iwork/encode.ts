@@ -40,6 +40,49 @@ export const i64 = (n: bigint): ArrayBuffer => {
   return v.buffer;
 };
 
+/** An LZVN stream of pure literals (sml_l / lrg_l opcodes) ending in an eos opcode. */
+const lzvnLiterals = (data: Uint8Array | ReadonlyArray<number>): number[] => {
+  const out: number[] = [];
+  let pos = 0;
+  while (pos < data.length) {
+    const n = Math.min(data.length - pos, 271);
+    if (n <= 15) out.push(0xe0 | n);
+    else out.push(0xe0, n - 16);
+    for (let i = 0; i < n; i++) out.push(data[pos + i]!);
+    pos += n;
+  }
+  out.push(0x06, 0, 0, 0, 0, 0, 0, 0); // end-of-stream opcode
+  return out;
+};
+
+const le32 = (v: number): number[] => [
+  v & 0xff,
+  (v >> 8) & 0xff,
+  (v >> 16) & 0xff,
+  (v >> 24) & 0xff,
+];
+
+/** An LZFSE container (`bvx*` blocks) holding `stream` as one `bvx-` (raw) or `bvxn` (LZVN) block. */
+export const bvxContainer = (
+  stream: Uint8Array | ReadonlyArray<number>,
+  block: "raw" | "lzvn",
+): Uint8Array => {
+  const body = block === "raw" ? [...stream] : lzvnLiterals(stream);
+  return new Uint8Array([
+    0x62,
+    0x76,
+    0x78,
+    block === "raw" ? 0x2d : 0x6e, // bvx- / bvxn
+    ...le32(stream.length),
+    ...(block === "lzvn" ? le32(body.length) : []),
+    ...body,
+    0x62,
+    0x76,
+    0x78,
+    0x24, // bvx$
+  ]);
+};
+
 /** One archived-object record: length-prefixed ArchiveInfo, then the payloads. */
 export const record = (
   identifier: number | bigint | "none",
