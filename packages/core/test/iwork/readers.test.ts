@@ -160,13 +160,13 @@ it.effect("a shared document's log of operations is not read as a component", ()
   }),
 );
 
-describe("LZFSE-container (bvx*) components", () => {
-  const documentAndSheet = () => {
-    const sheet = record(2, [{ type: 2, payload: lenField(1, utf8("S")) }]);
-    const document = record(1, [{ type: 1, payload: lenField(1, varintField(1, 2)) }]);
-    return [...document, ...sheet];
-  };
+const documentAndSheet = () => {
+  const sheet = record(2, [{ type: 2, payload: lenField(1, utf8("S")) }]);
+  const document = record(1, [{ type: 1, payload: lenField(1, varintField(1, 2)) }]);
+  return [...document, ...sheet];
+};
 
+describe("LZFSE-container (bvx*) components", () => {
   it.effect("a bvxn (LZVN-compressed) component is decoded", () =>
     Effect.gen(function* () {
       const workbook = zipSync({

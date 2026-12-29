@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { layer } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -67,7 +68,9 @@ layer(NodeServices.layer)((it) => {
         expect(stream.length).toBe(1843);
         const objects = decodeArchiveStream(stream);
         expect(objects.length).toBeGreaterThan(0);
-        expect(objects.every((o) => o.identifier > 0n && o.messages.length > 0)).toBe(true);
+        expect(
+          objects.every((o) => o.identifier > 0n && Arr.isReadonlyArrayNonEmpty(o.messages)),
+        ).toBe(true);
       }),
     );
 

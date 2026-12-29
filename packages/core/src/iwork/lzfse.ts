@@ -41,6 +41,9 @@ export const isLzfseContainer = (data: Uint8Array): boolean =>
 const truncated = (what: string, at: number): IworkError =>
   codecError("Truncated", `lzfse: ${what} runs past the end of the component`, at);
 
+const lzvnTruncated = (what: string, at: number): IworkError =>
+  codecError("Truncated", `lzvn: ${what} runs past the end of the block payload`, at);
+
 /** A 4-byte little-endian unsigned int. */
 const leU32 = (data: Uint8Array, at: number): number =>
   data[at]! + data[at + 1]! * 0x100 + data[at + 2]! * 0x10000 + data[at + 3]! * 0x1000000;
@@ -71,9 +74,6 @@ const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
  */
 export const decompressLzvn = (payload: Uint8Array, rawLength: number): Uint8Array => {
   const out = new Uint8Array(rawLength);
-  const lzvnTruncated = (what: string, at: number): IworkError =>
-    codecError("Truncated", `lzvn: ${what} runs past the end of the block payload`, at);
-
   let pos = 0;
   let o = 0;
   let dPrev = 0;

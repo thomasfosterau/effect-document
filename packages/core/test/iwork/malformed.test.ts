@@ -97,6 +97,13 @@ const survives = (f: () => void, input: Uint8Array): void => {
     assert.fail(`defect on input [${Array.from(input).join(",")}]: ${String(r.failure)}`);
 };
 
+const le32 = (v: number): number[] => [
+  v & 0xff,
+  (v >> 8) & 0xff,
+  (v >> 16) & 0xff,
+  (v >> 24) & 0xff,
+];
+
 layer(NodeServices.layer)((it) => {
   describe("Snappy: malformed blocks fail with a typed error", () => {
     test("a huge preamble is refused before allocating", () => {
@@ -179,12 +186,6 @@ layer(NodeServices.layer)((it) => {
   });
 
   describe("LZFSE container (bvx*): malformed blocks fail with a typed error", () => {
-    const le32 = (v: number): number[] => [
-      v & 0xff,
-      (v >> 8) & 0xff,
-      (v >> 16) & 0xff,
-      (v >> 24) & 0xff,
-    ];
     /** A container of one `bvxn` block holding `payload` and declaring `nRaw` raw bytes. */
     const bvxn = (payload: ReadonlyArray<number>, nRaw: number, end = true): Uint8Array =>
       new Uint8Array([
