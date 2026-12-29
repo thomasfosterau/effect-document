@@ -13,21 +13,9 @@ import * as Option from "effect/Option";
 import { Binary, Compiler, Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Result from "effect/Result";
 import { fromParseError, rethrowing, shiftOffset, toIworkError } from "./errors.ts";
-import { decompressContainer, isLzfseContainer } from "./lzfse.ts";
+import { concat, decompressContainer, isLzfseContainer } from "./lzfse.ts";
 import { compressBlock, DEFAULT_MAX_BLOCK_LENGTH, decompressBlock } from "./snappy.ts";
 import { settingOr } from "../io/settings.ts";
-
-const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
-  let total = 0;
-  for (const p of parts) total += p.length;
-  const out = new Uint8Array(total);
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
-  }
-  return out;
-};
 
 /** One chunk: a 0x00 type byte, a 3-byte little-endian length, then that many bytes. */
 const chunkBody = Parser.preceded(

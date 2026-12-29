@@ -41,7 +41,7 @@ export const i64 = (n: bigint): ArrayBuffer => {
 };
 
 /** An LZVN stream of pure literals (sml_l / lrg_l opcodes) ending in an eos opcode. */
-export const lzvnLiterals = (data: Uint8Array | ReadonlyArray<number>): number[] => {
+const lzvnLiterals = (data: Uint8Array | ReadonlyArray<number>): number[] => {
   const out: number[] = [];
   let pos = 0;
   while (pos < data.length) {

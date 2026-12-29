@@ -23,7 +23,13 @@ export {
   withLocation,
 } from "./errors.ts";
 export * from "./snappy.ts";
-export * from "./lzfse.ts";
+export {
+  DEFAULT_MAX_CONTAINER_LENGTH,
+  type DecompressContainerOptions,
+  decompressContainer,
+  decompressLzvn,
+  isLzfseContainer,
+} from "./lzfse.ts";
 export * from "./protobuf.ts";
 export * from "./iwa.ts";
 export * from "./archive.ts";

@@ -38,6 +38,19 @@ export const DEFAULT_MAX_CONTAINER_LENGTH = 256 * 1024 * 1024;
 export const isLzfseContainer = (data: Uint8Array): boolean =>
   data.length >= 3 && data[0] === 0x62 && data[1] === 0x76 && data[2] === 0x78;
 
+/** Concatenate byte arrays into one. */
+export const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+};
+
 const truncated = (what: string, at: number): IworkError =>
   codecError("Truncated", `lzfse: ${what} runs past the end of the component`, at);
 
@@ -52,16 +65,99 @@ const leU32 = (data: Uint8Array, at: number): number =>
 const magicAt = (data: Uint8Array, at: number): string =>
   String.fromCharCode(data[at]!, data[at + 1]!, data[at + 2]!, data[at + 3]!);
 
-const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
-  let total = 0;
-  for (const p of parts) total += p.length;
-  const out = new Uint8Array(total);
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
+/** Whether the block magic at `at` is `bvx` + `fourth`. */
+const isMagic = (data: Uint8Array, at: number, fourth: number): boolean =>
+  data[at] === 0x62 && data[at + 1] === 0x76 && data[at + 2] === 0x78 && data[at + 3] === fourth;
+
+/** One decoded LZVN instruction. */
+interface Instruction {
+  readonly kind: "op" | "eos" | "nop";
+  /** Literal bytes to copy (`op` only). */
+  readonly L: number;
+  /** Match bytes to copy (`op` only). */
+  readonly M: number;
+  /** Match distance (`op` only; already resolved for the previous-distance ops). */
+  readonly D: number;
+  /** The opcode's length in bytes. */
+  readonly opcLen: number;
+}
+
+const op = (L: number, M: number, D: number, opcLen: number): Instruction => ({
+  kind: "op",
+  L,
+  M,
+  D,
+  opcLen,
+});
+
+/** Read a literal-only or match-only opcode (`0xe0`-`0xff`); matches reuse `dPrev`. */
+const readLiteralOrMatchOnly = (
+  opc: number,
+  payload: Uint8Array,
+  pos: number,
+  dPrev: number,
+): Instruction => {
+  // lrg_l 11100000 LLLLLLLL / sml_l 1110LLLL / lrg_m 11110000 MMMMMMMM / sml_m 1111MMMM
+  if (opc === 0xe0 || opc === 0xf0) {
+    if (pos + 2 > payload.length) throw lzvnTruncated("opcode", pos);
+    const v = payload[pos + 1]!;
+    return opc === 0xe0 ? op(v + 16, 0, dPrev, 2) : op(0, v + 16, dPrev, 2);
   }
-  return out;
+  return opc < 0xf0 ? op(opc & 0x0f, 0, dPrev, 1) : op(0, opc & 0x0f, dPrev, 1);
+};
+
+/** Read a medium-distance opcode (`0xa0`-`0xbf`): 101LLMMM DDDDDDMM DDDDDDDD. */
+const readMedD = (opc: number, payload: Uint8Array, pos: number): Instruction => {
+  if (pos + 3 > payload.length) throw lzvnTruncated("opcode", pos);
+  const opc23 = payload[pos + 1]! | (payload[pos + 2]! << 8);
+  return op((opc >> 3) & 0x03, (((opc & 0x07) << 2) | (opc23 & 0x03)) + 3, opc23 >> 2, 3);
+};
+
+/**
+ * Read the instruction at `pos`. Every opcode is bounds-checked before its
+ * extra bytes are read.
+ */
+const readInstruction = (payload: Uint8Array, pos: number, dPrev: number): Instruction => {
+  const opc = payload[pos]!;
+  if (opc >= 0xe0) return readLiteralOrMatchOnly(opc, payload, pos, dPrev);
+  if (opc >= 0xa0 && opc < 0xc0) return readMedD(opc, payload, pos);
+  if (opc >= 0xd0) {
+    throw codecError("Malformed", `lzvn: undefined opcode 0x${opc.toString(16)}`, pos);
+  }
+  return readDistanceOp(opc, payload, pos, dPrev);
+};
+
+/** Read a distance-carrying opcode (`0x00`-`0x9f`, `0xc0`-`0xcf`), plus eos and nop. */
+const readDistanceOp = (
+  opc: number,
+  payload: Uint8Array,
+  pos: number,
+  dPrev: number,
+): Instruction => {
+  if (opc === 0x06) {
+    // eos: 8 bytes, the last instruction of the stream
+    if (pos + 8 > payload.length) throw lzvnTruncated("end-of-stream opcode", pos);
+    return { kind: "eos", L: 0, M: 0, D: 0, opcLen: 8 };
+  }
+  if (opc === 0x0e || opc === 0x16) return { kind: "nop", L: 0, M: 0, D: 0, opcLen: 1 };
+  const L = (opc >> 6) & 0x03;
+  const M = ((opc >> 3) & 0x07) + 3;
+  const low3 = opc & 0x07;
+  if (low3 === 0x07) {
+    // lrg_d: LLMMM111 DDDDDDDD DDDDDDDD, a 16-bit distance
+    if (pos + 3 > payload.length) throw lzvnTruncated("opcode", pos);
+    return op(L, M, payload[pos + 1]! | (payload[pos + 2]! << 8), 3);
+  }
+  if (low3 === 0x06) {
+    if (opc < 0x40) {
+      throw codecError("Malformed", `lzvn: undefined opcode 0x${opc.toString(16)}`, pos);
+    }
+    // pre_d: LLMMM110, reusing the previous distance
+    return op(L, M, dPrev, 1);
+  }
+  // sml_d: LLMMMDDD DDDDDDDD, an 11-bit distance
+  if (pos + 2 > payload.length) throw lzvnTruncated("opcode", pos);
+  return op(L, M, ((opc & 0x07) << 8) | payload[pos + 1]!, 2);
 };
 
 /**
@@ -72,117 +168,54 @@ const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
  * end with an end-of-stream opcode after producing exactly `rawLength` bytes.
  * Offsets are relative to `payload`.
  */
-export const decompressLzvn = (payload: Uint8Array, rawLength: number): Uint8Array => {
-  const out = new Uint8Array(rawLength);
-  let pos = 0;
-  let o = 0;
-  let dPrev = 0;
-  let ended = false;
-
-  while (pos < payload.length) {
-    const at = pos;
-    const opc = payload[pos]!;
-    let L = 0;
-    let M = 0;
-    let D = dPrev;
-    let opcLen = 1;
-
-    if (opc >= 0xe0) {
-      // literal-only (lrg_l 11100000 LLLLLLLL / sml_l 1110LLLL) or match-only
-      // (lrg_m 11110000 MMMMMMMM / sml_m 1111MMMM) opcodes; matches reuse dPrev
-      if (opc === 0xe0 || opc === 0xf0) {
-        opcLen = 2;
-        if (pos + opcLen > payload.length) throw lzvnTruncated("opcode", at);
-        if (opc === 0xe0) L = payload[pos + 1]! + 16;
-        else M = payload[pos + 1]! + 16;
-      } else if (opc < 0xf0) L = opc & 0x0f;
-      else M = opc & 0x0f;
-    } else if (opc >= 0xa0 && opc < 0xc0) {
-      // med_d: 101LLMMM DDDDDDMM DDDDDDDD, a 14-bit distance
-      opcLen = 3;
-      if (pos + opcLen > payload.length) throw lzvnTruncated("opcode", at);
-      const opc23 = payload[pos + 1]! | (payload[pos + 2]! << 8);
-      L = (opc >> 3) & 0x03;
-      M = (((opc & 0x07) << 2) | (opc23 & 0x03)) + 3;
-      D = dPrev = opc23 >> 2;
-    } else if (opc < 0xd0) {
-      // distance-carrying opcodes (0x00-0x9f, 0xc0-0xcf) plus eos / nop
-      const low3 = opc & 0x07;
-      if (opc === 0x06) {
-        // eos: 8 bytes, the last instruction of the stream
-        if (pos + 8 > payload.length) throw lzvnTruncated("end-of-stream opcode", at);
-        pos += 8;
-        ended = true;
-        break;
-      } else if (opc === 0x0e || opc === 0x16) {
-        // nop: a single byte, skipped
-      } else if (low3 === 0x07) {
-        // lrg_d: LLMMM111 DDDDDDDD DDDDDDDD, a 16-bit distance
-        opcLen = 3;
-        if (pos + opcLen > payload.length) throw lzvnTruncated("opcode", at);
-        L = (opc >> 6) & 0x03;
-        M = ((opc >> 3) & 0x07) + 3;
-        D = dPrev = payload[pos + 1]! | (payload[pos + 2]! << 8);
-      } else if (low3 === 0x06 && opc >= 0x40) {
-        // pre_d: LLMMM110, reusing the previous distance
-        L = (opc >> 6) & 0x03;
-        M = ((opc >> 3) & 0x07) + 3;
-      } else if (low3 === 0x06) {
-        throw codecError("Malformed", `lzvn: undefined opcode 0x${opc.toString(16)}`, at);
-      } else {
-        // sml_d: LLMMMDDD DDDDDDDD, an 11-bit distance
-        opcLen = 2;
-        if (pos + opcLen > payload.length) throw lzvnTruncated("opcode", at);
-        L = (opc >> 6) & 0x03;
-        M = ((opc >> 3) & 0x07) + 3;
-        D = dPrev = ((opc & 0x07) << 8) | payload[pos + 1]!;
-      }
-    } else {
-      throw codecError("Malformed", `lzvn: undefined opcode 0x${opc.toString(16)}`, at);
-    }
-
-    pos += opcLen;
-    if (L > 0) {
-      if (pos + L > payload.length) throw lzvnTruncated(`literal of ${L} bytes`, at);
-      if (L > out.length - o) {
-        throw codecError(
-          "Malformed",
-          `lzvn: literal of ${L} bytes overruns the declared ${out.length}-byte output`,
-          at,
-        );
-      }
-      out.set(payload.subarray(pos, pos + L), o);
-      pos += L;
-      o += L;
-    }
-    if (M > 0) {
-      if (D === 0 || D > o) {
-        throw codecError(
-          "Malformed",
-          `lzvn: match distance ${D} is outside the ${o} bytes written`,
-          at,
-        );
-      }
-      if (M > out.length - o) {
-        throw codecError(
-          "Malformed",
-          `lzvn: match of ${M} bytes overruns the declared ${out.length}-byte output`,
-          at,
-        );
-      }
-      // overlapping matches are run-length expansion: copy byte by byte
-      let s = o - D;
-      for (let i = 0; i < M; i++) out[o++] = out[s++]!;
-    }
-  }
-
-  if (!ended) {
+/** Copy `len` literal bytes from `pos` into `out` at `o`; returns the new position. */
+const copyLiteral = (
+  payload: Uint8Array,
+  out: Uint8Array,
+  pos: number,
+  o: number,
+  len: number,
+  at: number,
+): number => {
+  if (pos + len > payload.length) throw lzvnTruncated(`literal of ${len} bytes`, at);
+  if (len > out.length - o) {
     throw codecError(
-      "Truncated",
-      "lzvn: stream ends without an end-of-stream opcode",
-      payload.length,
+      "Malformed",
+      `lzvn: literal of ${len} bytes overruns the declared ${out.length}-byte output`,
+      at,
     );
   }
+  out.set(payload.subarray(pos, pos + len), o);
+  return pos + len;
+};
+
+/**
+ * Copy a match of `len` bytes from `dist` back in the output; returns the new
+ * output offset. Overlapping matches are run-length expansion, copied byte
+ * by byte.
+ */
+const copyMatch = (out: Uint8Array, o: number, len: number, dist: number, at: number): number => {
+  if (dist === 0 || dist > o) {
+    throw codecError(
+      "Malformed",
+      `lzvn: match distance ${dist} is outside the ${o} bytes written`,
+      at,
+    );
+  }
+  if (len > out.length - o) {
+    throw codecError(
+      "Malformed",
+      `lzvn: match of ${len} bytes overruns the declared ${out.length}-byte output`,
+      at,
+    );
+  }
+  let s = o - dist;
+  for (let i = 0; i < len; i++) out[o++] = out[s++]!;
+  return o;
+};
+
+/** Check the stream ended cleanly: eos seen, payload consumed, output complete. */
+const checkLzvnEnd = (payload: Uint8Array, pos: number, o: number, rawLength: number): void => {
   if (pos !== payload.length) {
     throw codecError(
       "Malformed",
@@ -197,7 +230,97 @@ export const decompressLzvn = (payload: Uint8Array, rawLength: number): Uint8Arr
       payload.length,
     );
   }
+};
+
+export const decompressLzvn = (payload: Uint8Array, rawLength: number): Uint8Array => {
+  const out = new Uint8Array(rawLength);
+  let pos = 0;
+  let o = 0;
+  let dPrev = 0;
+  let ended = false;
+
+  while (pos < payload.length) {
+    const at = pos;
+    const ins = readInstruction(payload, pos, dPrev);
+    if (ins.kind === "eos") {
+      pos += ins.opcLen;
+      ended = true;
+      break;
+    }
+    if (ins.kind === "nop") {
+      pos += ins.opcLen;
+      continue;
+    }
+    dPrev = ins.D;
+    pos += ins.opcLen;
+    if (ins.L > 0) {
+      pos = copyLiteral(payload, out, pos, o, ins.L, at);
+      o += ins.L;
+    }
+    if (ins.M > 0) o = copyMatch(out, o, ins.M, ins.D, at);
+  }
+
+  if (!ended) {
+    throw codecError(
+      "Truncated",
+      "lzvn: stream ends without an end-of-stream opcode",
+      payload.length,
+    );
+  }
+  checkLzvnEnd(payload, pos, o, rawLength);
   return out;
+};
+
+/** One decoded block: its decompressed bytes and the offset of the next block. */
+interface Block {
+  readonly out: Uint8Array;
+  readonly next: number;
+}
+
+/**
+ * Read and decode the block at `pos` (its magic already peeked), within
+ * `budget` decompressed bytes. `bvx1` / `bvx2` (LZFSE proper) and unknown
+ * magics fail with a typed `Malformed` error.
+ */
+const readBlock = (data: Uint8Array, pos: number, budget: number): Block => {
+  if (data.length - pos < 8) throw truncated("block header", pos);
+  const nRaw = leU32(data, pos + 4);
+  if (nRaw > budget) {
+    throw codecError(
+      "LimitExceeded",
+      `lzfse: block declares ${nRaw} bytes, over the ${budget}-byte limit`,
+      pos,
+    );
+  }
+  if (isMagic(data, pos, 0x2d)) {
+    // bvx-: n_raw_bytes of raw data
+    if (nRaw > data.length - (pos + 8)) throw truncated(`raw block of ${nRaw} bytes`, pos);
+    return { out: data.subarray(pos + 8, pos + 8 + nRaw), next: pos + 8 + nRaw };
+  }
+  if (isMagic(data, pos, 0x6e)) {
+    // bvxn: an LZVN payload of n_payload_bytes
+    if (data.length - pos < 12) throw truncated("block header", pos);
+    const nPayload = leU32(data, pos + 8);
+    if (nPayload > data.length - (pos + 12)) {
+      throw truncated(`compressed payload of ${nPayload} bytes`, pos);
+    }
+    const payloadAt = pos + 12;
+    const out = rethrowing(
+      () => decompressLzvn(data.subarray(payloadAt, payloadAt + nPayload), nRaw),
+      (e) => shiftOffset(toIworkError(e), payloadAt),
+    );
+    return { out, next: payloadAt + nPayload };
+  }
+  if (isMagic(data, pos, 0x31) || isMagic(data, pos, 0x32)) {
+    // bvx1 / bvx2: LZFSE proper (finite-state entropy), never seen in .iwa files
+    throw codecError(
+      "Malformed",
+      `lzfse: ${magicAt(data, pos)} block (LZFSE-compressed) is not supported; ` +
+        "only LZVN (bvxn), raw (bvx-) and end-of-stream (bvx$) blocks are decoded",
+      pos,
+    );
+  }
+  throw codecError("Malformed", `lzfse: unknown block magic ${magicAt(data, pos)}`, pos);
 };
 
 /**
@@ -217,71 +340,21 @@ export const decompressContainer = (
   let ended = false;
 
   while (pos < data.length) {
-    const at = pos;
-    if (data.length - pos < 4) throw truncated("block magic", at);
-    const b3 = data[pos + 3]!;
-    if (data[pos] === 0x62 && data[pos + 1] === 0x76 && data[pos + 2] === 0x78 && b3 === 0x24) {
+    if (data.length - pos < 4) throw truncated("block magic", pos);
+    if (isMagic(data, pos, 0x24)) {
       // bvx$: end of stream, and the last block
       if (pos + 4 !== data.length) {
-        throw codecError("Malformed", "lzfse: bytes after the end-of-stream block", at);
+        throw codecError("Malformed", "lzfse: bytes after the end-of-stream block", pos);
       }
       ended = true;
       pos += 4;
       break;
     }
-    if (data.length - pos < 8) throw truncated("block header", at);
-    const nRaw = leU32(data, pos + 4);
     // the block limit shrinks as the stream fills, capping the whole stream
-    const budget = Math.min(DEFAULT_MAX_BLOCK_LENGTH, maxLength - total);
-    if (nRaw > budget) {
-      throw codecError(
-        "LimitExceeded",
-        `lzfse: block declares ${nRaw} bytes, over the ${budget}-byte limit`,
-        at,
-      );
-    }
-    if (data[pos] === 0x62 && data[pos + 1] === 0x76 && data[pos + 2] === 0x78 && b3 === 0x2d) {
-      // bvx-: n_raw_bytes of raw data
-      if (nRaw > data.length - (pos + 8)) throw truncated(`raw block of ${nRaw} bytes`, at);
-      blocks.push(data.subarray(pos + 8, pos + 8 + nRaw));
-      total += nRaw;
-      pos += 8 + nRaw;
-    } else if (
-      data[pos] === 0x62 &&
-      data[pos + 1] === 0x76 &&
-      data[pos + 2] === 0x78 &&
-      b3 === 0x6e
-    ) {
-      // bvxn: an LZVN payload of n_payload_bytes
-      if (data.length - pos < 12) throw truncated("block header", at);
-      const nPayload = leU32(data, pos + 8);
-      if (nPayload > data.length - (pos + 12)) {
-        throw truncated(`compressed payload of ${nPayload} bytes`, at);
-      }
-      const payloadAt = pos + 12;
-      const out = rethrowing(
-        () => decompressLzvn(data.subarray(payloadAt, payloadAt + nPayload), nRaw),
-        (e) => shiftOffset(toIworkError(e), payloadAt),
-      );
-      total += out.length;
-      blocks.push(out);
-      pos = payloadAt + nPayload;
-    } else if (
-      data[pos] === 0x62 &&
-      data[pos + 1] === 0x76 &&
-      data[pos + 2] === 0x78 &&
-      (b3 === 0x31 || b3 === 0x32)
-    ) {
-      // bvx1 / bvx2: LZFSE proper (finite-state entropy), never seen in .iwa files
-      throw codecError(
-        "Malformed",
-        `lzfse: ${magicAt(data, at)} block (LZFSE-compressed) is not supported; ` +
-          "only LZVN (bvxn), raw (bvx-) and end-of-stream (bvx$) blocks are decoded",
-        at,
-      );
-    } else {
-      throw codecError("Malformed", `lzfse: unknown block magic ${magicAt(data, at)}`, at);
-    }
+    const block = readBlock(data, pos, Math.min(DEFAULT_MAX_BLOCK_LENGTH, maxLength - total));
+    total += block.out.length;
+    blocks.push(block.out);
+    pos = block.next;
   }
 
   if (!ended) {
