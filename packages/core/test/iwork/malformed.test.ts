@@ -104,6 +104,19 @@ const le32 = (v: number): number[] => [
   (v >> 24) & 0xff,
 ];
 
+/** A container of one `bvxn` block holding `payload` and declaring `nRaw` raw bytes. */
+const bvxn = (payload: ReadonlyArray<number>, nRaw: number, end = true): Uint8Array =>
+  new Uint8Array([
+    0x62,
+    0x76,
+    0x78,
+    0x6e,
+    ...le32(nRaw),
+    ...le32(payload.length),
+    ...payload,
+    ...(end ? [0x62, 0x76, 0x78, 0x24] : []),
+  ]);
+
 layer(NodeServices.layer)((it) => {
   describe("Snappy: malformed blocks fail with a typed error", () => {
     test("a huge preamble is refused before allocating", () => {
@@ -186,18 +199,6 @@ layer(NodeServices.layer)((it) => {
   });
 
   describe("LZFSE container (bvx*): malformed blocks fail with a typed error", () => {
-    /** A container of one `bvxn` block holding `payload` and declaring `nRaw` raw bytes. */
-    const bvxn = (payload: ReadonlyArray<number>, nRaw: number, end = true): Uint8Array =>
-      new Uint8Array([
-        0x62,
-        0x76,
-        0x78,
-        0x6e,
-        ...le32(nRaw),
-        ...le32(payload.length),
-        ...payload,
-        ...(end ? [0x62, 0x76, 0x78, 0x24] : []),
-      ]);
     const eos = [0x06, 0, 0, 0, 0, 0, 0, 0];
 
     test("a truncated magic, header, raw block or payload fails at its offset", () => {
