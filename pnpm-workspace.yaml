@@ -17,7 +17,7 @@ catalog:
   # `effect-tsgo patch` (the `prepare` script) supports only the oxlint,
   # tsrs and native `tsc` versions in the `components` table of
   # node_modules/@effect/tsgo/dist/effect-tsgo.cjs; move them together.
-  "@effect/tsgo": 0.73.7
+  "@effect/tsgo": 0.80.0
   # Dev-only; exact, in lockstep with `effect`.
   "@effect/platform-node": 4.1.6
   "@effect/vitest": 4.1.6
@@ -52,7 +52,7 @@ catalog:
   udsv: ^0.7.3
   write-excel-file: ^4.1.1
   # Must equal the vitest vite-plus depends on.
-  "@vitest/coverage-istanbul": 5.1.1
+  "@vitest/coverage-istanbul": 5.1.2
   effect: 4.1.6
   fallow: 3.49.0
   fflate: ^0.8.2
@@ -60,13 +60,13 @@ catalog:
   # TypeScript 6 (the JS API, for the language service and declaration
   # bundling) beside TypeScript 7 (native `tsc`, patched by @effect/tsgo).
   typescript: "npm:@typescript/typescript6@6.0.2"
-  "@typescript/native": "npm:typescript@7.0.2"
+  "@typescript/native": "npm:typescript@7.1.2"
   # `vite` (vite-plus's aliased core) and `vitest` must equal what vite-plus
   # itself depends on (`npm view vite-plus@<v> dependencies`); `vite` no longer
   # equals vite-plus.
-  vite-plus: 1.8.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vitest: 5.1.1
+  vite-plus: 1.12.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vitest: 5.1.2
 
 # The ranges the published package declares.
 catalogs:
@@ -96,7 +96,7 @@ permissions:
   fallow:
     skills: [fallow]
 skills:
-  dirs: [.claude/skills]
+  dirs: [.claude/skills, .agents/skills]
 # Hold new versions for 24 hours (minutes); Dependabot's cooldown matches it.
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
