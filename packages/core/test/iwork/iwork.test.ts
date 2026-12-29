@@ -8,9 +8,12 @@ import { zipSync } from "fflate";
 import { blocksToText, bytes } from "@thomasfosterau/effect-document";
 import { compressBlock, decompressBlock } from "../../src/iwork/snappy.ts";
 import { chunk, dechunk } from "../../src/iwork/iwa.ts";
+import { decompressContainer, decompressLzvn, isLzfseContainer } from "../../src/iwork/lzfse.ts";
+import { decodeArchiveStream } from "../../src/iwork/archive.ts";
 import { parseMessage, readVarint } from "../../src/iwork/protobuf.ts";
 import { openBundle } from "../../src/iwork/bundle.ts";
 import * as Keynote from "../../src/iwork/keynote.ts";
+import { bvxContainer } from "./encode.ts";
 import { fixture } from "./fixture.ts";
 
 layer(NodeServices.layer)((it) => {
@@ -50,6 +53,58 @@ layer(NodeServices.layer)((it) => {
         /offset 0[\s\S]*chunk type 0x00/,
       );
       expect(() => dechunk(new Uint8Array([0x00, 5, 0, 0, 1]))).toThrow(/offset 4[\s\S]*IWA chunk/);
+    });
+  });
+
+  describe("LZFSE container (bvx*) framing", () => {
+    it.effect("dechunks a real Apple bvxn component and parses its object stream", () =>
+      Effect.gen(function* () {
+        // Index/OperationStorage.iwa of issue-32.numbers: one 1843-byte LZVN
+        // block plus the end-of-stream block
+        const iwa = yield* fixture("bvxn-operationstorage.iwa");
+        expect(isLzfseContainer(iwa)).toBe(true);
+        const stream = dechunk(iwa);
+        expect(stream.length).toBe(1843);
+        const objects = decodeArchiveStream(stream);
+        expect(objects.length).toBeGreaterThan(0);
+        expect(objects.every((o) => o.identifier > 0n && o.messages.length > 0)).toBe(true);
+      }),
+    );
+
+    test("a hand-built bvxn or bvx- container round-trips through dechunk", () => {
+      const stream = new Uint8Array(1000).map((_, i) => (i * 31) % 256);
+      expect(dechunk(bvxContainer(stream, "lzvn"))).toEqual(stream);
+      expect(dechunk(bvxContainer(stream, "raw"))).toEqual(stream);
+      expect(decompressContainer(bvxContainer([...stream], "lzvn"))).toEqual(stream);
+    });
+
+    test("concatenates several blocks before the end-of-stream block", () => {
+      const raw = bvxContainer([1, 2, 3], "raw").subarray(0, 8 + 3);
+      const lzvn = bvxContainer([4, 5], "lzvn").subarray(0, 12 + 11);
+      const end = new Uint8Array([0x62, 0x76, 0x78, 0x24]);
+      expect(dechunk(new Uint8Array([...raw, ...lzvn, ...end]))).toEqual(
+        new Uint8Array([1, 2, 3, 4, 5]),
+      );
+    });
+
+    test("bvx1 / bvx2 (LZFSE proper) fail with a clear typed error", () => {
+      for (const magic of [0x31, 0x32]) {
+        const data = new Uint8Array([0x62, 0x76, 0x78, magic, 0, 0, 0, 0]);
+        expect(() => dechunk(data)).toThrow(/LZFSE-compressed.*not supported/);
+      }
+    });
+
+    test("an unknown bvx magic is rejected", () => {
+      expect(() => dechunk(new Uint8Array([0x62, 0x76, 0x78, 0x30, 0, 0, 0, 0]))).toThrow(
+        /unknown block magic bvx0/,
+      );
+    });
+
+    test("decompressLzvn expands literals and overlapping matches", () => {
+      // sml_d (L=1, M=3, D=1): literal "a" then a match splatting it; sml_m (M=5)
+      // reuses the previous distance: run-length expansion
+      const payload = new Uint8Array([0x40, 0x01, 0x61, 0xf5, 0x06, 0, 0, 0, 0, 0, 0, 0]);
+      expect(new TextDecoder().decode(decompressLzvn(payload, 9))).toBe("aaaaaaaaa");
     });
   });
 

@@ -1,16 +1,19 @@
 /**
- * IWA chunk framing.
+ * IWA component framing.
  *
- * An `.iwa` file is a sequence of contiguous chunks; each chunk is a 4-byte
- * header `[0x00][3-byte little-endian length]` followed by `length` bytes of a
- * raw Snappy block. Decompressing every chunk and concatenating the results
- * yields the Protobuf object stream (objects may span chunk boundaries).
+ * An `.iwa` file is normally a sequence of contiguous chunks; each chunk is a
+ * 4-byte header `[0x00][3-byte little-endian length]` followed by `length`
+ * bytes of a raw Snappy block. Recent iWork versions instead write some
+ * components as an LZFSE container (a `bvx*` block sequence, see `lzfse.ts`).
+ * Decompressing every chunk or block and concatenating the results yields the
+ * Protobuf object stream (objects may span chunk boundaries).
  */
 
 import * as Option from "effect/Option";
 import { Binary, Compiler, Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Result from "effect/Result";
 import { fromParseError, rethrowing, shiftOffset, toIworkError } from "./errors.ts";
+import { decompressContainer, isLzfseContainer } from "./lzfse.ts";
 import { compressBlock, DEFAULT_MAX_BLOCK_LENGTH, decompressBlock } from "./snappy.ts";
 import { settingOr } from "../io/settings.ts";
 
@@ -48,11 +51,16 @@ export const DEFAULT_MAX_STREAM_LENGTH = 256 * 1024 * 1024;
 
 /**
  * Decode an `.iwa` file into its concatenated, decompressed Protobuf stream.
- * Throws an `IworkError` on a bad chunk header, a truncated chunk or a bad
- * Snappy block, with the offset in the `.iwa` file.
+ * Snappy-chunked components (first byte `0x00`) and LZFSE-container components
+ * (`bvx*` magic) are both accepted. Throws an `IworkError` on a bad chunk or
+ * block header, a truncated chunk or block, or a bad Snappy / LZVN block, with
+ * the offset in the `.iwa` file.
  */
 export const dechunk = (data: Uint8Array, options: DechunkOptions = {}): Uint8Array => {
   const maxLength = settingOr(options.maxLength, DEFAULT_MAX_STREAM_LENGTH);
+  if (isLzfseContainer(data)) {
+    return decompressContainer(data, { maxLength: Option.some(maxLength) });
+  }
   const parsed = Parser.parse(chunks, data);
   if (Result.isFailure(parsed)) throw fromParseError(parsed.failure);
   const blocks: Uint8Array[] = [];

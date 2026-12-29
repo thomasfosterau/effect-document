@@ -18,7 +18,7 @@ import { chunk } from "../../src/iwork/iwa.ts";
 import * as Keynote from "../../src/iwork/keynote.ts";
 import * as Numbers from "../../src/iwork/numbers.ts";
 import * as Pages from "../../src/iwork/pages.ts";
-import { lenField, record, varintField } from "./encode.ts";
+import { bvxContainer, lenField, record, varintField } from "./encode.ts";
 
 const utf8 = (s: string): number[] => Array.from(new TextEncoder().encode(s));
 
@@ -159,6 +159,34 @@ it.effect("a shared document's log of operations is not read as a component", ()
     expect(doc.blocks.length).toBe(1);
   }),
 );
+
+describe("LZFSE-container (bvx*) components", () => {
+  const documentAndSheet = () => {
+    const sheet = record(2, [{ type: 2, payload: lenField(1, utf8("S")) }]);
+    const document = record(1, [{ type: 1, payload: lenField(1, varintField(1, 2)) }]);
+    return [...document, ...sheet];
+  };
+
+  it.effect("a bvxn (LZVN-compressed) component is decoded", () =>
+    Effect.gen(function* () {
+      const workbook = zipSync({
+        "Index/Document.iwa": bvxContainer(documentAndSheet(), "lzvn"),
+      });
+      const doc = yield* Numbers.makeNumbersReader().read(bytes(workbook));
+      expect(doc.blocks.length).toBe(1);
+    }),
+  );
+
+  it.effect("a bvx- (raw) component is decoded", () =>
+    Effect.gen(function* () {
+      const workbook = zipSync({
+        "Index/Document.iwa": bvxContainer(documentAndSheet(), "raw"),
+      });
+      const doc = yield* Numbers.makeNumbersReader().read(bytes(workbook));
+      expect(doc.blocks.length).toBe(1);
+    }),
+  );
+});
 
 const packageOf = (components: Record<string, ReadonlyArray<number>>) =>
   bytes(
