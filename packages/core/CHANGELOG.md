@@ -1,5 +1,13 @@
 # @thomasfosterau/effect-document
 
+## 0.9.1
+
+### Patch Changes
+
+- [#431](https://github.com/thomasfosterau/effect-document/pull/431) [`87275c3`](https://github.com/thomasfosterau/effect-document/commit/87275c3a59c5f44bd4aad19bad6b243825862166) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The CSV writer now guards against CSV (formula) injection by default: `escapeFormulae` is on, so a text field starting with `=`, `+`, `-`, `@`, a tab or a CR is prefixed with `'` and quoted, and spreadsheet apps will not run it as a formula when the file is opened. This applies to the default writer, `Csv.format` / `Csv.tsvFormat` and the `convert` pipeline that writes CSV from other formats. It changes the values, so pass `escapeFormulae: Option.some(false)` for output that programs read back verbatim, such as raw round-tripping.
+
+- [#434](https://github.com/thomasfosterau/effect-document/pull/434) [`1f6a78f`](https://github.com/thomasfosterau/effect-document/commit/1f6a78f580d47289b0dd8f47b09afbf6a4f24bb7) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - iWork `.iwa` components written as LZFSE containers (`bvx*` blocks) now decode instead of failing with "expected chunk type 0x00": `dechunk` detects the `bvx` magic and decodes `bvxn` (LZVN-compressed) blocks with a new dependency-free LZVN decoder, plus `bvx-` (raw) and `bvx$` (end-of-stream) blocks. Recent iWork versions write some components this way (e.g. a Numbers `Index/OperationStorage.iwa`). `bvx1`/`bvx2` (LZFSE proper) do not appear in `.iwa` files and fail with a clear typed `Malformed` error; truncated or malformed containers fail with a positioned `IworkError`, never a defect, under the same stream size limits as the Snappy framing.
+
 ## 0.9.0
 
 ### Minor Changes
