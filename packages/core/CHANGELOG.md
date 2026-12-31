@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-document
 
+## 0.9.2
+
+### Patch Changes
+
+- [#438](https://github.com/thomasfosterau/effect-document/pull/438) [`07f20e7`](https://github.com/thomasfosterau/effect-document/commit/07f20e79fbd7eefec9f103f07d3f4b6a8e5a31c4) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Spell out the one-letter parameter names in the declarations and doc comments, so an editor shows what each argument is. Behaviour is unchanged.
+
 ## 0.9.1
 
 ### Patch Changes
