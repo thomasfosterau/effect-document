@@ -1,6 +1,7 @@
 // The Vite+ configuration the package shares: its tasks, `vp pack` settings,
 // the test alias that resolves the package name to `src/`, and vitest.
 import { defineConfig } from "vite-plus";
+import { pureCalls } from "./scripts/pure-calls.ts";
 
 /** What differs per package. */
 export interface PackageConfigOptions {
@@ -105,6 +106,10 @@ export const packageConfig = (options: PackageConfigOptions) => {
       dts: true,
       outDir: "dist",
       clean: true,
+      // One file per source module: bundled, `export * as X` becomes an object
+      // holding the whole module, which no bundler can drop parts of.
+      unbundle: true,
+      plugins: [pureCalls()],
     },
     resolve: {
       // Tests import the package by name, exactly as a consumer would (and as

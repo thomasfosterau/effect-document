@@ -1,0 +1,86 @@
+{
+  "@thomasfosterau/effect-document": {
+    "gzip": 33600,
+    "unused": 16000
+  },
+  "@thomasfosterau/effect-document/schema": {
+    "gzip": 20600,
+    "unused": 15600
+  },
+  "@thomasfosterau/effect-document/profile": {
+    "gzip": 17200,
+    "unused": 15200
+  },
+  "@thomasfosterau/effect-document/profiles": {
+    "gzip": 7500,
+    "unused": 15200
+  },
+  "@thomasfosterau/effect-document/io": {
+    "gzip": 16700,
+    "unused": 15100
+  },
+  "@thomasfosterau/effect-document/csv": {
+    "gzip": 30500,
+    "unused": 83700
+  },
+  "@thomasfosterau/effect-document/rtf": {
+    "gzip": 21900,
+    "unused": 15200
+  },
+  "@thomasfosterau/effect-document/pandoc": {
+    "gzip": 22800,
+    "unused": 19000
+  },
+  "@thomasfosterau/effect-document/encoding": {
+    "gzip": 2400,
+    "unused": 2700
+  },
+  "@thomasfosterau/effect-document/Markdown": {
+    "gzip": 27600,
+    "unused": 4000
+  },
+  "@thomasfosterau/effect-document/ooxml": {
+    "gzip": 90000,
+    "unused": 16500
+  },
+  "@thomasfosterau/effect-document/ooxml/xlsx": {
+    "gzip": 52400,
+    "unused": 16300
+  },
+  "@thomasfosterau/effect-document/ooxml/docx": {
+    "gzip": 45900,
+    "unused": 15400
+  },
+  "@thomasfosterau/effect-document/ooxml/pptx": {
+    "gzip": 45200,
+    "unused": 15200
+  },
+  "@thomasfosterau/effect-document/pdf": {
+    "gzip": 70100,
+    "unused": 15500
+  },
+  "@thomasfosterau/effect-document/pdf/cos": {
+    "gzip": 11300,
+    "unused": 600
+  },
+  "@thomasfosterau/effect-document/iwork": {
+    "gzip": 57900,
+    "unused": 46800
+  },
+  "@thomasfosterau/effect-document/iwork/pages": {
+    "gzip": 45700,
+    "unused": 46200
+  },
+  "@thomasfosterau/effect-document/iwork/numbers": {
+    "gzip": 50400,
+    "unused": 46100
+  },
+  "@thomasfosterau/effect-document/iwork/keynote": {
+    "gzip": 48300,
+    "unused": 46700
+  },
+  "@thomasfosterau/effect-document/iwork/codec": {
+    "gzip": 17800,
+    "unused": 26600
+  }
+}
