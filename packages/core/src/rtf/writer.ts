@@ -5,28 +5,36 @@
  * (`\uc1`), a minimal font table, colour table and stylesheet. Paragraphs
  * become `\pard ... \par`; headings use the `heading N` styles (`\sN` with
  * `\outlinelevel`), and repeat the style's bold, larger look inline for
- * readers that ignore styles. Character formatting is emitted with localized
+ * readers that ignore styles. A table's caption is a paragraph above it in the
+ * `caption` style. Character formatting is emitted with localized
  * groups (`{\b ...}`), which keeps the on/off bookkeeping trivial.
  */
 
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Match from "effect/Match";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import {
+  type Block,
   type BlockOf,
   type Content,
+  type Diagnostic,
   type Doc,
   type Inline,
   type InlineOf,
   isNodeIn,
+  logDiagnostics,
   makeWriter,
   makeWriterTag,
+  type Table,
   text,
   type WriteError,
   type Writer,
 } from "../index.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
+import { renderTable } from "./tableWriter.ts";
 import { optionOf, settingOr } from "../io/settings.ts";
 
 /** Options for the RTF writer. Lengths are in twips (1/1440 inch). */
@@ -99,15 +107,77 @@ const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 const headingStyle = (level: number): string =>
   `\\s${level}\\outlinelevel${level - 1}\\b\\fs${headingSize(level)}`;
 
-const renderBlock = (rtfBlock: RtfBlock, bodySize: number, eol: string): string => {
+/** The caption's paragraph style. */
+const CAPTION = 7;
+
+/** How the document is written, wherever a block is. */
+interface Layout {
+  readonly bodySize: number;
+  readonly eol: string;
+  readonly textWidth: number;
+}
+
+/** Where a paragraph is: the tables it is in, its alignment word, and what ends it. */
+interface Place {
+  readonly depth: number;
+  readonly align: string;
+  readonly end: string;
+}
+
+/** The start of a paragraph: `\pard`, the tables it is in and its alignment. */
+const paragraphStart = ({ depth, align }: Omit<Place, "end">): string =>
+  `\\pard${depth > 0 ? "\\intbl" : ""}${depth > 1 ? `\\itap${depth}` : ""}${align}`;
+
+const captionOf = (block: Table): ReadonlyArray<Inline> =>
+  Option.getOrElse(block.caption, () => []);
+
+const renderBlock = (rtfBlock: RtfBlock, place: Place, layout: Layout): string => {
+  const { bodySize, eol } = layout;
+  const start = paragraphStart(place);
   const para = (part: { readonly content: ReadonlyArray<Inline> }) =>
-    `\\pard ${renderInlines(part.content)}\\par${eol}`;
+    `${start} ${renderInlines(part.content)}${place.end}${eol}`;
   return Match.valueTags(rtfBlock, {
     Para: para,
     Plain: para,
     Header: (h) =>
-      `\\pard${headingStyle(h.level)} ${renderInlines(h.content)}\\b0\\fs${bodySize}\\par${eol}`,
+      `${start}${headingStyle(h.level)} ${renderInlines(h.content)}\\b0\\fs${bodySize}${place.end}${eol}`,
+    Table: (table) => {
+      const caption = captionOf(table);
+      const depth = place.depth + 1;
+      return (
+        (Array.isReadonlyArrayEmpty(caption)
+          ? ""
+          : `${start}\\s${CAPTION}\\keepn ${renderInlines(caption)}\\par${eol}`) +
+        renderTable(table, {
+          depth,
+          textWidth: layout.textWidth,
+          eol,
+          content: (blocks, align, mark) =>
+            renderBlocks(blocks, { depth, align, end: mark }, layout),
+        })
+      );
+    },
   });
+};
+
+const isTable = Predicate.isTagged("Table");
+
+/**
+ * Blocks in order, the last ended by `place.end` and the others by `\par`. An
+ * empty paragraph keeps two tables apart, and ends a cell that has no other.
+ */
+const renderBlocks = (blocks: ReadonlyArray<Block>, place: Place, layout: Layout): string => {
+  const known = blocks.filter((block) => isNodeIn(Rtf, block));
+  const empty = (end: string) => `${paragraphStart(place)}${end}${layout.eol}`;
+  const out = known.map((block, index) => {
+    const end = index === known.length - 1 ? place.end : "\\par";
+    const joins =
+      isTable(block) && isTable(known[index - 1]) && Array.isReadonlyArrayEmpty(captionOf(block));
+    return `${joins ? empty("\\par") : ""}${renderBlock(block, { ...place, end }, layout)}`;
+  });
+  const last = known.at(-1);
+  const ended = place.depth === 0 || (last !== undefined && !isTable(last));
+  return `${out.join("")}${ended ? "" : empty(place.end)}`;
 };
 
 /** A font name for the font table, where `;` ends the name. */
@@ -123,7 +193,7 @@ const renderHeader = (options: RtfWriterOptions, bodySize: number, eol: string):
     HEADING_LEVELS.map(
       (level) => `{${headingStyle(level)}\\sbasedon0\\snext0 heading ${level};}`,
     ).join("") +
-    "}";
+    `{\\s${CAPTION}\\sbasedon0\\snext0 caption;}}`;
   const page = (
     [
       ["paperw", optionOf(options.paperWidth)],
@@ -144,17 +214,53 @@ const renderHeader = (options: RtfWriterOptions, bodySize: number, eol: string):
   );
 };
 
+/** The width between the margins, those not set having RTF's defaults. */
+const textWidthOf = (options: RtfWriterOptions): number => {
+  const width =
+    settingOr(options.paperWidth, 12240) -
+    settingOr(options.marginLeft, 1800) -
+    settingOr(options.marginRight, 1800);
+  return width > 0 ? width : 8640;
+};
+
+/** The tables, however deep, whose foot is written as body rows. */
+const footDiagnostics = (blocks: ReadonlyArray<Block>): ReadonlyArray<Diagnostic> => {
+  const pending = [...blocks];
+  let feet = 0;
+  for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
+    if (!Predicate.isTagged(block, "Table")) continue;
+    if (Array.isReadonlyArrayNonEmpty(block.foot)) feet += 1;
+    for (const row of [...block.head, ...block.body, ...block.foot])
+      for (const cell of row.cells) for (const inner of cell.content) pending.push(inner);
+  }
+  return feet === 0
+    ? []
+    : [
+        {
+          format: "rtf",
+          stage: "write",
+          code: "rtf.tableFoot",
+          severity: "converted",
+          path: [],
+          detail: `the foot of ${feet} table(s) written as body rows: RTF's tables have none`,
+        },
+      ];
+};
+
 /** Create an RTF Writer. */
 export const makeRtfWriter = (options: RtfWriterOptions = {}): Writer<RtfFeature> => {
   const eol = settingOr(options.lineEnding, "\n");
   const bodySize = Math.round(settingOr(options.fontSize, 12) * 2);
+  const textWidth = textWidthOf(options);
   const write = (doc: Doc<RtfFeature>): Effect.Effect<Content, WriteError> =>
     Effect.sync(() => {
-      const body = doc.blocks
-        .map((block) => (isNodeIn(Rtf, block) ? renderBlock(block, bodySize, eol) : ""))
-        .join("");
+      const body = renderBlocks(
+        doc.blocks,
+        { depth: 0, align: "", end: "\\par" },
+        { bodySize, eol, textWidth },
+      );
       return text(`${renderHeader(options, bodySize, eol)}${body}}`);
-    });
+    }).pipe(Effect.tap(() => logDiagnostics(footDiagnostics(doc.blocks))));
   return makeWriter("rtf", Rtf, write);
 };
 
