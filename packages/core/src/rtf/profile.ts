@@ -1,7 +1,9 @@
 /**
- * The RTF profile: a small prose subset - paragraphs and headings with
- * character-level bold / italic / underline / strikeout. RTF (in this subset)
- * has no ids/classes, links, lists, tables or images, so converting a richer
+ * The RTF profile: a small prose subset - paragraphs, headings and tables with
+ * character-level bold / italic / underline / strikeout. A table keeps its
+ * merged cells, widths, alignment, head and caption; its foot reads back as
+ * body rows. RTF (in this subset)
+ * has no ids/classes, links, lists or images, so converting a richer
  * document to RTF forces those features to be narrowed away.
  */
 
@@ -13,6 +15,7 @@ export const rtfFeatures = [
   "block.para",
   "block.plain",
   "block.header",
+  "block.table",
   "inline.str",
   "inline.space",
   "inline.softBreak",

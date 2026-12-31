@@ -347,12 +347,8 @@ describe("RTF reader: formatting state", () => {
 });
 
 describe("RTF reader: destinations and structure", () => {
-  it.effect("cells are tab-separated; rows, sections, pages and columns break paragraphs", () =>
+  it.effect("sections, pages and columns break paragraphs", () =>
     Effect.gen(function* () {
-      expect(yield* readParas("{\\rtf1 A\\cell B\\cell\\row \\cell D\\cell\\row}")).toEqual([
-        "A\tB",
-        "\tD",
-      ]);
       expect(yield* readParas("{\\rtf1 a\\sect b\\page c\\column d}")).toEqual([
         "a",
         "b",

@@ -6,7 +6,8 @@
  * character formatting through groups (`{ }`), turns `\par` into paragraphs
  * and formatted text into runs (Str wrapped in Emph/Strong/Underline/
  * Strikeout), and skips destination groups it doesn't model (font/colour
- * tables, footnotes, field instructions, `\*` destinations). From the
+ * tables, footnotes, field instructions, `\*` destinations). Cells and rows go
+ * through a `TableStack`, which makes tables of them. From the
  * stylesheet it reads only which paragraph styles are headings, so `\sN` and
  * `\outlinelevelN` paragraphs become `Header`s.
  *
@@ -47,7 +48,11 @@ import {
   Underline,
 } from "../index.ts";
 import { skippedContent } from "../io/skipped.ts";
+import { limitNestingDepth } from "../io/reader.ts";
+import { DEFAULT_MAX_NESTING_DEPTH } from "../schema/depth.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
+import type { Align } from "./table.ts";
+import { TableStack } from "./tableStack.ts";
 
 interface Fmt {
   bold: boolean;
@@ -70,7 +75,29 @@ interface State extends Fmt {
   fontTable: boolean;
   /** Inside the stylesheet: the paragraph style (`\sN`) being defined, if any. */
   styleDef: Option.Option<number>;
+  /** Inside `\nesttableprops`, whose words describe a nested table's row though it has no text. */
+  nestedRow: boolean;
 }
+
+/** The properties of a paragraph, which hold until `\pard`. */
+interface ParagraphProperties {
+  /** Its style (`\sN`) and outline level. */
+  style: number;
+  outline: Option.Option<number>;
+  align: Option.Option<Align>;
+  /** How many tables it is in (`\intbl`, `\itapN`). */
+  depth: number;
+  /** Whether only a `\cell` before it says it is in a table: true until the row ends. */
+  impliedDepth: boolean;
+}
+
+const plainParagraph = (): ParagraphProperties => ({
+  style: 0,
+  outline: Option.none(),
+  align: Option.none(),
+  depth: 0,
+  impliedDepth: false,
+});
 
 /** A paragraph style, as far as headings need it. */
 interface Style {
@@ -162,7 +189,22 @@ const DESTINATIONS = new Set([
   "pn",
   "pntxta",
   "pntxtb",
+  // what a reader without nested tables shows for the end of a nested row
+  "nonesttables",
 ]);
+
+/** The control words of `TableStack.define`. */
+const ROW_PROPERTIES = [
+  "trowd",
+  "trleft",
+  "trhdr",
+  "clmgf",
+  "clmrg",
+  "clvmgf",
+  "clvmrg",
+  "clftsWidth",
+  "cellx",
+] as const;
 
 /** The destinations that hold content the reader leaves out, with what they hold; the rest hold properties. */
 const SKIPPED_CONTENT = HashMap.make(
@@ -421,6 +463,15 @@ interface Parsed {
   readonly skipped: ReadonlyArray<string>;
 }
 
+type WordHandler = (state: State, on: boolean, n?: number) => void;
+
+/** A paragraph property, which a skipped destination's paragraphs keep to themselves. */
+const paraProperty =
+  (set: (count: number) => void): WordHandler =>
+  (state, _, count = 0) => {
+    if (!state.skip) set(count);
+  };
+
 /**
  * Parse RTF source into a sequence of prose blocks. `binary` marks source
  * decoded from bytes, whose 8-bit characters are code-page bytes.
@@ -435,8 +486,13 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   let para: Inline[] = [];
   let pendingText = "";
   let pendingFmt: Fmt = plainFmt;
-  // \cell separators not yet written: they go before the next cell's content
-  let pendingCells = 0;
+
+  // the paper's width and margins, in twips, by control word
+  const page = { paperw: 12240, margl: 1800, margr: 1800 };
+  const tables = new TableStack(blocks, () => {
+    const width = page.paperw - page.margl - page.margr;
+    return width > 0 ? width : 8640;
+  });
 
   // code pages: the document's (\ansicpg), and each font's (\fcharset, \cpg)
   let documentCodePage = 1252;
@@ -456,29 +512,29 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       uc: 1,
       fontTable: false,
       styleDef: Option.none(),
+      nestedRow: false,
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
   const isShown = (state: State): boolean => !state.skip && !state.hidden && !state.deleted;
   const visible = (): boolean => isShown(top());
 
-  // paragraph properties, kept until \pard: the style (\sN) and outline level
   const styles = new Map<number, Style>();
-  let paraStyle = 0;
-  let paraOutline = Option.none<number>();
+  let props = plainParagraph();
   const styleOf = (count: number): Style => {
     let style = styles.get(count);
     if (style === undefined)
       styles.set(count, (style = { name: "", outlineLevel: Option.none(), bold: false }));
     return style;
   };
+  const styleName = (style: Style): string => style.name.replace(/;\s*$/, "").trim();
   /** The heading level of the current paragraph: its own outline level, else its style's. */
   const paraHeading = (): Option.Option<number> => {
-    if (Option.isSome(paraOutline)) return headingLevel(paraOutline.value);
-    const style = styles.get(paraStyle);
+    if (Option.isSome(props.outline)) return headingLevel(props.outline.value);
+    const style = styles.get(props.style);
     if (style === undefined) return Option.none();
     if (Option.isSome(style.outlineLevel)) return headingLevel(style.outlineLevel.value);
-    const named = /^heading\s*([1-9])$/i.exec(style.name.replace(/;\s*$/, "").trim());
+    const named = /^heading\s*([1-9])$/i.exec(styleName(style));
     return named === null ? Option.none() : headingLevel(Number(named[1]) - 1);
   };
 
@@ -494,24 +550,26 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       pendingText = "";
     }
   };
-  const flushPara = (): void => {
+  /** The paragraph so far as a block, if it has any content. */
+  const takePara = (): Option.Option<Block> => {
     flushBytes();
     flushText();
-    pendingCells = 0;
-    if (Array.isReadonlyArrayNonEmpty(para)) {
-      const content = para;
-      blocks.push(
-        Option.match(paraHeading(), {
-          onNone: () => new Para({ content }),
-          onSome: (level) => new Header({ level, content }),
-        }),
-      );
-      para = [];
-    }
+    if (!Array.isReadonlyArrayNonEmpty(para)) return Option.none();
+    const content = para;
+    para = [];
+    const heading = paraHeading();
+    if (Option.isSome(heading)) return Option.some(new Header({ level: heading.value, content }));
+    const block = new Para({ content });
+    const style = styles.get(props.style);
+    if (style !== undefined && styleName(style).toLowerCase() === "caption") tables.caption(block);
+    return Option.some(block);
+  };
+  const flushPara = (depth = props.depth): void => {
+    tables.paragraph(depth, takePara(), props.align);
   };
   const append = (text: string): void => {
     // a heading style's own bold (repeated inline for readers that ignore styles) isn't Strong
-    const styleBold = Option.isSome(paraHeading()) && styles.get(paraStyle)?.bold === true;
+    const styleBold = Option.isSome(paraHeading()) && styles.get(props.style)?.bold === true;
     const state = top();
     const fmt: Fmt = {
       bold: state.bold && !styleBold,
@@ -523,16 +581,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     if (pendingText === "") pendingFmt = fmt;
     pendingText += text;
   };
-  /** Write the tabs for cells that ended before this content. */
-  const emitCells = (): void => {
-    if (pendingCells > 0) {
-      append("\t".repeat(pendingCells));
-      pendingCells = 0;
-    }
-  };
   const emit = (text: string): void => {
     if (!visible() || text === "") return;
-    emitCells();
     append(text);
   };
   const flushBytes = (): void => {
@@ -594,17 +644,51 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     return state.uc;
   };
 
-  type WordHandler = (state: State, on: boolean, n?: number) => void;
   const breakPara: WordHandler = (state) => {
     if (!state.skip) flushPara();
   };
-  const cell: WordHandler = () => {
-    // no tables in the profile yet: cells are tab-separated, rows are paragraphs
-    if (visible()) {
-      flushBytes();
-      pendingCells++;
-    }
-  };
+  const isRow = (state: State): boolean => !state.skip || state.nestedRow;
+  /** The depth of the table a mark or a row's properties are for: the outermost, or the paragraph's own. */
+  const nestedDepth = (): number => Math.max(2, props.depth);
+  const cellMark =
+    (depth: () => number): WordHandler =>
+    (state) => {
+      if (state.skip) return;
+      // a paragraph with no text of its own only gives the cell its alignment
+      const last = takePara();
+      if (Option.isSome(last)) tables.paragraph(depth(), last, props.align);
+      tables.endCell(depth(), props.align);
+      if (props.depth === 0) {
+        props.depth = 1;
+        props.impliedDepth = true;
+      }
+    };
+  const rowMark =
+    (depth: () => number): WordHandler =>
+    (state) => {
+      if (!isRow(state)) return;
+      const last = takePara();
+      if (Option.isSome(last))
+        tables.paragraph(tables.isInRow(depth()) ? depth() : props.depth, last, props.align);
+      tables.endRow(depth());
+      if (props.impliedDepth) {
+        props.depth = 0;
+        props.impliedDepth = false;
+      }
+    };
+  const rowProperty =
+    (word: string): WordHandler =>
+    (state, on, count = 0) => {
+      if (isRow(state)) tables.define(state.nestedRow ? nestedDepth() : 1, word, count, on);
+    };
+  const alignment = (align: Option.Option<Align>): WordHandler =>
+    paraProperty(() => {
+      props.align = align;
+    });
+  const pageSize = (word: keyof typeof page): WordHandler =>
+    paraProperty((count) => {
+      page[word] = count;
+    });
   const codePageWord =
     (cp: number): WordHandler =>
     () => {
@@ -618,29 +702,49 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       sect: breakPara,
       page: breakPara,
       column: breakPara,
-      row: breakPara,
-      nestrow: breakPara,
-      cell,
-      nestcell: cell,
-      pard: () => {
-        paraStyle = 0;
-        paraOutline = Option.none(); // char flags persist
+      cell: cellMark(() => 1),
+      nestcell: cellMark(nestedDepth),
+      row: rowMark(() => 1),
+      nestrow: rowMark(nestedDepth),
+      ...Object.fromEntries(ROW_PROPERTIES.map((word) => [word, rowProperty(word)])),
+      nesttableprops: (state) => {
+        state.skip = true;
+        state.nestedRow = stack[stack.length - 2]?.skip === false;
       },
+      // character formatting persists
+      pard: paraProperty(() => {
+        props = plainParagraph();
+      }),
+      intbl: paraProperty(() => {
+        props.depth = Math.max(1, props.depth);
+        props.impliedDepth = false;
+      }),
+      itap: paraProperty((count) => {
+        // deeper than any document read is allowed to nest
+        props.depth = Math.min(Math.max(0, count), DEFAULT_MAX_NESTING_DEPTH);
+        props.impliedDepth = false;
+      }),
+      ql: alignment(Option.none()),
+      qj: alignment(Option.none()),
+      qc: alignment(Option.some("center")),
+      qr: alignment(Option.some("right")),
+      paperw: pageSize("paperw"),
+      margl: pageSize("margl"),
+      margr: pageSize("margr"),
       // no section properties are modelled
       sectd: () => {},
-      s: (_, __, count) => {
-        paraStyle = count ?? 0;
-      },
-      outlinelevel: (_, __, count) => {
-        paraOutline = Option.some(count ?? 0);
-      },
+      s: paraProperty((count) => {
+        props.style = count;
+      }),
+      outlinelevel: paraProperty((count) => {
+        props.outline = Option.some(count);
+      }),
       plain: (state) => {
         Object.assign(state, plainFmt, { hidden: false, deleted: false, font: Option.none() });
       },
       line: () => {
         if (!visible()) return;
         flushBytes();
-        emitCells();
         flushText();
         para.push(new LineBreak());
       },
@@ -801,6 +905,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     }
   }
   flushPara();
+  tables.end();
   return { blocks, skipped };
 };
 
@@ -824,7 +929,10 @@ const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, ParseError> =>
             reason: `Failed to read rtf: ${String(cause)}`,
             cause,
           }),
-  }).pipe(Effect.flatMap(({ doc, diagnostics }) => Effect.as(logDiagnostics(diagnostics), doc)));
+  }).pipe(
+    Effect.tap(({ doc }) => limitNestingDepth("rtf", doc)),
+    Effect.flatMap(({ doc, diagnostics }) => Effect.as(logDiagnostics(diagnostics), doc)),
+  );
 
 /** Create an RTF Reader. */
 export const makeRtfReader = (): Reader<RtfFeature> => ({
