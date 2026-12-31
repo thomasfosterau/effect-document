@@ -4,7 +4,7 @@
  * moves with the layout, and when another template is applied.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { escapeAttr } from "../shared/index.ts";
@@ -41,7 +41,7 @@ export interface DeckLayouts {
 /** The layouts for slides of a size, their text in the middle on a title slide and below the title on others. */
 export const layoutsOf = (frame: Frame): DeckLayouts => {
   const { left, top, textWidth, titleHeight, height, gap } = frame;
-  const across = (y: number, tall: number): Box => upright(left, y, textWidth, tall);
+  const across = (yValue: number, tall: number): Box => upright(left, yValue, textWidth, tall);
   const title: Slot = { type: "title", idx: Option.none(), box: across(top, titleHeight) };
   const middle = Math.round(height / 2);
   const below = top + titleHeight + gap;
@@ -115,7 +115,7 @@ export const slotsFor = (
     return Option.fromUndefinedOr(at < 0 ? undefined : free.splice(at, 1)[0]);
   });
   const titled = shapes.some(isTitle);
-  const full = Arr.zipWith(
+  const full = Array.zipWith(
     shapes,
     slots,
     (shape, slot) => Option.isSome(shape.geometry) || Option.isSome(slot),
@@ -141,11 +141,11 @@ const ANCHORS = { title: "ctr", ctrTitle: "b", subTitle: "t", body: "t" } as con
 /** The placeholders of a layout or of the master, as shapes. */
 export const slotShapes = (slots: ReadonlyArray<Slot>): string =>
   slots
-    .map(({ type, idx, box }, i) => {
+    .map(({ type, idx, box }, position) => {
       const centred = type === "ctrTitle" || type === "subTitle";
-      const index = Option.match(idx, { onNone: () => "", onSome: (n) => ` idx="${n}"` });
+      const index = Option.match(idx, { onNone: () => "", onSome: (count) => ` idx="${count}"` });
       return (
-        `<p:sp><p:nvSpPr><p:cNvPr id="${i + 2}" name="${escapeAttr(`${type} ${i + 2}`)}"/>` +
+        `<p:sp><p:nvSpPr><p:cNvPr id="${position + 2}" name="${escapeAttr(`${type} ${position + 2}`)}"/>` +
         `<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="${type}"${index}/></p:nvPr></p:nvSpPr>` +
         `<p:spPr>${xfrmXml("a:xfrm", box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
         `<p:txBody><a:bodyPr anchor="${ANCHORS[type]}"><a:normAutofit/></a:bodyPr>` +

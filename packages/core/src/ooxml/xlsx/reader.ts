@@ -19,7 +19,7 @@
 
 import { sniffOpc } from "../shared/sniff.ts";
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -283,7 +283,7 @@ const sheetHyperlinks = (
       catch: (cause) => ooxmlParseError("xlsx", cause),
     }),
     ({ rows: linked, unlinked }) =>
-      Arr.isReadonlyArrayEmpty(unlinked)
+      Array.isReadonlyArrayEmpty(unlinked)
         ? Effect.succeed(linked)
         : Effect.as(logDiagnostic(unlinkedDiagnostic(name, unlinked)), linked),
   );
@@ -304,8 +304,8 @@ const commentSources = (
     persons: () => {
       const hit = memo[0];
       if (hit !== undefined) return hit;
-      const rel = workbookRels.find((r) => r.type === REL_PERSONS);
-      const root = Option.flatMap(Option.fromUndefinedOr(rel), (r) => pkg.xml(r.target));
+      const rel = workbookRels.find((workbookRel) => workbookRel.type === REL_PERSONS);
+      const root = Option.flatMap(Option.fromUndefinedOr(rel), (result) => pkg.xml(result.target));
       const people = Option.match(root, { onNone: () => ({}), onSome: readPersons });
       memo.push(people);
       return people;
@@ -336,7 +336,7 @@ const sheetWithComments = (
     ({ comments, notes }) => {
       const kept = truncated ? onKeptRows(comments, sheet) : comments;
       const commented = withSheetComments(sheet, kept);
-      return Arr.isReadonlyArrayEmpty(notes)
+      return Array.isReadonlyArrayEmpty(notes)
         ? Effect.succeed(commented)
         : Effect.as(logDiagnostic(commentsDiagnostic(name, notes)), commented);
     },
@@ -347,9 +347,9 @@ const onKeptRows = (
   comments: ReadonlyArray<CellComment>,
   sheet: Worksheet,
 ): ReadonlyArray<CellComment> => {
-  if (Arr.isReadonlyArrayEmpty(comments)) return comments;
+  if (Array.isReadonlyArrayEmpty(comments)) return comments;
   const lastRow = rowIndexes(sheet).at(-1) ?? -1;
-  return comments.filter((c) => c.row <= lastRow);
+  return comments.filter((comment) => comment.row <= lastRow);
 };
 
 /** `error` positioned at the sheet it was read from, besides the part it names. */
@@ -431,7 +431,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
           return {
             pkg: opened,
             workbookPath: mainPath,
-            relationships: opened.rels(mainPath).filter((r) => !r.external),
+            relationships: opened.rels(mainPath).filter((rel) => !rel.external),
           };
         },
         catch: (cause) => ooxmlParseError("xlsx", cause),
@@ -465,7 +465,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
       const sheetsEl = findChild(workbookRoot, "sheets");
       const sheetEntries = sheetsEl === undefined ? [] : findChildren(sheetsEl, "sheet");
 
-      if (Arr.isReadonlyArrayEmpty(sheetEntries)) {
+      if (Array.isReadonlyArrayEmpty(sheetEntries)) {
         return yield* new ParseError({
           format: "xlsx",
           reason: "Workbook contains no sheets",
@@ -486,7 +486,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
             const name = getAttr(sheetEl, "name") ?? `Sheet${index + 1}`;
             const visibility = visibilityOf(sheetEl);
             const relId = getAttr(sheetEl, "id");
-            const rel = relationships.find((r) => r.id === relId);
+            const rel = relationships.find((relationship) => relationship.id === relId);
 
             if (rel !== undefined && !rel.type.endsWith(REL_WORKSHEET_SUFFIX)) {
               // Chartsheets, dialogsheets and macrosheets have no cell grid: keep
@@ -555,10 +555,11 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
 
       const { meta, diagnostics } = readPackageMeta(pkg, "xlsx");
       yield* logDiagnostics(diagnostics);
+
       const doc = trustAs<XlsxReadFeature>(
         new Document({ meta, blocks: worksheets, font: styles.font }),
       );
-      return Option.isSome(maxRows) && Arr.isReadonlyArrayNonEmpty(cut)
+      return Option.isSome(maxRows) && Array.isReadonlyArrayNonEmpty(cut)
         ? markTruncated(doc, { maxRows: maxRows.value, sheets: cut })
         : doc;
     });

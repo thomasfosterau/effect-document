@@ -19,9 +19,9 @@ import {
 } from "../../src/schema/index.ts";
 import { candidateTables, tableGrid, tableText } from "../../src/schema/tables.ts";
 
-const cellOf = (t: string, span: { rowSpan?: number; colSpan?: number } = {}) =>
+const cellOf = (text: string, span: { rowSpan?: number; colSpan?: number } = {}) =>
   new TableCell({
-    content: [para([str(t)])],
+    content: [para([str(text)])],
     rowSpan: Option.fromUndefinedOr(span.rowSpan),
     colSpan: Option.fromUndefinedOr(span.colSpan),
   });
@@ -62,7 +62,7 @@ describe("candidateTables", () => {
       new Figure({ caption: [para([str("fig")])], content: [outer] }),
       bulletList([[para([str("item")]), table({ rows: [[[para([str("y")])]]] })]]),
     ]);
-    expect(candidateTables(doc).map((r) => r.locator)).toEqual([
+    expect(candidateTables(doc).map((candidateTable) => candidateTable.locator)).toEqual([
       [1, 0],
       [2, 0],
       [2, 0, "body", 0, 0, 0],
@@ -71,7 +71,7 @@ describe("candidateTables", () => {
   });
 
   test("flattens a prose table to a grid, placing merged cells and reporting their spans", () => {
-    const t = new Table({
+    const target = new Table({
       caption: Option.some([str("Totals")]),
       colSpecs: [],
       head: [new TableRow({ cells: [cellOf("A", { colSpan: 2 }), cellOf("C")] })],
@@ -81,7 +81,7 @@ describe("candidateTables", () => {
       ],
       foot: [],
     });
-    const [region] = candidateTables(document([t]));
+    const [region] = candidateTables(document([target]));
     expect(region).toMatchObject({
       _tag: "ProseTableRegion",
       caption: Option.some("Totals"),
@@ -125,16 +125,18 @@ const rowsOf = (...rows: ReadonlyArray<ReadonlyArray<TableCell>>) =>
     foot: [],
   });
 
-const places = (t: Table) =>
-  tableGrid(t).map((row) => row.map((c) => [c.column, c.rowSpan, c.colSpan]));
+const places = (target: Table) =>
+  tableGrid(target).map((row) =>
+    row.map((placedCell) => [placedCell.column, placedCell.rowSpan, placedCell.colSpan]),
+  );
 
 describe("tableGrid", () => {
   test("a cell stops at a merged cell from above, and at the last row", () => {
-    const t = rowsOf(
+    const rowsOfResult = rowsOf(
       [cellOf("a"), cellOf("b", { rowSpan: 2 })],
       [cellOf("c", { colSpan: 3, rowSpan: 9 }), cellOf("d")],
     );
-    expect(places(t)).toEqual([
+    expect(places(rowsOfResult)).toEqual([
       [
         [0, 1, 1],
         [1, 2, 1],
@@ -144,7 +146,7 @@ describe("tableGrid", () => {
         [2, 1, 1],
       ],
     ]);
-    expect(tableText(t)).toEqual([
+    expect(tableText(rowsOfResult)).toEqual([
       ["a", "b"],
       ["c", "", "d"],
     ]);

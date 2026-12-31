@@ -3,7 +3,7 @@
  * addresses outside it, which go to and from the document's media bag.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -42,7 +42,7 @@ const EXTENSIONS = new Map([
 const extensionOf = (mediaType: string): string =>
   Option.getOrElse(
     Option.map(
-      Arr.findFirst(EXTENSIONS, ([, type]) => type === mediaType),
+      Array.findFirst(EXTENSIONS, ([, type]) => type === mediaType),
       ([extension]) => (extension === "jpg" ? "jpeg" : extension),
     ),
     () => "bin",
@@ -151,8 +151,10 @@ export class PictureFiles {
 
   /** The files to write. */
   get written(): ReadonlyArray<Extract<PictureSource, { readonly _tag: "File" }>> {
-    return Array.from(this.files.values()).flatMap((source) =>
-      Option.toArray(source).flatMap((s) => (Predicate.isTagged(s, "File") ? [s] : [])),
+    return globalThis.Array.from(this.files.values()).flatMap((source) =>
+      Option.toArray(source).flatMap((pictureSource) =>
+        Predicate.isTagged(pictureSource, "File") ? [pictureSource] : [],
+      ),
     );
   }
 }
@@ -194,7 +196,7 @@ export const drawnSize = (
       Option.match(own[1], { onNone: () => width, onSome: (h) => (h * width) / height }),
     ),
     Option.getOrElse(own[1], () =>
-      Option.match(own[0], { onNone: () => height, onSome: (w) => (w * height) / width }),
+      Option.match(own[0], { onNone: () => height, onSome: (weight) => (weight * height) / width }),
     ),
   ];
 };
@@ -202,14 +204,14 @@ export const drawnSize = (
 /** An attribute that is there and not blank. */
 export const filledAttr = (el: Option.Option<XmlElement>, name: string): Option.Option<string> =>
   Option.filter(
-    Option.flatMapNullishOr(el, (e) => getAttr(e, name)),
+    Option.flatMapNullishOr(el, (xmlElement) => getAttr(xmlElement, name)),
     (value) => value.trim() !== "",
   );
 
 /** Whether an image has attributes a drawing has no place for. */
 export const hasOtherAttributes = ({ attr }: Pick<Image, "attr">): boolean =>
   Option.exists(
-    Option.flatMap(attr, (a) => a.data),
+    Option.flatMap(attr, (value) => value.data),
     (data) => Object.keys(data).some((key) => key !== "width" && key !== "height"),
   );
 

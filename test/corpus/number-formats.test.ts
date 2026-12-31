@@ -54,7 +54,7 @@ layer(NodeServices.layer)((it) => {
           bytes(yield* fs.readFile(file)),
         );
         const sheet = doc.blocks.find(
-          (b) => Predicate.isTagged(b, "Worksheet") && b.name === "Tests",
+          (block) => Predicate.isTagged(block, "Worksheet") && block.name === "Tests",
         );
         assert(Predicate.isTagged(sheet, "Worksheet"), "expected the sheet of tests");
         const rows = sheet.rows.slice(1).flatMap((row) =>
@@ -71,7 +71,7 @@ layer(NodeServices.layer)((it) => {
           ),
         );
         expect(rows).toHaveLength(count);
-        expect(rows.map((r) => r.shown)).toEqual(rows.map((r) => r.expected));
+        expect(rows.map((row) => row.shown)).toEqual(rows.map((row) => row.expected));
       }),
     );
   });

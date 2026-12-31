@@ -35,7 +35,7 @@ const FRAME =
   `<a:graphic><a:graphicData uri="${NS_DGM}"><dgm:relIds xmlns:dgm="${NS_DGM}" r:dm="rIdData"/></a:graphicData></a:graphic></p:graphicFrame>`;
 
 const run = (text: string, properties = "") => `<a:r><a:rPr${properties}<a:t>${text}</a:t></a:r>`;
-const p = (text: string) => `<a:p>${run(text, "/>")}</a:p>`;
+const predicate = (text: string) => `<a:p>${run(text, "/>")}</a:p>`;
 const point = (id: string, text = "<a:p/>", type = "node") =>
   `<dgm:pt modelId="${id}" type="${type}"><dgm:t><a:bodyPr/>${text}</dgm:t></dgm:pt>`;
 const under = (parent: string, child: string, order = 0, type = "parOf") =>
@@ -68,6 +68,7 @@ const read = (data?: string, rels = "") =>
     const [doc, diagnostics] = yield* collectDiagnostics(
       makePptxReader().read(bytes(zipSync(files))),
     );
+
     const [show] = doc.blocks;
     assert(show !== undefined && Predicate.isTagged(show, "SlideShow"));
     const [shape, ...rest] = show.slides[0]?.shapes ?? [];
@@ -88,7 +89,9 @@ describe("PPTX diagrams", () => {
     Effect.gen(function* () {
       const { shape, content, reported } = yield* read(
         model(
-          point("b", p("B") + p("more")) + point("a", p("A")) + point("a1", p("A1"), "asst"),
+          point("b", predicate("B") + predicate("more")) +
+            point("a", predicate("A")) +
+            point("a1", predicate("A1"), "asst"),
           // the last draws the diagram
           under("doc", "b", 1) +
             under("doc", "a") +
@@ -115,7 +118,7 @@ describe("PPTX diagrams", () => {
       const { content, reported } = yield* read(
         model(
           point("a", `<a:p>${run("bold", ` b="1"/>`)}${run("link", linked)}</a:p>`) +
-            point("arrow", p("then"), "sibTrans"),
+            point("arrow", predicate("then"), "sibTrans"),
           under("doc", "a"),
         ),
         `<Relationship Id="rIdLink" Type="${NS_DOC}/hyperlink" Target="https://example.com" TargetMode="External"/>` +
@@ -134,7 +137,7 @@ describe("PPTX diagrams", () => {
     Effect.gen(function* () {
       const { content } = yield* read(
         model(
-          point("empty") + point("a", p("A")) + point("b", p("B")),
+          point("empty") + point("a", predicate("A")) + point("b", predicate("B")),
           under("doc", "empty") + under("empty", "a") + under("a", "b") + under("b", "a"),
         ),
       );
@@ -143,7 +146,7 @@ describe("PPTX diagrams", () => {
   );
 
   it.effect.each([
-    ["without text", model(point("a", p(" ")), under("doc", "a"))],
+    ["without text", model(point("a", predicate(" ")), under("doc", "a"))],
     ["malformed", "<dgm:dataModel"],
     ["missing", undefined],
   ] as const)("leaves out a diagram whose data is %s", ([, data]) =>

@@ -25,15 +25,15 @@ import { escapeXml, findChild, type XmlElement } from "../shared/xml.ts";
  * become `_xHHHH_`, and the underscore of a literal `_xHHHH_` is escaped as
  * `_x005F_` so it survives decoding. The inverse of {@link decodeXstring}.
  */
-export const encodeXstring = (s: string): string =>
-  s.replace(
+export const encodeXstring = (text: string): string =>
+  text.replace(
     // oxlint-disable-next-line eslint/no-control-regex -- the C0 controls are among the characters to encode
     /_(?=x[0-9A-Fa-f]{4}_)|[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
     (ch) => `_x${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`,
   );
 
 /** Escape and ST_Xstring-encode text for a SpreadsheetML element. */
-export const escapeXstring = (s: string): string => escapeXml(encodeXstring(s));
+export const escapeXstring = (text: string): string => escapeXml(encodeXstring(text));
 
 /** Accumulates the shared strings table while rendering cells. */
 /** A rich entry of the writer's shared-string table: its `<si>` content, ready to write. */
@@ -100,16 +100,16 @@ const rendered = (type: string, inner: string): Option.Option<RenderedCell> =>
   Option.some({ type: Option.some(type), inner });
 
 /** A formula's `<f>` with its cached result after it, the cell typed by that result. */
-const resultXml = (f: string, result: CellFormula["result"]): RenderedCell => {
+const resultXml = (field: string, result: CellFormula["result"]): RenderedCell => {
   const typed = (type: string, value: string): RenderedCell => ({
     type: Option.some(type),
-    inner: `${f}<v>${value}</v>`,
+    inner: `${field}<v>${value}</v>`,
   });
   return Option.match(result, {
-    onNone: () => ({ type: Option.none(), inner: f }),
+    onNone: () => ({ type: Option.none(), inner: field }),
     onSome: (value) =>
       Predicate.isNumber(value)
-        ? { type: Option.none(), inner: `${f}<v>${value}</v>` }
+        ? { type: Option.none(), inner: `${field}<v>${value}</v>` }
         : Predicate.isBoolean(value)
           ? typed("b", value ? "1" : "0")
           : Predicate.isString(value)
@@ -119,12 +119,12 @@ const resultXml = (f: string, result: CellFormula["result"]): RenderedCell => {
 };
 
 /** A formula's cached result, from the cell its `<v>` would be without the formula. */
-const resultOf = (c: SheetCell): CellFormula["result"] =>
-  Match.value(c).pipe(
-    Match.tag("CellNumber", "CellBoolean", "CellText", (n) => Option.some(n.value)),
-    Match.tag("CellError", (n) => Option.some(n)),
+const resultOf = (sheetCell: SheetCell): CellFormula["result"] =>
+  Match.value(sheetCell).pipe(
+    Match.tag("CellNumber", "CellBoolean", "CellText", (node) => Option.some(node.value)),
+    Match.tag("CellError", (error) => Option.some(error)),
     Match.tag("CellBlank", () => Option.none()),
-    Match.orElse((n) => Option.some(cellToText(n))),
+    Match.orElse((node) => Option.some(cellToText(node))),
   );
 
 /**
@@ -133,40 +133,40 @@ const resultOf = (c: SheetCell): CellFormula["result"] =>
  * `font` is the document's.
  */
 export const cellToSpreadsheetMl = (
-  c: SheetCell,
+  sheetCell: SheetCell,
   sharedStrings: SharedStrings,
   renames: SheetRenames,
   font: Option.Option<FontProps> = Option.none(),
 ): Option.Option<RenderedCell> => {
   // a branch per cell type; `Match.valueTags` keeps the mapping exhaustive
   const shared = (text: string) => rendered("s", `<v>${sharedStrings.intern(text)}</v>`);
-  return Match.valueTags(c, {
+  return Match.valueTags(sheetCell, {
     CellBlank: () => Option.none(),
     // SpreadsheetML numbers are finite; NaN and ±Infinity become #NUM!.
-    CellNumber: (n) =>
-      Number.isFinite(n.value)
-        ? Option.some({ type: Option.none(), inner: `<v>${String(n.value)}</v>` })
+    CellNumber: (cellNumber) =>
+      Number.isFinite(cellNumber.value)
+        ? Option.some({ type: Option.none(), inner: `<v>${String(cellNumber.value)}</v>` })
         : Option.some(NON_FINITE_CELL),
-    CellBoolean: (n) => rendered("b", `<v>${n.value ? "1" : "0"}</v>`),
-    CellError: (n) => rendered("e", `<v>${escapeXstring(n.value)}</v>`),
+    CellBoolean: (cellBoolean) => rendered("b", `<v>${cellBoolean.value ? "1" : "0"}</v>`),
+    CellError: (error) => rendered("e", `<v>${escapeXstring(error.value)}</v>`),
     // SpreadsheetML stores formulas without the leading "=".
-    CellFormula: (n) =>
+    CellFormula: (cellFormula) =>
       Option.some(
         resultXml(
-          `<f>${escapeXstring(renameSheetReferences(n.formula.replace(/^=/, ""), renames))}</f>`,
-          n.result,
+          `<f>${escapeXstring(renameSheetReferences(cellFormula.formula.replace(/^=/, ""), renames))}</f>`,
+          cellFormula.result,
         ),
       ),
-    CellText: (n) => shared(n.value),
-    CellDate: (n) =>
-      Option.match(serialOf(n.value), {
-        onNone: () => shared(n.value.toISOString()),
+    CellText: (cellText) => shared(cellText.value),
+    CellDate: (cellDate) =>
+      Option.match(serialOf(cellDate.value), {
+        onNone: () => shared(cellDate.value.toISOString()),
         onSome: (serial) => Option.some({ type: Option.none(), inner: `<v>${serial}</v>` }),
       }),
-    CellRichText: (n) =>
+    CellRichText: (cellRichText) =>
       rendered(
         "s",
-        `<v>${sharedStrings.internRich(richTextRunsXml(n.runs, escapeXstring, runFontXml(n.style, font)))}</v>`,
+        `<v>${sharedStrings.internRich(richTextRunsXml(cellRichText.runs, escapeXstring, runFontXml(cellRichText.style, font)))}</v>`,
       ),
   });
 };
@@ -197,9 +197,9 @@ export const collectText = (element: XmlElement): string => {
 };
 
 /** A cell's style index, or -1 without one. */
-const styleOf = (c: XmlElement): number => {
-  const s = c.attrs["s"] ?? "";
-  return /^\d{1,15}$/.test(s) ? Number(s) : -1;
+const styleOf = (xmlElement: XmlElement): number => {
+  const attr = xmlElement.attrs["s"] ?? "";
+  return /^\d{1,15}$/.test(attr) ? Number(attr) : -1;
 };
 
 /**
@@ -210,28 +210,31 @@ const styleOf = (c: XmlElement): number => {
  * type for a date, so one stays a number.
  */
 export const spreadsheetMlToCell = (
-  c: XmlElement,
+  xmlElement: XmlElement,
   sharedStrings: ReadonlyArray<SharedString>,
   formula?: string,
   styles: CellStyles = NO_STYLES,
 ): SheetCell => {
-  const v = findChild(c, "v");
+  const firstChild = findChild(xmlElement, "v");
 
   // A formula cell carries an <f> element; round-trip it as a CellFormula
   // (with its cached <v> result) rather than flattening to the result text.
-  const f = findChild(c, "f");
-  const is = findChild(c, "is");
+  const secondChild = findChild(xmlElement, "f");
+  const is = findChild(xmlElement, "is");
   const value = cellOfText(
-    c.attrs["t"] ?? "n",
-    Option.fromUndefinedOr(v?.text),
+    xmlElement.attrs["t"] ?? "n",
+    Option.fromUndefinedOr(firstChild?.text),
     Option.map(Option.fromUndefinedOr(is), collectText),
     sharedStrings,
   );
   return lookOf<SheetCell>(
     styles,
-    styleOf(c),
-    f === undefined
+    styleOf(xmlElement),
+    secondChild === undefined
       ? value
-      : cell.formula(formula ?? decodeXstring(f.text), Option.getOrUndefined(resultOf(value))),
+      : cell.formula(
+          formula ?? decodeXstring(secondChild.text),
+          Option.getOrUndefined(resultOf(value)),
+        ),
   );
 };

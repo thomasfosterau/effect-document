@@ -6,7 +6,7 @@
  * is unchanged: this is the opt-in path.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
@@ -49,8 +49,8 @@ const utf8Sample = (bytes: Uint8Array): Uint8Array => {
   if (bytes.length <= ENCODING_SAMPLE_BYTES) return bytes;
   const sample = bytes.subarray(0, ENCODING_SAMPLE_BYTES);
   // the last lead byte is among the last four; a sequence it can't finish is cut
-  const tail = Array.from(sample.subarray(sample.length - 4));
-  const lead = tail.findLastIndex((b) => sequenceLength(b) > 0);
+  const tail = globalThis.Array.from(sample.subarray(sample.length - 4));
+  const lead = tail.findLastIndex((bound) => sequenceLength(bound) > 0);
   if (lead === -1) return sample;
   const at = sample.length - 4 + lead;
   return at + sequenceLength(tail[lead] ?? 0) > sample.length ? sample.subarray(0, at) : sample;
@@ -66,7 +66,7 @@ interface ZeroShares {
 const zeroShares = (bytes: Uint8Array): ZeroShares => {
   const sample = bytes.subarray(0, UTF16_SAMPLE_BYTES);
   const zeros = (parity: number): number =>
-    sample.filter((b, i) => b === 0 && i % 2 === parity).length;
+    sample.filter((bound, index) => bound === 0 && index % 2 === parity).length;
   const half = Math.max(1, Math.floor(sample.length / 2));
   return { even: zeros(0) / half, odd: zeros(1) / half };
 };
@@ -97,7 +97,7 @@ const utf16ByZeros = (bytes: Uint8Array): Option.Option<DetectedEncoding> => {
 };
 
 /** Whether every byte is ASCII. */
-const isAscii = (bytes: Uint8Array): boolean => bytes.every((b) => b < 0x80);
+const isAscii = (bytes: Uint8Array): boolean => bytes.every((byte) => byte < 0x80);
 
 /** The guess for bytes with no byte-order mark: UTF-16 by its zeros, UTF-8 if it is valid, else Windows-1252. */
 const withoutBom = (bytes: Uint8Array): Effect.Effect<DetectedEncoding> =>
@@ -171,20 +171,20 @@ const decodeFailure =
   (encoding: Encoding.EncodingName) =>
   (error: Encoding.DecodeError | Encoding.UnsupportedEncodingError): ParseError =>
     Match.valueTags(error, {
-      DecodeError: (e) =>
+      DecodeError: (entry) =>
         new ParseError({
           format: "text",
-          reason: `not valid ${encoding} at byte ${e.offset}: ${e.message}`,
+          reason: `not valid ${encoding} at byte ${entry.offset}: ${entry.message}`,
           code: Option.some("MalformedText"),
-          position: Option.some(SourcePosition.make({ offset: Option.some(e.offset) })),
-          cause: e,
+          position: Option.some(SourcePosition.make({ offset: Option.some(entry.offset) })),
+          cause: entry,
         }),
-      UnsupportedEncodingError: (e) =>
+      UnsupportedEncodingError: (entry) =>
         new ParseError({
           format: "text",
-          reason: `cannot decode ${encoding}: ${e.message}`,
+          reason: `cannot decode ${encoding}: ${entry.message}`,
           code: Option.some("Unsupported"),
-          cause: e,
+          cause: entry,
         }),
     });
 
@@ -216,10 +216,11 @@ export const decodeText = (
           Encoding.decode(content.bytes, { encoding, fatal: true, bomHandling: "strip" }),
           decodeFailure(encoding),
         );
+
         return text(decoded);
       });
 
 /** The encodings {@link decodeText} takes, by their WHATWG names (effect-ext's list). */
-export const ENCODING_NAMES: ReadonlyArray<Encoding.EncodingName> = Arr.copy(
+export const ENCODING_NAMES: ReadonlyArray<Encoding.EncodingName> = Array.copy(
   Encoding.ENCODING_NAMES,
 );

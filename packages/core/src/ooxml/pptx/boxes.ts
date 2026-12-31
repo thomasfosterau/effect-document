@@ -4,7 +4,7 @@
  * are read through every group around them.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { ShapeGeometry } from "../../index.ts";
 import { findChild, type XmlElement } from "../shared/index.ts";
@@ -67,9 +67,9 @@ export const readBox = (xfrm?: XmlElement): Option.Option<Box> =>
     ? Option.none()
     : Option.map(
         Option.all([pair(xfrm, "off", ["x", "y"]), pair(xfrm, "ext", ["cx", "cy"])]),
-        ([[x, y], [width, height]]) => ({
-          x,
-          y,
+        ([[xValue, yValue], [width, height]]) => ({
+          x: xValue,
+          y: yValue,
           width: Math.max(0, width),
           height: Math.max(0, height),
           degrees: turn(Option.getOrElse(intAttr("rot", xfrm), () => 0) / ANGLE),
@@ -80,12 +80,12 @@ export const readBox = (xfrm?: XmlElement): Option.Option<Box> =>
 
 /** The box that `inner` takes in the groups of `outer`. */
 const mapped = (outer: Mapping, inner: Box): Box => {
-  const [a, b, c, d, e, f] = outer.matrix;
+  const [first, second, third, delta, end, value] = outer.matrix;
   const [cx, cy] = [inner.x + inner.width / 2, inner.y + inner.height / 2];
   const [width, height] = [inner.width * outer.scaleX, inner.height * outer.scaleY];
   return {
-    x: a * cx + c * cy + e - width / 2,
-    y: b * cx + d * cy + f - height / 2,
+    x: first * cx + third * cy + end - width / 2,
+    y: second * cx + delta * cy + value - height / 2,
     width,
     height,
     ...oriented(outer, inner),
@@ -116,13 +116,20 @@ const inGroup = (outer: Mapping, group: XmlElement): Mapping => {
     Math.cos((placed.degrees * Math.PI) / 180),
   ];
   const [toX, toY] = [placed.flipH ? -scaleX : scaleX, placed.flipV ? -scaleY : scaleY];
-  const [a, b, c, d] = [cos * toX, sin * toX, -sin * toY, cos * toY];
+  const [first, second, third, delta] = [cos * toX, sin * toX, -sin * toY, cos * toY];
   // the centre of the group's own coordinates goes to the group's centre
   const [fromX, fromY] = [ownX + ownWidth / 2, ownY + ownHeight / 2];
   const centreX = placed.x + placed.width / 2;
   const centreY = placed.y + placed.height / 2;
   return {
-    matrix: [a, b, c, d, centreX - a * fromX - c * fromY, centreY - b * fromX - d * fromY],
+    matrix: [
+      first,
+      second,
+      third,
+      delta,
+      centreX - first * fromX - third * fromY,
+      centreY - second * fromX - delta * fromY,
+    ],
     scaleX,
     scaleY,
     degrees: placed.degrees,
@@ -146,7 +153,7 @@ export interface TreeElement {
  * nested group tree cannot overflow the call stack.
  */
 export const treeElements = (spTree: XmlElement): ReadonlyArray<TreeElement> =>
-  Arr.unfold(
+  Array.unfold(
     spTree.children.toReversed().map((el) => ({ el, within: UNMAPPED })),
     (stack) =>
       Option.map(Option.fromUndefinedOr(stack.pop()), ({ el, within }) => {
@@ -185,11 +192,18 @@ export const geometryOf = (box: Box): ShapeGeometry => {
 };
 
 /** A shape's geometry as a place. */
-export const boxOf = ({ x, y, width, height, rotation, flip }: ShapeGeometry): Box => {
+export const boxOf = ({
+  x: xValue,
+  y: yValue,
+  width,
+  height,
+  rotation,
+  flip,
+}: ShapeGeometry): Box => {
   const flips = Option.getOrElse(flip, () => "none");
   return {
-    x: Math.round(x * EMU_PER_POINT),
-    y: Math.round(y * EMU_PER_POINT),
+    x: Math.round(xValue * EMU_PER_POINT),
+    y: Math.round(yValue * EMU_PER_POINT),
     width: Math.max(0, Math.round(width * EMU_PER_POINT)),
     height: Math.max(0, Math.round(height * EMU_PER_POINT)),
     degrees: turn(Option.getOrElse(rotation, () => 0)),
@@ -199,9 +213,9 @@ export const boxOf = ({ x, y, width, height, rotation, flip }: ShapeGeometry): B
 };
 
 /** A place that is neither turned nor flipped. */
-export const upright = (x: number, y: number, width: number, height: number): Box => ({
-  x,
-  y,
+export const upright = (xValue: number, yValue: number, width: number, height: number): Box => ({
+  x: xValue,
+  y: yValue,
   width,
   height,
   degrees: 0,

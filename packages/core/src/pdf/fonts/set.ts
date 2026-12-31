@@ -4,11 +4,11 @@
  * font files supplied for everything else, embedded with the glyphs used.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import { optionOf, settingOr } from "../../io/settings.ts";
 import {
   type PdfDict,
@@ -78,11 +78,11 @@ interface EmbeddedFace {
 /** The font a character is set in. */
 type Face = StandardFace | EmbeddedFace;
 
-const standardFont = (s: FontStyle): StandardFont => {
-  const family = s.mono ? "Courier" : "Helvetica";
-  if (s.bold && s.italic) return `${family}-BoldOblique`;
-  if (s.bold) return `${family}-Bold`;
-  if (s.italic) return `${family}-Oblique`;
+const standardFont = (fontStyle: FontStyle): StandardFont => {
+  const family = fontStyle.mono ? "Courier" : "Helvetica";
+  if (fontStyle.bold && fontStyle.italic) return `${family}-BoldOblique`;
+  if (fontStyle.bold) return `${family}-Bold`;
+  if (fontStyle.italic) return `${family}-Oblique`;
   return family;
 };
 
@@ -105,24 +105,28 @@ const standardWidth = (ch: string, font: StandardFont): number => {
 const standardText = (text: string): string => {
   let out = "(";
   for (const ch of text) {
-    const b = winAnsiCode(ch) ?? REPLACEMENT;
-    if (b === 0x28 || b === 0x29 || b === 0x5c) out += "\\" + String.fromCharCode(b);
-    else if (b < 0x20 || b > 0x7e) out += "\\" + b.toString(8).padStart(3, "0");
-    else out += String.fromCharCode(b);
+    const winAnsiCodeValue = winAnsiCode(ch) ?? REPLACEMENT;
+    if (winAnsiCodeValue === 0x28 || winAnsiCodeValue === 0x29 || winAnsiCodeValue === 0x5c)
+      out += "\\" + globalThis.String.fromCharCode(winAnsiCodeValue);
+    else if (winAnsiCodeValue < 0x20 || winAnsiCodeValue > 0x7e)
+      out += "\\" + winAnsiCodeValue.toString(8).padStart(3, "0");
+    else out += globalThis.String.fromCharCode(winAnsiCodeValue);
   }
   return out + ")";
 };
 
-const hex4 = (n: number): string => n.toString(16).padStart(4, "0");
+const hex4 = (total: number): string => total.toString(16).padStart(4, "0");
 
 /** Text as UTF-16BE, in hex. */
 const utf16Hex = (text: string): string =>
-  Array.from({ length: text.length }, (_, i) => hex4(text.charCodeAt(i))).join("");
+  globalThis.Array.from({ length: text.length }, (_, index) => hex4(text.charCodeAt(index))).join(
+    "",
+  );
 
 /** A number as a content stream writes it. */
-export const num = (n: number): string => {
-  const s = n.toFixed(2).replace(/\.?0+$/, "");
-  return s === "-0" ? "0" : s;
+export const num = (total: number): string => {
+  const replaceText = total.toFixed(2).replace(/\.?0+$/, "");
+  return replaceText === "-0" ? "0" : replaceText;
 };
 
 /** The resource name of a face's font. */
@@ -148,9 +152,9 @@ const COMPLEX = /[\u0590-\u08ff\u0900-\u0dff\u0f00-\u109f\u1780-\u18af\ufb1d-\uf
 /** The subset tag of a font holding `glyphs`: six letters, the same for the same glyphs. */
 const subsetTag = (glyphs: ReadonlyArray<number>): string => {
   let hash = 0x811c9dc5;
-  for (const g of glyphs) hash = Math.imul(hash ^ g, 0x01000193) >>> 0;
-  return Array.from({ length: 6 }, () => {
-    const letter = String.fromCharCode(65 + (hash % 26));
+  for (const glyph of glyphs) hash = Math.imul(hash ^ glyph, 0x01000193) >>> 0;
+  return globalThis.Array.from({ length: 6 }, () => {
+    const letter = globalThis.String.fromCharCode(65 + (hash % 26));
     hash = Math.floor(hash / 26);
     return letter;
   }).join("");
@@ -183,7 +187,7 @@ const toUnicode = (characters: ReadonlyArray<readonly [cid: number, text: string
       "1 begincodespacerange",
       "<0000> <ffff>",
       "endcodespacerange",
-      ...Arr.chunksOf(characters, CMAP_BLOCK).flatMap((block) => [
+      ...Array.chunksOf(characters, CMAP_BLOCK).flatMap((block) => [
         `${block.length} beginbfchar`,
         block.map(([cid, text]) => `<${hex4(cid)}> <${utf16Hex(text)}>`).join("\n"),
         "endbfchar",
@@ -217,7 +221,7 @@ const facesOf = (
     bold: boolean,
     italic: boolean,
   ): ReadonlyArray<EmbeddedFace> =>
-    Arr.fromOption(
+    Array.fromOption(
       Option.map(file, (data) => ({
         _tag: "Embedded" as const,
         source: sourceOf(data),
@@ -390,11 +394,11 @@ export class FontSet {
     text: string,
     style: FontStyle,
     size: number,
-    x: number,
-    y: number,
+    xValue: number,
+    yValue: number,
     colour: Option.Option<string>,
   ): ReadonlyArray<string> {
-    let left = x;
+    let left = xValue;
     return this.runsOf(text, style).flatMap((run) => {
       const at = left;
       left += (run.width * size) / 1000;
@@ -403,16 +407,16 @@ export class FontSet {
       this.faces.set(key, face);
       if (Predicate.isTagged(face, "Standard"))
         return [
-          `BT /${key} ${num(size)} Tf ${num(at)} ${num(y)} Td ${standardText(run.text)} Tj ET`,
+          `BT /${key} ${num(size)} Tf ${num(at)} ${num(yValue)} Td ${standardText(run.text)} Tj ET`,
         ];
       const { cidOf } = face.source.program;
       const codes = run.glyphs.map((glyph) => hex4(cidOf(glyph))).join("");
       const origin = face.slant
-        ? `1 0 ${SLANT} 1 ${num(at)} ${num(y)} Tm`
-        : `${num(at)} ${num(y)} Td`;
+        ? `1 0 ${SLANT} 1 ${num(at)} ${num(yValue)} Tm`
+        : `${num(at)} ${num(yValue)} Td`;
       const shown = `BT /${key} ${num(size)} Tf ${face.thicken ? "2 Tr " : ""}${origin} <${codes}> Tj ET`;
       const drawn = face.thicken
-        ? `q ${num(size * THICKEN)} w ${Option.match(colour, { onNone: () => "", onSome: (c) => `${c} RG ` })}${shown} Q`
+        ? `q ${num(size * THICKEN)} w ${Option.match(colour, { onNone: () => "", onSome: (character) => `${character} RG ` })}${shown} Q`
         : shown;
       return run.spelled
         ? [`/Span <</ActualText <feff${utf16Hex(run.text)}>>> BDC`, drawn, "EMC"]
@@ -429,7 +433,7 @@ export class FontSet {
       return written;
     };
     const refs: Record<string, PdfRef> = {};
-    for (const key of Arr.sort(Array.from(this.faces.keys()), Order.String)) {
+    for (const key of Array.sort(globalThis.Array.from(this.faces.keys()), Order.String)) {
       const face = this.faces.get(key);
       if (face === undefined) continue;
       refs[key] = Predicate.isTagged(face, "Standard")
@@ -457,8 +461,8 @@ interface EmbeddedProgram {
 }
 
 const writeProgram = (pdf: PdfBuilder, { program, used }: Source): EmbeddedProgram => {
-  const glyphs = Arr.sort(Array.from(used.keys()), Order.Number);
-  const byCid = Arr.sortWith(
+  const glyphs = Array.sort(globalThis.Array.from(used.keys()), Order.Number);
+  const byCid = Array.sortWith(
     glyphs.map((glyph) => ({ glyph, cid: program.cidOf(glyph) })),
     ({ cid }) => cid,
     Order.Number,
@@ -486,7 +490,7 @@ const writeEmbedded = (pdf: PdfBuilder, face: EmbeddedFace, shared: EmbeddedProg
   const { program } = face.source;
   const { bold, italic, mono } = face.style;
   const lacking = `${face.thicken ? "Bold" : ""}${face.slant ? "Italic" : ""}`;
-  const name = pdfName(Str.isEmpty(lacking) ? shared.name : `${shared.name},${lacking}`);
+  const name = pdfName(String.isEmpty(lacking) ? shared.name : `${shared.name},${lacking}`);
   const trueType = program.outlines === "truetype";
   const descriptor = pdf.add(
     pdfDict({

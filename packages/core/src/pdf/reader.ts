@@ -14,9 +14,9 @@
  * `pagesWithoutText` metadata.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
@@ -67,14 +67,14 @@ const META_KEYS = [
 /** The document information dictionary as metadata. */
 export const readMeta = (file: PdfFile): Meta => {
   const info = file.info;
-  return Rec.fromEntries(
+  return Record.fromEntries(
     META_KEYS.flatMap(([key, name]) => {
       const text = Option.match(
         Option.filter(
-          Option.map(info, (d) => file.lookup(d, key)),
+          Option.map(info, (pdfDict) => file.lookup(pdfDict, key)),
           isString,
         ),
-        { onNone: () => "", onSome: (s) => decodeTextString(s.bytes).trim() },
+        { onNone: () => "", onSome: (pdfString) => decodeTextString(pdfString.bytes).trim() },
       );
       return text === "" ? [] : [[name, text] as const];
     }),
@@ -135,7 +135,7 @@ export const readPages = (file: PdfFile): PageText[] =>
   file.pages().map((page) => extractPageText(file, page));
 
 /** Whether a page has any visible text. */
-const hasText = (page: PageText): boolean => page.glyphs.some((g) => g.text.trim() !== "");
+const hasText = (page: PageText): boolean => page.glyphs.some((glyph) => glyph.text.trim() !== "");
 
 /**
  * The 1-based numbers of the pages that paint images but have no text: the
@@ -143,8 +143,8 @@ const hasText = (page: PageText): boolean => page.glyphs.some((g) => g.text.trim
  * not read.
  */
 export const pagesWithoutText = (pages: ReadonlyArray<PageText>): number[] =>
-  pages.flatMap((page, i) =>
-    !hasText(page) && Arr.isReadonlyArrayNonEmpty(page.images) ? [i + 1] : [],
+  pages.flatMap((page, index) =>
+    !hasText(page) && Array.isReadonlyArrayNonEmpty(page.images) ? [index + 1] : [],
   );
 
 /**
@@ -157,7 +157,7 @@ const recognizePage = (
   page: PageText,
   index: number,
 ): Effect.Effect<PageText, ParseError> => {
-  if (hasText(page) || Arr.isReadonlyArrayEmpty(page.images)) return Effect.succeed(page);
+  if (hasText(page) || Array.isReadonlyArrayEmpty(page.images)) return Effect.succeed(page);
   // one image at a time: OCR engines are heavy, and the order is the reading order
   return Effect.forEach(
     page.images,
@@ -212,10 +212,14 @@ export const makePdfReader = (options: PdfReaderOptions = {}): Reader<PdfFeature
       const extracted = yield* attempt(() => readPages(file));
       const pages = Option.isNone(ocr)
         ? extracted
-        : yield* Effect.forEach(extracted, (page, i) => recognizePage(file, ocr.value, page, i), {
-            concurrency: 1,
-          });
-      const meta = Arr.match(pagesWithoutText(pages), {
+        : yield* Effect.forEach(
+            extracted,
+            (page, index) => recognizePage(file, ocr.value, page, index),
+            {
+              concurrency: 1,
+            },
+          );
+      const meta = Array.match(pagesWithoutText(pages), {
         onEmpty: () => readMeta(file),
         onNonEmpty: (missing) => ({ ...readMeta(file), pagesWithoutText: missing }),
       });
@@ -261,9 +265,9 @@ export const readBlocks = (file: PdfFile, pages: ReadonlyArray<PageText>): Block
   );
 
 /** Run a synchronous step of the reader, turning a throw into a `ParseError`. */
-const attempt = <A>(f: () => A): Effect.Effect<A, ParseError> =>
+const attempt = <A>(transform: () => A): Effect.Effect<A, ParseError> =>
   Effect.try({
-    try: f,
+    try: transform,
     catch: (cause) =>
       new ParseError({
         format: "pdf",

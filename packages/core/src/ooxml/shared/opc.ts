@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import type { ParseError as XmlSyntaxError } from "@thomasfosterau/effect-parse";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { findChildren, getAttr, parseXmlResult, type XmlElement } from "./xml.ts";
 import { settingOr } from "../../io/settings.ts";
@@ -27,17 +27,17 @@ export interface Relationship {
 }
 
 /** Percent-decode a part-name URI, leaving malformed escapes as they are. */
-const decodePartName = (s: string): string =>
+const decodePartName = (text: string): string =>
   Result.getOrElse(
-    Result.try(() => decodeURIComponent(s)),
-    () => s,
+    Result.try(() => decodeURIComponent(text)),
+    () => text,
   );
 
 /** Resolve a relationship target against the base directory of its source part. */
 export const resolveTarget = (baseDir: string, target: string): string => {
   const decoded = decodePartName(target.split("#")[0]!);
   if (decoded.startsWith("/")) return decoded.substring(1);
-  const segments = [...baseDir.split("/").filter((s) => s !== ""), ...decoded.split("/")];
+  const segments = [...baseDir.split("/").filter((part) => part !== ""), ...decoded.split("/")];
   const resolved: string[] = [];
   for (const segment of segments) {
     if (segment === "..") resolved.pop();
@@ -133,28 +133,30 @@ export class XmlPartError extends Error {
 }
 
 /** Decode UTF-16 code units (an unpaired surrogate becomes U+FFFD). */
-const decodeUtf16 = (b: Uint8Array, bigEndian: boolean): string => {
-  const units = new Uint16Array(b.length >> 1);
-  for (let i = 0; i < units.length; i++) {
-    units[i] = bigEndian ? (b[2 * i]! << 8) | b[2 * i + 1]! : b[2 * i]! | (b[2 * i + 1]! << 8);
+const decodeUtf16 = (bytes: Uint8Array, bigEndian: boolean): string => {
+  const units = new Uint16Array(bytes.length >> 1);
+  for (let index = 0; index < units.length; index++) {
+    units[index] = bigEndian
+      ? (bytes[2 * index]! << 8) | bytes[2 * index + 1]!
+      : bytes[2 * index]! | (bytes[2 * index + 1]! << 8);
   }
   let out = "";
-  for (let i = 0; i < units.length; i += 8192) {
-    out += String.fromCharCode(...units.subarray(i, i + 8192));
+  for (let index = 0; index < units.length; index += 8192) {
+    out += String.fromCharCode(...units.subarray(index, index + 8192));
   }
   return out.toWellFormed();
 };
 
 /** Decode a part's bytes honouring a BOM or the XML declaration's encoding (UTF-8 or UTF-16). */
-export const decodePart = (b: Uint8Array): string => {
-  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf)
-    return new TextDecoder("utf-8").decode(b.subarray(3));
-  if (b[0] === 0xff && b[1] === 0xfe) return decodeUtf16(b.subarray(2), false);
-  if (b[0] === 0xfe && b[1] === 0xff) return decodeUtf16(b.subarray(2), true);
+export const decodePart = (bytes: Uint8Array): string => {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
+    return new TextDecoder("utf-8").decode(bytes.subarray(3));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return decodeUtf16(bytes.subarray(2), false);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return decodeUtf16(bytes.subarray(2), true);
   // No BOM: UTF-16 still shows as "<\0?\0" or "\0<\0?".
-  if (b[0] === 0x3c && b[1] === 0x00) return decodeUtf16(b, false);
-  if (b[0] === 0x00 && b[1] === 0x3c) return decodeUtf16(b, true);
-  return new TextDecoder("utf-8").decode(b);
+  if (bytes[0] === 0x3c && bytes[1] === 0x00) return decodeUtf16(bytes, false);
+  if (bytes[0] === 0x00 && bytes[1] === 0x3c) return decodeUtf16(bytes, true);
+  return new TextDecoder("utf-8").decode(bytes);
 };
 
 interface Entry {
@@ -172,8 +174,8 @@ const EOCD_SIGNATURE = [0x50, 0x4b, 0x05, 0x06];
 const EOCD_SEARCH = 22 + 0xffff;
 
 /** Whether `sig` is at offset `at` of `b`. */
-const signatureAt = (b: Uint8Array, at: number, sig: ReadonlyArray<number>): boolean =>
-  sig.every((v, i) => b[at + i] === v);
+const signatureAt = (bytes: Uint8Array, at: number, sig: ReadonlyArray<number>): boolean =>
+  sig.every((value, index) => bytes[at + index] === value);
 
 /**
  * What is wrong with a would-be package before unzipping it, if anything
@@ -192,7 +194,7 @@ const containerProblem = (data: Uint8Array): Option.Option<OpcError> => {
     );
   }
   const tail = data.subarray(Math.max(0, data.length - EOCD_SEARCH));
-  const hasEnd = tail.some((_, i) => signatureAt(tail, i, EOCD_SIGNATURE));
+  const hasEnd = tail.some((_, index) => signatureAt(tail, index, EOCD_SIGNATURE));
   return signatureAt(data, 0, [0x50, 0x4b]) && !hasEnd
     ? Option.some(
         new OpcError(
@@ -260,7 +262,7 @@ export class OpcReader {
 
   /** The package's part names (as stored in the zip). */
   get partNames(): ReadonlyArray<string> {
-    return [...this.entries.values()].map((e) => e.name);
+    return [...this.entries.values()].map((entry) => entry.name);
   }
 
   /** The raw bytes of a part, or none if absent. */
@@ -323,7 +325,7 @@ export class OpcReader {
         return true;
       },
     });
-    Rec.toEntries(found).forEach(([name, data]) => this.cache.set(name.toLowerCase(), data));
+    Record.toEntries(found).forEach(([name, data]) => this.cache.set(name.toLowerCase(), data));
   }
 
   /** The text of a part (UTF-8 or UTF-16, by BOM or declaration), or none if absent. */
@@ -357,13 +359,13 @@ export class OpcReader {
     const dir = dirOf(partPath);
     const root = this.xml(relsPartOf(partPath));
     if (Option.isNone(root)) return [];
-    return findChildren(root.value, "Relationship").map((r) => {
-      const target = getAttr(r, "Target") ?? "";
+    return findChildren(root.value, "Relationship").map((child) => {
+      const target = getAttr(child, "Target") ?? "";
       // External targets (hyperlink URLs, etc.) are absolute - never resolve them.
-      const external = getAttr(r, "TargetMode") === "External";
+      const external = getAttr(child, "TargetMode") === "External";
       return {
-        id: getAttr(r, "Id") ?? "",
-        type: getAttr(r, "Type") ?? "",
+        id: getAttr(child, "Id") ?? "",
+        type: getAttr(child, "Type") ?? "",
         target: external ? target : resolveTarget(dir, target),
         external,
       };
@@ -373,7 +375,10 @@ export class OpcReader {
   /** Resolve the single root-relationship target whose type ends with `suffix`. */
   rootTarget(suffix: string, fallback: string): string {
     const rootRels = this.rels(""); // "_rels/.rels"
-    return rootRels.find((r) => !r.external && r.type.endsWith(suffix))?.target ?? fallback;
+    return (
+      rootRels.find((rootRel) => !rootRel.external && rootRel.type.endsWith(suffix))?.target ??
+      fallback
+    );
   }
 
   /**
@@ -396,17 +401,17 @@ export class OpcReader {
       });
     return {
       defaults: new Map(
-        entries("Default").map((d) => [
-          (getAttr(d, "Extension") ?? "").toLowerCase(),
-          getAttr(d, "ContentType") ?? "",
+        entries("Default").map((entry) => [
+          (getAttr(entry, "Extension") ?? "").toLowerCase(),
+          getAttr(entry, "ContentType") ?? "",
         ]),
       ),
       overrides: new Map(
-        entries("Override").map((o) => [
-          decodePartName(getAttr(o, "PartName") ?? "")
+        entries("Override").map((entry) => [
+          decodePartName(getAttr(entry, "PartName") ?? "")
             .replace(/^\//, "")
             .toLowerCase(),
-          getAttr(o, "ContentType") ?? "",
+          getAttr(entry, "ContentType") ?? "",
         ]),
       ),
     };
@@ -420,7 +425,7 @@ export class OpcReader {
   expectMainPart(path: string, format: string, accepted: ReadonlyArray<string>): void {
     if (Option.isNone(this.text("[Content_Types].xml"))) return;
     const type = this.contentType(path);
-    if (!Option.exists(type, (t) => accepted.includes(t))) {
+    if (!Option.exists(type, (text) => accepted.includes(text))) {
       throw new OpcError(
         "WrongPackageType",
         `not a ${format} package: main part /${path} has content type "${Option.getOrElse(type, () => "none")}"`,

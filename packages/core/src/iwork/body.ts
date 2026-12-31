@@ -7,7 +7,7 @@
  * count UTF-16 units, as strings here do.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
@@ -97,9 +97,9 @@ export const imageData = (image: ReadonlyArray<Field>): Option.Option<bigint> =>
 /** The data files of every image placed in a text, so that they can be read before the text is. */
 export const placedImages = (objects: Objects): ReadonlySet<bigint> =>
   new Set(
-    Array.from(objects.values()).flatMap((o) =>
-      Arr.fromOption(
-        payloadOf(objects, Option.some(o.identifier), ATTACHMENT).pipe(
+    globalThis.Array.from(objects.values()).flatMap((iworkObject) =>
+      Array.fromOption(
+        payloadOf(objects, Option.some(iworkObject.identifier), ATTACHMENT).pipe(
           Option.flatMap((attachment) => imageData(drawableOf(objects, attachment, IMAGE_TYPE))),
         ),
       ),
@@ -147,22 +147,27 @@ class Cursor<A> {
 }
 
 /** The objects an `ObjectAttributeTable` names; none where an entry names nothing. */
-const objectEntries = (storage: ReadonlyArray<Field>, n: number): Entries<Option.Option<bigint>> =>
-  embeddedAll(embedded(storage, n), FIELDS["TSWP.ObjectAttributeTable"].entries).map((entry) => [
-    varintOr0(entry, OBJECT_ENTRY.character_index),
-    referenceAt(entry, OBJECT_ENTRY.object),
-  ]);
+const objectEntries = (
+  storage: ReadonlyArray<Field>,
+  count: number,
+): Entries<Option.Option<bigint>> =>
+  embeddedAll(embedded(storage, count), FIELDS["TSWP.ObjectAttributeTable"].entries).map(
+    (entry) => [
+      varintOr0(entry, OBJECT_ENTRY.character_index),
+      referenceAt(entry, OBJECT_ENTRY.object),
+    ],
+  );
 
 /** The entries of an `ObjectAttributeTable` that name an object. */
-const namedEntries = (storage: ReadonlyArray<Field>, n: number): Entries<bigint> =>
-  objectEntries(storage, n).flatMap(([index, id]) =>
-    Arr.fromOption(Option.map(id, (value) => [index, value] as const)),
+const namedEntries = (storage: ReadonlyArray<Field>, count: number): Entries<bigint> =>
+  objectEntries(storage, count).flatMap(([index, id]) =>
+    Array.fromOption(Option.map(id, (value) => [index, value] as const)),
   );
 
 /** A cursor over the first number of a `ParaDataAttributeTable`'s entries. */
-const paragraphData = (storage: ReadonlyArray<Field>, n: number): Cursor<number> =>
+const paragraphData = (storage: ReadonlyArray<Field>, count: number): Cursor<number> =>
   new Cursor(
-    embeddedAll(embedded(storage, n), FIELDS["TSWP.ParaDataAttributeTable"].entries).map(
+    embeddedAll(embedded(storage, count), FIELDS["TSWP.ParaDataAttributeTable"].entries).map(
       (entry) => [varintOr0(entry, PARA_ENTRY.character_index), varintOr0(entry, PARA_ENTRY.first)],
     ),
   );
@@ -190,7 +195,7 @@ const storageOf = (payload: Uint8Array): Storage => {
   const text = getAllBytes(fields, STORAGE_TEXT_FIELD).map(decodeUtf8).join("");
   return {
     // whatever character holds a footnote's place, it isn't text
-    text: Arr.fromIterable(footnotes.keys()).reduce(
+    text: Array.fromIterable(footnotes.keys()).reduce(
       (marked, at) => marked.slice(0, at) + FOOTNOTE_MARK + marked.slice(at + 1),
       text,
     ),
@@ -220,28 +225,29 @@ interface Pieces {
   readonly blocks: Block[];
 }
 
-const isOn = (value: Option.Option<number>): boolean => Option.exists(value, (n) => n !== 0);
+const isOn = (value: Option.Option<number>): boolean =>
+  Option.exists(value, (count) => count !== 0);
 
 /** What wraps a run's content, innermost first. */
 const WRAPPERS: ReadonlyArray<
   readonly [when: (style: TextStyle) => boolean, wrap: (content: Inline[]) => Inline]
 > = [
   [
-    (s) => Option.contains(s.superscript, SCRIPT.kSuperscript),
+    (textStyle) => Option.contains(textStyle.superscript, SCRIPT.kSuperscript),
     (content) => new Superscript({ content }),
   ],
   [
-    (s) => Option.contains(s.superscript, SCRIPT.kSubscript),
+    (textStyle) => Option.contains(textStyle.superscript, SCRIPT.kSubscript),
     (content) => new Subscript({ content }),
   ],
   [
-    (s) => Option.contains(s.capitalization, CAPS.kSmallCaps),
+    (textStyle) => Option.contains(textStyle.capitalization, CAPS.kSmallCaps),
     (content) => new SmallCaps({ content }),
   ],
-  [(s) => isOn(s.strikethru), (content) => new Strikeout({ content })],
-  [(s) => isOn(s.underline), (content) => new Underline({ content })],
-  [(s) => isOn(s.italic), (content) => new Emph({ content })],
-  [(s) => isOn(s.bold), (content) => new Strong({ content })],
+  [(textStyle) => isOn(textStyle.strikethru), (content) => new Strikeout({ content })],
+  [(textStyle) => isOn(textStyle.underline), (content) => new Underline({ content })],
+  [(textStyle) => isOn(textStyle.italic), (content) => new Emph({ content })],
+  [(textStyle) => isOn(textStyle.bold), (content) => new Strong({ content })],
 ];
 
 const styled = (run: Run): Inline[] =>
@@ -250,8 +256,8 @@ const styled = (run: Run): Inline[] =>
     run.content,
   );
 
-const sameLook = (a: TextStyle, b: TextStyle): boolean =>
-  WRAPPERS.every(([when]) => when(a) === when(b));
+const sameLook = (left: TextStyle, right: TextStyle): boolean =>
+  WRAPPERS.every(([when]) => when(left) === when(right));
 
 /** Add text to a run, joining it to text already at its end. */
 const addString = (content: Inline[], text: string): void => {
@@ -261,7 +267,7 @@ const addString = (content: Inline[], text: string): void => {
   else content.push(new Str({ text }));
 };
 
-const sameLink = Option.makeEquivalence<bigint>((a, b) => a === b);
+const sameLink = Option.makeEquivalence<bigint>((left, right) => left === right);
 
 /** The run that text at the end of a paragraph so far belongs to. */
 const runFor = (runs: Run[], style: TextStyle, link: Option.Option<bigint>): Run => {
@@ -302,7 +308,7 @@ const span = (from: number, to: number): Option.Option<number> =>
 /** A cell's text, on its own without a paragraph's spacing. */
 const cellBlocks = (blocks: Block[]): Block[] => {
   const [first, ...rest] = blocks;
-  return Predicate.isTagged(first, "Para") && Arr.isReadonlyArrayEmpty(rest)
+  return Predicate.isTagged(first, "Para") && Array.isReadonlyArrayEmpty(rest)
     ? [new Plain({ content: first.content })]
     : blocks;
 };
@@ -310,8 +316,8 @@ const cellBlocks = (blocks: Block[]): Block[] => {
 /** A table's rows and columns: all of them, or up to the last ones used when it is mostly empty. */
 const gridOf = (table: NumbersTable): NumbersTable["size"] => {
   if (table.size.rows * table.size.columns <= MAX_EMPTY_CELLS) return table.size;
-  const rows = table.rows.reduce((n, row) => Math.max(n, row.index + 1), 0);
-  const columns = table.rows.reduce((n, row) => Math.max(n, row.cells.length), 0);
+  const rows = table.rows.reduce((total, row) => Math.max(total, row.index + 1), 0);
+  const columns = table.rows.reduce((total, row) => Math.max(total, row.cells.length), 0);
   if (rows * columns > DEFAULT_MAX_DENSE_CELLS)
     throw codecError("LimitExceeded", `a table of ${rows} by ${columns} cells`);
   return { rows, columns };
@@ -335,30 +341,32 @@ const tableBlock = (table: NumbersTable, richText: (storage: bigint) => Block[])
   const cells = new Map(
     table.rows.map((row) => [
       row.index,
-      new Map(rowEntries(row).map(([col, c]) => [col, textOf(c)])),
+      new Map(rowEntries(row).map(([col, sheetCell]) => [col, textOf(sheetCell)])),
     ]),
   );
   const grid = gridOf(table);
-  const anchors = new Map(table.merges.map((m) => [`${m.fromRow}:${m.fromCol}`, m]));
+  const anchors = new Map(
+    table.merges.map((merge) => [`${merge.fromRow}:${merge.fromCol}`, merge]),
+  );
   const covered = new Set(table.merges.flatMap((merge) => coveredBy(merge, grid)));
   const cellAt = (row: number, col: number): TableCell => {
     const merge = Option.fromUndefinedOr(anchors.get(`${row}:${col}`));
     const value = cells.get(row)?.get(col) ?? "";
     const storage = Option.fromUndefinedOr(table.richText.get(`${row}:${col}`));
     return new TableCell({
-      rowSpan: Option.flatMap(merge, (m) => span(m.fromRow, m.toRow)),
-      colSpan: Option.flatMap(merge, (m) => span(m.fromCol, m.toCol)),
+      rowSpan: Option.flatMap(merge, (mergeRange) => span(mergeRange.fromRow, mergeRange.toRow)),
+      colSpan: Option.flatMap(merge, (mergeRange) => span(mergeRange.fromCol, mergeRange.toCol)),
       content: Option.match(storage, {
         onSome: (id) => cellBlocks(richText(id)),
         onNone: () => (value === "" ? [] : [new Plain({ content: [new Str({ text: value })] })]),
       }),
     });
   };
-  const rows = Array.from(
+  const rows = globalThis.Array.from(
     { length: grid.rows },
     (_, row) =>
       new TableRow({
-        cells: Array.from({ length: grid.columns }, (_cell, col) => col).flatMap((col) =>
+        cells: globalThis.Array.from({ length: grid.columns }, (_cell, col) => col).flatMap((col) =>
           covered.has(`${row}:${col}`) ? [] : [cellAt(row, col)],
         ),
       }),
@@ -431,7 +439,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
           FIELDS["TSD.DrawableArchive"].accessibility_description,
         );
         return new Image({
-          alt: Arr.fromOption(alt).map((bytes) => new Str({ text: decodeUtf8(bytes) })),
+          alt: Array.fromOption(alt).map((bytes) => new Str({ text: decodeUtf8(bytes) })),
           target: { url: resourceUrl(added.id) },
         });
       },
@@ -453,7 +461,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
       return Option.some(table.value.size.rows === 0 ? [] : [tableBlock(table.value, blocks)]);
     return shapeStorage(drawableOf(objects, attachment, SHAPE_TYPE)).pipe(
       Option.map(blocks),
-      Option.filter((found) => !Arr.isReadonlyArrayEmpty(found)),
+      Option.filter((found) => !Array.isReadonlyArrayEmpty(found)),
     );
   };
 
@@ -476,7 +484,9 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
       Option.fromUndefinedOr(storage.attachments.get(index)),
       ATTACHMENT,
     );
-    const image = Option.flatMap(attachment, (a) => imageOf(drawableOf(objects, a, IMAGE_TYPE)));
+    const image = Option.flatMap(attachment, (bytes) =>
+      imageOf(drawableOf(objects, bytes, IMAGE_TYPE)),
+    );
     if (Option.isSome(image)) {
       run.content.push(image.value);
       return;
@@ -517,8 +527,8 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
 
   /** Runs as inlines: those of one link inside it, without the underline links are shown with. */
   const inlinesOf = (runs: ReadonlyArray<Run>): Inline[] =>
-    Arr.isReadonlyArrayNonEmpty(runs)
-      ? Arr.groupWith(runs, (a, b) => sameLink(a.link, b.link)).flatMap((group) => {
+    Array.isReadonlyArrayNonEmpty(runs)
+      ? Array.groupWith(runs, (left, right) => sameLink(left.link, right.link)).flatMap((group) => {
           const link = payloadOf(objects, group[0].link, HYPERLINK);
           if (Option.isNone(link)) return group.flatMap(styled);
           const url = getBytes(
@@ -563,7 +573,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
         styles.label(list, level),
       );
       if (!hasContent(pieces.runs)) {
-        if (Arr.isReadonlyArrayNonEmpty(pieces.blocks))
+        if (Array.isReadonlyArrayNonEmpty(pieces.blocks))
           lists.place(Option.none(), () => pieces.blocks);
         return;
       }
@@ -571,7 +581,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
       if (Option.isSome(heading) || Option.isNone(label)) {
         const lead = Option.match(heading, {
           onNone: () => new Para({ content }),
-          onSome: (n) => new Header({ level: n, content }),
+          onSome: (count) => new Header({ level: count, content }),
         });
         lists.place(Option.none(), () => [lead, ...pieces.blocks]);
         // without start numbers, every list starts again
@@ -592,7 +602,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
         },
         new Plain({ content }),
       );
-      if (Arr.isReadonlyArrayNonEmpty(pieces.blocks))
+      if (Array.isReadonlyArrayNonEmpty(pieces.blocks))
         lists.place(Option.some(level), () => pieces.blocks);
     };
 
@@ -628,7 +638,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
       return inlinesOf(pieces.runs);
     });
     return {
-      runs: Arr.flatten(Arr.intersperse(lines, [new SoftBreak()])),
+      runs: Array.flatten(Array.intersperse(lines, [new SoftBreak()])),
       labelled,
     };
   };

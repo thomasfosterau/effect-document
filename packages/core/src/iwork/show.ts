@@ -5,7 +5,7 @@
  * the reader sorts slide components by this instead.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
@@ -39,8 +39,8 @@ const MAX_SLIDE_DEPTH = 64;
 /** The fields of an object's message of `type`, if it has one. */
 const messageOf = (obj: IworkObject, type: number): Option.Option<ReadonlyArray<Field>> =>
   Option.map(
-    Arr.findFirst(obj.messages, (m) => m.type === type),
-    (m) => parseMessage(m.payload),
+    Array.findFirst(obj.messages, (message) => message.type === type),
+    (iworkMessage) => parseMessage(iworkMessage.payload),
   );
 
 /** The fields of the object `id`'s message of `type`; `None` when it is absent or of another type. */
@@ -49,7 +49,9 @@ const resolved = (
   id: bigint,
   type: number,
 ): Result.Result<Option.Option<ReadonlyArray<Field>>, IworkError> =>
-  Result.map(resolver.resolve(id), (obj) => Option.flatMap(obj, (o) => messageOf(o, type)));
+  Result.map(resolver.resolve(id), (obj) =>
+    Option.flatMap(obj, (iworkObject) => messageOf(iworkObject, type)),
+  );
 
 /** What a walk of the slide nodes has met: its nodes, which guards against a cycle, and the slides the show skips. */
 interface Walk {
@@ -92,7 +94,7 @@ const slidesUnder = (
         );
       }),
     ),
-    Arr.flatten,
+    Array.flatten,
   );
 };
 
@@ -105,14 +107,14 @@ const topNodes = (
   if (Option.isNone(tree)) return Result.succeed([]);
   const fields = parseMessage(tree.value);
   const slides = referencesAt(fields, SLIDE_TREE_SLIDES_FIELD);
-  if (Arr.isReadonlyArrayNonEmpty(slides)) return Result.succeed(slides);
+  if (Array.isReadonlyArrayNonEmpty(slides)) return Result.succeed(slides);
   return Option.match(referenceAt(fields, SLIDE_TREE_ROOT_NODE_FIELD), {
     onNone: () => Result.succeed([]),
     onSome: (root) =>
       Result.map(resolved(resolver, root, KN_SLIDE_NODE_ARCHIVE), (node) =>
         Option.match(node, {
           onNone: () => [],
-          onSome: (n) => referencesAt(n, SLIDE_NODE_CHILDREN_FIELD),
+          onSome: (normals) => referencesAt(normals, SLIDE_NODE_CHILDREN_FIELD),
         }),
       ),
   });
@@ -156,11 +158,13 @@ export const sizeAt = (fields: ReadonlyArray<Field>, field: number) =>
  */
 export const readShow = (bundle: IworkBundle): Result.Result<Show, IworkError> =>
   Result.flatMap(decodeComponent(bundle, DOCUMENT_COMPONENT), (objects) => {
-    const root = Arr.findFirst(objects, (o) =>
-      o.messages.some((m) => m.type === KN_DOCUMENT_ARCHIVE),
+    const root = Array.findFirst(objects, (iworkObject) =>
+      iworkObject.messages.some((message) => message.type === KN_DOCUMENT_ARCHIVE),
     );
-    const showId = Option.flatMap(root, (o) =>
-      Option.flatMap(messageOf(o, KN_DOCUMENT_ARCHIVE), (f) => referenceAt(f, DOCUMENT_SHOW_FIELD)),
+    const showId = Option.flatMap(root, (iworkObject) =>
+      Option.flatMap(messageOf(iworkObject, KN_DOCUMENT_ARCHIVE), (fields) =>
+        referenceAt(fields, DOCUMENT_SHOW_FIELD),
+      ),
     );
     if (Option.isNone(showId)) return Result.succeed(NO_SHOW);
     return Result.flatMap(makeObjectResolver(bundle), (resolver) =>
@@ -210,5 +214,5 @@ export const inShowOrder = (
     return at === -1 ? order.length : at;
   };
   // a stable sort keeps the natural order within each rank
-  return Arr.sort(paths, Order.mapInput(Order.Number, rank));
+  return Array.sort(paths, Order.mapInput(Order.Number, rank));
 };

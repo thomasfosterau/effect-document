@@ -35,8 +35,8 @@ const deck = (slides: number) => {
   const random = rng(2026);
   const word = () => words[Math.floor(random() * words.length)] ?? "";
   const line = () => Array.from({ length: 8 }, word).join(" ");
-  return Array.from({ length: slides }, (_, i) => ({
-    title: `Slide ${i + 1}: ${word()} ${word()}`,
+  return Array.from({ length: slides }, (_, index) => ({
+    title: `Slide ${index + 1}: ${word()} ${word()}`,
     bullets: Array.from({ length: 5 }, line),
   }));
 };
@@ -49,7 +49,7 @@ const groups = (name: string, slides: number): Array<Group> => {
         content.map(({ title, bullets }) =>
           slide([
             textBox([para([strong([str(title)])])]),
-            textBox([bulletList(bullets.map((b) => [plainText(b)]))]),
+            textBox([bulletList(bullets.map((bullet) => [plainText(bullet)]))]),
           ]),
         ),
       ),
@@ -60,9 +60,9 @@ const groups = (name: string, slides: number): Array<Group> => {
   const pptxgen = () => {
     const pres = new PptxGenJS();
     for (const { title, bullets } of content) {
-      const s = pres.addSlide();
-      s.addText(title, { x: 0.5, y: 0.3, w: 9, h: 1, bold: true });
-      s.addText(
+      const addSlideResult = pres.addSlide();
+      addSlideResult.addText(title, { x: 0.5, y: 0.3, w: 9, h: 1, bold: true });
+      addSlideResult.addText(
         bullets.map((text) => ({ text, options: { bullet: true, breakLine: true } })),
         { x: 0.5, y: 1.5, w: 9, h: 4 },
       );

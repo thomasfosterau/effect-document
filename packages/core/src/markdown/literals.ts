@@ -27,24 +27,31 @@ const scheme = /*#__PURE__*/ Parser.alt(
 const www = /*#__PURE__*/ Ascii.caseless("www.");
 
 const isHost = (text: string, pos: number): boolean => {
-  const c = C.codePointAfter(text, pos);
-  if (c < 0x80) return C.isAlphanumeric(c);
-  return !C.isWhitespace(c) && !otherPunctuation.test(String.fromCodePoint(c));
+  const codePointAfterValue = C.codePointAfter(text, pos);
+  if (codePointAfterValue < 0x80) return C.isAlphanumeric(codePointAfterValue);
+  return (
+    !C.isWhitespace(codePointAfterValue) &&
+    !otherPunctuation.test(String.fromCodePoint(codePointAfterValue))
+  );
 };
 // Symbols, which Markdown counts as punctuation, are allowed: `http://🍄.ga`
 const otherPunctuation = /^\p{P}$/u;
 
-/** Whether a `www.` after `c` starts a link. */
-const beforeWww = (c: number): boolean =>
-  C.isWhitespace(c) || c === C.Star || c === C.Underscore || c === C.Tilde || c === C.ParenOpen;
+/** Whether a `www.` after `code` starts a link. */
+const beforeWww = (code: number): boolean =>
+  C.isWhitespace(code) ||
+  code === C.Star ||
+  code === C.Underscore ||
+  code === C.Tilde ||
+  code === C.ParenOpen;
 
 /** How many more `)` than `(` there are from `start` to `end`. */
 const unopenedIn = (text: string, start: number, end: number): number => {
   let unopened = 0;
-  for (let i = start; i < end; i++) {
-    const c = text.charCodeAt(i);
-    if (c === C.ParenOpen) unopened--;
-    else if (c === C.ParenClose) unopened++;
+  for (let index = start; index < end; index++) {
+    const code = text.charCodeAt(index);
+    if (code === C.ParenOpen) unopened--;
+    else if (code === C.ParenClose) unopened++;
   }
   return unopened;
 };
@@ -61,12 +68,12 @@ const trimmed = (text: string, start: number, stop: number): number => {
   let end = stop;
   let unopened = unopenedIn(text, start, stop);
   while (end > start) {
-    const c = text.charCodeAt(end - 1);
-    if (c === C.ParenClose) {
+    const code = text.charCodeAt(end - 1);
+    if (code === C.ParenClose) {
       if (unopened <= 0) return end;
       unopened--;
       end--;
-    } else if (c === C.Semicolon) end = semicolonStart(text, start, end);
+    } else if (code === C.Semicolon) end = semicolonStart(text, start, end);
     else if (trailing.includes(text.charAt(end - 1))) end--;
     else return end;
   }
@@ -93,10 +100,10 @@ export class Urls {
   next(from: number): number {
     const { end, input } = this.state;
     for (let pos = from; pos < end; pos++) {
-      const c = input.charCodeAt(pos) | 0x20;
-      if (c !== 0x77 && c !== 0x68 && c !== 0x66) continue;
+      const combined = input.charCodeAt(pos) | 0x20;
+      if (combined !== 0x77 && combined !== 0x68 && combined !== 0x66) continue;
       const before = pos === 0 ? this.before : input.charCodeAt(pos - 1);
-      if (c === 0x77) {
+      if (combined === 0x77) {
         if (beforeWww(before) && this.after(www, pos) > 0) return pos;
       } else if (!C.isAlpha(before) && this.after(scheme, pos) > 0) return pos;
     }
@@ -113,8 +120,8 @@ export class Urls {
     if (!this.isDomain(isWww ? start : prefix)) return undefined;
     let stop = prefix;
     for (; stop < end; stop++) {
-      const c = input.charCodeAt(stop);
-      if (c === C.Less || c === C.Space || (c >= C.Tab && c <= C.Return)) break;
+      const code = input.charCodeAt(stop);
+      if (code === C.Less || code === C.Space || (code >= C.Tab && code <= C.Return)) break;
     }
     stop = trimmed(input, start, stop);
     if (stop <= prefix) return undefined;
@@ -139,12 +146,12 @@ export class Urls {
     let segment = start;
     let previous = start;
     for (let pos = start; pos < end; pos++) {
-      const c = input.charCodeAt(pos);
-      if (c === C.Underscore) underscore = pos;
-      else if (c === C.Dot) {
+      const code = input.charCodeAt(pos);
+      if (code === C.Underscore) underscore = pos;
+      else if (code === C.Dot) {
         previous = segment;
         segment = pos + 1;
-      } else if (c !== C.Minus && !isHost(input, pos)) break;
+      } else if (code !== C.Minus && !isHost(input, pos)) break;
     }
     if (underscore < previous) return true;
     this.invalidBefore = underscore + 1;
@@ -152,8 +159,12 @@ export class Urls {
   }
 }
 
-const isLocal = (c: number): boolean =>
-  C.isAlphanumeric(c) || c === C.Dot || c === C.Plus || c === C.Minus || c === C.Underscore;
+const isLocal = (code: number): boolean =>
+  C.isAlphanumeric(code) ||
+  code === C.Dot ||
+  code === C.Plus ||
+  code === C.Minus ||
+  code === C.Underscore;
 
 /** The protocol that ends before `offset`: `mailto:` or `xmpp:`. */
 const protocolBefore = (text: string, offset: number, from: number): string => {
@@ -176,14 +187,14 @@ const emailAround = (text: string, at: number, from: number): Literal | undefine
   let end = at + 1;
   let dots = 0;
   for (; end < text.length; end++) {
-    const c = text.charCodeAt(end);
-    if (c === C.At) return undefined;
-    if (c === C.Dot && C.isAlphanumeric(text.charCodeAt(end + 1))) dots++;
+    const code = text.charCodeAt(end);
+    if (code === C.At) return undefined;
+    if (code === C.Dot && C.isAlphanumeric(text.charCodeAt(end + 1))) dots++;
     else if (
-      !C.isAlphanumeric(c) &&
-      c !== C.Minus &&
-      c !== C.Underscore &&
-      !(c === C.Slash && protocol === "xmpp:")
+      !C.isAlphanumeric(code) &&
+      code !== C.Minus &&
+      code !== C.Underscore &&
+      !(code === C.Slash && protocol === "xmpp:")
     ) {
       break;
     }

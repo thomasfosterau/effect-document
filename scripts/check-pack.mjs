@@ -19,7 +19,7 @@ const workspace = readFileSync("pnpm-workspace.yaml", "utf8");
 const catalogVersion = (name) => {
   const line = workspace
     .split("\n")
-    .find((l) => l.trim().replaceAll('"', "").startsWith(`${name}: `));
+    .find((part) => part.trim().replaceAll('"', "").startsWith(`${name}: `));
   if (line === undefined)
     throw new Error(`no \`${name}\` entry in the pnpm-workspace.yaml catalog`);
   return line.split(": ")[1].trim();
@@ -69,14 +69,19 @@ try {
     consumer,
   );
 
-  const imports = specifiers.map((s) => `await import(${JSON.stringify(s)});`).join("\n");
+  const imports = specifiers
+    .map((specifier) => `await import(${JSON.stringify(specifier)});`)
+    .join("\n");
   run("node", ["--input-type=module", "-e", imports], consumer);
   console.log(`\nimported ${specifiers.length} entries from Node ${process.version}`);
 
   writeFileSync(
     join(consumer, "index.ts"),
     specifiers
-      .map((s, i) => `import * as m${i} from ${JSON.stringify(s)};\nvoid m${i};`)
+      .map(
+        (specifier, index) =>
+          `import * as m${index} from ${JSON.stringify(specifier)};\nvoid m${index};`,
+      )
       .join("\n"),
   );
   writeFileSync(

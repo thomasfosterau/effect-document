@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Match from "effect/Match";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { Inflate, inflateSync, unzlibSync, zlibSync } from "fflate";
 import {
   attemptRepairable,
@@ -34,10 +34,10 @@ class ByteSink {
     this.limit = limit;
   }
 
-  /** Make room for `n` more bytes, returning where they start. */
-  private reserve(n: number): number {
+  /** Make room for `count` more bytes, returning where they start. */
+  private reserve(count: number): number {
     const at = this.length;
-    const size = at + n;
+    const size = at + count;
     if (size > this.limit) throw tooLarge(this.filter, this.limit);
     if (size > this.buffer.length) {
       const grown = new Uint8Array(Math.max(size, this.buffer.length * 2));
@@ -79,8 +79,8 @@ export const IMAGE_FILTERS = new Set([
 ]);
 
 const num = (dict: Option.Option<PdfDict>, key: string, fallback: number): number => {
-  const v = Option.isNone(dict) ? undefined : dict.value.entries.get(key);
-  return Predicate.isNumber(v) ? v : fallback;
+  const currentUndefined = Option.isNone(dict) ? undefined : dict.value.entries.get(key);
+  return Predicate.isNumber(currentUndefined) ? currentUndefined : fallback;
 };
 
 // ============================================================================
@@ -130,10 +130,10 @@ const pngDelta = (type: number, left: number, up: number, upLeft: number): numbe
   if (type === 3) return (left + up) >> 1;
   if (type !== 4) return 0;
   // Paeth
-  const p = left + up - upLeft;
-  const pa = Math.abs(p - left);
-  const pb = Math.abs(p - up);
-  const pc = Math.abs(p - upLeft);
+  const difference = left + up - upLeft;
+  const pa = Math.abs(difference - left);
+  const pb = Math.abs(difference - up);
+  const pc = Math.abs(difference - upLeft);
   return pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
 };
 
@@ -141,8 +141,8 @@ const pngDelta = (type: number, left: number, up: number, upLeft: number): numbe
 const tiffUnpredict = (data: Uint8Array, bpp: number, rowLength: number): Uint8Array => {
   const out = data.slice();
   for (let row = 0; row + rowLength <= out.length; row += rowLength) {
-    for (let i = bpp; i < rowLength; i++)
-      out[row + i] = (out[row + i]! + out[row + i - bpp]!) & 0xff;
+    for (let index = bpp; index < rowLength; index++)
+      out[row + index] = (out[row + index]! + out[row + index - bpp]!) & 0xff;
   }
   return out;
 };
@@ -154,14 +154,14 @@ const pngUnpredict = (data: Uint8Array, bpp: number, rowLength: number): Uint8Ar
   if (rows === 0) return new Uint8Array(0);
   const out = new Uint8Array(rows * rowLength);
   let prev = new Uint8Array(rowLength);
-  for (let r = 0; r < rows; r++) {
-    const type = data[r * (rowLength + 1)]!;
-    const src = data.subarray(r * (rowLength + 1) + 1, (r + 1) * (rowLength + 1));
-    const cur = out.subarray(r * rowLength, (r + 1) * rowLength);
-    for (let i = 0; i < rowLength; i++) {
-      const left = i >= bpp ? cur[i - bpp]! : 0;
-      const upLeft = i >= bpp ? prev[i - bpp]! : 0;
-      cur[i] = (src[i]! + pngDelta(type, left, prev[i]!, upLeft)) & 0xff;
+  for (let row = 0; row < rows; row++) {
+    const type = data[row * (rowLength + 1)]!;
+    const src = data.subarray(row * (rowLength + 1) + 1, (row + 1) * (rowLength + 1));
+    const cur = out.subarray(row * rowLength, (row + 1) * rowLength);
+    for (let index = 0; index < rowLength; index++) {
+      const left = index >= bpp ? cur[index - bpp]! : 0;
+      const upLeft = index >= bpp ? prev[index - bpp]! : 0;
+      cur[index] = (src[index]! + pngDelta(type, left, prev[index]!, upLeft)) & 0xff;
     }
     prev = cur;
   }
@@ -193,7 +193,7 @@ const lzwDecode = (data: Uint8Array, earlyChange: number, limit: number): Uint8A
   let dict: number[][] = [];
   const reset = (): void => {
     dict = [];
-    for (let i = 0; i < 256; i++) dict.push([i]);
+    for (let index = 0; index < 256; index++) dict.push([index]);
     dict.push([], []); // 256 clear, 257 end of data
   };
   reset();
@@ -201,8 +201,8 @@ const lzwDecode = (data: Uint8Array, earlyChange: number, limit: number): Uint8A
   let bitBuf = 0;
   let bitCount = 0;
   let prev: number[] | undefined;
-  for (let i = 0; i < data.length; i++) {
-    bitBuf = ((bitBuf << 8) | data[i]!) >>> 0;
+  for (let index = 0; index < data.length; index++) {
+    bitBuf = ((bitBuf << 8) | data[index]!) >>> 0;
     bitCount += 8;
     while (bitCount >= codeLength) {
       const code = (bitBuf >>> (bitCount - codeLength)) & ((1 << codeLength) - 1);
@@ -236,20 +236,20 @@ const lzwDecode = (data: Uint8Array, earlyChange: number, limit: number): Uint8A
 const asciiHexDecode = (data: Uint8Array, limit: number): Uint8Array => {
   const out = new ByteSink("ASCIIHexDecode", limit);
   let hi = -1;
-  for (const c of data) {
-    if (c === 0x3e) break;
-    const v =
-      c >= 0x30 && c <= 0x39
-        ? c - 0x30
-        : c >= 0x41 && c <= 0x46
-          ? c - 0x37
-          : c >= 0x61 && c <= 0x66
-            ? c - 0x57
+  for (const datum of data) {
+    if (datum === 0x3e) break;
+    const difference =
+      datum >= 0x30 && datum <= 0x39
+        ? datum - 0x30
+        : datum >= 0x41 && datum <= 0x46
+          ? datum - 0x37
+          : datum >= 0x61 && datum <= 0x66
+            ? datum - 0x57
             : -1;
-    if (v < 0) continue;
-    if (hi < 0) hi = v;
+    if (difference < 0) continue;
+    if (hi < 0) hi = difference;
     else {
-      out.push(hi * 16 + v);
+      out.push(hi * 16 + difference);
       hi = -1;
     }
   }
@@ -260,48 +260,58 @@ const asciiHexDecode = (data: Uint8Array, limit: number): Uint8Array => {
 const ascii85Decode = (data: Uint8Array, limit: number): Uint8Array => {
   const out = new ByteSink("ASCII85Decode", limit);
   const group: number[] = [];
-  let i = 0;
-  if (data[0] === 0x3c && data[1] === 0x7e) i = 2; // optional <~
-  for (; i < data.length; i++) {
-    const c = data[i]!;
-    if (c === 0x7e) break; // ~>
-    if (c === 0x7a && Arr.isReadonlyArrayEmpty(group)) {
+  let index = 0;
+  if (data[0] === 0x3c && data[1] === 0x7e) index = 2; // optional <~
+  for (; index < data.length; index++) {
+    const datum = data[index]!;
+    if (datum === 0x7e) break; // ~>
+    if (datum === 0x7a && Array.isReadonlyArrayEmpty(group)) {
       out.repeat(0, 4);
       continue;
     }
-    if (c < 0x21 || c > 0x75) continue;
-    group.push(c - 0x21);
+    if (datum < 0x21 || datum > 0x75) continue;
+    group.push(datum - 0x21);
     if (group.length === 5) {
-      let v = 0;
-      for (const d of group) v = v * 85 + d;
-      out.append([(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff]);
+      let value = 0;
+      for (const delta of group) value = value * 85 + delta;
+      out.append([
+        (value >>> 24) & 0xff,
+        (value >>> 16) & 0xff,
+        (value >>> 8) & 0xff,
+        value & 0xff,
+      ]);
       group.length = 0;
     }
   }
   if (group.length > 1) {
-    const n = group.length;
+    const count = group.length;
     while (group.length < 5) group.push(84);
-    let v = 0;
-    for (const d of group) v = v * 85 + d;
-    const bytes = [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
-    out.append(bytes.slice(0, n - 1));
+    let value = 0;
+    for (const delta of group) value = value * 85 + delta;
+    const bytes = [
+      (value >>> 24) & 0xff,
+      (value >>> 16) & 0xff,
+      (value >>> 8) & 0xff,
+      value & 0xff,
+    ];
+    out.append(bytes.slice(0, count - 1));
   }
   return out.bytes();
 };
 
 const runLengthDecode = (data: Uint8Array, limit: number): Uint8Array => {
   const out = new ByteSink("RunLengthDecode", limit);
-  let i = 0;
-  while (i < data.length) {
-    const len = data[i++]!;
+  let index = 0;
+  while (index < data.length) {
+    const len = data[index++]!;
     if (len === 128) break;
     if (len < 128) {
-      out.append(data.subarray(i, i + len + 1));
-      i += len + 1;
+      out.append(data.subarray(index, index + len + 1));
+      index += len + 1;
     } else {
-      const b = data[i++];
-      if (b === undefined) break;
-      out.repeat(b, 257 - len);
+      const datum = data[index++];
+      if (datum === undefined) break;
+      out.repeat(datum, 257 - len);
     }
   }
   return out.bytes();
@@ -351,7 +361,7 @@ export interface Decoded {
 export const decodeFilters = (
   dict: PdfDict,
   data: Uint8Array,
-  resolve: (o?: PdfObject) => PdfObject = (o) => o ?? null,
+  resolve: (o?: PdfObject) => PdfObject = (options) => options ?? null,
   limits: ResolvedPdfLimits = DEFAULT_PDF_LIMITS,
 ): Decoded => {
   const filter = resolve(dict.entries.get("Filter") ?? dict.entries.get("F"));
@@ -360,9 +370,9 @@ export const decodeFilters = (
     ? [filter.name]
     : isArray(filter)
       ? filter.items
-          .map((f) => resolve(f))
-          .filter((n): n is PdfName => isName(n))
-          .map((n) => n.name)
+          .map((item) => resolve(item))
+          .filter((node): node is PdfName => isName(node))
+          .map((pdfName) => pdfName.name)
       : [];
   const maxFilters = limits.maxFilters;
   if (names.length > maxFilters)
@@ -371,12 +381,12 @@ export const decodeFilters = (
       reason: `the stream has ${names.length} filters, more than the ${maxFilters} allowed`,
       code: Option.some("LimitExceeded"),
     });
-  const parms = isArray(parmsObj) ? parmsObj.items.map((p) => resolve(p)) : [parmsObj];
+  const parms = isArray(parmsObj) ? parmsObj.items.map((item) => resolve(item)) : [parmsObj];
   let out = data;
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i]!;
-    const p = parms[i];
-    const parm = Option.liftPredicate(isDict)(p);
+  for (let index = 0; index < names.length; index++) {
+    const name = names[index]!;
+    const part = parms[index];
+    const parm = Option.liftPredicate(isDict)(part);
     if (IMAGE_FILTERS.has(name))
       return {
         data: out,

@@ -83,10 +83,10 @@ const shapeFields = (owned: number) =>
 type Place = readonly [x: number, y: number, width: number, height: number, angle?: number];
 const GEOMETRY = FIELDS["TSD.GeometryArchive"];
 const floats = (...values: ReadonlyArray<number>) =>
-  values.flatMap((value, i) => fixedField(i + 1, 5, f32(value)));
-const geometry = ([x, y, width, height, angle = 0]: Place) =>
+  values.flatMap((value, index) => fixedField(index + 1, 5, f32(value)));
+const geometry = ([xValue, yValue, width, height, angle = 0]: Place) =>
   lenField(DRAWABLE.geometry, [
-    ...lenField(GEOMETRY.position, floats(x, y)),
+    ...lenField(GEOMETRY.position, floats(xValue, yValue)),
     ...lenField(GEOMETRY.size, floats(width, height)),
     ...fixedField(GEOMETRY.angle, 5, f32(angle)),
   ]);
@@ -127,7 +127,7 @@ const picture = (id: number, data: number, size?: readonly [number, number]) =>
             DRAWABLE.geometry,
             lenField(
               FIELDS["TSD.GeometryArchive"].size,
-              size.flatMap((side, i) => fixedField(i + 1, 5, f32(side))),
+              size.flatMap((side, index) => fixedField(index + 1, 5, f32(side))),
             ),
           )),
     ]),
@@ -139,9 +139,10 @@ const read = (input: Content, lenient = false) =>
     const [doc, diagnostics] = yield* collectDiagnostics(
       makeKeynoteReader({ lenient: Option.some(lenient) }).read(input),
     );
+
     const [show] = doc.blocks;
     assert(show !== undefined && Predicate.isTagged(show, "SlideShow"));
-    return { doc, slides: show.slides, codes: diagnostics.map((d) => d.code) };
+    return { doc, slides: show.slides, codes: diagnostics.map((diagnostic) => diagnostic.code) };
   });
 /** A slide of one text box. */
 const slideWith = (id: number, text: string) => [
@@ -207,7 +208,12 @@ layer(NodeServices.layer)("Keynote slides", (it) => {
         ),
       );
       const places = slides[0]?.shapes.map((shape) =>
-        Option.map(shape.geometry, ({ x, y, width, height }) => [x, y, width, height]),
+        Option.map(shape.geometry, ({ x: xValue, y: yValue, width, height }) => [
+          xValue,
+          yValue,
+          width,
+          height,
+        ]),
       );
       expect(places).toEqual([
         Option.some([1, 2, 30, 40]),
@@ -293,7 +299,7 @@ layer(NodeServices.layer)("Keynote slides", (it) => {
           ],
         ),
       );
-      expect(slides[0]?.shapes.map((s) => blocksToText(heldBy(s)[1]))).toEqual([
+      expect(slides[0]?.shapes.map((shape) => blocksToText(heldBy(shape)[1]))).toEqual([
         "deep",
         "in a group",
         "one\ttwo",
@@ -333,17 +339,18 @@ layer(NodeServices.layer)("Keynote slides", (it) => {
         picture(52, 6),
       ];
       const { doc, slides, codes } = yield* read(deck([10], objects, files));
-      const pictures = slides.flatMap((s) =>
-        s.shapes.flatMap((shape) => (Predicate.isTagged(shape, "Picture") ? [shape] : [])),
+      const pictures = slides.flatMap((slide) =>
+        slide.shapes.flatMap((shape) => (Predicate.isTagged(shape, "Picture") ? [shape] : [])),
       );
-      expect(pictures.map((p) => [p.alt, Option.flatMap(p.attr, (a) => a.data)])).toEqual([
+      expect(
+        pictures.map((part) => [part.alt, Option.flatMap(part.attr, (value) => value.data)]),
+      ).toEqual([
         [Option.some("A dot"), Option.some({ width: "100pt", height: "50.5pt" })],
         [Option.some("A dot"), Option.none()],
       ]);
-      expect(pictures.map((p) => Option.map(resourceOf(doc, p.src), (r) => r.bytes))).toEqual([
-        Option.some(gif),
-        Option.some(gif),
-      ]);
+      expect(
+        pictures.map((part) => Option.map(resourceOf(doc, part.src), (resource) => resource.bytes)),
+      ).toEqual([Option.some(gif), Option.some(gif)]);
       expect(codes).toEqual(["keynote.objectsSkipped"]);
     }),
   );
@@ -355,11 +362,9 @@ layer(NodeServices.layer)("Keynote slides", (it) => {
           "Index/Slide-20.iwa": chunk(new Uint8Array(slideWith(20, "third"))),
         }),
       );
-      expect(slides.map((s) => s.shapes.map((shape) => blocksToText(heldBy(shape)[1])))).toEqual([
-        ["first"],
-        ["second"],
-        ["third"],
-      ]);
+      expect(
+        slides.map((slide) => slide.shapes.map((shape) => blocksToText(heldBy(shape)[1]))),
+      ).toEqual([["first"], ["second"], ["third"]]);
     }),
   );
 
@@ -389,9 +394,9 @@ layer(NodeServices.layer)("Keynote slides", (it) => {
       const failure = yield* Effect.flip(read(input));
       expect(failure.code).toEqual(Option.some("MalformedBinary"));
       const { slides, codes } = yield* read(input, true);
-      expect(slides.map((s) => s.shapes.map((shape) => blocksToText(heldBy(shape)[1])))).toEqual([
-        ["fine"],
-      ]);
+      expect(
+        slides.map((slide) => slide.shapes.map((shape) => blocksToText(heldBy(shape)[1]))),
+      ).toEqual([["fine"]]);
       expect(codes).toEqual(["keynote.slideMalformed"]);
     }),
   );

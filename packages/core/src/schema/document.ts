@@ -6,7 +6,7 @@
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import {
   type RowCell,
@@ -133,7 +133,7 @@ export const table = (options: {
   // a fold, not `Math.max(...widths)`: a spread of every row overflows the
   // stack on a large table
   const colCount = options.rows.reduce(
-    (w, r) => Math.max(w, r.length),
+    (total, row) => Math.max(total, row.length),
     Option.match(headers, { onNone: () => 0, onSome: (hs) => hs.length }),
   );
   const head = Option.toArray(headers).map(
@@ -223,13 +223,16 @@ export const document = (
   new Document({
     meta,
     blocks,
-    resources: Option.filter(Option.fromUndefinedOr(resources), (bag) => !Rec.isEmptyRecord(bag)),
+    resources: Option.filter(
+      Option.fromUndefinedOr(resources),
+      (bag) => !Record.isEmptyRecord(bag),
+    ),
   });
 
 /** The resource a `resource:` URL in `doc` refers to; `None` for another URL or an id the bag lacks. */
 export const resourceOf = (doc: Document, url: string): Option.Option<Resource> =>
   Option.flatMap(resourceIdOf(url), (id) =>
-    Option.flatMap(doc.resources, (bag) => Rec.get(bag, id)),
+    Option.flatMap(doc.resources, (bag) => Record.get(bag, id)),
   );
 
 /** A document with a resource added to its media bag, and the URL to refer to it by. */
@@ -276,45 +279,46 @@ type TextPart =
   | { readonly s: Shape }
   | { readonly c: SheetCell };
 
-const inlineParts = (inlines: ReadonlyArray<Inline>): TextPart[] => inlines.map((i) => ({ i }));
+const inlineParts = (inlines: ReadonlyArray<Inline>): TextPart[] =>
+  inlines.map((inline) => ({ i: inline }));
 
 /** `groups` joined by `sep`, like `groups.map(toText).join(sep)`. */
 const joinParts = (groups: ReadonlyArray<ReadonlyArray<TextPart>>, sep: string): TextPart[] => {
   const out: TextPart[] = [];
-  groups.forEach((g, n) => {
-    if (n > 0) out.push(sep);
-    out.push(...g);
+  groups.forEach((group, index) => {
+    if (index > 0) out.push(sep);
+    out.push(...group);
   });
   return out;
 };
 
 /** A node's own `text`, as its only part. */
-const textPart = (n: { readonly text: string }): TextPart[] => [n.text];
+const textPart = (node: { readonly text: string }): TextPart[] => [node.text];
 /** A node's inline `content`, as parts. */
-const contentParts = (n: { readonly content: ReadonlyArray<Inline> }): TextPart[] =>
-  inlineParts(n.content);
+const contentParts = (node: { readonly content: ReadonlyArray<Inline> }): TextPart[] =>
+  inlineParts(node.content);
 /** A space, as its only part. */
 const spacePart = (): TextPart[] => [" "];
 /** A cell's own `value`, as its only part. */
-const valuePart = (n: { readonly value: string }): TextPart[] => [n.value];
+const valuePart = (node: { readonly value: string }): TextPart[] => [node.value];
 /** A shape's blocks, one per line. */
-const proseParts = (n: { readonly content: ReadonlyArray<Block> }): TextPart[] =>
+const proseParts = (node: { readonly content: ReadonlyArray<Block> }): TextPart[] =>
   joinParts(
-    n.content.map((b) => [{ b }]),
+    node.content.map((block) => [{ b: block }]),
     "\n",
   );
 /** Blocks, one per line. */
 const blockParts = (bs: ReadonlyArray<Block>): TextPart[] =>
   joinParts(
-    bs.map((b) => [{ b }]),
+    bs.map((block) => [{ b: block }]),
     "\n",
   );
 /** A container's blocks, one per line. */
-const nestedParts = (n: { readonly content: ReadonlyArray<Block> }): TextPart[] =>
-  blockParts(n.content);
+const nestedParts = (node: { readonly content: ReadonlyArray<Block> }): TextPart[] =>
+  blockParts(node.content);
 /** A list's items, one per line. */
-const itemParts = (n: { readonly items: ReadonlyArray<ReadonlyArray<Block>> }): TextPart[] =>
-  joinParts(n.items.map(blockParts), "\n");
+const itemParts = (node: { readonly items: ReadonlyArray<ReadonlyArray<Block>> }): TextPart[] =>
+  joinParts(node.items.map(blockParts), "\n");
 
 const expandInline = (inline: Inline): TextPart[] => {
   return Match.valueTags(inline, {
@@ -325,7 +329,7 @@ const expandInline = (inline: Inline): TextPart[] => {
     Space: spacePart,
     SoftBreak: spacePart,
     LineBreak: () => ["\n"],
-    Image: (n) => inlineParts(n.alt),
+    Image: (image) => inlineParts(image.alt),
     Emph: contentParts,
     Strong: contentParts,
     Underline: contentParts,
@@ -342,29 +346,29 @@ const expandInline = (inline: Inline): TextPart[] => {
 };
 
 /** A formula's cached result as text; "" without one. */
-const resultText = (c: CellFormula): string =>
-  Option.match(c.result, {
+const resultText = (cellFormula: CellFormula): string =>
+  Option.match(cellFormula.result, {
     onNone: () => "",
     onSome: (result) => (Predicate.isTagged(result, "CellError") ? result.value : String(result)),
   });
 
-const expandCell = (c: SheetCell): TextPart[] => {
-  return Match.valueTags(c, {
+const expandCell = (sheetCell: SheetCell): TextPart[] => {
+  return Match.valueTags(sheetCell, {
     CellText: valuePart,
     CellError: valuePart,
-    CellNumber: (n) => [String(n.value)],
-    CellBoolean: (n) => [n.value ? "true" : "false"],
-    CellDate: (n) => [n.value.toISOString()],
+    CellNumber: (cellNumber) => [String(cellNumber.value)],
+    CellBoolean: (cellBoolean) => [cellBoolean.value ? "true" : "false"],
+    CellDate: (cellDate) => [cellDate.value.toISOString()],
     CellBlank: () => [""],
-    CellFormula: (n) => [resultText(n)],
-    CellRichText: (n) => inlineParts(n.runs),
+    CellFormula: (cellFormula) => [resultText(cellFormula)],
+    CellRichText: (cellRichText) => inlineParts(cellRichText.runs),
   });
 };
 
 const expandShape = (shape: Shape): TextPart[] => {
   return Match.valueTags(shape, {
-    Picture: (n) => [Option.getOrElse(n.alt, () => "")],
-    TableShape: (n) => [{ b: n.table }],
+    Picture: (picture) => [Option.getOrElse(picture.alt, () => "")],
+    TableShape: (tableShape) => [{ b: tableShape.table }],
     TextBox: proseParts,
     Placeholder: proseParts,
   });
@@ -375,7 +379,7 @@ const expandBlock = (block: Block): TextPart[] => {
     Plain: contentParts,
     Para: contentParts,
     Header: contentParts,
-    LineBlock: (n) => joinParts(n.lines.map(inlineParts), "\n"),
+    LineBlock: (lineBlock) => joinParts(lineBlock.lines.map(inlineParts), "\n"),
     CodeBlock: textPart,
     RawBlock: textPart,
     BlockQuote: nestedParts,
@@ -383,9 +387,9 @@ const expandBlock = (block: Block): TextPart[] => {
     Figure: nestedParts,
     OrderedList: itemParts,
     BulletList: itemParts,
-    DefinitionList: (n) =>
+    DefinitionList: (definitionList) =>
       joinParts(
-        n.items.map((it) => [
+        definitionList.items.map((it) => [
           ...inlineParts(it.term),
           "\n",
           ...joinParts(it.definitions.map(blockParts), "\n"),
@@ -393,9 +397,9 @@ const expandBlock = (block: Block): TextPart[] => {
         "\n",
       ),
     HorizontalRule: () => [""],
-    Table: (n) =>
+    Table: (node) =>
       joinParts(
-        [...n.head, ...n.body, ...n.foot].map((row) =>
+        [...node.head, ...node.body, ...node.foot].map((row) =>
           joinParts(
             row.cells.map((cl) => blockParts(cl.content)),
             "\t",
@@ -406,21 +410,21 @@ const expandBlock = (block: Block): TextPart[] => {
     // A worksheet's text is its cells, tab-separated within a row and one line
     // per row it holds: gaps are not laid out, so the text stays proportional
     // to the cells however far apart they are.
-    Worksheet: (n) =>
+    Worksheet: (node) =>
       joinParts(
-        n.rows.map((row) =>
+        node.rows.map((row) =>
           joinParts(
-            rowEntries(row).map(([, c]) => [{ c }]),
+            rowEntries(row).map(([, sheetCell]) => [{ c: sheetCell }]),
             "\t",
           ),
         ),
         "\n",
       ),
-    SlideShow: (n) =>
+    SlideShow: (node) =>
       joinParts(
-        n.slides.map((sl) =>
+        node.slides.map((sl) =>
           joinParts(
-            sl.shapes.map((s) => [{ s }]),
+            sl.shapes.map((shape) => [{ s: shape }]),
             "\n",
           ),
         ),
@@ -445,7 +449,7 @@ const collapse = (parts: ReadonlyArray<TextPart>): string => {
           : "s" in part
             ? expandShape(part.s)
             : expandCell(part.c);
-    for (let n = next.length - 1; n >= 0; n--) stack.push(next[n]!);
+    for (let count = next.length - 1; count >= 0; count--) stack.push(next[count]!);
   }
   return out;
 };
@@ -455,18 +459,19 @@ export const inlinesToText = (inlines: ReadonlyArray<Inline>): string =>
   collapse(inlineParts(inlines));
 
 /** Collapse a single spreadsheet cell to plain text. */
-export const cellToText = (c: SheetCell): string => {
+export const cellToText = (sheetCell: SheetCell): string => {
   // Every cell but rich text is a single value, read directly: writers call
   // this once per cell, and the collapse (a stack, a part per node, a
   // `Match` per node) costs several times the value itself. The texts are
   // the ones `expandCell` gives.
-  if (Predicate.isTagged(c, "CellText") || Predicate.isTagged(c, "CellError")) return c.value;
-  if (Predicate.isTagged(c, "CellNumber")) return String(c.value);
-  if (Predicate.isTagged(c, "CellBoolean")) return c.value ? "true" : "false";
-  if (Predicate.isTagged(c, "CellBlank")) return "";
-  if (Predicate.isTagged(c, "CellFormula")) return resultText(c);
-  if (Predicate.isTagged(c, "CellDate")) return c.value.toISOString();
-  return collapse([{ c }]);
+  if (Predicate.isTagged(sheetCell, "CellText") || Predicate.isTagged(sheetCell, "CellError"))
+    return sheetCell.value;
+  if (Predicate.isTagged(sheetCell, "CellNumber")) return String(sheetCell.value);
+  if (Predicate.isTagged(sheetCell, "CellBoolean")) return sheetCell.value ? "true" : "false";
+  if (Predicate.isTagged(sheetCell, "CellBlank")) return "";
+  if (Predicate.isTagged(sheetCell, "CellFormula")) return resultText(sheetCell);
+  if (Predicate.isTagged(sheetCell, "CellDate")) return sheetCell.value.toISOString();
+  return collapse([{ c: sheetCell }]);
 };
 
 /** Collapse a single slide shape to plain text. */
@@ -476,7 +481,7 @@ export const shapeToText = (shape: Shape): string => collapse([{ s: shape }]);
 export const blocksToText = (blocks: ReadonlyArray<Block>): string =>
   collapse(
     joinParts(
-      blocks.map((b) => [{ b }]),
+      blocks.map((block) => [{ b: block }]),
       "\n",
     ),
   );

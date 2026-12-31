@@ -14,7 +14,9 @@ import { parseArgs } from "node:util";
 const root = resolve(".");
 const SUFFIX = ".bench.ts";
 const benchFiles = readdirSync("bench").filter((name) => name.endsWith(".ts"));
-const formats = benchFiles.filter((n) => n.endsWith(SUFFIX)).map((n) => n.slice(0, -SUFFIX.length));
+const formats = benchFiles
+  .filter((benchFile) => benchFile.endsWith(SUFFIX))
+  .map((benchFile) => benchFile.slice(0, -SUFFIX.length));
 
 const { values, positionals } = parseArgs({
   // a `--` before the arguments is passed on by some task runners

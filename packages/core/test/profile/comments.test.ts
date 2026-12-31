@@ -31,7 +31,7 @@ import {
 } from "../../src/profile/index.ts";
 import type { Feature } from "../../src/schema/feature.ts";
 
-const text = (s: string) => para([str(s)]);
+const text = (state: string) => para([str(state)]);
 
 /** JSON text for a value. */
 const toJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -65,7 +65,7 @@ const sheetOf = (doc: Document): Worksheet => {
 /** The spreadsheet profile without threads. */
 const noThreads: Profile<Feature> = defineProfile(
   "comments-only",
-  [...Profiles.Spreadsheet.features].filter((f) => f !== "review.threads"),
+  [...Profiles.Spreadsheet.features].filter((feature) => feature !== "review.threads"),
   { onlyWithin: Option.some(Profiles.Spreadsheet.onlyWithin) },
 );
 
@@ -73,7 +73,7 @@ const noThreads: Profile<Feature> = defineProfile(
 const noComments: Profile<Feature> = defineProfile(
   "no-comments",
   [...Profiles.Spreadsheet.features].filter(
-    (f) => !f.startsWith("review.") && !f.startsWith("block."),
+    (feature) => !feature.startsWith("review.") && !feature.startsWith("block."),
   ),
 );
 
@@ -82,21 +82,21 @@ describe("Worksheet comments", () => {
     const plain = worksheet("S", [["a"]]);
     expect(plain.comments).toEqual(Option.none());
     expect(withSheetComments(plain, [])).toBe(plain);
-    const [c] = [noteAt(0, 0, ["hi"])];
-    assert(c !== undefined);
-    const fast = withSheetComments(plain, [c]);
+    const [cellComment] = [noteAt(0, 0, ["hi"])];
+    assert(cellComment !== undefined);
+    const fast = withSheetComments(plain, [cellComment]);
     const slow = new Worksheet({
       name: "S",
       columns: [],
       rows: plain.rows,
       merges: [],
-      comments: Option.some([c]),
+      comments: Option.some([cellComment]),
     });
     expect(Reflect.ownKeys(fast)).toEqual(Reflect.ownKeys(slow));
     expect(Equal.equals(fast, slow)).toBe(true);
     // withSheetLayout carries them through, trusted or checked
     const laidOut = withSheetLayout(fast, [], [], "hidden");
-    expect(laidOut.comments).toEqual(Option.some([c]));
+    expect(laidOut.comments).toEqual(Option.some([cellComment]));
     expect(Reflect.ownKeys(laidOut)).toEqual(
       Reflect.ownKeys(
         new Worksheet({
@@ -105,13 +105,13 @@ describe("Worksheet comments", () => {
           rows: plain.rows,
           merges: [],
           visibility: Option.some("hidden"),
-          comments: Option.some([c]),
+          comments: Option.some([cellComment]),
         }),
       ),
     );
     // merges that are not instances take the checking path, which carries them too
     const plainMerge: ReadonlyArray<any> = [{ fromRow: 0, fromCol: 0, toRow: 0, toCol: 1 }];
-    expect(withSheetLayout(fast, [], plainMerge).comments).toEqual(Option.some([c]));
+    expect(withSheetLayout(fast, [], plainMerge).comments).toEqual(Option.some([cellComment]));
   });
 
   test("a comment round-trips the Schema codec, its date as ISO text", () => {
@@ -180,7 +180,9 @@ describe("narrow: comments", () => {
     const doc = document([sheetWith([noteAt(0, 1, ["x"]), noteAt(1, 0, ["y"])])]);
     const { document: out, loss } = narrow(doc, noComments);
     expect(sheetOf(out).comments).toEqual(Option.none());
-    expect(loss.entries.map((e) => [e.feature, e.action, e.path, e.detail])).toEqual([
+    expect(
+      loss.entries.map((entry) => [entry.feature, entry.action, entry.path, entry.detail]),
+    ).toEqual([
       ["review.comments", "dropped", [0, "B1"], "comment dropped"],
       ["review.comments", "dropped", [0, "A2"], "comment dropped"],
     ]);
@@ -211,9 +213,9 @@ describe("narrow: comments", () => {
     expect(folded.comment.author).toEqual(Option.some("Ann"));
     expect(blocksToText(folded.comment.content)).toBe("question\nBo: answer\nCy: thanks");
     expect(untouched.comment.content).toEqual(doc.blocks[0] && [text("plain")]);
-    expect(loss.entries.map((e) => [e.feature, e.action, e.severity, e.path])).toEqual([
-      ["review.threads", "converted", "converted", [0, "A1"]],
-    ]);
+    expect(
+      loss.entries.map((entry) => [entry.feature, entry.action, entry.severity, entry.path]),
+    ).toEqual([["review.threads", "converted", "converted", [0, "A1"]]]);
     expect(Profiles.Spreadsheet.is(out)).toBe(true);
   });
 
@@ -225,11 +227,11 @@ describe("narrow: comments", () => {
     const doc = document([sheetWith([new CellComment({ row: 0, col: 1, comment: body })])]);
     const noNotes = defineProfile(
       "no-notes",
-      [...Profiles.Spreadsheet.features].filter((f) => f !== "inline.note"),
+      [...Profiles.Spreadsheet.features].filter((feature) => feature !== "inline.note"),
       { onlyWithin: Option.some(Profiles.Spreadsheet.onlyWithin) },
     );
     const { document: out, loss } = narrow(doc, noNotes);
-    expect(loss.entries.map((e) => [e.feature, e.action, e.path])).toEqual([
+    expect(loss.entries.map((entry) => [entry.feature, entry.action, entry.path])).toEqual([
       ["inline.note", "dropped", [0, "B1", "content", 0, 0]],
     ]);
     expect(noNotes.is(out)).toBe(true);
@@ -250,11 +252,11 @@ describe("narrow: comments", () => {
     expect(cellContent).toHaveLength(1);
     const noted = cellContent[0];
     assert(noted !== undefined && Predicate.isTagged(noted, "Plain"));
-    expect(noted.content.map((i) => i._tag)).toEqual(["Str", "Note"]);
+    expect(noted.content.map((inline) => inline._tag)).toEqual(["Str", "Note"]);
     const note = noted.content[1];
     assert(note !== undefined && Predicate.isTagged(note, "Note"));
     expect(blocksToText(note.content)).toBe("first\nBo: reply");
-    expect(loss.entries.map((e) => [e.feature, e.action, e.path])).toEqual([
+    expect(loss.entries.map((entry) => [entry.feature, entry.action, entry.path])).toEqual([
       ["review.comments", "converted", [0, "B1"]],
       ["review.comments", "dropped", [0, "F6"]],
       ["sheet.worksheet", "converted", [0]],
@@ -265,10 +267,10 @@ describe("narrow: comments", () => {
     const doc = document([sheetWith([noteAt(0, 0, ["first"])])]);
     const noNotes = defineProfile(
       "table-without-notes",
-      [...Profiles.Html.features].filter((f) => f !== "inline.note"),
+      [...Profiles.Html.features].filter((feature) => feature !== "inline.note"),
     );
     const { loss } = narrow(doc, noNotes);
-    expect(loss.entries.map((e) => [e.feature, e.action])).toEqual([
+    expect(loss.entries.map((entry) => [entry.feature, entry.action])).toEqual([
       ["review.comments", "converted"],
       ["sheet.worksheet", "converted"],
       ["inline.note", "dropped"],
@@ -279,7 +281,7 @@ describe("narrow: comments", () => {
     const doc = document([sheetWith([noteAt(1, 0, ["x"])])]);
     const paragraphs = defineProfile("paragraphs", ["block.para", "inline.str"]);
     const { loss } = narrow(doc, paragraphs);
-    expect(loss.entries.map((e) => [e.feature, e.action, e.path])).toContainEqual([
+    expect(loss.entries.map((entry) => [entry.feature, entry.action, entry.path])).toContainEqual([
       "review.comments",
       "dropped",
       [0, "A2"],
@@ -294,10 +296,10 @@ describe("narrow: comments", () => {
     ]);
     const noDates = defineProfile(
       "no-dates",
-      [...noComments.features].filter((f) => f !== "cell.date"),
+      [...noComments.features].filter((feature) => feature !== "cell.date"),
     );
     const { document: out, loss } = narrow(doc, noDates);
-    expect(loss.entries.map((e) => e.feature)).toEqual(["cell.date", "review.comments"]);
+    expect(loss.entries.map((entry) => entry.feature)).toEqual(["cell.date", "review.comments"]);
     expect(sheetOf(out).comments).toEqual(Option.none());
   });
 });
@@ -310,11 +312,9 @@ describe("threads as a container for structural rules", () => {
   });
 
   test("a thread is a comment with replies or a resolved mark, and nothing else", () => {
-    expect([thread, resolved, dated].map((c) => isThreadComment(c.comment))).toEqual([
-      true,
-      true,
-      false,
-    ]);
+    expect(
+      [thread, resolved, dated].map((cellComment) => isThreadComment(cellComment.comment)),
+    ).toEqual([true, true, false]);
   });
 
   test("a thread's comments, root and replies, are inside review.threads as well as review.comments", () => {

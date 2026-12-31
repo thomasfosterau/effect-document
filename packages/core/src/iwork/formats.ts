@@ -5,7 +5,7 @@
  * the value otherwise than Numbers does is marked as such.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import { uuidOf } from "./layout.ts";
@@ -42,8 +42,8 @@ const always =
   () =>
     shown;
 
-const textAt = (fields: ReadonlyArray<Field>, n: number): string =>
-  Option.match(getBytes(fields, n), { onNone: () => "", onSome: decodeUtf8 });
+const textAt = (fields: ReadonlyArray<Field>, count: number): string =>
+  Option.match(getBytes(fields, count), { onNone: () => "", onSome: decodeUtf8 });
 
 /** Text as a literal of a format code. */
 const literal = (text: string): string =>
@@ -197,27 +197,27 @@ const PATTERN =
   /''|'(?<quoted>(?:[^']|'')*)'?|(?<field>(?<letter>[A-Za-z])\k<letter>*)|(?<other>[^])/g;
 
 const patternParts = (pattern: string): ReadonlyArray<PatternPart> =>
-  Array.from(pattern.matchAll(PATTERN), ({ groups = {} }) => ({
+  globalThis.Array.from(pattern.matchAll(PATTERN), ({ groups = {} }) => ({
     field: Option.fromUndefinedOr(groups["field"]),
     text: groups["other"] ?? groups["quoted"]?.replaceAll("''", "'") ?? "'",
   }));
 
 /** Whether Excel reads `m` or `mm` as minutes here: after an hour, or before a second. */
-const besideTime = (fields: ReadonlyArray<string>, i: number): boolean =>
-  /^h/i.test(fields[i - 1] ?? "") || (fields[i + 1] ?? "").startsWith("s");
+const besideTime = (fields: ReadonlyArray<string>, index: number): boolean =>
+  /^h/i.test(fields[index - 1] ?? "") || (fields[index + 1] ?? "").startsWith("s");
 
 /** A Unicode date pattern as a format code; none when it has a field Excel hasn't. */
 const dateCode = (pattern: string): Option.Option<string> => {
   const parts = patternParts(pattern);
   const fields = parts.flatMap((part) => Option.toArray(part.field));
   const halves = fields.includes("a");
-  const codeOf = (field: string, i: number, before: string): Option.Option<string> => {
+  const codeOf = (field: string, position: number, before: string): Option.Option<string> => {
     // Excel has 24 hours, or 12 with AM and PM, which it needs beside them
     if (/^(?:HH?|hh?)$/.test(field) && halves === field.startsWith("h"))
       return Option.some(field.toLowerCase());
     if (/^S+$/.test(field) && before.endsWith("."))
       return Option.some("0".repeat(Math.min(3, field.length)));
-    if (/^mm?$/i.test(field) && besideTime(fields, i) !== field.startsWith("m"))
+    if (/^mm?$/i.test(field) && besideTime(fields, position) !== field.startsWith("m"))
       return Option.none();
     return Option.fromUndefinedOr(DATE_FIELDS.get(field));
   };
@@ -265,7 +265,7 @@ const UNITS: ReadonlyArray<readonly [seconds: number, unit: number]> = [
 /** The largest unit whose seconds fit; milliseconds when none do. */
 const unitOf = (fits: (unit: number) => boolean): number =>
   Option.match(
-    Arr.findFirst(UNITS, ([size]) => fits(size)),
+    Array.findFirst(UNITS, ([size]) => fits(size)),
     { onNone: () => MILLISECOND, onSome: ([, unit]) => unit },
   );
 
@@ -285,10 +285,10 @@ const clockCode = (largest: number, smallest: number, style: number, seconds: nu
   const thousandths = smallest === MILLISECOND ? ".000" : "";
   const alone = units.length === 1 && thousandths === "";
   return units
-    .map(({ unit, letter, name, count }, i) => {
+    .map(({ unit, letter, name, count }, index) => {
       // two digits, but for the hours and a unit alone
       const digits = style === 0 && unit !== HOUR && !alone ? letter.repeat(2) : letter;
-      const code = `${i === 0 ? `[${digits}]` : digits}${unit === SECOND ? thousandths : ""}`;
+      const code = `${index === 0 ? `[${digits}]` : digits}${unit === SECOND ? thousandths : ""}`;
       if (style === 0) return code;
       const singular = Math.trunc(count) === 1 && (unit !== SECOND || thousandths === "");
       return `${code}${literal(style === 1 ? letter : ` ${name}${singular ? "" : "s"}`)}`;
@@ -364,7 +364,7 @@ const digitsCode = (format: ReadonlyArray<Field>, digits: string, value: number)
   const fraction =
     integer === ""
       ? "0".repeat(decimals.length)
-      : Array.from(padding(decimals.length, shownZeros)).toReversed().join("");
+      : globalThis.Array.from(padding(decimals.length, shownZeros)).toReversed().join("");
   return `${start}.${fraction}`;
 };
 
@@ -397,7 +397,7 @@ const customCode = (
   value: number,
   currency: string,
 ): Option.Option<string> => {
-  const parts = Array.from(
+  const parts = globalThis.Array.from(
     textAt(format, FORMAT.custom_format_string).matchAll(CUSTOM_PART),
     ({ groups = {} }) => groups,
   );
@@ -417,8 +417,8 @@ const customCode = (
     );
   return Option.map(number < 0 ? Option.some("") : scaleCode(scale, percent), (commas) => {
     const code = parts
-      .map((part, i) =>
-        i === number
+      .map((part, index) =>
+        index === number
           ? numberCode(format, part["digits"] ?? "", value * (percent ? 100 : scale), commas)
           : codeOf(part),
       )
@@ -471,12 +471,12 @@ const customNumberFormat = (
   const own = embedded(custom, CUSTOM.default_format);
   const currency = textAt(own, FORMAT.currency_code) || textAt(format, FORMAT.currency_code);
   const rules = embeddedAll(custom, CUSTOM.conditions).map(ruleOf);
-  const ruleFor = (value: number) => Arr.findFirst(rules, (rule) => holds(rule, value));
-  const bySign = Arr.isReadonlyArrayNonEmpty(rules) && rules.every((rule) => rule.limit === 0);
+  const ruleFor = (value: number) => Array.findFirst(rules, (rule) => holds(rule, value));
+  const bySign = Array.isReadonlyArrayNonEmpty(rules) && rules.every((rule) => rule.limit === 0);
   return (value) => {
     const codeOf = (rule: Option.Option<Rule>): Option.Option<string> =>
       customCode(
-        Option.match(rule, { onNone: () => own, onSome: (r) => r.format }),
+        Option.match(rule, { onNone: () => own, onSome: (result) => result.format }),
         value,
         currency,
       );
@@ -496,7 +496,9 @@ const customNumberFormat = (
     const signless = Option.isSome(rule) && value < 0;
     const code =
       rules.length > 2 || signless
-        ? Option.map(codeOf(rule), (c) => (Option.isSome(rule) ? `${c};${c}` : c))
+        ? Option.map(codeOf(rule), (character) =>
+            Option.isSome(rule) ? `${character};${character}` : character,
+          )
         : conditionalSections(rules, codeOf);
     return Option.match(code, {
       onNone: () => UNSHOWN,
@@ -539,12 +541,12 @@ export const makeFormatReader = (
   objects: Objects,
 ): ((format: ReadonlyArray<Field>) => Option.Option<CellFormat>) => {
   const customs = new Map(
-    Array.from(objects.values())
-      .flatMap((object) => object.messages.filter((m) => FORMAT_TYPES.has(m.type)))
+    globalThis.Array.from(objects.values())
+      .flatMap((object) => object.messages.filter((message) => FORMAT_TYPES.has(message.type)))
       .flatMap((message) => {
         const list = parseMessage(message.payload);
         const formats = embeddedAll(list, CUSTOM_LIST.custom_formats);
-        return Arr.zip(embeddedAll(list, CUSTOM_LIST.uuids).map(uuidOf), formats);
+        return Array.zip(embeddedAll(list, CUSTOM_LIST.uuids).map(uuidOf), formats);
       })
       .flatMap(([id, custom]) => Option.toArray(Option.map(id, (key) => [key, custom] as const))),
   );

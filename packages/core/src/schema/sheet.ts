@@ -5,7 +5,7 @@
  * from dense ones.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
@@ -96,7 +96,9 @@ export const rowIndexes = (ws: Worksheet): ReadonlyArray<number> => {
 export const rowsOf = (ws: Worksheet): ReadonlyArray<SheetRow> => {
   const indexes = rowIndexes(ws);
   // a plain row was checked as the sheet was built: its node is the trusted one
-  return ws.rows.map((row, i) => (isPlainRow(row) ? trustedRowOf(indexes[i] ?? i, row) : row));
+  return ws.rows.map((row, index) =>
+    isPlainRow(row) ? trustedRowOf(indexes[index] ?? index, row) : row,
+  );
 };
 
 /**
@@ -107,7 +109,7 @@ export const rowsOf = (ws: Worksheet): ReadonlyArray<SheetRow> => {
  */
 export const sheetExtent = (ws: Worksheet): SheetExtent => {
   const indexes = rowIndexes(ws);
-  const columns = ws.rows.reduce((m, row) => Math.max(m, rowCellsOf(row).length), 0);
+  const columns = ws.rows.reduce((total, row) => Math.max(total, rowCellsOf(row).length), 0);
   const last = indexes.at(-1);
   return { rows: last === undefined ? 0 : last + 1, columns };
 };
@@ -160,12 +162,12 @@ export const denseSize = (ws: Worksheet, options?: DenseRowsOptions): number => 
   const extent = sheetExtent(ws);
   return settingOr(options?.rectangular, true)
     ? extent.rows * (extent.columns + 1)
-    : ws.rows.reduce((n, row) => n + rowWidth(row), extent.rows);
+    : ws.rows.reduce((total, row) => total + rowWidth(row), extent.rows);
 };
 
 /** A row's cells from column 0 to `width`, each gap a fresh unstyled blank. */
 const denseCells = (width: number, cells?: ReadonlyArray<RowCell>): ReadonlyArray<SheetCell> =>
-  Array.from({ length: width }, (_, col) => cellNode(cells?.[col]) ?? new CellBlank());
+  globalThis.Array.from({ length: width }, (_, col) => cellNode(cells?.[col]) ?? new CellBlank());
 
 /**
  * The derived dense view of a worksheet: one array per row from row 0 to the
@@ -191,7 +193,7 @@ export const denseRows = (
   // The rows are in ascending index order, so one cursor walks them.
   let next = 0;
   return Result.succeed(
-    Array.from({ length: sheetExtent(ws).rows }, (_, index) => {
+    globalThis.Array.from({ length: sheetExtent(ws).rows }, (_, index) => {
       const held = indexes[next] === index ? ws.rows[next] : undefined;
       if (held !== undefined) next += 1;
       const heldCells = held === undefined ? undefined : rowCellsOf(held);
@@ -201,7 +203,7 @@ export const denseRows = (
 };
 
 /** Whether a value is a row or column position: a non-negative safe integer. */
-const isPosition = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
+const isPosition = (count: number): boolean => Number.isSafeInteger(count) && count >= 0;
 
 /** Whether a height is absent or a finite number, as `SheetRow` accepts. */
 const isHeight = (height?: number): boolean => height === undefined || Number.isFinite(height);
@@ -284,7 +286,7 @@ export const cellAt = (row: WorksheetRow, col: number): Option.Option<SheetCell>
  * instance, a plain cell or `undefined` (a gap), the last not a gap.
  */
 const isPositional = (cells: ReadonlyArray<RowCell>): boolean =>
-  cells.every(isRowCellValue) && (Arr.isReadonlyArrayEmpty(cells) || cells.at(-1) !== undefined);
+  cells.every(isRowCellValue) && (Array.isReadonlyArrayEmpty(cells) || cells.at(-1) !== undefined);
 
 /**
  * A row from its cells by position: the cell at array position `n` goes to
@@ -355,11 +357,11 @@ export const sheetRowOfNumbers = (index: number, cells: ReadonlyArray<RowCell>):
  * bench/csv.bench.ts's numbers table).
  */
 const isPositionalNumbers = (cells: ReadonlyArray<RowCell>): boolean => {
-  const n = cells.length;
-  let numbers = n > 0;
+  const count = cells.length;
+  let numbers = count > 0;
   // oxlint-disable-next-line effect/imperative-loops -- once per cell of a row of numbers: `every` boxes each number of an array of doubles to pass it to its callback (see above)
-  for (let i = 0; numbers && i < n; i++) {
-    const value = cells[i];
+  for (let index = 0; numbers && index < count; index++) {
+    const value = cells[index];
     numbers = Predicate.isNumber(value) && Number.isFinite(value);
   }
   return numbers;
@@ -428,10 +430,10 @@ export const sparseRow = (
   isPosition(index) &&
   isHeight(height) &&
   entries.every(
-    ([col, cell], i) =>
+    ([col, cell], position) =>
       isPosition(col) &&
       (isPlainCell(cell) || isCellInstance(cell)) &&
-      (i === 0 || col > (entries[i - 1]?.[0] ?? -1)),
+      (position === 0 || col > (entries[position - 1]?.[0] ?? -1)),
   )
     ? trustedSparseRow(index, entries, Option.fromUndefinedOr(height))
     : validatedSparseRow(index, entries, height);
@@ -445,10 +447,10 @@ const SparseEntries = Schema.Array(
 ).check(
   Schema.makeFilter<ReadonlyArray<readonly [number, SheetCell | PlainCell]>>(
     (entries) =>
-      entries.flatMap(([col], i): Array<Schema.FilterIssue> => {
-        const previous = entries[i - 1]?.[0];
+      entries.flatMap(([col], index): Array<Schema.FilterIssue> => {
+        const previous = entries[index - 1]?.[0];
         return previous !== undefined && col <= previous
-          ? [{ path: [i, 0], issue: `column ${col} is not after ${previous}` }]
+          ? [{ path: [index, 0], issue: `column ${col} is not after ${previous}` }]
           : [];
       }),
     {
@@ -527,8 +529,8 @@ export const withSheetLayout = (
   visibility?: SheetVisibility,
 ): Worksheet => {
   const shown = Option.orElse(Option.fromUndefinedOr(visibility), () => ws.visibility);
-  return columns.every((c) => c instanceof SheetColumn) &&
-    merges.every((m) => m instanceof MergeRange)
+  return columns.every((column) => column instanceof SheetColumn) &&
+    merges.every((merge) => merge instanceof MergeRange)
     ? trustedWorksheetLayout(ws, columns, merges, shown)
     : new Worksheet({
         attr: ws.attr,
@@ -562,8 +564,8 @@ export const withSheetComments = (
   ws: Worksheet,
   comments: ReadonlyArray<CellComment>,
 ): Worksheet => {
-  if (Arr.isReadonlyArrayEmpty(comments)) return ws;
-  if (comments.every((c) => c instanceof CellComment))
+  if (Array.isReadonlyArrayEmpty(comments)) return ws;
+  if (comments.every((comment) => comment instanceof CellComment))
     return trustedWorksheetComments(ws, comments);
   return new Worksheet({
     attr: ws.attr,
@@ -584,10 +586,10 @@ const areWorksheetRows = (
   let previous = -1;
   let next = 0;
   // oxlint-disable-next-line effect/imperative-loops -- once per row of a sheet a reader builds, a cursor over `numberRows` beside it
-  for (let i = 0; i < rows.length; i++) {
-    const listed = numberRows[next] === i;
+  for (let index = 0; index < rows.length; index++) {
+    const listed = numberRows[next] === index;
     if (listed) next++;
-    const row = rows[i];
+    const row = rows[index];
     if (row === undefined) return false;
     previous = acceptedIndex(row, previous, listed);
     if (previous === -1) return false;

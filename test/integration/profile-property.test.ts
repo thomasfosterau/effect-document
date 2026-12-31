@@ -19,7 +19,7 @@
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
@@ -67,7 +67,7 @@ const mergeAdjacent =
   <A>(join: (a: A, b: A) => Option.Option<A>) =>
   (items: ReadonlyArray<A>): ReadonlyArray<A> =>
     items.reduce<Array<A>>((out, item) => {
-      const joined = Option.flatMap(Arr.last(out), (last) => join(last, item));
+      const joined = Option.flatMap(Array.last(out), (last) => join(last, item));
       if (Option.isNone(joined)) out.push(item);
       else out[out.length - 1] = joined.value;
       return out;
@@ -77,39 +77,41 @@ const mergeAdjacent =
 const adjacentBulletLists = (normal: Normal): Normal =>
   mapBlockLists(
     normal,
-    mergeAdjacent<NormalBlock>((a, b) =>
-      Predicate.isTagged(a, "Bullets") && Predicate.isTagged(b, "Bullets")
-        ? Option.some({ ...a, items: [...a.items, ...b.items] })
+    mergeAdjacent<NormalBlock>((left, right) =>
+      Predicate.isTagged(left, "Bullets") && Predicate.isTagged(right, "Bullets")
+        ? Option.some({ ...left, items: [...left.items, ...right.items] })
         : Option.none(),
     ),
   );
 
 /** In a title placeholder, headings and paragraphs are one: the placeholder is the slide's heading. */
 const titleHeadings = (normal: Normal): Normal =>
-  mapBlocks(normal, (b) =>
-    Predicate.isTagged(b, "Slides")
+  mapBlocks(normal, (normalBlock) =>
+    Predicate.isTagged(normalBlock, "Slides")
       ? {
-          ...b,
-          slides: b.slides.map((shapes) =>
+          ...normalBlock,
+          slides: normalBlock.slides.map((shapes) =>
             shapes.map((shape) =>
               shape.placeholder === "title" || shape.placeholder === "ctrTitle"
                 ? {
                     ...shape,
-                    content: shape.content.map((c): NormalBlock =>
-                      Predicate.isTagged(c, "Header") ? { _tag: "Para", text: c.text } : c,
+                    content: shape.content.map((current): NormalBlock =>
+                      Predicate.isTagged(current, "Header")
+                        ? { _tag: "Para", text: current.text }
+                        : current,
                     ),
                   }
                 : shape,
             ),
           ),
         }
-      : b,
+      : normalBlock,
   );
 
 /** The marks a token carries, as a list. */
-const marksOf = (t: Token): ReadonlyArray<string> =>
-  Predicate.isTagged(t, "Word") || Predicate.isTagged(t, "Code")
-    ? t.marks.split("|").filter((m) => m !== "")
+const marksOf = (token: Token): ReadonlyArray<string> =>
+  Predicate.isTagged(token, "Word") || Predicate.isTagged(token, "Code")
+    ? token.marks.split("|").filter((part) => part !== "")
     : [];
 
 /**
@@ -117,49 +119,59 @@ const marksOf = (t: Token): ReadonlyArray<string> =>
  * id: a bookmark around a whole heading paragraph is its id.
  */
 const wholeSpanHeadings = (normal: Normal): Normal =>
-  mapBlocks(normal, (b) => {
-    if (!Predicate.isTagged(b, "Header") || b.id !== "") return b;
-    const marked = b.text.filter(
-      (t) => !Predicate.isTagged(t, "Space") && !Predicate.isTagged(t, "Break"),
+  mapBlocks(normal, (normalBlock) => {
+    if (!Predicate.isTagged(normalBlock, "Header") || normalBlock.id !== "") return normalBlock;
+    const marked = normalBlock.text.filter(
+      (target) => !Predicate.isTagged(target, "Space") && !Predicate.isTagged(target, "Break"),
     );
-    const span = marksOf(marked[0] ?? { _tag: "Space" }).find((m) => m.startsWith("span:"));
-    if (span === undefined || !marked.every((t) => marksOf(t).includes(span))) return b;
+    const span = marksOf(marked[0] ?? { _tag: "Space" }).find((message) =>
+      message.startsWith("span:"),
+    );
+    if (span === undefined || !marked.every((target) => marksOf(target).includes(span)))
+      return normalBlock;
     return {
-      ...b,
+      ...normalBlock,
       id: span.slice("span:".length),
       text: normalizeTokens(
-        b.text.map((t) =>
-          Predicate.isTagged(t, "Word") || Predicate.isTagged(t, "Code")
+        normalBlock.text.map((target) =>
+          Predicate.isTagged(target, "Word") || Predicate.isTagged(target, "Code")
             ? {
-                ...t,
-                marks: marksOf(t)
-                  .filter((m) => m !== span)
+                ...target,
+                marks: marksOf(target)
+                  .filter((message) => message !== span)
                   .join("|"),
               }
-            : t,
+            : target,
         ),
       ),
     };
   });
 
 /** A normal comment's `meta` (`author|initials|date|resolved`) as its four fields. */
-const metaFields = (c: NormalComment): readonly [string, string, string, string] => {
-  const [author = "", initials = "", date = "", resolved = ""] = c.meta.split("|");
+const metaFields = (normalComment: NormalComment): readonly [string, string, string, string] => {
+  const [author = "", initials = "", date = "", resolved = ""] = normalComment.meta.split("|");
   return [author, initials, date, resolved];
 };
 
 /** A comment's replies at any depth, in thread order. */
-const replyMembers = (c: NormalComment): ReadonlyArray<NormalComment> =>
-  c.replies.flatMap((r) => [r, ...replyMembers(r)]);
+const replyMembers = (normalComment: NormalComment): ReadonlyArray<NormalComment> =>
+  normalComment.replies.flatMap((reply) => [reply, ...replyMembers(reply)]);
 
 /** A comment without its initials, its replies, and, unless `keepDate`, its date. */
-const bareComment = (c: NormalComment, keepDate: boolean): NormalComment => {
-  const [author, , date, resolved] = metaFields(c);
-  return { ...c, meta: [author, "", keepDate ? date : "", resolved].join("|"), replies: [] };
+const bareComment = (normalComment: NormalComment, keepDate: boolean): NormalComment => {
+  const [author, , date, resolved] = metaFields(normalComment);
+  return {
+    ...normalComment,
+    meta: [author, "", keepDate ? date : "", resolved].join("|"),
+    replies: [],
+  };
 };
 
 /** Order of comments by their time (an ISO string; none sorts first), the order the XLSX reader gives replies. */
-const byTime = Order.mapInput(Order.String, (c: NormalComment) => metaFields(c)[2]);
+const byTime = Order.mapInput(
+  Order.String,
+  (normalComment: NormalComment) => metaFields(normalComment)[2],
+);
 
 /**
  * What a comment in a workbook can't keep, erased from both sides:
@@ -171,25 +183,25 @@ const byTime = Order.mapInput(Order.String, (c: NormalComment) => metaFields(c)[
  * diagnostic.
  */
 const flatThreads = (normal: Normal): Normal =>
-  normal.map((b) =>
-    Predicate.isTagged(b, "Sheet")
+  normal.map((normalBlock) =>
+    Predicate.isTagged(normalBlock, "Sheet")
       ? {
-          ...b,
-          comments: b.comments.map(({ cell, comment }) => ({
+          ...normalBlock,
+          comments: normalBlock.comments.map(({ cell, comment }) => ({
             cell,
             comment: {
               ...bareComment(
                 comment,
-                Arr.isReadonlyArrayNonEmpty(comment.replies) || metaFields(comment)[3] !== "",
+                Array.isReadonlyArrayNonEmpty(comment.replies) || metaFields(comment)[3] !== "",
               ),
-              replies: Arr.sort(
-                replyMembers(comment).map((r) => bareComment(r, true)),
+              replies: Array.sort(
+                replyMembers(comment).map((replyMember) => bareComment(replyMember, true)),
                 byTime,
               ),
             },
           })),
         }
-      : b,
+      : normalBlock,
   );
 
 const CASES: ReadonlyArray<Case> = [
@@ -239,7 +251,7 @@ const CASES: ReadonlyArray<Case> = [
 describe("every write-profile document round-trips", () => {
   CASES.forEach(({ format, family, options, runs, limits = [] }) => {
     const normal = (doc: Document): string =>
-      normalJson(limits.reduce((n, l) => l.erase(n), normalize(doc)));
+      normalJson(limits.reduce((accumulated, limit) => limit.erase(accumulated), normalize(doc)));
     const roundTrip = (doc: Document) =>
       Effect.gen(function* () {
         const reader = yield* Effect.fromOption(format.reader);
@@ -252,6 +264,7 @@ describe("every write-profile document round-trips", () => {
         if (!Predicate.isTagged(result, "Falsified")) return undefined;
         const doc = result.shrunkInput;
         const back = yield* Effect.result(roundTrip(doc));
+
         const actual = Result.match(back, { onSuccess: normal, onFailure: String });
         return `\nexpected ${normal(doc)}\nactual   ${actual}`;
       });

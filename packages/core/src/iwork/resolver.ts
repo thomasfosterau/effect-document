@@ -15,7 +15,7 @@
  * adding reuse.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -40,13 +40,13 @@ export interface ObjectResolver {
 /** Where the metadata says each object lives: component roots, and the targets of external references. */
 const hintsOf = (metadata: PackageMetadata): MutableHashMap.MutableHashMap<bigint, string> => {
   const pathOf = MutableHashMap.make(
-    ...metadata.components.map((c) => [c.identifier, c.path] as const),
+    ...metadata.components.map((component) => [component.identifier, component.path] as const),
   );
   const hints = MutableHashMap.make(
-    ...metadata.components.map((c) => [c.identifier, c.path] as const),
+    ...metadata.components.map((component) => [component.identifier, component.path] as const),
   );
   metadata.components
-    .flatMap((c) => c.externalReferences)
+    .flatMap((component) => component.externalReferences)
     .forEach((ref) =>
       Option.map(
         Option.all([ref.object, MutableHashMap.get(pathOf, ref.component)]),
@@ -78,13 +78,15 @@ export const makeObjectResolver = (
       if (decoded.includes(path)) return Result.void;
       return Result.map(decodeComponent(bundle, path, options), (found) => {
         decoded.push(path);
-        found.forEach((o) => MutableHashMap.set(objects, o.identifier, o));
+        found.forEach((iworkObject) =>
+          MutableHashMap.set(objects, iworkObject.identifier, iworkObject),
+        );
       });
     };
 
     /** Decode components (in natural order) until one holds `identifier`. */
     const scan = (identifier: bigint): Result.Result<Option.Option<IworkObject>, IworkError> => {
-      const next = Arr.findFirst(order, (p) => !decoded.includes(p));
+      const next = Array.findFirst(order, (path) => !decoded.includes(path));
       if (Option.isNone(next)) return Result.succeed(Option.none());
       return Result.flatMap(load(next.value), () =>
         MutableHashMap.has(objects, identifier)
@@ -121,7 +123,7 @@ export const referenceAt = (
   );
 
 /** The identifiers every `TSP.Reference` of a repeated field names. */
-export const referencesAt = (fields: ReadonlyArray<Field>, n: number): ReadonlyArray<bigint> =>
-  getAllBytes(fields, n).flatMap((ref) =>
+export const referencesAt = (fields: ReadonlyArray<Field>, count: number): ReadonlyArray<bigint> =>
+  getAllBytes(fields, count).flatMap((ref) =>
     Option.toArray(getBigInt(parseMessage(ref), REFERENCE_IDENTIFIER_FIELD)),
   );

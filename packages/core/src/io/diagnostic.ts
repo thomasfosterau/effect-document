@@ -54,5 +54,5 @@ export const collectDiagnostics = <A, E, R>(
       const value = fiber.getRef(References.CurrentLogAnnotations)[DIAGNOSTIC_ANNOTATION];
       if (isDiagnostic(value)) found.push(value);
     });
-    return Effect.map(Effect.withLogger(effect, collector), (a) => [a, found] as const);
+    return Effect.map(Effect.withLogger(effect, collector), (value) => [value, found] as const);
   });

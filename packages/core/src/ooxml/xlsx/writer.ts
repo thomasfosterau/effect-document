@@ -7,7 +7,7 @@
  */
 
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -104,9 +104,9 @@ const REL_SHARED_STRINGS =
 const MAX_SHEET_NAME = 31;
 
 /** Truncate to `max` UTF-16 units without splitting a surrogate pair. */
-const truncate = (s: string, max: number): string => {
-  if (s.length <= max) return s;
-  const cut = s.slice(0, max);
+const truncate = (text: string, max: number): string => {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 };
 
@@ -122,14 +122,14 @@ const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\\u0000-\u001F]/g;
  */
 export const sanitizeSheetNames = (names: ReadonlyArray<string>): ReadonlyArray<string> => {
   const used = new Set<string>();
-  return names.map((raw, i) => {
+  return names.map((raw, index) => {
     let base = raw.replace(SHEET_NAME_FORBIDDEN, "_").replace(/^'+|'+$/g, "");
-    if (base === "") base = `Sheet${i + 1}`;
+    if (base === "") base = `Sheet${index + 1}`;
     if (base.toLowerCase() === "history") base = `${base}_`;
     base = truncate(base, MAX_SHEET_NAME);
     let name = base;
-    for (let n = 2; used.has(name.toLowerCase()); n++) {
-      const suffix = ` (${n})`;
+    for (let count = 2; used.has(name.toLowerCase()); count++) {
+      const suffix = ` (${count})`;
       name = truncate(base, MAX_SHEET_NAME - suffix.length) + suffix;
     }
     used.add(name.toLowerCase());
@@ -142,8 +142,8 @@ const renamedSheets = (
   names: ReadonlyArray<string>,
   written: ReadonlyArray<string>,
 ): Array<Diagnostic> =>
-  names.flatMap((name, i) => {
-    const as = written[i] ?? name;
+  names.flatMap((name, index) => {
+    const as = written[index] ?? name;
     return as === name
       ? []
       : [
@@ -206,19 +206,20 @@ const contentTypesXml = (
   threadedParts: number,
 ): string => {
   const overrides =
-    Array.from(
+    globalThis.Array.from(
       { length: sheetCount },
-      (_, i) =>
-        `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${CT_WORKSHEET}"/>`,
+      (_, index) =>
+        `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="${CT_WORKSHEET}"/>`,
     ).join("") +
-    Array.from(
+    globalThis.Array.from(
       { length: commentParts },
-      (_, i) => `<Override PartName="/xl/comments${i + 1}.xml" ContentType="${CT_COMMENTS}"/>`,
+      (_, index) =>
+        `<Override PartName="/xl/comments${index + 1}.xml" ContentType="${CT_COMMENTS}"/>`,
     ).join("") +
-    Array.from(
+    globalThis.Array.from(
       { length: threadedParts },
-      (_, i) =>
-        `<Override PartName="/xl/threadedComments/threadedComment${i + 1}.xml" ContentType="${CT_THREADED_COMMENTS}"/>`,
+      (_, index) =>
+        `<Override PartName="/xl/threadedComments/threadedComment${index + 1}.xml" ContentType="${CT_THREADED_COMMENTS}"/>`,
     ).join("") +
     (threadedParts > 0
       ? `<Override PartName="/xl/persons/person.xml" ContentType="${CT_PERSONS}"/>`
@@ -257,18 +258,18 @@ interface SheetEntry {
  * active sheet is shown anyway); nothing otherwise.
  */
 const bookViewsXml = (sheets: ReadonlyArray<SheetEntry>): string => {
-  const active = sheets.findIndex((s) => Option.isNone(s.visibility));
+  const active = sheets.findIndex((sheet) => Option.isNone(sheet.visibility));
   return active <= 0 ? "" : `<bookViews><workbookView activeTab="${active}"/></bookViews>`;
 };
 
 const workbookXml = (entries: ReadonlyArray<SheetEntry>, recalculate: boolean): string => {
   const sheets = entries
     .map(
-      ({ name, visibility }, i) =>
-        `<sheet name="${escapeAttr(name)}" sheetId="${i + 1}"${Option.match(visibility, {
+      ({ name, visibility }, index) =>
+        `<sheet name="${escapeAttr(name)}" sheetId="${index + 1}"${Option.match(visibility, {
           onNone: () => "",
           onSome: (state) => ` state="${state}"`,
-        })} r:id="rId${i + 1}"/>`,
+        })} r:id="rId${index + 1}"/>`,
     )
     .join("");
   return (
@@ -283,10 +284,10 @@ const workbookXml = (entries: ReadonlyArray<SheetEntry>, recalculate: boolean): 
 };
 
 const workbookRelsXml = (sheetCount: number, persons: boolean): string => {
-  const sheetRels = Array.from(
+  const sheetRels = globalThis.Array.from(
     { length: sheetCount },
-    (_, i) =>
-      `<Relationship Id="rId${i + 1}" Type="${REL_WORKSHEET}" Target="worksheets/sheet${i + 1}.xml"/>`,
+    (_, index) =>
+      `<Relationship Id="rId${index + 1}" Type="${REL_WORKSHEET}" Target="worksheets/sheet${index + 1}.xml"/>`,
   ).join("");
   return (
     XML_DECL +
@@ -304,10 +305,10 @@ const workbookRelsXml = (sheetCount: number, persons: boolean): string => {
 const sharedStringsXml = (table: SharedStrings): string => {
   const strings = table.strings;
   const items = strings
-    .map((s) =>
-      Predicate.isString(s)
-        ? `<si><t xml:space="preserve">${escapeXstring(s)}</t></si>`
-        : `<si>${s.runsXml}</si>`,
+    .map((state) =>
+      Predicate.isString(state)
+        ? `<si><t xml:space="preserve">${escapeXstring(state)}</t></si>`
+        : `<si>${state.runsXml}</si>`,
     )
     .join("");
   return (
@@ -422,8 +423,8 @@ const worksheetXml = (
     else fits.set(col, Math.max(fits.get(col) ?? 0, dateWidth(code)));
   };
   const rows = ws.rows
-    .map((row, i) => {
-      const index = indexes[i] ?? i;
+    .map((row, position) => {
+      const index = indexes[position] ?? position;
       const cells = rowEntries(row).flatMap(([col, cell]) => {
         const rendered = cellToSpreadsheetMl(cell, sharedStrings, renames, styles.font);
         const address = toA1(col, index);
@@ -474,8 +475,11 @@ const worksheetXml = (
   return {
     xml:
       XML_DECL +
-      `<worksheet xmlns="${NS_MAIN}"${ns}>${dimension}${colsXml(ws.columns, fits, (c) => styles.indexOf(c.style))}<sheetData>${rows}</sheetData>${merges}${hyperlinks.xml}${legacyDrawing}</worksheet>`,
-    rels: [...linkRels, ...Option.match(commented, { onNone: () => [], onSome: (c) => c.rels })],
+      `<worksheet xmlns="${NS_MAIN}"${ns}>${dimension}${colsXml(ws.columns, fits, (sheetColumn) => styles.indexOf(sheetColumn.style))}<sheetData>${rows}</sheetData>${merges}${hyperlinks.xml}${legacyDrawing}</worksheet>`,
+    rels: [
+      ...linkRels,
+      ...Option.match(commented, { onNone: () => [], onSome: (current) => current.rels }),
+    ],
   };
 };
 
@@ -508,8 +512,10 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
   const level = settingOr(options.compressionLevel, 6);
 
   const write = (doc: Doc<XlsxFeature>): Effect.Effect<Content, WriteError> => {
-    const worksheets = doc.blocks.filter((b): b is Worksheet => Predicate.isTagged(b, "Worksheet"));
-    if (Arr.isReadonlyArrayEmpty(worksheets))
+    const worksheets = doc.blocks.filter((block): block is Worksheet =>
+      Predicate.isTagged(block, "Worksheet"),
+    );
+    if (Array.isReadonlyArrayEmpty(worksheets))
       return Effect.fail(
         new WriteError({ format: "xlsx", reason: "document contains no worksheets to write" }),
       );
@@ -534,27 +540,30 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
     if (Result.isFailure(merges))
       return Effect.fail(new WriteError({ format: "xlsx", reason: merges.failure }));
     // each sheet with comments, numbered from 1 as Excel numbers their parts
-    const withComments = worksheets.map((ws) => Arr.isReadonlyArrayNonEmpty(commentsOf(ws)));
-    const commentPart = withComments.map((has, i) =>
-      has ? withComments.slice(0, i + 1).filter(Boolean).length : 0,
+    const withComments = worksheets.map((ws) => Array.isReadonlyArrayNonEmpty(commentsOf(ws)));
+    const commentPart = withComments.map((has, index) =>
+      has ? withComments.slice(0, index + 1).filter(Boolean).length : 0,
     );
     // each sheet with a thread has a threaded comments part too, numbered likewise,
     // and the workbook lists the people who write them
     const withThreads = worksheets.map((ws) =>
-      commentsOf(ws).some((c) => isThreadComment(c.comment)),
+      commentsOf(ws).some((cellComment) => isThreadComment(cellComment.comment)),
     );
-    const threadedPart = withThreads.map((has, i) =>
-      has ? withThreads.slice(0, i + 1).filter(Boolean).length : 0,
+    const threadedPart = withThreads.map((has, index) =>
+      has ? withThreads.slice(0, index + 1).filter(Boolean).length : 0,
     );
     const people = commentPeople(worksheets.map(commentsOf));
     const comments = Result.all(
-      worksheets.map((ws, i): Result.Result<Option.Option<CommentsXml>, string> =>
-        commentPart[i] === 0
+      worksheets.map((ws, index): Result.Result<Option.Option<CommentsXml>, string> =>
+        commentPart[index] === 0
           ? Result.succeed(Option.none())
-          : Result.mapBoth(commentsXml(commentsOf(ws), commentPart[i] ?? 0, i + 1, people), {
-              onSuccess: Option.some,
-              onFailure: (reason) => `worksheet "${ws.name}": ${reason}`,
-            }),
+          : Result.mapBoth(
+              commentsXml(commentsOf(ws), commentPart[index] ?? 0, index + 1, people),
+              {
+                onSuccess: Option.some,
+                onFailure: (reason) => `worksheet "${ws.name}": ${reason}`,
+              },
+            ),
       ),
     );
     if (Result.isFailure(comments))
@@ -563,27 +572,27 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
       try: () => {
         const sharedStrings = new SharedStrings();
         const styles = new StyleSheet(doc.font);
-        const names = worksheets.map((w) => w.name);
+        const names = worksheets.map((worksheet) => worksheet.name);
         const sheetNames = sanitizeSheetNames(names);
         const notes = renamedSheets(names, sheetNames);
         const renames = sheetRenames(names, sheetNames);
-        comments.success.forEach((part, i) => {
-          if (Option.isSome(part) && Arr.isReadonlyArrayNonEmpty(part.value.unkept))
-            notes.push(unkeptDiagnostic(names[i] ?? "", part.value.unkept));
-          if (Option.isSome(part) && Arr.isReadonlyArrayNonEmpty(part.value.reshaped))
-            notes.push(reshapedDiagnostic(names[i] ?? "", part.value.reshaped));
+        comments.success.forEach((part, index) => {
+          if (Option.isSome(part) && Array.isReadonlyArrayNonEmpty(part.value.unkept))
+            notes.push(unkeptDiagnostic(names[index] ?? "", part.value.unkept));
+          if (Option.isSome(part) && Array.isReadonlyArrayNonEmpty(part.value.reshaped))
+            notes.push(reshapedDiagnostic(names[index] ?? "", part.value.reshaped));
         });
         const partial: Array<string> = [];
-        const sheetXmls = worksheets.map((ws, i) =>
+        const sheetXmls = worksheets.map((ws, index) =>
           worksheetXml(
             ws,
             sharedStrings,
             styles,
-            merges.success[i] ?? "",
+            merges.success[index] ?? "",
             notes,
             partial,
-            commentPart[i] ?? 0,
-            threadedPart[i] ?? 0,
+            commentPart[index] ?? 0,
+            threadedPart[index] ?? 0,
             renames,
           ),
         );
@@ -599,14 +608,14 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
         const files = {
           "[Content_Types].xml": contentTypesXml(
             worksheets.length,
-            commentPart.reduce((n, part) => Math.max(n, part), 0),
-            threadedPart.reduce((n, part) => Math.max(n, part), 0),
+            commentPart.reduce((total, part) => Math.max(total, part), 0),
+            threadedPart.reduce((total, part) => Math.max(total, part), 0),
           ),
           "_rels/.rels": rootRelsXml(),
           ...propsParts(doc.meta),
           "xl/workbook.xml": workbookXml(
-            worksheets.map((ws, i) => ({
-              name: sheetNames[i] ?? ws.name,
+            worksheets.map((ws, index) => ({
+              name: sheetNames[index] ?? ws.name,
               visibility: ws.visibility,
             })),
             recalculate,
@@ -618,17 +627,17 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
           "xl/sharedStrings.xml": sharedStringsXml(sharedStrings),
           "xl/styles.xml": XML_DECL + styles.xml(NS_MAIN),
           ...Object.fromEntries([
-            ...comments.success.flatMap((part, i) =>
+            ...comments.success.flatMap((part, index) =>
               Option.match(part, {
                 onNone: () => [],
                 onSome: ({ comments: xml, vml, threaded }) => [
-                  [`xl/comments${commentPart[i]}.xml`, XML_DECL + xml] as const,
-                  [`xl/drawings/vmlDrawing${commentPart[i]}.vml`, vml] as const,
-                  ...Arr.fromOption(threaded).map(
-                    (t) =>
+                  [`xl/comments${commentPart[index]}.xml`, XML_DECL + xml] as const,
+                  [`xl/drawings/vmlDrawing${commentPart[index]}.vml`, vml] as const,
+                  ...Array.fromOption(threaded).map(
+                    (text) =>
                       [
-                        `xl/threadedComments/threadedComment${threadedPart[i]}.xml`,
-                        XML_DECL + t,
+                        `xl/threadedComments/threadedComment${threadedPart[index]}.xml`,
+                        XML_DECL + text,
                       ] as const,
                   ),
                 ],
@@ -637,14 +646,14 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
             ...(withThreads.some(Boolean)
               ? [["xl/persons/person.xml", XML_DECL + personsXml(people)] as const]
               : []),
-            ...sheetXmls.flatMap((part, i) => {
-              const sheet = [`xl/worksheets/sheet${i + 1}.xml`, part.xml] as const;
-              return Arr.isReadonlyArrayEmpty(part.rels)
+            ...sheetXmls.flatMap((part, index) => {
+              const sheet = [`xl/worksheets/sheet${index + 1}.xml`, part.xml] as const;
+              return Array.isReadonlyArrayEmpty(part.rels)
                 ? [sheet]
                 : [
                     sheet,
                     [
-                      `xl/worksheets/_rels/sheet${i + 1}.xml.rels`,
+                      `xl/worksheets/_rels/sheet${index + 1}.xml.rels`,
                       sheetRelsXml(part.rels),
                     ] as const,
                   ];
@@ -666,7 +675,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
         }),
     }).pipe(
       Effect.flatMap(([content, notes, partial]) =>
-        Arr.isReadonlyArrayNonEmpty(partial)
+        Array.isReadonlyArrayNonEmpty(partial)
           ? Effect.fail(
               new WriteError({
                 format: "xlsx",

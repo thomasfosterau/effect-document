@@ -6,7 +6,7 @@
  */
 
 import * as Option from "effect/Option";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import { optionOf } from "./settings.ts";
 import {
@@ -47,19 +47,19 @@ interface OpenList extends ListEntry {
 const itemBlocks = (item: Block[]): Block[] => {
   const [first, ...rest] = item;
   return Predicate.isTagged(first, "Plain") &&
-    Arr.isReadonlyArrayEmpty(first.content) &&
-    Arr.isReadonlyArrayNonEmpty(rest)
+    Array.isReadonlyArrayEmpty(first.content) &&
+    Array.isReadonlyArrayNonEmpty(rest)
     ? rest
     : item;
 };
 
-const listBlock = (l: OpenList): Block => {
-  const items = l.items.map(itemBlocks);
-  return l.kind === "ordered"
+const listBlock = (openList: OpenList): Block => {
+  const items = openList.items.map(itemBlocks);
+  return openList.kind === "ordered"
     ? new OrderedList({
-        start: l.start === 1 ? Option.none() : Option.some(l.start),
-        numberStyle: optionOf(l.numberStyle),
-        numberDelim: optionOf(l.numberDelim),
+        start: openList.start === 1 ? Option.none() : Option.some(openList.start),
+        numberStyle: optionOf(openList.numberStyle),
+        numberDelim: optionOf(openList.numberDelim),
         items,
       })
     : new BulletList({ items });
@@ -99,7 +99,9 @@ export class ListStack {
   private continuedItem(indent: Option.Option<number>): Option.Option<Block[]> {
     if (Option.isNone(indent)) return Option.none();
     const at = this.open.findLastIndex(
-      (l) => Option.contains(l.indent, indent.value) && Arr.isReadonlyArrayNonEmpty(l.items),
+      (openList) =>
+        Option.contains(openList.indent, indent.value) &&
+        Array.isReadonlyArrayNonEmpty(openList.items),
     );
     const list = this.open[at];
     if (list === undefined) return Option.none();
@@ -123,7 +125,7 @@ export class ListStack {
 
   /** An item's first paragraph: a new item of the list open at its level, opening or closing lists as it needs. */
   item(entry: ListEntry, lead: Block): void {
-    const deeper = this.open.findIndex((l) => l.level > entry.level);
+    const deeper = this.open.findIndex((openList) => openList.level > entry.level);
     if (deeper >= 0) this.open.slice(deeper).forEach(() => this.close());
     const top = this.open.at(-1);
     // A different kind or list instance at the same level, or a restart, begins a new list.

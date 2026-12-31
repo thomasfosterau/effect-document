@@ -3,7 +3,7 @@
  * stacked, as shapes, and its presenter notes.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import {
   Attributes,
@@ -85,9 +85,9 @@ const ungrouped = (objects: Objects, placed: Placed, depth = 0): ReadonlyArray<P
   if (depth === MAX_GROUPS) return [];
   const fields = parseMessage(group.value);
   const geometry = embedded(embedded(fields, FIELDS["TSD.GroupArchive"].super), DRAWABLE.geometry);
-  const [x, y] = Option.getOrElse(positionOf(geometry), () => [0, 0]);
+  const [xValue, yValue] = Option.getOrElse(positionOf(geometry), () => [0, 0]);
   const within = {
-    origin: [origin[0] + x, origin[1] + y] as const,
+    origin: [origin[0] + xValue, origin[1] + yValue] as const,
     turned: turned || isTurned(geometry),
   };
   return referencesAt(fields, FIELDS["TSD.GroupArchive"].children).flatMap((child) =>
@@ -97,7 +97,7 @@ const ungrouped = (objects: Objects, placed: Placed, depth = 0): ReadonlyArray<P
 
 /** The objects on a slide from back to front, those of a group in its place. */
 const drawablesOf = (objects: Objects, slide: ReadonlyArray<Field>): ReadonlyArray<Placed> =>
-  Arr.dedupe([
+  Array.dedupe([
     ...referencesAt(slide, SLIDE.drawables_z_order),
     ...referencesAt(slide, SLIDE.owned_drawables),
   ]).flatMap((id) => ungrouped(objects, { id, origin: [0, 0], turned: false }));
@@ -141,7 +141,7 @@ const textOf = (
   shape: ReadonlyArray<Field>,
   read: (id: bigint) => ReadonlyArray<Block>,
 ): Option.Option<ReadonlyArray<Block>> =>
-  Option.filter(Option.map(shapeStorage(shape), read), Arr.isReadonlyArrayNonEmpty);
+  Option.filter(Option.map(shapeStorage(shape), read), Array.isReadonlyArrayNonEmpty);
 
 /** The names of the placeholder kinds that hold a slide's own text, as PowerPoint has them. */
 const PLACEHOLDERS: ReadonlyMap<number, string> = new Map([
@@ -173,10 +173,10 @@ export const makeSlideReader = (objects: Objects, body: BodyReader): SlideReader
     if (turned || isTurned(geometry)) turns += 1;
     return Option.map(
       Option.all([positionOf(geometry), sizeAt(geometry, GEOMETRY.size)]),
-      ([[x, y], [width, height]]) =>
+      ([[xValue, yValue], [width, height]]) =>
         new ShapeGeometry({
-          x: hundredths(origin[0] + x),
-          y: hundredths(origin[1] + y),
+          x: hundredths(origin[0] + xValue),
+          y: hundredths(origin[1] + yValue),
           width: hundredths(width),
           height: hundredths(height),
         }),
@@ -249,7 +249,7 @@ export const makeSlideReader = (objects: Objects, body: BodyReader): SlideReader
         layout: Option.map(getBytes(template, SLIDE.name), decodeUtf8),
         notes: Option.filter(
           Option.map(referenceAt(note, FIELDS["KN.NoteArchive"].containedStorage), body.blocks),
-          Arr.isReadonlyArrayNonEmpty,
+          Array.isReadonlyArrayNonEmpty,
         ),
       });
     },

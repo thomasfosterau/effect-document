@@ -11,7 +11,7 @@
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import {
   type Block,
   type CellComment,
@@ -46,8 +46,8 @@ export const DEFAULT_MAX_NESTING_DEPTH = 128;
  * the worksheet.
  */
 const commentBlocks = (comments: ReadonlyArray<CellComment>): ReadonlyArray<Block> =>
-  Arr.unfold(
-    comments.map((c) => c.comment),
+  Array.unfold(
+    comments.map((comment) => comment.comment),
     (pending): Option.Option<readonly [ReadonlyArray<Block>, Array<Comment>]> => {
       const [next, ...rest] = pending;
       return next === undefined
@@ -70,63 +70,71 @@ export const nestedChildren = (node: NestedNode): ReadonlyArray<NestedNode> => {
       "Quoted",
       "Link",
       "Span",
-      (n) => {
-        return n.content;
+      (value) => {
+        return value.content;
       },
     ),
-    Match.tag("Cite", (n) => {
-      return [...n.content, ...n.citations.flatMap((c) => [...c.prefix, ...c.suffix])];
+    Match.tag("Cite", (cite) => {
+      return [
+        ...cite.content,
+        ...cite.citations.flatMap((citation) => [...citation.prefix, ...citation.suffix]),
+      ];
     }),
-    Match.tag("Image", (n) => {
-      return n.alt;
+    Match.tag("Image", (image) => {
+      return image.alt;
     }),
-    Match.tag("Note", (n) => {
-      return n.content;
+    Match.tag("Note", (note) => {
+      return note.content;
       // ---- blocks
     }),
-    Match.tag("Plain", "Para", "Header", (n) => {
-      return n.content;
+    Match.tag("Plain", "Para", "Header", (value) => {
+      return value.content;
     }),
-    Match.tag("LineBlock", (n) => {
-      return n.lines.flat();
+    Match.tag("LineBlock", (lineBlock) => {
+      return lineBlock.lines.flat();
     }),
-    Match.tag("BlockQuote", "Div", (n) => {
-      return n.content;
+    Match.tag("BlockQuote", "Div", (value) => {
+      return value.content;
     }),
-    Match.tag("Figure", (n) => {
-      return [...n.caption, ...n.content];
+    Match.tag("Figure", (figure) => {
+      return [...figure.caption, ...figure.content];
     }),
-    Match.tag("OrderedList", "BulletList", (n) => {
-      return n.items.flat();
+    Match.tag("OrderedList", "BulletList", (list) => {
+      return list.items.flat();
     }),
-    Match.tag("DefinitionList", (n) => {
-      return n.items.flatMap((it) => [...it.term, ...it.definitions.flat()]);
+    Match.tag("DefinitionList", (definitionList) => {
+      return definitionList.items.flatMap((it) => [...it.term, ...it.definitions.flat()]);
     }),
-    Match.tag("Table", (n) => {
+    Match.tag("Table", (table) => {
       return [
-        ...Option.getOrElse(n.caption, () => []),
-        ...[...n.head, ...n.body, ...n.foot].flatMap((r) => r.cells.flatMap((c) => c.content)),
+        ...Option.getOrElse(table.caption, () => []),
+        ...[...table.head, ...table.body, ...table.foot].flatMap((tableRow) =>
+          tableRow.cells.flatMap((cell) => cell.content),
+        ),
       ];
     }),
-    Match.tag("Worksheet", (n) => {
+    Match.tag("Worksheet", (worksheet) => {
       return [
-        ...n.rows.flatMap((r) =>
-          (isPlainRow(r) ? r : r.cells).flatMap((c) =>
-            Predicate.isTagged(c, "CellRichText") ? c.runs : [],
+        ...worksheet.rows.flatMap((row) =>
+          (isPlainRow(row) ? row : row.cells).flatMap((current) =>
+            Predicate.isTagged(current, "CellRichText") ? current.runs : [],
           ),
         ),
-        ...commentBlocks(Option.getOrElse(n.comments, () => [])),
+        ...commentBlocks(Option.getOrElse(worksheet.comments, () => [])),
       ];
     }),
-    Match.tag("SlideShow", (n) => {
-      return n.slides.flatMap((s) => [...Option.getOrElse(s.notes, () => []), ...s.shapes]);
+    Match.tag("SlideShow", (slideShow) => {
+      return slideShow.slides.flatMap((slide) => [
+        ...Option.getOrElse(slide.notes, () => []),
+        ...slide.shapes,
+      ]);
       // ---- shapes
     }),
-    Match.tag("TextBox", "Placeholder", (n) => {
-      return n.content;
+    Match.tag("TextBox", "Placeholder", (value) => {
+      return value.content;
     }),
-    Match.tag("TableShape", (n) => {
-      return [n.table];
+    Match.tag("TableShape", (tableShape) => {
+      return [tableShape.table];
     }),
     Match.orElse(() => {
       return [];
@@ -144,8 +152,8 @@ export const blocksNestingDepth = (
   stopAbove = Number.POSITIVE_INFINITY,
 ): number => {
   let max = 0;
-  const stack: Array<readonly [NestedNode, number]> = blocks.map((b) => [b, 1] as const);
-  while (Arr.isReadonlyArrayNonEmpty(stack)) {
+  const stack: Array<readonly [NestedNode, number]> = blocks.map((block) => [block, 1] as const);
+  while (Array.isReadonlyArrayNonEmpty(stack)) {
     const [node, depth] = stack.pop()!;
     if (depth > max) {
       max = depth;

@@ -15,11 +15,11 @@
  * cells and rows a node holds) are walked here.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -178,7 +178,10 @@ const tagOf = (cls: NodeClass): string | undefined => {
 };
 
 const kind = (cls: NodeClass, children: ReadonlyArray<Child> = []): Kind => {
-  const ownFields = Rec.filter(cls.fields, (_, key) => !children.some((c) => c.key === key));
+  const ownFields = Record.filter(
+    cls.fields,
+    (_, key) => !children.some((child) => child.key === key),
+  );
   // SAFETY: the node fields are plain data schemas with no services, so the
   // struct of a subset of them decodes and encodes records without context.
   // oxlint-disable-next-line effect/no-chained-type-assertions, effect/avoid-any, typescript/no-unsafe-type-assertion, effect/casting-awareness -- `Rec.filter` widens the fields to `Schema.Struct.Fields`, whose services are `unknown`; the node classes' fields need none, which the types can't carry through the filter
@@ -189,9 +192,11 @@ const kind = (cls: NodeClass, children: ReadonlyArray<Child> = []): Kind => {
     encodeOwn: Schema.encodeUnknownResult(own),
     children,
     tag: tagOf(cls),
-    checked: children.some((c) => Arr.isReadonlyArrayNonEmpty(cls.fields[c.key]?.ast.checks ?? [])),
-    order: Rec.keys(cls.fields).map(
-      (key) => [key, children.findIndex((c) => c.key === key)] as const,
+    checked: children.some((child) =>
+      Array.isReadonlyArrayNonEmpty(cls.fields[child.key]?.ast.checks ?? []),
+    ),
+    order: Record.keys(cls.fields).map(
+      (key) => [key, children.findIndex((child) => child.key === key)] as const,
     ),
   };
 };
@@ -305,7 +310,7 @@ const UNIONS: Readonly<Record<UnionName, Union>> = {
 
 /** The member of a union with the given tag, if any (a union has at most 20 members). */
 const memberOf = (name: UnionName, tag: unknown): Kind | undefined =>
-  Predicate.isString(tag) ? UNIONS[name].members.find((k) => k.tag === tag) : undefined;
+  Predicate.isString(tag) ? UNIONS[name].members.find((member) => member.tag === tag) : undefined;
 
 /** The schema a value in a `ref` position must satisfy, for an issue. */
 const refSchema = (ref: Ref): Schema.Top =>
@@ -326,9 +331,9 @@ const down = (path: Path, ...keys: ReadonlyArray<PropertyKey>): Path => ({ up: p
 
 /** A path's keys, root first. */
 const keysOf = (path: Path): ReadonlyArray<PropertyKey> =>
-  Arr.reverse(
-    Arr.unfold(path, (p) =>
-      p === undefined ? Option.none() : Option.some([p.keys, p.up] as const),
+  Array.reverse(
+    Array.unfold(path, (part) =>
+      part === undefined ? Option.none() : Option.some([part.keys, part.up] as const),
     ),
   ).flat();
 
@@ -447,7 +452,7 @@ const walk = (
     work.push({ value, ref, path }) - 1;
   /** The array a recursive field holds at `path`, or `undefined` after recording the issue. */
   const array = (value: unknown, ref: Ref, path: Path): ReadonlyArray<unknown> | undefined =>
-    Array.isArray(value)
+    globalThis.Array.isArray(value)
       ? value
       : fail(at(path, new SchemaIssue.InvalidType(Schema.Array(refSchema(ref)).ast, value)));
 
@@ -481,27 +486,33 @@ const walk = (
     const outer = array(value, child.ref, fieldPath);
     if (outer === undefined) return undefined;
     if (child.depth === 1)
-      return outer.map((v, i) =>
+      return outer.map((innerValue, index) =>
         child.gaps
-          ? position(v, child.ref, down(fieldPath, i))
-          : child.plainRows && Arr.isArray(v)
-            ? { row: v.map((c, j) => position(c, "SheetCell", down(fieldPath, i, j))) }
-            : queue(v, child.ref, down(fieldPath, i)),
+          ? position(innerValue, child.ref, down(fieldPath, index))
+          : child.plainRows && Array.isArray(innerValue)
+            ? {
+                row: innerValue.map((current, innerIndex) =>
+                  position(current, "SheetCell", down(fieldPath, index, innerIndex)),
+                ),
+              }
+            : queue(innerValue, child.ref, down(fieldPath, index)),
       );
-    return outer.map((inner, i) => {
-      const vs = array(inner, child.ref, down(fieldPath, i)) ?? [];
-      return vs.map((v, j) => queue(v, child.ref, down(fieldPath, i, j)));
+    return outer.map((inner, index) => {
+      const vs = array(inner, child.ref, down(fieldPath, index)) ?? [];
+      return vs.map((innerValue, innerIndex) =>
+        queue(innerValue, child.ref, down(fieldPath, index, innerIndex)),
+      );
     });
   };
 
   /** Visit a queued value: resolve its kind, read its own fields, queue its children. */
   const visit = ({ value, ref, path }: Work): void => {
-    const k = direction.kindOf(value, ref);
-    if (SchemaIssue.isIssue(k)) {
-      fail(at(path, k));
+    const kindOfResult = direction.kindOf(value, ref);
+    if (SchemaIssue.isIssue(kindOfResult)) {
+      fail(at(path, kindOfResult));
       return;
     }
-    const own = direction.own(k, value);
+    const own = direction.own(kindOfResult, value);
     if (Result.isFailure(own)) {
       fail(at(path, own.failure.issue));
       return;
@@ -511,46 +522,50 @@ const walk = (
       fail(at(path, new SchemaIssue.InvalidType(refSchema(ref).ast, value)));
       return;
     }
-    const templates = k.children.map((child) => field(value, child, path));
-    frames.push({ kind: k, path, own: own.success, templates });
+    const templates = kindOfResult.children.map((child) => field(value, child, path));
+    frames.push({ kind: kindOfResult, path, own: own.success, templates });
   };
 
   // visit until the work list is exhausted or a node fails
-  Arr.unfold(0, (i) => {
-    const item = work[i];
+  Array.unfold(0, (index) => {
+    const item = work[index];
     if (item === undefined || state.failure !== undefined) return Option.none();
     visit(item);
-    return Option.some([undefined, i + 1] as const);
+    return Option.some([undefined, index + 1] as const);
   });
   if (state.failure !== undefined) return Result.fail(state.failure);
 
   // build from the deepest up: a frame's children have larger indexes
   const built: Array<Built> = [];
-  const fill = (t: Template): Filled =>
-    t === undefined || t === ABSENT
-      ? t
-      : Predicate.isNumber(t)
-        ? built[t]
-        : t.map((u) =>
-            Predicate.isNumber(u)
-              ? u === GAP
+  const fill = (target: Template): Filled =>
+    target === undefined || target === ABSENT
+      ? target
+      : Predicate.isNumber(target)
+        ? built[target]
+        : target.map((input) =>
+            Predicate.isNumber(input)
+              ? input === GAP
                 ? direction.gapOut
-                : built[u]
-              : "plain" in u
-                ? u.plain
-                : "row" in u
-                  ? u.row.map((p) =>
-                      Predicate.isNumber(p) ? (p === GAP ? direction.gapOut : built[p]) : p.plain,
+                : built[input]
+              : "plain" in input
+                ? input.plain
+                : "row" in input
+                  ? input.row.map((part) =>
+                      Predicate.isNumber(part)
+                        ? part === GAP
+                          ? direction.gapOut
+                          : built[part]
+                        : part.plain,
                     )
-                  : u.map((v) => built[v]),
+                  : input.map((value) => built[value]),
           );
-  Arr.unfold(frames.length - 1, (i) => {
-    const frame = frames[i];
+  Array.unfold(frames.length - 1, (index) => {
+    const frame = frames[index];
     if (frame === undefined || state.failure !== undefined) return Option.none();
     const node = direction.build(frame.kind, frame.own, frame.templates.map(fill));
     if (Result.isFailure(node)) fail(at(frame.path, node.failure));
-    else built[i] = node.success;
-    return Option.some([undefined, i - 1] as const);
+    else built[index] = node.success;
+    return Option.some([undefined, index - 1] as const);
   });
   return state.failure !== undefined ? Result.fail(state.failure) : Result.succeed(built[0]);
 };
@@ -560,10 +575,10 @@ const walk = (
 // ============================================================================
 
 /** The issue a class constructor threw, from the error carrying it as its cause. */
-const constructorIssue = (e: unknown): SchemaIssue.Issue =>
-  Predicate.isError(e) && SchemaIssue.isIssue(e.cause)
-    ? e.cause
-    : new SchemaIssue.InvalidValue({ message: String(e) });
+const constructorIssue = (entry: unknown): SchemaIssue.Issue =>
+  Predicate.isError(entry) && SchemaIssue.isIssue(entry.cause)
+    ? entry.cause
+    : new SchemaIssue.InvalidValue({ message: String(entry) });
 
 const decoding: Direction = {
   gapIn: null,
@@ -571,16 +586,16 @@ const decoding: Direction = {
   optionalIn: Option.fromUndefinedOr,
   kindOf: (value, ref) => {
     if (!Predicate.isString(ref)) return ref;
-    const k = Predicate.isObject(value) ? memberOf(ref, value["_tag"]) : undefined;
-    return k ?? new SchemaIssue.InvalidType(UNIONS[ref].schema.ast, value);
+    const currentUndefined = Predicate.isObject(value) ? memberOf(ref, value["_tag"]) : undefined;
+    return currentUndefined ?? new SchemaIssue.InvalidType(UNIONS[ref].schema.ast, value);
   },
-  own: (k, value) => k.decodeOwn(value),
-  build: (k, own, children) => {
+  own: (key, value) => key.decodeOwn(value),
+  build: (key, own, children) => {
     const props = {
       ...own,
-      ...Rec.fromEntries(
-        k.children.flatMap((child, j) => {
-          const value = children[j];
+      ...Record.fromEntries(
+        key.children.flatMap((child, index) => {
+          const value = children[index];
           if (!child.optional) return [[child.key, value] as const];
           return [[child.key, value === ABSENT ? Option.none() : Option.some(value)] as const];
         }),
@@ -589,9 +604,9 @@ const decoding: Direction = {
     // The own fields are already decoded and checked, and the walk built each
     // child as its position's class, so only a check on a recursive field
     // (a sheet's ascending rows) is left for the constructor to run.
-    if (!k.checked) return Result.succeed(new k.cls(props, { disableChecks: true }));
+    if (!key.checked) return Result.succeed(new key.cls(props, { disableChecks: true }));
     return Result.mapError(
-      Result.try({ try: () => new k.cls(props), catch: (e) => e }),
+      Result.try({ try: () => new key.cls(props), catch: (entry) => entry }),
       constructorIssue,
     );
   },
@@ -603,23 +618,23 @@ const encoding: Direction = {
   optionalIn: (value) => (Option.isOption(value) ? value : Option.none()),
   kindOf: (value, ref) => {
     // as Schema's encode does: the value must be an instance of its position's class
-    const k = Predicate.isString(ref)
+    const currentUndefined = Predicate.isString(ref)
       ? Predicate.isObject(value)
         ? memberOf(ref, value["_tag"])
         : undefined
       : ref;
-    return k !== undefined && value instanceof k.cls
-      ? k
+    return currentUndefined !== undefined && value instanceof currentUndefined.cls
+      ? currentUndefined
       : new SchemaIssue.InvalidType(refSchema(ref).ast, value);
   },
-  own: (k, value) => k.encodeOwn(value),
-  build: (k, own, children) => {
+  own: (key, value) => key.encodeOwn(value),
+  build: (innerKind, own, children) => {
     // the class's field order, as Schema's encode writes it
-    const fields = k.order.flatMap(([key, j]) => {
-      const value = j >= 0 ? children[j] : key in own ? own[key] : ABSENT;
+    const fields = innerKind.order.flatMap(([key, innerIndex]) => {
+      const value = innerIndex >= 0 ? children[innerIndex] : key in own ? own[key] : ABSENT;
       return value === ABSENT ? [] : [[key, value] as const];
     });
-    return Result.succeed(Rec.fromEntries(fields));
+    return Result.succeed(Record.fromEntries(fields));
   },
 };
 

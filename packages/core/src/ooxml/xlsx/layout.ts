@@ -5,7 +5,7 @@
  * from the element tree on both of the reader's paths.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -105,14 +105,14 @@ const readColumns = (root: XmlElement, styles: CellStyles): ReadonlyArray<SheetC
   const cols = findChild(root, "cols");
   const spans =
     cols === undefined ? [] : findChildren(cols, "col").flatMap((col) => spanOf(col, styles));
-  if (Arr.isReadonlyArrayEmpty(spans)) return [];
+  if (Array.isReadonlyArrayEmpty(spans)) return [];
   // each column's last span, by its position in `spans` (-1 for none), as a
   // later <col> over a column wins
-  const owner = Arr.makeBy(Math.max(...spans.map((s) => s.to)) + 1, () => -1);
-  spans.forEach(({ from, to }, k) => {
-    owner.fill(k, from, to + 1);
+  const owner = Array.makeBy(Math.max(...spans.map((span) => span.to)) + 1, () => -1);
+  spans.forEach(({ from, to }, index) => {
+    owner.fill(index, from, to + 1);
   });
-  return owner.map((k) => columnOf(spans[k] ?? NO_LOOK));
+  return owner.map((position) => columnOf(spans[position] ?? NO_LOOK));
 };
 
 /**
@@ -151,36 +151,38 @@ const mergesWithin = (
   merges: ReadonlyArray<MergeRange>,
   lastRow: number,
 ): ReadonlyArray<MergeRange> =>
-  merges.flatMap((m) =>
-    m.fromRow > lastRow
+  merges.flatMap((merge) =>
+    merge.fromRow > lastRow
       ? []
-      : m.toRow <= lastRow
-        ? [m]
+      : merge.toRow <= lastRow
+        ? [merge]
         : [
             new MergeRange({
-              fromRow: m.fromRow,
-              fromCol: m.fromCol,
+              fromRow: merge.fromRow,
+              fromCol: merge.fromCol,
               toRow: lastRow,
-              toCol: m.toCol,
+              toCol: merge.toCol,
             }),
           ],
   );
 
 /** A merged range's A1 reference, or why it has none (a corner that is not a cell position, or corners out of order). */
-const mergeRef = (m: MergeRange): Result.Result<string, string> => {
-  const corners = [m.fromRow, m.fromCol, m.toRow, m.toCol];
-  if (!corners.every((n) => Number.isInteger(n) && n >= 0))
+const mergeRef = (mergeRange: MergeRange): Result.Result<string, string> => {
+  const corners = [mergeRange.fromRow, mergeRange.fromCol, mergeRange.toRow, mergeRange.toCol];
+  if (!corners.every((corner) => Number.isInteger(corner) && corner >= 0))
     return Result.fail("a merged range's corners must be non-negative integers");
-  if (m.toRow < m.fromRow || m.toCol < m.fromCol)
+  if (mergeRange.toRow < mergeRange.fromRow || mergeRange.toCol < mergeRange.fromCol)
     return Result.fail("a merged range must end at or after where it starts");
-  if (m.toCol >= MAX_COLUMNS)
+  if (mergeRange.toCol >= MAX_COLUMNS)
     return Result.fail(`a merged range must end within the sheet's ${MAX_COLUMNS} columns`);
-  return Result.succeed(`${toA1(m.fromCol, m.fromRow)}:${toA1(m.toCol, m.toRow)}`);
+  return Result.succeed(
+    `${toA1(mergeRange.fromCol, mergeRange.fromRow)}:${toA1(mergeRange.toCol, mergeRange.toRow)}`,
+  );
 };
 
 /** `<mergeCells>` for `merges`, or nothing for none; a failure for a range that has no A1 reference. */
 export const mergeCellsXml = (merges: ReadonlyArray<MergeRange>): Result.Result<string, string> =>
-  Arr.isReadonlyArrayEmpty(merges)
+  Array.isReadonlyArrayEmpty(merges)
     ? Result.succeed("")
     : Result.map(
         Result.all(merges.map(mergeRef)),
@@ -197,27 +199,29 @@ const runsOf = (
   fits: ReadonlyMap<number, number>,
   styleOf: (column: SheetColumn) => number,
 ): ReadonlyArray<WrittenSpan> =>
-  columns.reduce<Array<WrittenSpan>>((runs, column, i) => {
+  columns.reduce<Array<WrittenSpan>>((runs, column, index) => {
     const own = Option.filter(
-      Option.flatMap(column, (c) => c.width),
+      Option.flatMap(column, (sheetColumn) => sheetColumn.width),
       isWidth,
     );
-    const width = Option.orElse(own, () => Option.fromUndefinedOr(fits.get(i)));
+    const width = Option.orElse(own, () => Option.fromUndefinedOr(fits.get(index)));
     const fitted = Option.isNone(own) && Option.isSome(width);
-    const hidden = Option.exists(column, (c) => Option.contains(c.hidden, true));
+    const hidden = Option.exists(column, (sheetColumn) =>
+      Option.contains(sheetColumn.hidden, true),
+    );
     const style = Option.match(column, { onNone: () => 0, onSome: styleOf });
     if (Option.isNone(width) && !hidden && style === 0) return runs;
     const last = runs.at(-1);
     if (
       last !== undefined &&
-      last.to === i - 1 &&
+      last.to === index - 1 &&
       Equal.equals(last.width, width) &&
       last.hidden === hidden &&
       last.style === style &&
       last.fitted === fitted
     )
-      runs[runs.length - 1] = { ...last, to: i };
-    else runs.push({ from: i, to: i, width, hidden, fitted, style });
+      runs[runs.length - 1] = { ...last, to: index };
+    else runs.push({ from: index, to: index, width, hidden, fitted, style });
     return runs;
   }, []);
 
@@ -225,7 +229,7 @@ const runsOf = (
 const colXml = ({ from, to, width, hidden, fitted, style }: WrittenSpan): string =>
   `<col min="${from + 1}" max="${to + 1}"${Option.match(width, {
     onNone: () => "",
-    onSome: (w) => ` width="${w}" ${fitted ? "bestFit" : "customWidth"}="1"`,
+    onSome: (weight) => ` width="${weight}" ${fitted ? "bestFit" : "customWidth"}="1"`,
   })}${style === 0 ? "" : ` style="${style}"`}${hidden ? ' hidden="1"' : ""}/>`;
 
 /**
@@ -241,18 +245,18 @@ export const colsXml = (
   styleOf: (column: SheetColumn) => number,
 ): string => {
   const count = Math.min(
-    Math.max(columns.length, ...Array.from(fits.keys(), (i) => i + 1)),
+    Math.max(columns.length, ...globalThis.Array.from(fits.keys(), (index) => index + 1)),
     MAX_COLUMNS,
   );
   const runs =
     count === 0
       ? []
       : runsOf(
-          Arr.makeBy(count, (i) => Arr.get(columns, i)),
+          Array.makeBy(count, (index) => Array.get(columns, index)),
           fits,
           styleOf,
         );
-  return Arr.isReadonlyArrayEmpty(runs) ? "" : `<cols>${runs.map(colXml).join("")}</cols>`;
+  return Array.isReadonlyArrayEmpty(runs) ? "" : `<cols>${runs.map(colXml).join("")}</cols>`;
 };
 
 /**
@@ -273,8 +277,8 @@ export const withLayoutOf = (
   Result.map(readMerges(root), (merges) => {
     const columns = readColumns(root, styles);
     const kept = truncated ? mergesWithin(merges, rowIndexes(sheet).at(-1) ?? -1) : merges;
-    return Arr.isReadonlyArrayEmpty(columns) &&
-      Arr.isReadonlyArrayEmpty(kept) &&
+    return Array.isReadonlyArrayEmpty(columns) &&
+      Array.isReadonlyArrayEmpty(kept) &&
       Option.isNone(visibility)
       ? sheet
       : withSheetLayout(sheet, columns, kept, Option.getOrUndefined(visibility));

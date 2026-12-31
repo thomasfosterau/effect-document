@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import { describe, expect, test } from "vite-plus/test";
 import {
   generateIworkSchema,
@@ -59,7 +59,8 @@ class Snapshot extends Context.Service<
         { concurrency: "unbounded" },
       );
       const committed = yield* read("../../src/iwork/schema.generated.ts");
-      return { files: Rec.fromEntries(entries), committed };
+
+      return { files: Record.fromEntries(entries), committed };
     }),
   ).pipe(Layer.provide(NodeServices.layer));
 }
@@ -126,15 +127,15 @@ extend .Q.R { optional int32 y = 200; }
 `),
       );
       expect(file.package).toBe("P");
-      const [m] = file.messages;
-      expect(m?.fields.map((f) => [f.name, f.number])).toEqual([
+      const [messageDecl] = file.messages;
+      expect(messageDecl?.fields.map((field) => [field.name, field.number])).toEqual([
         ["a", 1],
         ["b", 2],
         ["c", 3],
         ["d", 4],
       ]);
-      expect(m?.messages[0]?.fields).toEqual([{ name: "e", number: 1 }]);
-      expect(m?.enums[0]?.values).toEqual([
+      expect(messageDecl?.messages[0]?.fields).toEqual([{ name: "e", number: 1 }]);
+      expect(messageDecl?.enums[0]?.values).toEqual([
         { name: "X", number: 0 },
         { name: "Y", number: -1 },
       ]);

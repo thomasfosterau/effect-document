@@ -10,7 +10,7 @@
  */
 
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -137,14 +137,14 @@ export const DEFAULT_MAX_FIELDS = DEFAULT_MAX_DENSE_CELLS;
  * they read back as text.
  */
 export const formatCsvNumber = (value: number): string => {
-  const s = String(value);
-  const e = s.indexOf("e");
-  if (e === -1) return s;
+  const stringText = String(value);
+  const found = stringText.indexOf("e");
+  if (found === -1) return stringText;
   const sign = value < 0 ? "-" : "";
-  const [int = "", frac = ""] = s.slice(sign.length, e).split(".");
+  const [int = "", frac = ""] = stringText.slice(sign.length, found).split(".");
   const digits = int + frac;
   // where the decimal point falls within `digits`
-  const point = int.length + Number(s.slice(e + 1));
+  const point = int.length + Number(stringText.slice(found + 1));
   if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
   if (point >= digits.length) return sign + digits + "0".repeat(point - digits.length);
   return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
@@ -156,7 +156,10 @@ const writerSettings = (options: CsvWriterOptions): WriterSettings => ({
   quoting: settingOr(options.quoting, "minimal"),
   formatNumber: settingOr(options.formatNumber, formatCsvNumber),
   escapeChar: optionOf(options.escapeChar),
-  lineCommentMarker: Option.filter(optionOf(options.lineCommentMarker), (m) => m !== ""),
+  lineCommentMarker: Option.filter(
+    optionOf(options.lineCommentMarker),
+    (message) => message !== "",
+  ),
   escapeFormulae: settingOr(options.escapeFormulae, true),
   bom: settingOr(options.bom, false),
   headers: optionOf(options.headers),
@@ -165,19 +168,19 @@ const writerSettings = (options: CsvWriterOptions): WriterSettings => ({
 });
 
 /** Whether a character code is one `\s` matches in a regular expression. */
-const isSpace = (c: number): boolean =>
-  c === 32 ||
-  (c >= 9 && c <= 13) ||
-  (c >= 0xa0 &&
-    (c === 0xa0 ||
-      c === 0x1680 ||
-      (c >= 0x2000 && c <= 0x200a) ||
-      c === 0x2028 ||
-      c === 0x2029 ||
-      c === 0x202f ||
-      c === 0x205f ||
-      c === 0x3000 ||
-      c === 0xfeff));
+const isSpace = (code: number): boolean =>
+  code === 32 ||
+  (code >= 9 && code <= 13) ||
+  (code >= 0xa0 &&
+    (code === 0xa0 ||
+      code === 0x1680 ||
+      (code >= 0x2000 && code <= 0x200a) ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      code === 0x202f ||
+      code === 0x205f ||
+      code === 0x3000 ||
+      code === 0xfeff));
 
 /** Whether a field starts or ends with whitespace (`/^\s|\s$/`), which a trimming reader drops. */
 const hasEdgeSpace = (value: string): boolean =>
@@ -185,8 +188,8 @@ const hasEdgeSpace = (value: string): boolean =>
 
 /** Whether a field starts as a formula does (`=`, `+`, `-`, `@`, a tab or a CR). */
 const startsFormula = (value: string): boolean => {
-  const c = value.charCodeAt(0);
-  return c === 61 || c === 43 || c === 45 || c === 64 || c === 9 || c === 13;
+  const code = value.charCodeAt(0);
+  return code === 61 || code === 43 || code === 45 || code === 64 || code === 9 || code === 13;
 };
 
 /** Fields that can't be read back at all without quotes. */
@@ -196,7 +199,7 @@ const breaksSyntax = (value: string, dialect: CsvDialect): boolean =>
   value.includes("\n") ||
   value.includes("\r");
 
-const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (state: string): string => state.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * {@link breaksSyntax} as one test, for a whole write: a single native scan
@@ -206,7 +209,7 @@ const syntaxTest = (dialect: CsvDialect): ((value: string) => boolean) => {
   if (dialect.separator === "") return () => true;
   const pattern = new RegExp(
     [dialect.separator, dialect.wrapper, "\n", "\r"]
-      .filter((s) => s !== "")
+      .filter((state) => state !== "")
       .map(escapeRegExp)
       .join("|"),
   );
@@ -247,13 +250,15 @@ const wrapField = (value: string, dialect: CsvDialect): string => {
 const quoteField = (value: string, dialect: CsvDialect, escape: Option.Option<string>): string =>
   Option.match(escape, {
     onNone: () => wrapField(value, dialect),
-    onSome: (e) =>
-      dialect.wrapper + value.replaceAll(dialect.wrapper, e + dialect.wrapper) + dialect.wrapper,
+    onSome: (entry) =>
+      dialect.wrapper +
+      value.replaceAll(dialect.wrapper, entry + dialect.wrapper) +
+      dialect.wrapper,
   });
 
 /** Why `escapeChar` can't be used with this dialect, if it can't. */
 const badEscape = (escape: string, dialect: CsvDialect): Option.Option<string> =>
-  Array.from(escape).length !== 1
+  globalThis.Array.from(escape).length !== 1
     ? Option.some("must be exactly one character")
     : escape === dialect.separator ||
         escape === dialect.wrapper ||
@@ -362,11 +367,11 @@ const renderTextRow = (
   width: number,
   ctx: RowContext,
 ): string | WriteError => {
-  const n = Math.max(values.length, width);
-  if (n === 1 && (values[0] ?? "") === "") return loneEmptyField(index, ctx);
+  const largest = Math.max(values.length, width);
+  if (largest === 1 && (values[0] ?? "") === "") return loneEmptyField(index, ctx);
   let line = "";
   // oxlint-disable-next-line effect/imperative-loops -- once per field written, as in `renderSheetRow`
-  for (let col = 0; col < n; col++) {
+  for (let col = 0; col < largest; col++) {
     const field = renderOneField(values[col] ?? "", false, index, ctx);
     if (!Predicate.isString(field)) return field;
     line = col === 0 ? field : line + ctx.dialect.separator + field;
@@ -388,15 +393,15 @@ const renderSheetRow = (
   width: number,
   ctx: RowContext,
 ): string | WriteError => {
-  const n = Math.max(rowWidth(cells), width);
+  const largest = Math.max(rowWidth(cells), width);
   const only = cells[0];
-  if (n === 1 && (only === undefined || cellField(only, ctx) === "")) {
+  if (largest === 1 && (only === undefined || cellField(only, ctx) === "")) {
     return loneEmptyField(index, ctx);
   }
-  if (ctx.plain) return renderPlainRow(cells, n, ctx);
+  if (ctx.plain) return renderPlainRow(cells, largest, ctx);
   let line = "";
   // oxlint-disable-next-line effect/imperative-loops -- once per field written: the measured hot path (bench/csv.bench.ts), where a Field object and a Result per field cost most of the write
-  for (let col = 0; col < n; col++) {
+  for (let col = 0; col < largest; col++) {
     const held = cells[col];
     const field =
       held === undefined
@@ -409,10 +414,10 @@ const renderSheetRow = (
 };
 
 /** {@link renderSheetRow} under the plain options: every field quoted as `minimal` does, joined. */
-const renderPlainRow = (cells: ReadonlyArray<RowCell>, n: number, ctx: RowContext): string => {
+const renderPlainRow = (cells: ReadonlyArray<RowCell>, count: number, ctx: RowContext): string => {
   const fields: Array<string> = [];
   // oxlint-disable-next-line effect/imperative-loops -- once per field written, as in `renderSheetRow`
-  for (let col = 0; col < n; col++) {
+  for (let col = 0; col < count; col++) {
     const held = cells[col];
     fields.push(held === undefined ? "" : minimalField(cellField(held, ctx), ctx));
   }
@@ -420,27 +425,27 @@ const renderPlainRow = (cells: ReadonlyArray<RowCell>, n: number, ctx: RowContex
 };
 
 /** Whether a row position is a number: a plain one or a `CellNumber`. */
-const isNumberCell = (c: Exclude<RowCell, undefined>): boolean =>
-  Predicate.isNumber(c) || Predicate.isTagged(c, "CellNumber");
+const isNumberCell = (current: Exclude<RowCell, undefined>): boolean =>
+  Predicate.isNumber(current) || Predicate.isTagged(current, "CellNumber");
 
 /** A cell's field before quoting: a number in the write's number format, anything else its text. */
-const cellField = (c: Exclude<RowCell, undefined>, ctx: RowContext): string =>
+const cellField = (current: Exclude<RowCell, undefined>, ctx: RowContext): string =>
   // plain text first: the most common cell a reader writes
-  Predicate.isString(c)
-    ? c
-    : Predicate.isNumber(c)
-      ? ctx.options.formatNumber(c)
-      : Predicate.isBoolean(c)
-        ? String(c)
-        : nodeField(c, ctx);
+  Predicate.isString(current)
+    ? current
+    : Predicate.isNumber(current)
+      ? ctx.options.formatNumber(current)
+      : Predicate.isBoolean(current)
+        ? String(current)
+        : nodeField(current, ctx);
 
 /** {@link cellField} of a node: a number in the write's number format, anything else its text. */
-const nodeField = (c: SheetCell, ctx: RowContext): string =>
-  Predicate.isTagged(c, "CellText")
-    ? c.value
-    : Predicate.isTagged(c, "CellNumber")
-      ? ctx.options.formatNumber(c.value)
-      : cellToText(c);
+const nodeField = (sheetCell: SheetCell, ctx: RowContext): string =>
+  Predicate.isTagged(sheetCell, "CellText")
+    ? sheetCell.value
+    : Predicate.isTagged(sheetCell, "CellNumber")
+      ? ctx.options.formatNumber(sheetCell.value)
+      : cellToText(sheetCell);
 
 const tooManyFields = (fields: number, max: number) =>
   new WriteError({
@@ -452,10 +457,10 @@ const tooManyFields = (fields: number, max: number) =>
 
 /** Fail when the options can't be used with the dialect. */
 const checkOptions = ({ escapeChar, dialect }: WriterSettings): Effect.Effect<void, WriteError> => {
-  const reason = Option.flatMap(escapeChar, (e) => badEscape(e, dialect));
+  const reason = Option.flatMap(escapeChar, (entry) => badEscape(entry, dialect));
   return Option.match(reason, {
     onNone: () => Effect.void,
-    onSome: (r) => Effect.fail(new WriteError({ format: "csv", reason: `escapeChar ${r}` })),
+    onSome: (raw) => Effect.fail(new WriteError({ format: "csv", reason: `escapeChar ${raw}` })),
   });
 };
 
@@ -521,7 +526,7 @@ const renderSheet = (
       let width = 0;
       if (padRows) {
         width = headerWidth(headers);
-        width = rows.reduce((w, row) => Math.max(w, rowWidth(rowCellsOf(row))), width);
+        width = rows.reduce((total, row) => Math.max(total, rowWidth(rowCellsOf(row))), width);
       }
       const lines: Array<string> = [];
       if (Option.isSome(headers)) {
@@ -534,7 +539,7 @@ const renderSheet = (
         onSome: (sheet) => renderRows(sheet, lines.length, width, ctx, lines),
       });
       if (failed instanceof WriteError) return Effect.fail(failed);
-      const body = Arr.isReadonlyArrayNonEmpty(lines)
+      const body = Array.isReadonlyArrayNonEmpty(lines)
         ? lines.join(dialect.linebreak) + dialect.linebreak
         : "";
       return Effect.succeed((options.bom ? "\ufeff" : "") + body);
@@ -554,7 +559,9 @@ export const renderTable = (
       ? wrapField("", dialect)
       : row.map(field).join(dialect.separator),
   );
-  return Arr.isReadonlyArrayNonEmpty(rows) ? lines.join(dialect.linebreak) + dialect.linebreak : "";
+  return Array.isReadonlyArrayNonEmpty(rows)
+    ? lines.join(dialect.linebreak) + dialect.linebreak
+    : "";
 };
 
 /** Where a streamed render is: the next row's index and the width rows are padded to. */
@@ -625,7 +632,9 @@ export const makeCsvWriter = (options: CsvWriterOptions = {}): Writer<CsvFeature
 
   const write = (doc: Doc<CsvFeature>): Effect.Effect<Content, WriteError> =>
     Effect.suspend(() => {
-      const ws = doc.blocks.find((b): b is Worksheet => Predicate.isTagged(b, "Worksheet"));
+      const ws = doc.blocks.find((block): block is Worksheet =>
+        Predicate.isTagged(block, "Worksheet"),
+      );
       // one line per row from the first to the last, each up to its own last
       // cell; a row the sheet does not hold is an empty line
       return Effect.map(renderSheet(Option.fromNullishOr(ws), settings), text);

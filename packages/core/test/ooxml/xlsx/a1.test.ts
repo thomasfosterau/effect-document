@@ -45,8 +45,8 @@ describe("indexToCol / colToIndex", () => {
   });
 
   test("round-trips all columns up to ZZZ", () => {
-    for (let i = 0; i < 18278; i++) {
-      expect(colToIndex(indexToCol(i))).toBe(i);
+    for (let index = 0; index < 18278; index++) {
+      expect(colToIndex(indexToCol(index))).toBe(index);
     }
   });
 });

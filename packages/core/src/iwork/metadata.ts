@@ -9,7 +9,7 @@
  * checked against the vendored Keynote and Numbers fixtures.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import type { IworkObject } from "./archive.ts";
@@ -104,67 +104,67 @@ const DATA_PREFERRED_FILE_NAME = DATA.preferred_file_name;
 const DATA_FILE_NAME = DATA.file_name;
 
 /** A required `uint64` field, or a `Malformed` failure naming it. */
-const required = (fields: ReadonlyArray<Field>, n: number, what: string): bigint => {
-  const value = getBigInt(fields, n);
+const required = (fields: ReadonlyArray<Field>, count: number, what: string): bigint => {
+  const value = getBigInt(fields, count);
   if (Option.isNone(value)) throw codecError("Malformed", `${what} has no identifier`, 0);
   return value.value;
 };
 
 /** A string field, if present. */
-const stringField = (fields: ReadonlyArray<Field>, n: number): Option.Option<string> =>
-  Option.map(getBytes(fields, n), decodeUtf8);
+const stringField = (fields: ReadonlyArray<Field>, count: number): Option.Option<string> =>
+  Option.map(getBytes(fields, count), decodeUtf8);
 
 const componentReference = (bytes: Uint8Array): ComponentReference => {
-  const f = parseMessage(bytes);
+  const message = parseMessage(bytes);
   return {
-    component: required(f, EXTERNAL_COMPONENT, "ComponentExternalReference"),
-    object: getBigInt(f, EXTERNAL_OBJECT),
-    weak: isVarint(f, EXTERNAL_WEAK, 1),
+    component: required(message, EXTERNAL_COMPONENT, "ComponentExternalReference"),
+    object: getBigInt(message, EXTERNAL_OBJECT),
+    weak: isVarint(message, EXTERNAL_WEAK, 1),
   };
 };
 
 const componentInfo = (bytes: Uint8Array): ComponentInfo => {
-  const f = parseMessage(bytes);
-  const locator = Option.orElse(stringField(f, COMPONENT_LOCATOR), () =>
-    stringField(f, COMPONENT_PREFERRED_LOCATOR),
+  const message = parseMessage(bytes);
+  const locator = Option.orElse(stringField(message, COMPONENT_LOCATOR), () =>
+    stringField(message, COMPONENT_PREFERRED_LOCATOR),
   );
   if (Option.isNone(locator)) throw codecError("Malformed", "ComponentInfo has no locator", 0);
   return {
-    identifier: required(f, COMPONENT_IDENTIFIER, "ComponentInfo"),
+    identifier: required(message, COMPONENT_IDENTIFIER, "ComponentInfo"),
     path: `Index/${locator.value}.iwa`,
-    externalReferences: getAllBytes(f, COMPONENT_EXTERNAL_REFERENCES).map(componentReference),
-    dataReferences: getAllBytes(f, COMPONENT_DATA_REFERENCES).map((d) =>
-      required(parseMessage(d), DATA_REFERENCE_IDENTIFIER, "ComponentDataReference"),
+    externalReferences: getAllBytes(message, COMPONENT_EXTERNAL_REFERENCES).map(componentReference),
+    dataReferences: getAllBytes(message, COMPONENT_DATA_REFERENCES).map((allByte) =>
+      required(parseMessage(allByte), DATA_REFERENCE_IDENTIFIER, "ComponentDataReference"),
     ),
   };
 };
 
 const dataInfo = (bytes: Uint8Array): DataInfo => {
-  const f = parseMessage(bytes);
+  const message = parseMessage(bytes);
   return {
-    identifier: required(f, DATA_IDENTIFIER, "DataInfo"),
-    preferredFileName: Option.getOrElse(stringField(f, DATA_PREFERRED_FILE_NAME), () => ""),
-    path: Option.map(stringField(f, DATA_FILE_NAME), (name) => `Data/${name}`),
+    identifier: required(message, DATA_IDENTIFIER, "DataInfo"),
+    preferredFileName: Option.getOrElse(stringField(message, DATA_PREFERRED_FILE_NAME), () => ""),
+    path: Option.map(stringField(message, DATA_FILE_NAME), (name) => `Data/${name}`),
   };
 };
 
 /** Decode a `TSP.PackageMetadata` message's payload. Throws a positioned `IworkError`. */
 const packageMetadata = (payload: Uint8Array): PackageMetadata => {
-  const f = parseMessage(payload);
+  const message = parseMessage(payload);
   return {
-    fileFormatVersion: getPacked(f, PACKAGE_FILE_FORMAT_VERSION, "varint").join("."),
-    readVersion: getPacked(f, PACKAGE_READ_VERSION, "varint"),
-    components: getAllBytes(f, PACKAGE_COMPONENTS).map(componentInfo),
-    datas: getAllBytes(f, PACKAGE_DATAS).map(dataInfo),
+    fileFormatVersion: getPacked(message, PACKAGE_FILE_FORMAT_VERSION, "varint").join("."),
+    readVersion: getPacked(message, PACKAGE_READ_VERSION, "varint"),
+    components: getAllBytes(message, PACKAGE_COMPONENTS).map(componentInfo),
+    datas: getAllBytes(message, PACKAGE_DATAS).map(dataInfo),
   };
 };
 
 /** The metadata message among a component's objects. */
 const metadataMessage = (objects: ReadonlyArray<IworkObject>): Option.Option<Uint8Array> =>
-  Arr.findFirst(
-    objects.flatMap((o) => o.messages),
-    (m) => m.type === TSP_PACKAGE_METADATA,
-  ).pipe(Option.map((m) => m.payload));
+  Array.findFirst(
+    objects.flatMap((iworkObject) => iworkObject.messages),
+    (iworkMessage) => iworkMessage.type === TSP_PACKAGE_METADATA,
+  ).pipe(Option.map((iworkMessage) => iworkMessage.payload));
 
 /**
  * Read a bundle's package metadata. `None` when it has no
@@ -182,8 +182,8 @@ export const readPackageMetadata = (
       onSome: (payload) =>
         Result.try({
           try: () => Option.some(packageMetadata(payload)),
-          catch: (e) =>
-            withLocation(toIworkError(e), { component: Option.some(METADATA_COMPONENT) }),
+          catch: (entry) =>
+            withLocation(toIworkError(entry), { component: Option.some(METADATA_COMPONENT) }),
         }),
     }),
   );
@@ -192,4 +192,5 @@ export const readPackageMetadata = (
 export const dataInfoOf = (
   metadata: PackageMetadata,
   identifier: bigint,
-): Option.Option<DataInfo> => Arr.findFirst(metadata.datas, (d) => d.identifier === identifier);
+): Option.Option<DataInfo> =>
+  Array.findFirst(metadata.datas, (data) => data.identifier === identifier);

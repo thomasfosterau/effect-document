@@ -53,7 +53,7 @@ export class LinkReader {
     const rel = this.relationship(getAttr(click, "r:id") ?? "");
     if (action.startsWith(SLIDE_JUMP))
       return Option.flatMap(rel, ({ target }) =>
-        Option.map(Option.fromUndefinedOr(this.slides.get(target)), (n) => `#slide-${n}`),
+        Option.map(Option.fromUndefinedOr(this.slides.get(target)), (count) => `#slide-${count}`),
       );
     return action === "" || OPENS.some((opens) => action.startsWith(opens))
       ? Option.map(

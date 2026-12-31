@@ -4,7 +4,7 @@
  * reader's `ParseError` without losing where it happened.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -64,14 +64,14 @@ const iworkCode = (reason: IworkErrorReason): Option.Option<ParseErrorCode> =>
   reason === "Io" ? Option.none() : Option.some(IWORK_CODE[reason]);
 
 /** Where a codec failure happened, as a `ParseError` position (none when unknown). */
-const iworkPosition = (e: IworkError): Option.Option<SourcePosition> =>
-  Option.isNone(e.component) && Option.isNone(e.objectId) && Option.isNone(e.offset)
+const iworkPosition = (error: IworkError): Option.Option<SourcePosition> =>
+  Option.isNone(error.component) && Option.isNone(error.objectId) && Option.isNone(error.offset)
     ? Option.none()
     : Option.some(
         SourcePosition.make({
-          component: e.component,
-          object: Option.map(e.objectId, String),
-          offset: e.offset,
+          component: error.component,
+          object: Option.map(error.objectId, String),
+          offset: error.offset,
         }),
       );
 
@@ -79,13 +79,13 @@ const iworkPosition = (e: IworkError): Option.Option<SourcePosition> =>
  * An `IworkError` as the `ParseError` a reader fails with, its cause kept; the
  * message names the component, object and offset.
  */
-export const toParseError = (format: string, e: IworkError): ParseError =>
+export const toParseError = (format: string, error: IworkError): ParseError =>
   new ParseError({
     format,
-    reason: `Failed to read ${format}: ${e.reason}: ${e.message}`,
-    code: iworkCode(e.reason),
-    position: iworkPosition(e),
-    cause: e,
+    reason: `Failed to read ${format}: ${error.reason}: ${error.message}`,
+    code: iworkCode(error.reason),
+    position: iworkPosition(error),
+    cause: error,
   });
 
 const APP_NAME: Record<IworkApp, string> = {
@@ -122,7 +122,7 @@ export const openInput = (
         Result.flatMap(openBundle(contentToBytes(input), options), (bundle) =>
           checkApp(format, bundle),
         ),
-        (e) => toParseError(format, e),
+        (error) => toParseError(format, error),
       ),
     ),
   );
@@ -168,7 +168,10 @@ export const reportFormatVersion = (format: IworkApp, bundle: IworkBundle): Effe
     const metadata = readPackageMetadata(bundle);
     if (Option.isNone(range) || Result.isFailure(metadata)) return Effect.void;
     const known = range.value;
-    const version = Option.map(metadata.success, (m) => m.fileFormatVersion);
+    const version = Option.map(
+      metadata.success,
+      (packageMetadata) => packageMetadata.fileFormatVersion,
+    );
     return Option.match(Option.flatMap(version, majorOf), {
       onNone: () => Effect.void,
       onSome: (major) =>
@@ -218,7 +221,7 @@ export const eachComponent = <A>(
       return Effect.fail(toParseError(format, result.failure));
     },
     { concurrency: 1 },
-  ).pipe(Effect.map(Arr.flatten));
+  ).pipe(Effect.map(Array.flatten));
 
 /** Every object of the bundle with a message of one of `types`, by identifier. */
 export const loadObjects = (
@@ -233,10 +236,12 @@ export const loadObjects = (
       bundle,
       componentPaths(bundle, () => true),
       options,
-      (obj) => (obj.messages.some((m) => types.has(m.type)) ? [obj] : []),
+      (obj) => (obj.messages.some((message) => types.has(message.type)) ? [obj] : []),
     ),
     (decoded) =>
-      new Map(decoded.flatMap(({ items }) => items.map((o) => [o.identifier, o] as const))),
+      new Map(
+        decoded.flatMap(({ items }) => items.map((item) => [item.identifier, item] as const)),
+      ),
   );
 
 /** One component's visited items, from {@link eachComponent}. */
@@ -254,7 +259,7 @@ const visitComponent = <A>(
   if (Result.isFailure(decoded)) return Result.fail(decoded.failure);
   const items: A[] = [];
   for (const obj of decoded.success) {
-    const visited = Result.try({ try: () => visit(obj), catch: (e) => e });
+    const visited = Result.try({ try: () => visit(obj), catch: (entry) => entry });
     if (Result.isFailure(visited)) {
       // only codec failures are expected here; anything else is a bug (a defect)
       if (!isIworkError(visited.failure)) throw visited.failure;
@@ -272,7 +277,7 @@ const visitComponent = <A>(
 
 /** Run synchronous codec work, its `IworkError` a failure; anything else it throws is a bug (a defect). */
 export const attempt = <A>(work: () => A): Result.Result<A, IworkError> => {
-  const result = Result.try({ try: work, catch: (e) => e });
+  const result = Result.try({ try: work, catch: (entry) => entry });
   if (Result.isSuccess(result)) return Result.succeed(result.success);
   if (!isIworkError(result.failure)) throw result.failure;
   return Result.fail(result.failure);

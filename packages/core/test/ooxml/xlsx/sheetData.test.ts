@@ -4,7 +4,7 @@
  */
 
 import { assert, describe, expect, test } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Struct from "effect/Struct";
 import * as Result from "effect/Result";
@@ -66,18 +66,18 @@ const sheetOf = (cells: string) =>
 describe("the sheetData scanner", () => {
   // a Lehmer generator, so the inputs are the same on every run
   let seed = 7;
-  const next = (n: number) => {
+  const next = (count: number) => {
     seed = (seed * 48271) % 2147483647;
-    return seed % n;
+    return seed % count;
   };
-  const pick = <A>(xs: Arr.NonEmptyReadonlyArray<A>): A =>
-    Option.getOrElse(Arr.get(xs, next(xs.length)), () => xs[0]);
+  const pick = <A>(xs: Array.NonEmptyReadonlyArray<A>): A =>
+    Option.getOrElse(Array.get(xs, next(xs.length)), () => xs[0]);
   const ref = () =>
     pick(["A", "B", "C", "AA", "a", "", "$A", "XFD", "ABCDE"]) +
     pick(["1", "2", "3", "01", "0", "", "x", "12345678901234567"]);
   const refAttr = () => (next(4) === 0 ? "" : ` r="${ref()}"`);
   // cells the scanner reads, and cells it must leave to the tree path
-  const plain: Arr.NonEmptyReadonlyArray<() => string> = [
+  const plain: Array.NonEmptyReadonlyArray<() => string> = [
     () =>
       `<c${refAttr()} t="s"><v>${pick(["0", "1", "2", "3", "4", "", " 1", "1.5", "&#49;", "99999999999999999"])}</v></c>`,
     () =>
@@ -93,7 +93,7 @@ describe("the sheetData scanner", () => {
     () => `<c${refAttr()}  t='s' ><v/></c>`,
     () => `\n  `,
   ];
-  const odd: Arr.NonEmptyReadonlyArray<string> = [
+  const odd: Array.NonEmptyReadonlyArray<string> = [
     `<c r="E1" t="str"><f>SUM(A1:B1)</f><v>3</v></c>`,
     `<c r="A2"><v><![CDATA[x]]></v></c>`,
     `<c r="A3" t="inlineStr"><is><r><t>rich</t></r></is></c>`,
@@ -110,21 +110,21 @@ describe("the sheetData scanner", () => {
   ];
   const row = (oddOnes: boolean) =>
     `<row${pick(["", ` r="${1 + next(9)}"`, ` r="${1 + next(9)}" spans="1:3"`, ` r="x"`, ` r=" 3"`])}>` +
-    Array.from({ length: next(6) }, () =>
+    globalThis.Array.from({ length: next(6) }, () =>
       oddOnes && next(8) === 0 ? pick(odd) : pick(plain)(),
     ).join("") +
     `</row>`;
   const sheet = (oddOnes: boolean) =>
     `<?xml version="1.0"?><worksheet ${NS}><dimension ref="A1"/><sheetData>` +
-    Array.from({ length: next(5) }, () =>
+    globalThis.Array.from({ length: next(5) }, () =>
       next(10) === 0 ? `<row r="${1 + next(9)}"/>` : row(oddOnes),
     ).join(pick(["", "\n"])) +
     `</sheetData>${next(3) === 0 ? "<mergeCells/>" : ""}</worksheet>`;
 
   test("reads the rows the tree path reads, on every sheet it reads", () => {
     const inputs = [
-      ...Array.from({ length: 3000 }, () => sheet(false)),
-      ...Array.from({ length: 3000 }, () => sheet(true)),
+      ...globalThis.Array.from({ length: 3000 }, () => sheet(false)),
+      ...globalThis.Array.from({ length: 3000 }, () => sheet(true)),
       `<worksheet ${NS}><sheetData/></worksheet>`,
       `<worksheet ${NS}><sheetData></sheetData></worksheet>`,
       // sheetData that is not the root's: the tree path reads none of it
@@ -132,7 +132,7 @@ describe("the sheetData scanner", () => {
       `<worksheet ${NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><extra/>`,
     ];
     // compared one input at a time, so a failure names it and memory stays bounded
-    const read = Arr.filter(inputs, (xml) => {
+    const read = Array.filter(inputs, (xml) => {
       const maxCells = next(4) === 0 ? next(8) : 20_000;
       const rows = scanned(xml, maxCells);
       Option.map(rows, (value) =>

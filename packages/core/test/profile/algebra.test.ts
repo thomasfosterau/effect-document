@@ -1,5 +1,5 @@
 import * as Option from "effect/Option";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Order from "effect/Order";
 import { describe, expect, test } from "vite-plus/test";
 import {
@@ -33,8 +33,8 @@ const Headed = defineProfile("headed", ["block.para", "block.header", "inline.st
 describe("profile algebra", () => {
   test("a union allows what either side allows, keeping only shared rules", () => {
     const Both = unionProfiles("both", Prose, Headed);
-    expect(Arr.sort([...Both.features], Order.String)).toEqual(
-      Arr.sort(["block.header", "block.para", "inline.str", "inline.strong"], Order.String),
+    expect(Array.sort([...Both.features], Order.String)).toEqual(
+      Array.sort(["block.header", "block.para", "inline.str", "inline.strong"], Order.String),
     );
     // Prose allows Strong anywhere, so the union can't keep Headed's rule
     expect(Both.notWithin).toEqual([]);
@@ -43,8 +43,8 @@ describe("profile algebra", () => {
 
   test("an intersection allows only what both allow, under every rule of either", () => {
     const Common = intersectProfiles("common", Prose, Headed);
-    expect(Arr.sort([...Common.features], Order.String)).toEqual(
-      Arr.sort(["block.para", "inline.str"], Order.String),
+    expect(Array.sort([...Common.features], Order.String)).toEqual(
+      Array.sort(["block.para", "inline.str"], Order.String),
     );
     expect(Common.notWithin).toEqual(Headed.notWithin);
   });
@@ -60,7 +60,7 @@ describe("profile algebra", () => {
     const Ids = defineProfile("ids", ["block.header", "inline.str", "attr.id"]);
     expect(Ids.features.has("attr.id.header")).toBe(true);
     const NoIds = withoutFeatures("no-ids", Ids, ["attr.id"] as const);
-    expect([...NoIds.features].some((f) => f.startsWith("attr.id"))).toBe(false);
+    expect([...NoIds.features].some((feature) => feature.startsWith("attr.id"))).toBe(false);
     expect(
       extendProfile("ids-again", NoIds, ["attr.id"] as const).features.has("attr.id.header"),
     ).toBe(true);
@@ -94,7 +94,7 @@ describe("profile algebra", () => {
   test("profileOf is the smallest profile a document conforms to", () => {
     const doc = document([para([str("a"), strong([str("b")])])]);
     const Own = profileOf(doc);
-    expect(Arr.sort([...Own.features], Order.String)).toEqual([
+    expect(Array.sort([...Own.features], Order.String)).toEqual([
       "block.para",
       "inline.str",
       "inline.strong",

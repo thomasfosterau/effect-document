@@ -39,10 +39,10 @@ const word = () => words[Math.floor(random() * words.length)] ?? "";
 
 /** `rows` rows of eight columns: integers, decimals, text and booleans. */
 const table = (rows: number): Array<Array<string | number | boolean>> =>
-  Array.from({ length: rows }, (_, i) => [
-    i,
+  Array.from({ length: rows }, (_, index) => [
+    index,
     `${word()} ${word()}`,
-    `${word()}.${i}@example.com`,
+    `${word()}.${index}@example.com`,
     Math.round(random() * 100000) / 100,
     Math.floor(random() * 100),
     `${word()}, ${word()} ${word()}`,
@@ -50,8 +50,12 @@ const table = (rows: number): Array<Array<string | number | boolean>> =>
     random() * 1e6,
   ]);
 
-const toCell = (v: string | number | boolean): SheetCell =>
-  Predicate.isNumber(v) ? cell.number(v) : Predicate.isBoolean(v) ? cell.boolean(v) : cell.text(v);
+const toCell = (value: string | number | boolean): SheetCell =>
+  Predicate.isNumber(value)
+    ? cell.number(value)
+    : Predicate.isBoolean(value)
+      ? cell.boolean(value)
+      : cell.text(value);
 
 const run = <A, E>(effect: Effect.Effect<A, E>): A => Effect.runSync(effect);
 const reader = Xlsx.makeXlsxReader();
@@ -63,7 +67,7 @@ const groups = (name: string, rows: number): Array<Group> => {
     document([
       worksheet(
         "Sheet1",
-        data.map((r) => r.map(toCell)),
+        data.map((datum) => datum.map(toCell)),
       ),
     ]),
   );

@@ -65,11 +65,12 @@ layer(NodeServices.layer)((it) => {
               yield* logDiagnostic(note("test.first", "converted"));
               yield* Effect.logWarning("not a diagnostic");
               yield* logDiagnostic(note("test.second", "repaired"));
+
               return 42;
             }),
           ).pipe(Effect.withLogger(existing));
           expect(value).toBe(42);
-          expect(found.map((d) => d.code)).toEqual(["test.first", "test.second"]);
+          expect(found.map((data) => data.code)).toEqual(["test.first", "test.second"]);
           expect(seen).toHaveLength(3);
         }),
     );
@@ -91,7 +92,7 @@ layer(NodeServices.layer)((it) => {
     it.effect("reports each non-finite number written as #NUM! and each renamed sheet", () =>
       Effect.gen(function* () {
         const [, found] = yield* collectDiagnostics(Xlsx.makeXlsxWriter().write(trustAs(AWKWARD)));
-        expect(found.map((d) => [d.code, d.path])).toEqual([
+        expect(found.map((data) => [data.code, data.path])).toEqual([
           ["xlsx.sheetRenamed", ["a/b"]],
           ["xlsx.sheetRenamed", ["data"]],
           ["xlsx.nonFiniteNumber", ["a/b", "A1"]],
@@ -99,7 +100,9 @@ layer(NodeServices.layer)((it) => {
         ]);
         expect(found[0]?.detail).toContain('"a_b"');
         expect(found[1]?.detail).toContain('"data (2)"');
-        expect(found.every((d) => d.stage === "write" && d.severity === "converted")).toBe(true);
+        expect(found.every((data) => data.stage === "write" && data.severity === "converted")).toBe(
+          true,
+        );
       }),
     );
 
@@ -139,7 +142,7 @@ layer(NodeServices.layer)((it) => {
           input: bytes(new Uint8Array()),
         });
         expect(loss.entries).toEqual([]);
-        expect(loss.diagnostics.map((d) => d.code)).toEqual([
+        expect(loss.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
           "xlsx.sheetRenamed",
           "xlsx.sheetRenamed",
           "xlsx.nonFiniteNumber",
@@ -161,7 +164,7 @@ layer(NodeServices.layer)((it) => {
         );
         assert(Predicate.isTagged(error, "ConversionError"), "expected a ConversionError");
         expect(error.reason).toContain("xlsx.nonFiniteNumber");
-        expect(Option.map(error.loss, (l) => l.diagnostics.length)).toEqual(Option.some(4));
+        expect(Option.map(error.loss, (item) => item.diagnostics.length)).toEqual(Option.some(4));
       }),
     );
   });
@@ -175,6 +178,7 @@ layer(NodeServices.layer)((it) => {
         new URL("../../packages/core/test/iwork/fixtures/simple-oneslide.key", import.meta.url),
       ),
     );
+
     const files = unzipSync(data);
     return zipSync({ ...files, "Index/Slide-8060.iwa": new Uint8Array([0, 0x40, 0]) });
   });

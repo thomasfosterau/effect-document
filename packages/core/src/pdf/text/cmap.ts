@@ -4,11 +4,11 @@
  * encoding, and the code-to-Unicode mapping of a `/ToUnicode` CMap.
  */
 
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { Lexer } from "../cos/parser.ts";
 import { type PdfObject, isName, isString } from "../cos/objects.ts";
 
@@ -20,17 +20,17 @@ interface Range<V> {
 }
 
 const bytesToCode = (bytes: Uint8Array): number => {
-  let v = 0;
-  for (const b of bytes) v = v * 256 + b;
-  return v;
+  let value = 0;
+  for (const byte of bytes) value = value * 256 + byte;
+  return value;
 };
 
 const utf16 = (bytes: Uint8Array): string => {
-  let s = "";
-  for (let i = 0; i + 1 < bytes.length; i += 2)
-    s += String.fromCharCode((bytes[i]! << 8) | bytes[i + 1]!);
-  if (bytes.length % 2 === 1) s += String.fromCharCode(bytes[bytes.length - 1]!);
-  return s;
+  let text = "";
+  for (let index = 0; index + 1 < bytes.length; index += 2)
+    text += String.fromCharCode((bytes[index]! << 8) | bytes[index + 1]!);
+  if (bytes.length % 2 === 1) text += String.fromCharCode(bytes[bytes.length - 1]!);
+  return text;
 };
 
 const key = (code: number, len: number): number => code * 4 + (len - 1);
@@ -63,19 +63,19 @@ export class CMap {
       let code = 0;
       for (let len = 1; len <= 4 && pos + len <= bytes.length; len++) {
         code = code * 256 + bytes[pos + len - 1]!;
-        if (spaces.some((s) => s.len === len && code >= s.lo && code <= s.hi)) {
+        if (spaces.some((space) => space.len === len && code >= space.lo && code <= space.hi)) {
           matched = len;
           break;
         }
       }
       const len =
         matched ||
-        (Arr.isReadonlyArrayNonEmpty(spaces)
-          ? spaces.reduce((m, s) => Math.min(m, s.len), Number.POSITIVE_INFINITY)
+        (Array.isReadonlyArrayNonEmpty(spaces)
+          ? spaces.reduce((total, space) => Math.min(total, space.len), Number.POSITIVE_INFINITY)
           : fallbackLength);
-      const n = Math.min(len, bytes.length - pos);
-      out.push({ code: bytesToCode(bytes.subarray(pos, pos + n)), len: n });
-      pos += n;
+      const smallest = Math.min(len, bytes.length - pos);
+      out.push({ code: bytesToCode(bytes.subarray(pos, pos + smallest)), len: smallest });
+      pos += smallest;
     }
     return out;
   }
@@ -84,10 +84,11 @@ export class CMap {
   toUnicode(code: number, len: number): string | undefined {
     const direct = this.unicode.get(key(code, len));
     if (direct !== undefined) return direct;
-    for (const r of this.unicodeRanges) {
-      if (r.len !== len || code < r.lo || code > r.hi) continue;
-      if ("base" in r.value) return incremented(r.value.base, code - r.lo);
-      return r.value[code - r.lo];
+    for (const unicodeRange of this.unicodeRanges) {
+      if (unicodeRange.len !== len || code < unicodeRange.lo || code > unicodeRange.hi) continue;
+      if ("base" in unicodeRange.value)
+        return incremented(unicodeRange.value.base, code - unicodeRange.lo);
+      return unicodeRange.value[code - unicodeRange.lo];
     }
     return undefined;
   }
@@ -96,14 +97,15 @@ export class CMap {
   toCid(code: number, len: number): number | undefined {
     const direct = this.cids.get(key(code, len));
     if (direct !== undefined) return direct;
-    for (const r of this.cidRanges)
-      if (r.len === len && code >= r.lo && code <= r.hi) return r.value + (code - r.lo);
+    for (const cidRange of this.cidRanges)
+      if (cidRange.len === len && code >= cidRange.lo && code <= cidRange.hi)
+        return cidRange.value + (code - cidRange.lo);
     return undefined;
   }
 
   /** Whether the CMap maps any code to Unicode. */
   get hasUnicode(): boolean {
-    return this.unicode.size > 0 || Arr.isReadonlyArrayNonEmpty(this.unicodeRanges);
+    return this.unicode.size > 0 || Array.isReadonlyArrayNonEmpty(this.unicodeRanges);
   }
 
   addCodespace(lo: Uint8Array, hi: Uint8Array): void {
@@ -115,17 +117,18 @@ export class CMap {
   }
 
   addUnicodeRange(lo: Uint8Array, hi: Uint8Array, dst: Uint8Array | ReadonlyArray<string>): void {
-    const l = bytesToCode(lo);
-    const h = bytesToCode(hi);
-    if (h < l) return;
-    if (dst instanceof Uint8Array && h - l < 256) {
-      for (let c = l; c <= h; c++) this.unicode.set(key(c, lo.length), incremented(dst, c - l));
+    const firstBytesToCodeValue = bytesToCode(lo);
+    const secondBytesToCodeValue = bytesToCode(hi);
+    if (secondBytesToCodeValue < firstBytesToCodeValue) return;
+    if (dst instanceof Uint8Array && secondBytesToCodeValue - firstBytesToCodeValue < 256) {
+      for (let code = firstBytesToCodeValue; code <= secondBytesToCodeValue; code++)
+        this.unicode.set(key(code, lo.length), incremented(dst, code - firstBytesToCodeValue));
       return;
     }
     this.unicodeRanges.push({
       len: lo.length,
-      lo: l,
-      hi: h,
+      lo: firstBytesToCodeValue,
+      hi: secondBytesToCodeValue,
       value: dst instanceof Uint8Array ? { base: dst } : dst,
     });
   }
@@ -144,18 +147,19 @@ const incremented = (base: Uint8Array, by: number): string => {
   if (by === 0) return utf16(base);
   const out = base.slice();
   let carry = by;
-  for (let i = out.length - 1; i >= 0 && carry > 0; i--) {
-    const v = out[i]! + carry;
-    out[i] = v & 0xff;
-    carry = v >> 8;
+  for (let index = out.length - 1; index >= 0 && carry > 0; index--) {
+    const sum = out[index]! + carry;
+    out[index] = sum & 0xff;
+    carry = sum >> 8;
   }
   return utf16(out);
 };
 
 const dstString = (
-  o: PdfObject | undefined,
+  options: PdfObject | undefined,
   glyphName: (name: string) => string | undefined,
-): string | undefined => (isString(o) ? utf16(o.bytes) : isName(o) ? glyphName(o.name) : undefined);
+): string | undefined =>
+  isString(options) ? utf16(options.bytes) : isName(options) ? glyphName(options.name) : undefined;
 
 /** Parse a CMap program (the decoded data of a CMap stream). */
 export const parseCMap = (
@@ -167,29 +171,30 @@ export const parseCMap = (
   const operands: PdfObject[] = [];
   let section: string | undefined;
   for (;;) {
-    const t = lexer.next();
-    if (t.kind === "eof") break;
-    if (t.kind === "value") {
-      operands.push(t.value);
+    const token = lexer.next();
+    if (token.kind === "eof") break;
+    if (token.kind === "value") {
+      operands.push(token.value);
       if (section !== undefined) consume(cmap, section, operands, glyphName);
       else if (operands.length > 3) operands.shift();
       continue;
     }
-    if (t.kind === "punct") {
-      if (t.char === "[" && section === "bfrange") {
+    if (token.kind === "punct") {
+      if (token.char === "[" && section === "bfrange") {
         // an array of destination strings
         const items: string[] = [];
         for (;;) {
-          const x = lexer.next();
-          if (x.kind === "eof" || (x.kind === "punct" && x.char === "]")) break;
-          if (x.kind === "value") items.push(dstString(x.value, glyphName) ?? "");
+          const nextResult = lexer.next();
+          if (nextResult.kind === "eof" || (nextResult.kind === "punct" && nextResult.char === "]"))
+            break;
+          if (nextResult.kind === "value") items.push(dstString(nextResult.value, glyphName) ?? "");
         }
         const [lo, hi] = operands.splice(0, 2);
         if (isString(lo) && isString(hi)) cmap.addUnicodeRange(lo.bytes, hi.bytes, items);
       }
       continue;
     }
-    const word = t.word;
+    const word = token.word;
     if (word.startsWith("begin") && word.length > 5 && word !== "begincmap") {
       section = word.slice(5);
       operands.length = 0;
@@ -207,8 +212,8 @@ export const parseCMap = (
       continue;
     }
     if (word === "def") {
-      const [k, v] = operands.slice(-2);
-      if (isName(k, "WMode") && v === 1) cmap.vertical = true;
+      const [value, innerValue] = operands.slice(-2);
+      if (isName(value, "WMode") && innerValue === 1) cmap.vertical = true;
       operands.length = 0;
       continue;
     }
@@ -229,7 +234,7 @@ interface SectionReader {
 
 /** The sections this reader understands; `notdef*` entries are read and ignored. */
 const SECTIONS = HashMap.fromIterable<string, SectionReader>(
-  Rec.toEntries({
+  Record.toEntries({
     codespacerange: {
       size: 2,
       apply: (cmap, [lo, hi]) => {
@@ -239,8 +244,8 @@ const SECTIONS = HashMap.fromIterable<string, SectionReader>(
     bfchar: {
       size: 2,
       apply: (cmap, [src, dst], glyphName) => {
-        const s = dstString(dst, glyphName);
-        if (isString(src) && s !== undefined) cmap.addUnicode(src.bytes, s);
+        const dstStringText = dstString(dst, glyphName);
+        if (isString(src) && dstStringText !== undefined) cmap.addUnicode(src.bytes, dstStringText);
       },
     },
     bfrange: {

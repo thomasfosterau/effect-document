@@ -27,7 +27,7 @@ const words = (
 const writer = () => {
   const random = rng(2026);
   const word = () => words[Math.floor(random() * words.length)] ?? "";
-  const sentence = (n: number) => Array.from({ length: n }, word).join(" ");
+  const sentence = (count: number) => Array.from({ length: count }, word).join(" ");
   return { word, sentence };
 };
 
@@ -35,8 +35,8 @@ const writer = () => {
 export const proseDocument = (sections: number): Document => {
   const { word, sentence } = writer();
   return document(
-    Array.from({ length: sections }, (_section, s) => [
-      header(2, [str(`Section ${s + 1}: ${sentence(3)}`)]),
+    Array.from({ length: sections }, (_section, index) => [
+      header(2, [str(`Section ${index + 1}: ${sentence(3)}`)]),
       ...Array.from({ length: 4 }, () =>
         para([
           str(`${sentence(12)} `),
@@ -49,9 +49,9 @@ export const proseDocument = (sections: number): Document => {
       bulletList(Array.from({ length: 3 }, () => [plainText(sentence(6))])),
       table({
         headers: Option.some(["Name", "Value", "Note"]),
-        rows: Array.from({ length: 4 }, (_, r) => [
+        rows: Array.from({ length: 4 }, (_, result) => [
           [plainText(word())],
-          [plainText(String(r * s))],
+          [plainText(String(result * index))],
           [plainText(sentence(3))],
         ]),
       }),

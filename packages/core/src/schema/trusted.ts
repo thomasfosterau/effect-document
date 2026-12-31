@@ -145,11 +145,11 @@ export const trustedNumber = (value: number): CellNumber => {
 
 /** A boolean cell whose `value` is a boolean. */
 const makeBoolean = (value: boolean): CellBoolean => {
-  const c: Types.Mutable<CellBoolean> = Object.create(CellBoolean.prototype);
-  c._tag = "CellBoolean";
-  c.value = value;
-  c.style = Option.none();
-  return c;
+  const mutable: Types.Mutable<CellBoolean> = Object.create(CellBoolean.prototype);
+  mutable._tag = "CellBoolean";
+  mutable.value = value;
+  mutable.style = Option.none();
+  return mutable;
 };
 
 const sharedTrue = /*#__PURE__*/ shared(() => makeBoolean(true));
@@ -165,10 +165,10 @@ export const trustedBoolean = (value: boolean): CellBoolean =>
 
 /** An unstyled blank cell. */
 const sharedBlank = /*#__PURE__*/ shared((): CellBlank => {
-  const c: Types.Mutable<CellBlank> = Object.create(CellBlank.prototype);
-  c._tag = "CellBlank";
-  c.style = Option.none();
-  return c;
+  const mutable: Types.Mutable<CellBlank> = Object.create(CellBlank.prototype);
+  mutable._tag = "CellBlank";
+  mutable.style = Option.none();
+  return mutable;
 });
 
 /** The unstyled blank cell: one shared instance, as every one is the same immutable node. */

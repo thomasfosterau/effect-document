@@ -6,7 +6,7 @@
  * objects (a partial one) is read as the text of its slide components.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -131,10 +131,10 @@ const componentSlides = (
       const slides = decoded.map(
         ({ items }) =>
           new Slide({
-            shapes: Arr.isReadonlyArrayNonEmpty(items) ? [new TextBox({ content: items })] : [],
+            shapes: Array.isReadonlyArrayNonEmpty(items) ? [new TextBox({ content: items })] : [],
           }),
       );
-      return Arr.isReadonlyArrayNonEmpty(slides) ? slides : [new Slide({ shapes: [] })];
+      return Array.isReadonlyArrayNonEmpty(slides) ? slides : [new Slide({ shapes: [] })];
     },
   );
 
@@ -158,25 +158,25 @@ export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<Keyn
     Effect.gen(function* () {
       const bundle = yield* openInput("keynote", input, options);
       yield* reportFormatVersion("keynote", bundle);
-      const natural = componentPaths(bundle, (n) => SLIDE_COMPONENT.test(n));
+      const natural = componentPaths(bundle, (name) => SLIDE_COMPONENT.test(name));
       const show = yield* Result.match(readShow(bundle), {
         onSuccess: (found) => Effect.succeed(found),
-        onFailure: (e) =>
+        onFailure: (error) =>
           settingOr(options.lenient, false)
             ? Effect.as(
-                Effect.logWarning(`keynote: reading slides in component order: ${e.message}`),
+                Effect.logWarning(`keynote: reading slides in component order: ${error.message}`),
                 NO_SHOW,
               )
-            : Effect.fail(toParseError("keynote", e)),
+            : Effect.fail(toParseError("keynote", error)),
       });
       const paths = inShowOrder(natural, show.slides);
       const objects = yield* loadObjects("keynote", bundle, options, WANTED);
       // the show's slides, then those it doesn't list
-      const listed = Arr.dedupe([
+      const listed = Array.dedupe([
         ...show.slides,
         ...paths.flatMap((path) => Option.toArray(slideIdOf(path))),
       ]).filter((id) => isSlide(objects, id));
-      if (Arr.isReadonlyArrayEmpty(listed)) {
+      if (Array.isReadonlyArrayEmpty(listed)) {
         const slides = yield* componentSlides(bundle, paths, options);
         return trustAs<KeynoteFeature>(document([new SlideShow({ size: show.size, slides })]));
       }
@@ -225,9 +225,10 @@ export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<Keyn
           `${turned} object(s) on slides are turned, or in a group that is, and are read upright`,
           "dropped-formatting",
         );
+
       return trustAs<KeynoteFeature>(
         document(
-          [new SlideShow({ size: show.size, slides: Arr.flatten(slides) })],
+          [new SlideShow({ size: show.size, slides: Array.flatten(slides) })],
           {},
           body.resources(),
         ),

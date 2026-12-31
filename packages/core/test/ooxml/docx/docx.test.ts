@@ -47,13 +47,13 @@ const roundtrip = (blocks: ReadonlyArray<Block>) =>
   });
 
 const findInline = (inlines: ReadonlyArray<Inline>, tag: string): Option.Option<Inline> => {
-  for (const i of inlines) {
-    if (i._tag === tag) return Option.some(i);
+  for (const inline of inlines) {
+    if (inline._tag === tag) return Option.some(inline);
     // a note holds blocks: search the inlines of its paragraphs
-    const kids = Predicate.isTagged(i, "Note")
-      ? i.content.flatMap(inlinesOf)
-      : "content" in i
-        ? i.content
+    const kids = Predicate.isTagged(inline, "Note")
+      ? inline.content.flatMap(inlinesOf)
+      : "content" in inline
+        ? inline.content
         : [];
     const found = findInline(kids, tag);
     if (Option.isSome(found)) return found;
@@ -81,11 +81,11 @@ describe("DOCX round-trip", () => {
   it.effect("preserves bold / italic runs", () =>
     Effect.gen(function* () {
       const back = yield* roundtrip([para([strong([str("b")]), emph([str("i")])])]);
-      const p = back.blocks[0];
-      expect(p?._tag).toBe("Para");
-      assert(p?._tag === "Para");
-      expect(Option.isSome(findInline(p.content, "Strong"))).toBe(true);
-      expect(Option.isSome(findInline(p.content, "Emph"))).toBe(true);
+      const block = back.blocks[0];
+      expect(block?._tag).toBe("Para");
+      assert(block?._tag === "Para");
+      expect(Option.isSome(findInline(block.content, "Strong"))).toBe(true);
+      expect(Option.isSome(findInline(block.content, "Emph"))).toBe(true);
     }),
   );
 
@@ -94,9 +94,9 @@ describe("DOCX round-trip", () => {
       const back = yield* roundtrip([
         para([str("see "), link([str("here")], "https://example.com")]),
       ]);
-      const p = back.blocks[0];
-      assert(p?._tag === "Para");
-      const lnk = p.content.find((i) => Predicate.isTagged(i, "Link"));
+      const block = back.blocks[0];
+      assert(block?._tag === "Para");
+      const lnk = block.content.find((inline) => Predicate.isTagged(inline, "Link"));
       expect(lnk).toMatchObject({ _tag: "Link", target: { url: "https://example.com" } });
     }),
   );
@@ -104,9 +104,9 @@ describe("DOCX round-trip", () => {
   it.effect("a link reads back without an Underline: its look is the Hyperlink style", () =>
     Effect.gen(function* () {
       const back = yield* roundtrip([para([link([str("here")], "https://example.com")])]);
-      const p = back.blocks[0];
-      assert(p?._tag === "Para");
-      expect(p.content).toEqual([
+      const block = back.blocks[0];
+      assert(block?._tag === "Para");
+      expect(block.content).toEqual([
         expect.objectContaining({
           _tag: "Link",
           content: [expect.objectContaining({ text: "here" })],
@@ -140,11 +140,9 @@ describe("DOCX round-trip", () => {
           { trusted: Option.some(true) },
         );
         const back = yield* makeDocxReader().read(file);
-        expect(back.blocks.map((b) => blocksToText([b])).filter((t) => t !== "")).toEqual([
-          "quoted",
-          "one",
-          "two",
-        ]);
+        expect(
+          back.blocks.map((block) => blocksToText([block])).filter((text) => text !== ""),
+        ).toEqual(["quoted", "one", "two"]);
       }),
   );
 
@@ -154,7 +152,7 @@ describe("DOCX round-trip", () => {
         bulletList([[plainText("a")]]),
         bulletList([[plainText("b")]]),
       ]);
-      expect(back.blocks.map((b) => b._tag)).toEqual(["BulletList", "BulletList"]);
+      expect(back.blocks.map((block) => block._tag)).toEqual(["BulletList", "BulletList"]);
     }),
   );
 
@@ -174,7 +172,7 @@ describe("DOCX round-trip", () => {
         bulletList([[plainText("a")], [plainText("b")]]),
         orderedList([[plainText("1")], [plainText("2")]]),
       ]);
-      expect(back.blocks.map((b) => b._tag)).toEqual(["BulletList", "OrderedList"]);
+      expect(back.blocks.map((block) => block._tag)).toEqual(["BulletList", "OrderedList"]);
       const bl = back.blocks[0];
       assert(bl?._tag === "BulletList");
       expect(bl.items).toHaveLength(2);
@@ -189,12 +187,12 @@ describe("DOCX round-trip", () => {
           rows: [[[plainText("alice")], [plainText("30")]]],
         }),
       ]);
-      const t = back.blocks[0];
-      expect(t?._tag).toBe("Table");
-      assert(t?._tag === "Table");
-      expect(t.head).toHaveLength(1);
-      expect(t.body).toHaveLength(1);
-      expect(blocksToText([t])).toContain("Name\tAge");
+      const block = back.blocks[0];
+      expect(block?._tag).toBe("Table");
+      assert(block?._tag === "Table");
+      expect(block.head).toHaveLength(1);
+      expect(block.body).toHaveLength(1);
+      expect(blocksToText([block])).toContain("Name\tAge");
     }),
   );
 
@@ -206,11 +204,11 @@ describe("DOCX round-trip", () => {
   );
 });
 
-/** A paragraph inside `n` nested single-cell tables. */
-const nestedTables = (n: number): Block => {
-  let b: Block = para([str("x")]);
-  for (let i = 0; i < n; i++) b = table({ rows: [[[b]]] });
-  return b;
+/** A paragraph inside `count` nested single-cell tables. */
+const nestedTables = (count: number): Block => {
+  let block: Block = para([str("x")]);
+  for (let index = 0; index < count; index++) block = table({ rows: [[[block]]] });
+  return block;
 };
 
 /**
@@ -219,7 +217,7 @@ const nestedTables = (n: number): Block => {
  * document would exhaust Node's stack before the reader is ever reached.
  */
 const deepTables = (depth: number) => {
-  const W = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;
+  const text = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;
   const PKG = "http://schemas.openxmlformats.org/package/2006/relationships";
   const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const body =
@@ -231,13 +229,13 @@ const deepTables = (depth: number) => {
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`,
       ),
-      "word/document.xml": strToU8(`<w:document ${W}><w:body>${body}</w:body></w:document>`),
+      "word/document.xml": strToU8(`<w:document ${text}><w:body>${body}</w:body></w:document>`),
     }),
   );
 };
 
-/** A DOCX of a paragraph inside `n` nested tables, written by our writer. */
-const nestedDocx = (n: number) => makeDocxWriter().write(doc([nestedTables(n)]));
+/** A DOCX of a paragraph inside `count` nested tables, written by our writer. */
+const nestedDocx = (count: number) => makeDocxWriter().write(doc([nestedTables(count)]));
 
 describe("DOCX nesting limit", () => {
   it.effect("tables nested past maxDepth fail with a LimitExceeded ParseError", () =>
@@ -277,39 +275,40 @@ describe("DOCX nesting limit", () => {
 });
 
 /** A run of `text`, with `rPr` as its properties. */
-const r = (text: string, rPr = "") =>
+const resolve = (text: string, rPr = "") =>
   `<w:r><w:rPr>${rPr}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
 /** A paragraph-like block's inlines (none for any other block). */
-const inlinesOf = (b?: Block): ReadonlyArray<Inline> =>
-  b !== undefined &&
-  (Predicate.isTagged(b, "Para") ||
-    Predicate.isTagged(b, "Plain") ||
-    Predicate.isTagged(b, "Header"))
-    ? b.content
+const inlinesOf = (block?: Block): ReadonlyArray<Inline> =>
+  block !== undefined &&
+  (Predicate.isTagged(block, "Para") ||
+    Predicate.isTagged(block, "Plain") ||
+    Predicate.isTagged(block, "Header"))
+    ? block.content
     : [];
 /** Write `blocks`, and return a lookup of the package parts' text by path. */
 const parts = (blocks: ReadonlyArray<Block>) =>
   Effect.gen(function* () {
     const out = yield* makeDocxWriter().write(doc(blocks));
+
     assert(Predicate.isTagged(out, "Bytes"), "expected bytes");
     const files = unzipSync(out.bytes);
     return (path: string) => (files[path] === undefined ? undefined : strFromU8(files[path]));
   });
 /** A list item of numbering 9 at `ilvl`. */
-const numbered9 = (t: string, ilvl: number) =>
-  `<w:p><w:pPr><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="9"/></w:numPr></w:pPr>${r(t)}</w:p>`;
+const numbered9 = (text: string, ilvl: number) =>
+  `<w:p><w:pPr><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="9"/></w:numPr></w:pPr>${resolve(text)}</w:p>`;
 /** A `ListParagraph` item of numbering 4 at `ilvl`. */
-const listParagraph4 = (t: string, ilvl: number) =>
-  `<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="4"/></w:numPr></w:pPr>${r(t)}</w:p>`;
+const listParagraph4 = (text: string, ilvl: number) =>
+  `<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="4"/></w:numPr></w:pPr>${resolve(text)}</w:p>`;
 /** A `ListParagraph` with no numbering, indented by the `ind` attributes. */
-const indented = (t: string, ind: string) =>
-  `<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:ind ${ind}/></w:pPr>${r(t)}</w:p>`;
+const indented = (text: string, ind: string) =>
+  `<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:ind ${ind}/></w:pPr>${resolve(text)}</w:p>`;
 /** Bookmark `name` (id `id`) around `inner`. */
 const bm = (id: number, name: string, inner: string) =>
   `<w:bookmarkStart w:id="${id}" w:name="${name}"/>${inner}<w:bookmarkEnd w:id="${id}"/>`;
 
 describe("DOCX correctness", () => {
-  const W = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`;
+  const writer = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`;
   const PKG = "http://schemas.openxmlformats.org/package/2006/relationships";
   const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
@@ -319,7 +318,7 @@ describe("DOCX correctness", () => {
       "_rels/.rels": strToU8(
         `<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`,
       ),
-      "word/document.xml": strToU8(`<w:document ${W}><w:body>${body}</w:body></w:document>`),
+      "word/document.xml": strToU8(`<w:document ${writer}><w:body>${body}</w:body></w:document>`),
       "word/_rels/document.xml.rels": strToU8(
         `<Relationships xmlns="${PKG}">` +
           (numbering === undefined
@@ -335,7 +334,7 @@ describe("DOCX correctness", () => {
           ? files
           : {
               ...files,
-              "word/numbering.xml": strToU8(`<w:numbering ${W}>${numbering}</w:numbering>`),
+              "word/numbering.xml": strToU8(`<w:numbering ${writer}>${numbering}</w:numbering>`),
             },
       ),
     );
@@ -353,7 +352,7 @@ describe("DOCX correctness", () => {
             `<w:sectPr><w:headerReference w:type="default" r:id="rId9"/></w:sectPr>`,
         ),
       );
-      expect(notes.map((d) => [d.code, d.severity, d.detail])).toEqual([
+      expect(notes.map((note) => [note.code, note.severity, note.detail])).toEqual([
         ["docx.contentSkipped", "dropped-content", "footnotes are not read: 2 left out"],
         [
           "docx.contentSkipped",
@@ -394,7 +393,11 @@ describe("DOCX correctness", () => {
         para([str("between")]),
         new OrderedList({ start: Option.some(5), items: [[plainText("c")]] }),
       ]);
-      expect(back.blocks.map((b) => b._tag)).toEqual(["OrderedList", "Para", "OrderedList"]);
+      expect(back.blocks.map((block) => block._tag)).toEqual([
+        "OrderedList",
+        "Para",
+        "OrderedList",
+      ]);
       expect(back.blocks[0]).toMatchObject({ start: Option.none() });
       expect(back.blocks[2]).toMatchObject({ start: Option.some(5) });
       const numbering = (yield* parts([
@@ -511,7 +514,7 @@ describe("DOCX correctness", () => {
   it.effect("7. explicit off values of toggle properties are off", () =>
     Effect.gen(function* () {
       const back = yield* read(
-        `<w:p>${r("a", `<w:b w:val="0"/><w:i w:val="false"/><w:strike w:val="off"/><w:u w:val="none"/>`)}${r("b", `<w:b/><w:u w:val="single"/>`)}</w:p>`,
+        `<w:p>${resolve("a", `<w:b w:val="0"/><w:i w:val="false"/><w:strike w:val="off"/><w:u w:val="none"/>`)}${resolve("b", `<w:b/><w:u w:val="single"/>`)}</w:p>`,
       );
       const content = inlinesOf(back.blocks[0]);
       expect(content[0]).toMatchObject({ _tag: "Str", text: "a" });
@@ -522,7 +525,7 @@ describe("DOCX correctness", () => {
   it.effect("8. numId 0 is not a list", () =>
     Effect.gen(function* () {
       const back = yield* read(
-        `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr></w:pPr>${r("x")}</w:p>`,
+        `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr></w:pPr>${resolve("x")}</w:p>`,
       );
       expect(back.blocks[0]!._tag).toBe("Para");
     }),
@@ -570,7 +573,7 @@ describe("DOCX correctness", () => {
   it.effect("10. tracked insertions are kept and deletions dropped", () =>
     Effect.gen(function* () {
       const back = yield* read(
-        `<w:p>${r("a")}<w:ins w:id="1">${r("b")}</w:ins><w:del w:id="2"><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>`,
+        `<w:p>${resolve("a")}<w:ins w:id="1">${resolve("b")}</w:ins><w:del w:id="2"><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>`,
       );
       expect(blocksToText(back.blocks)).toBe("ab");
     }),
@@ -579,8 +582,8 @@ describe("DOCX correctness", () => {
   it.effect("11. inline and block content controls are kept", () =>
     Effect.gen(function* () {
       const back = yield* read(
-        `<w:sdt><w:sdtPr/><w:sdtContent><w:p>${r("toc")}</w:p></w:sdtContent></w:sdt>` +
-          `<w:p>${r("name: ")}<w:sdt><w:sdtContent>${r("Ada")}</w:sdtContent></w:sdt></w:p>`,
+        `<w:sdt><w:sdtPr/><w:sdtContent><w:p>${resolve("toc")}</w:p></w:sdtContent></w:sdt>` +
+          `<w:p>${resolve("name: ")}<w:sdt><w:sdtContent>${resolve("Ada")}</w:sdtContent></w:sdt></w:p>`,
       );
       expect(blocksToText(back.blocks)).toBe("toc\nname: Ada");
     }),
@@ -591,13 +594,13 @@ describe("DOCX correctness", () => {
     () =>
       Effect.gen(function* () {
         const back = yield* read(
-          `<w:p><w:fldSimple w:instr=" PAGE ">${r("3")}</w:fldSimple>` +
-            `<w:fldSimple w:instr='HYPERLINK "https://a.example"'>${r("A")}</w:fldSimple>` +
+          `<w:p><w:fldSimple w:instr=" PAGE ">${resolve("3")}</w:fldSimple>` +
+            `<w:fldSimple w:instr='HYPERLINK "https://a.example"'>${resolve("A")}</w:fldSimple>` +
             `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> HYPERLINK "https://b.example" </w:instrText></w:r>` +
-            `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${r("B")}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`,
+            `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${resolve("B")}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`,
         );
         const content = inlinesOf(back.blocks[0]);
-        expect(content.map((i) => i._tag)).toEqual(["Str", "Link", "Link"]);
+        expect(content.map((inline) => inline._tag)).toEqual(["Str", "Link", "Link"]);
         expect(content[1]).toMatchObject({ target: { url: "https://a.example" } });
         expect(content[2]).toMatchObject({
           target: { url: "https://b.example" },
@@ -609,7 +612,7 @@ describe("DOCX correctness", () => {
   it.effect("13. internal hyperlinks become #anchor and round-trip", () =>
     Effect.gen(function* () {
       const back = yield* read(
-        `<w:p><w:hyperlink w:anchor="intro">${r("Intro")}</w:hyperlink></w:p>`,
+        `<w:p><w:hyperlink w:anchor="intro">${resolve("Intro")}</w:hyperlink></w:p>`,
       );
       expect(inlinesOf(back.blocks[0])[0]).toMatchObject({ target: { url: "#intro" } });
       const again = yield* roundtrip([para([link([str("x")], "#intro")])]);
@@ -619,26 +622,26 @@ describe("DOCX correctness", () => {
 
   it.effect("13b. a heading's bookmark is its id, and round-trips with a link to it", () =>
     Effect.gen(function* () {
-      const h = (name: string, text: string) =>
-        `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="0" w:name="${name}"/>${r(text)}<w:bookmarkEnd w:id="0"/></w:p>`;
+      const callback = (name: string, text: string) =>
+        `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:bookmarkStart w:id="0" w:name="${name}"/>${resolve(text)}<w:bookmarkEnd w:id="0"/></w:p>`;
       const back = yield* read(
         [
-          h("intro", "Intro"),
+          callback("intro", "Intro"),
           // Word's hidden bookmarks: a table of contents' one is kept only when a link goes to it
-          h("_Toc123", "Listed"),
-          h("_Toc456", "Unlisted"),
-          h("_GoBack", "Edited"),
-          `<w:p><w:hyperlink w:anchor="_Toc123">${r("see")}</w:hyperlink></w:p>`,
+          callback("_Toc123", "Listed"),
+          callback("_Toc456", "Unlisted"),
+          callback("_GoBack", "Edited"),
+          `<w:p><w:hyperlink w:anchor="_Toc123">${resolve("see")}</w:hyperlink></w:p>`,
           // so is one that a field goes to, its instruction in several runs
-          h("_Ref7", "Referred to"),
+          callback("_Ref7", "Referred to"),
           `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>HYPERLINK </w:instrText></w:r>` +
             `<w:r><w:instrText>\\l "_Ref7"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>` +
-            `${r("see")}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`,
+            `${resolve("see")}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`,
         ].join(""),
       );
-      const ids = back.blocks.flatMap((b) =>
-        Predicate.isTagged(b, "Header")
-          ? [Option.getOrUndefined(Option.flatMap(b.attr, (a) => a.id))]
+      const ids = back.blocks.flatMap((other) =>
+        Predicate.isTagged(other, "Header")
+          ? [Option.getOrUndefined(Option.flatMap(other.attr, (value) => value.id))]
           : [],
       );
       expect(ids).toEqual(["intro", "_Toc123", undefined, undefined, "_Ref7"]);
@@ -650,10 +653,10 @@ describe("DOCX correctness", () => {
         }),
         para([link([str("go")], "#sec")]),
       ]);
-      const [heading, p] = again.blocks;
+      const [heading, block] = again.blocks;
       assert(Predicate.isTagged(heading, "Header"));
       expect(heading.attr).toEqual(Option.some(Attributes.make({ id: Option.some("sec") })));
-      expect(inlinesOf(p)[0]).toMatchObject({ target: { url: "#sec" } });
+      expect(inlinesOf(block)[0]).toMatchObject({ target: { url: "#sec" } });
     }),
   );
 
@@ -661,18 +664,18 @@ describe("DOCX correctness", () => {
     Effect.gen(function* () {
       const back = yield* read(
         [
-          `<w:p>${r("See ")}${bm(1, "here", r("this"))}${r(".")}</w:p>`,
+          `<w:p>${resolve("See ")}${bm(1, "here", resolve("this"))}${resolve(".")}</w:p>`,
           // an empty bookmark (a place to link to) is an empty span
-          `<w:p>${bm(2, "spot", "")}${r("Text")}</w:p>`,
+          `<w:p>${bm(2, "spot", "")}${resolve("Text")}</w:p>`,
           // a bookmark that runs into the next paragraph covers the rest of this one
-          `<w:p>${r("a ")}<w:bookmarkStart w:id="3" w:name="long"/>${r("b")}</w:p>`,
-          `<w:p>${r("c")}<w:bookmarkEnd w:id="3"/></w:p>`,
+          `<w:p>${resolve("a ")}<w:bookmarkStart w:id="3" w:name="long"/>${resolve("b")}</w:p>`,
+          `<w:p>${resolve("c")}<w:bookmarkEnd w:id="3"/></w:p>`,
           // a heading's first bookmark is its id; another one is a span in it
-          `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${bm(4, "h", r("Head ") + bm(5, "word", r("word")))}</w:p>`,
+          `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${bm(4, "h", resolve("Head ") + bm(5, "word", resolve("word")))}</w:p>`,
           // a hidden bookmark no link goes to stays hidden
-          `<w:p>${bm(6, "_GoBack", r("x"))}</w:p>`,
+          `<w:p>${bm(6, "_GoBack", resolve("x"))}</w:p>`,
           // a bookmark on part of a heading is a span in it, not the heading's id
-          `<w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr>${r("Intro ")}${bm(7, "part", r("part"))}</w:p>`,
+          `<w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr>${resolve("Intro ")}${bm(7, "part", resolve("part"))}</w:p>`,
         ].join(""),
       );
       expect(back.blocks).toEqual([
@@ -728,7 +731,7 @@ describe("DOCX correctness", () => {
   it.effect("13d. overlapping bookmarks keep the outer one", () =>
     Effect.gen(function* () {
       const back = yield* read(
-        `<w:p><w:bookmarkStart w:id="1" w:name="a"/>${r("one ")}<w:bookmarkStart w:id="2" w:name="b"/>${r("two")}<w:bookmarkEnd w:id="1"/>${r(" three")}<w:bookmarkEnd w:id="2"/></w:p>`,
+        `<w:p><w:bookmarkStart w:id="1" w:name="a"/>${resolve("one ")}<w:bookmarkStart w:id="2" w:name="b"/>${resolve("two")}<w:bookmarkEnd w:id="1"/>${resolve(" three")}<w:bookmarkEnd w:id="2"/></w:p>`,
       );
       expect(back.blocks).toEqual([
         para([
@@ -762,9 +765,9 @@ describe("DOCX correctness", () => {
   it.effect("14. a page break splits the paragraph", () =>
     Effect.gen(function* () {
       const back = yield* read(
-        `<w:p>${r("one")}<w:r><w:br w:type="page"/></w:r>${r("two")}<w:r><w:br/></w:r>${r("three")}</w:p>`,
+        `<w:p>${resolve("one")}<w:r><w:br w:type="page"/></w:r>${resolve("two")}<w:r><w:br/></w:r>${resolve("three")}</w:p>`,
       );
-      expect(back.blocks.map((b) => b._tag)).toEqual(["Para", "Para"]);
+      expect(back.blocks.map((block) => block._tag)).toEqual(["Para", "Para"]);
       expect(blocksToText(back.blocks)).toBe("one\ntwo\nthree");
     }),
   );

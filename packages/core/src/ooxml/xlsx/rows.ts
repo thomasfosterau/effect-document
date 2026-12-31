@@ -4,7 +4,7 @@
  * share, so both give the same rows.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
@@ -34,14 +34,14 @@ export type WorksheetRows =
  * The plain cell an unstyled text, number or boolean cell is written as (a
  * row holds the bare value, one object fewer a cell); any other cell as it is.
  */
-export const plainOrCell = (c: SheetCell): SheetCell | PlainCell =>
-  Option.isSome(c.style)
-    ? c
-    : Predicate.isTagged(c, "CellText") || Predicate.isTagged(c, "CellBoolean")
-      ? c.value
-      : Predicate.isTagged(c, "CellNumber") && Number.isFinite(c.value)
-        ? c.value
-        : c;
+export const plainOrCell = (sheetCell: SheetCell): SheetCell | PlainCell =>
+  Option.isSome(sheetCell.style)
+    ? sheetCell
+    : Predicate.isTagged(sheetCell, "CellText") || Predicate.isTagged(sheetCell, "CellBoolean")
+      ? sheetCell.value
+      : Predicate.isTagged(sheetCell, "CellNumber") && Number.isFinite(sheetCell.value)
+        ? sheetCell.value
+        : sheetCell;
 
 /** A row's valued cells by column as they are read, and its width so far. */
 export interface RowCellsSoFar {
@@ -76,10 +76,12 @@ const byIndex = Order.mapInput(Order.Number, ([index]: readonly [number, unknown
  * is a `SheetRow` carrying its index.
  */
 export const rowsInOrder = (cellMap: ReadonlyMap<number, RowCellsSoFar>): Array<WorksheetRow> => {
-  const all = Array.from(cellMap);
-  const sorted = all.every((entry, i) => i === 0 || entry[0] > (all[i - 1]?.[0] ?? -1));
-  return (sorted ? all : Arr.sort(all, byIndex)).map(([index, { cells }], i, rows) =>
-    index === (i === 0 ? 0 : (rows[i - 1]?.[0] ?? -2) + 1) ? cells : sheetRowOf(index, cells),
+  const all = globalThis.Array.from(cellMap);
+  const sorted = all.every((entry, index) => index === 0 || entry[0] > (all[index - 1]?.[0] ?? -1));
+  return (sorted ? all : Array.sort(all, byIndex)).map(([index, { cells }], position, rows) =>
+    index === (position === 0 ? 0 : (rows[position - 1]?.[0] ?? -2) + 1)
+      ? cells
+      : sheetRowOf(index, cells),
   );
 };
 
@@ -121,10 +123,15 @@ export const parseWorksheetRows = (
   // Shared formulas keep their text on the master cell only.
   const sharedMasters = new Map<string, { formula: string; row: number; col: number }>();
   for (const { el, row, col } of positioned) {
-    const f = findChild(el, "f");
-    const si = f?.attrs["si"];
-    if (f !== undefined && f.attrs["t"] === "shared" && si !== undefined && f.text !== "") {
-      if (!sharedMasters.has(si)) sharedMasters.set(si, { formula: f.text, row, col });
+    const child = findChild(el, "f");
+    const si = child?.attrs["si"];
+    if (
+      child !== undefined &&
+      child.attrs["t"] === "shared" &&
+      si !== undefined &&
+      child.text !== ""
+    ) {
+      if (!sharedMasters.has(si)) sharedMasters.set(si, { formula: child.text, row, col });
     }
   }
 
@@ -136,10 +143,10 @@ export const parseWorksheetRows = (
   let count = 0;
 
   for (const { el, row, col } of positioned) {
-    const f = findChild(el, "f");
+    const child = findChild(el, "f");
     const master =
-      f !== undefined && f.attrs["t"] === "shared" && f.text === ""
-        ? sharedMasters.get(f.attrs["si"] ?? "")
+      child !== undefined && child.attrs["t"] === "shared" && child.text === ""
+        ? sharedMasters.get(child.attrs["si"] ?? "")
         : undefined;
     const formula =
       master === undefined
@@ -203,8 +210,8 @@ type RowAttribute = (name: string) => string | undefined;
 const propsOf = (rows: ReadonlyArray<RowAttribute>): RowProps =>
   rows.reduce<{ index: number; props: Array<RowProp> }>(
     (acc, attr) => {
-      const r = attr("r");
-      acc.index = r === undefined ? acc.index + 1 : Number.parseInt(r, 10) - 1;
+      const attrText = attr("r");
+      acc.index = attrText === undefined ? acc.index + 1 : Number.parseInt(attrText, 10) - 1;
       const height = customHeight(attr("ht") ?? "", attr("customHeight") ?? "");
       const hiddenValue = attr("hidden");
       const hidden = hiddenValue === "1" || hiddenValue === "true";
@@ -236,7 +243,12 @@ const ATTRIBUTE = /\s([A-Za-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 /** A start tag's attributes, by name. */
 const attributesOf = (tag: string): ReadonlyMap<string, string> =>
-  new Map(Array.from(tag.matchAll(ATTRIBUTE), (m) => [m[1] ?? "", m[2] ?? m[3] ?? ""] as const));
+  new Map(
+    globalThis.Array.from(
+      tag.matchAll(ATTRIBUTE),
+      (match) => [match[1] ?? "", match[2] ?? match[3] ?? ""] as const,
+    ),
+  );
 
 /**
  * The heights and hidden marks of a worksheet part's rows read from its
@@ -247,8 +259,8 @@ const attributesOf = (tag: string): ReadonlyMap<string, string> =>
  */
 export const textRowProps = (xml: string): RowProps =>
   propsOf(
-    Array.from(xml.matchAll(ROW_TAG), (m): RowAttribute => {
-      const attrs = attributesOf(m[1] ?? "");
+    globalThis.Array.from(xml.matchAll(ROW_TAG), (match): RowAttribute => {
+      const attrs = attributesOf(match[1] ?? "");
       return (name) => attrs.get(name);
     }),
   );
@@ -262,7 +274,7 @@ const rowWith = (index: number, cells: ReadonlyArray<RowCell>, prop: RowProp): S
   prop.hidden
     ? new SheetRow({
         index,
-        cells: Array.from(cells),
+        cells: globalThis.Array.from(cells),
         height: prop.height,
         hidden: Option.some(true),
       })
@@ -277,22 +289,22 @@ const rowWith = (index: number, cells: ReadonlyArray<RowCell>, prop: RowProp): S
  * are returned unchanged when there are no props.
  */
 export const withRowProps = (rows: ReadonlyArray<WorksheetRow>, props: RowProps): RowsWithProps => {
-  if (Arr.isReadonlyArrayEmpty(props)) return { rows, added: 0 };
+  if (Array.isReadonlyArrayEmpty(props)) return { rows, added: 0 };
   const propAt = new Map(props.map((prop) => [prop.index, prop] as const));
   const cellsAt = new Map(
-    rowIndexesOf(rows).map((index, k) => [index, cellsOfRow(rows[k] ?? [])] as const),
+    rowIndexesOf(rows).map((index, position) => [index, cellsOfRow(rows[position] ?? [])] as const),
   );
   const present = cellsAt.size;
   propAt.forEach((_, index) => {
     if (!cellsAt.has(index)) cellsAt.set(index, []);
   });
-  const indexes = Arr.sort(Array.from(cellsAt.keys()), Order.Number);
-  const out = indexes.map((index, k): WorksheetRow => {
+  const indexes = Array.sort(globalThis.Array.from(cellsAt.keys()), Order.Number);
+  const out = indexes.map((index, position): WorksheetRow => {
     const cells = cellsAt.get(index) ?? [];
     const prop = propAt.get(index);
     if (prop !== undefined) return rowWith(index, cells, prop);
-    return index === (k === 0 ? 0 : (indexes[k - 1] ?? -2) + 1) && endsInCell(cells)
-      ? Array.from(cells)
+    return index === (position === 0 ? 0 : (indexes[position - 1] ?? -2) + 1) && endsInCell(cells)
+      ? globalThis.Array.from(cells)
       : sheetRowOf(index, cells);
   });
   return { rows: out, added: cellsAt.size - present };

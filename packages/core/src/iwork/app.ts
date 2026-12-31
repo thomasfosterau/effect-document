@@ -6,7 +6,7 @@
  */
 
 import * as Option from "effect/Option";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { decodeIwa } from "./archive.ts";
 import type { IworkBundle } from "./bundle.ts";
@@ -46,11 +46,11 @@ const pointsToShow = (payload: Uint8Array): boolean => {
 /** The app `bundle` comes from; a guess when its document root is missing, unreadable or unknown. */
 export const appOf = (bundle: IworkBundle): FoundApp => {
   const document = bundle.components[DOCUMENT_COMPONENT];
-  const slides = Rec.keys(bundle.components).some((path) => SLIDE_COMPONENT.test(path));
+  const slides = Record.keys(bundle.components).some((path) => SLIDE_COMPONENT.test(path));
   const objects = document === undefined ? undefined : decodeIwa(document);
   const root =
     objects !== undefined && Result.isSuccess(objects)
-      ? objects.success.find((o) => o.identifier === 1n)?.messages[0]
+      ? objects.success.find((iworkObject) => iworkObject.identifier === 1n)?.messages[0]
       : undefined;
   if (root?.type === TP_DOCUMENT_ARCHIVE)
     return {

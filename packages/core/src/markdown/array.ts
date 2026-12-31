@@ -14,13 +14,13 @@ export const numberAt = (self: ArrayLike<number>, index: number): number => {
   return value;
 };
 
-/** The index of the last element of the ascending `self` that is at most `x`; 0 if there is none. */
-export const lastAtMost = (self: ReadonlyArray<number>, x: number): number => {
+/** The index of the last element of the ascending `self` that is at most `xValue`; 0 if there is none. */
+export const lastAtMost = (self: ReadonlyArray<number>, xValue: number): number => {
   let lo = 0;
   let hi = self.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if (numberAt(self, mid) <= x) lo = mid;
+    if (numberAt(self, mid) <= xValue) lo = mid;
     else hi = mid - 1;
   }
   return lo;

@@ -54,9 +54,9 @@ const readPreamble = (input: Uint8Array, maxLength: number): Preamble => {
   for (;;) {
     if (pos >= input.length) throw truncated("preamble", 0);
     if (shift > 28) throw codecError("Malformed", "snappy: preamble longer than 5 bytes", 0);
-    const b = input[pos++]!;
-    outLen += (b & 0x7f) * 2 ** shift;
-    if ((b & 0x80) === 0) break;
+    const inputEntry = input[pos++]!;
+    outLen += (inputEntry & 0x7f) * 2 ** shift;
+    if ((inputEntry & 0x80) === 0) break;
     shift += 7;
   }
   if (outLen > 0xffffffff) throw codecError("Malformed", "snappy: preamble exceeds 32 bits", 0);
@@ -90,26 +90,26 @@ export const decompressBlock = (input: Uint8Array, options: DecompressOptions = 
   let pos = start;
 
   const out = new Uint8Array(outLen);
-  let o = 0;
+  let value = 0;
 
   /** Copy `len` bytes from `offset` back in the output (overlap is run-length expansion). */
   const copy = (at: number, len: number, offset: number): void => {
-    if (offset === 0 || offset > o) {
+    if (offset === 0 || offset > value) {
       throw codecError(
         "Malformed",
-        `snappy: copy offset ${offset} is outside the ${o} bytes written`,
+        `snappy: copy offset ${offset} is outside the ${value} bytes written`,
         at,
       );
     }
-    if (len > outLen - o) {
+    if (len > outLen - value) {
       throw codecError(
         "Malformed",
         `snappy: copy of ${len} bytes overruns the declared ${outLen}-byte output`,
         at,
       );
     }
-    let s = o - offset;
-    for (let i = 0; i < len; i++) out[o++] = out[s++]!;
+    let difference = value - offset;
+    for (let index = 0; index < len; index++) out[value++] = out[difference++]!;
   };
 
   /** A literal element: its length is in the tag, or in 1-4 bytes after it. */
@@ -118,23 +118,23 @@ export const decompressBlock = (input: Uint8Array, options: DecompressOptions = 
     if (len < 60) {
       len += 1;
     } else {
-      const n = len - 59; // 60..63 -> 1..4 extra length bytes
-      if (input.length - pos < n) throw truncated("literal length", at);
-      let v = 0;
-      for (let i = 0; i < n; i++) v += input[pos++]! * 2 ** (8 * i);
-      len = v + 1;
+      const difference = len - 59; // 60..63 -> 1..4 extra length bytes
+      if (input.length - pos < difference) throw truncated("literal length", at);
+      let amount = 0;
+      for (let index = 0; index < difference; index++) amount += input[pos++]! * 2 ** (8 * index);
+      len = amount + 1;
     }
     if (len > input.length - pos) throw truncated(`literal of ${len} bytes`, at);
-    if (len > outLen - o) {
+    if (len > outLen - value) {
       throw codecError(
         "Malformed",
         `snappy: literal of ${len} bytes overruns the declared ${outLen}-byte output`,
         at,
       );
     }
-    out.set(input.subarray(pos, pos + len), o);
+    out.set(input.subarray(pos, pos + len), value);
     pos += len;
-    o += len;
+    value += len;
   };
 
   /**
@@ -145,7 +145,7 @@ export const decompressBlock = (input: Uint8Array, options: DecompressOptions = 
     const size = kind === 1 ? 1 : kind === 2 ? 2 : 4;
     if (input.length - pos < size) throw truncated("copy offset", at);
     let offset = 0;
-    for (let i = 0; i < size; i++) offset += input[pos++]! * 2 ** (8 * i);
+    for (let index = 0; index < size; index++) offset += input[pos++]! * 2 ** (8 * index);
     if (kind === 1) copy(at, ((tag >> 2) & 0x07) + 4, ((tag >> 5) << 8) + offset);
     else copy(at, (tag >> 2) + 1, offset);
   };
@@ -157,10 +157,10 @@ export const decompressBlock = (input: Uint8Array, options: DecompressOptions = 
     if (kind === 0) literal(at, tag);
     else copyElement(at, kind, tag);
   }
-  if (o !== outLen) {
+  if (value !== outLen) {
     throw codecError(
       "Truncated",
-      `snappy: block produced ${o} bytes, the preamble declared ${outLen}`,
+      `snappy: block produced ${value} bytes, the preamble declared ${outLen}`,
       input.length,
     );
   }
@@ -168,13 +168,13 @@ export const decompressBlock = (input: Uint8Array, options: DecompressOptions = 
 };
 
 const pushVarint = (out: number[], value: number): void => {
-  let v = value;
+  let currentValue = value;
   do {
-    let b = v & 0x7f;
-    v = Math.floor(v / 128);
-    if (v > 0) b |= 0x80;
-    out.push(b);
-  } while (v > 0);
+    let masked = currentValue & 0x7f;
+    currentValue = Math.floor(currentValue / 128);
+    if (currentValue > 0) masked |= 0x80;
+    out.push(masked);
+  } while (currentValue > 0);
 };
 
 /** Compress to a valid raw Snappy block using only literal elements. */
@@ -191,13 +191,13 @@ export const compressBlock = (input: Uint8Array): Uint8Array => {
     } else {
       const nBytes = ll < 256 ? 1 : ll < 65536 ? 2 : ll < 16777216 ? 3 : 4;
       out.push(((59 + nBytes) << 2) | 0x00);
-      let v = ll;
-      for (let i = 0; i < nBytes; i++) {
-        out.push(v & 0xff);
-        v = Math.floor(v / 256);
+      let currentLl = ll;
+      for (let index = 0; index < nBytes; index++) {
+        out.push(currentLl & 0xff);
+        currentLl = Math.floor(currentLl / 256);
       }
     }
-    for (let i = 0; i < len; i++) out.push(input[pos + i]!);
+    for (let index = 0; index < len; index++) out.push(input[pos + index]!);
     pos += len;
   }
   return Uint8Array.from(out);

@@ -4,8 +4,8 @@
  * conventions), standard-14 font metrics, and text strings (§7.9.2.2).
  */
 
-import * as Arr from "effect/Array";
-import * as Rec from "effect/Record";
+import * as Array from "effect/Array";
+import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
 import { ENCODING_NAMES, GLYPH_LIST, STANDARD_WIDTHS } from "./data.ts";
@@ -19,7 +19,7 @@ const encodings = new Map<string, ReadonlyArray<string | undefined>>();
 export const baseEncoding = (name: BaseEncodingName): ReadonlyArray<string | undefined> => {
   let enc = encodings.get(name);
   if (enc === undefined) {
-    enc = ENCODING_NAMES[name].split(" ").map((n) => (n === "." ? undefined : n));
+    enc = ENCODING_NAMES[name].split(" ").map((part) => (part === "." ? undefined : part));
     encodings.set(name, enc);
   }
   return enc;
@@ -34,13 +34,13 @@ const glyphTable = (): Map<string, number> => {
   if (glyphs === undefined) {
     glyphs = new Map();
     const parts = GLYPH_LIST.split(" ");
-    for (let i = 0; i + 1 < parts.length; i += 2)
-      glyphs.set(parts[i]!, Number.parseInt(parts[i + 1]!, 16));
+    for (let index = 0; index + 1 < parts.length; index += 2)
+      glyphs.set(parts[index]!, Number.parseInt(parts[index + 1]!, 16));
   }
   return glyphs;
 };
 
-const isHex = (s: string): boolean => /^[0-9A-Fa-f]+$/.test(s);
+const isHex = (text: string): boolean => /^[0-9A-Fa-f]+$/.test(text);
 
 /**
  * The Unicode text for a glyph name: the Adobe Glyph List, then `uniXXXX`
@@ -53,7 +53,7 @@ export const glyphToUnicode = (name: string): Option.Option<string> => {
   const dot = name.indexOf(".");
   if (dot > 0) return glyphToUnicode(name.slice(0, dot));
   if (name.includes("_"))
-    return Option.map(Option.all(name.split("_").map(glyphToUnicode)), Arr.join(""));
+    return Option.map(Option.all(name.split("_").map(glyphToUnicode)), Array.join(""));
   if (
     name.startsWith("uni") &&
     name.length >= 7 &&
@@ -61,8 +61,8 @@ export const glyphToUnicode = (name: string): Option.Option<string> => {
     isHex(name.slice(3))
   ) {
     let out = "";
-    for (let i = 3; i < name.length; i += 4)
-      out += String.fromCharCode(Number.parseInt(name.slice(i, i + 4), 16));
+    for (let index = 3; index < name.length; index += 4)
+      out += String.fromCharCode(Number.parseInt(name.slice(index, index + 4), 16));
     return Option.some(out);
   }
   if (name.startsWith("u") && name.length >= 5 && name.length <= 7 && isHex(name.slice(1))) {
@@ -79,13 +79,15 @@ export const glyphToUnicode = (name: string): Option.Option<string> => {
 let pdfDoc: ReadonlyArray<string> | undefined;
 
 const utf16 = (bytes: Uint8Array, littleEndian: boolean): string => {
-  let s = "";
-  for (let i = 0; i + 1 < bytes.length; i += 2) {
-    s += String.fromCharCode(
-      littleEndian ? bytes[i]! | (bytes[i + 1]! << 8) : (bytes[i]! << 8) | bytes[i + 1]!,
+  let text = "";
+  for (let index = 0; index + 1 < bytes.length; index += 2) {
+    text += String.fromCharCode(
+      littleEndian
+        ? bytes[index]! | (bytes[index + 1]! << 8)
+        : (bytes[index]! << 8) | bytes[index + 1]!,
     );
   }
-  return s;
+  return text;
 };
 
 /** Decode a text string: UTF-16BE or UTF-8 with a byte order mark, else PDFDocEncoding. */
@@ -94,15 +96,15 @@ export const decodeTextString = (bytes: Uint8Array): string => {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return utf16(bytes.subarray(2), true);
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
     return new TextDecoder().decode(bytes.subarray(3));
-  pdfDoc ??= baseEncoding("PDFDocEncoding").map((n, code) =>
-    n === undefined
+  pdfDoc ??= baseEncoding("PDFDocEncoding").map((name, code) =>
+    name === undefined
       ? code < 0x20
         ? String.fromCharCode(code)
         : ""
-      : Option.getOrElse(glyphToUnicode(n), () => ""),
+      : Option.getOrElse(glyphToUnicode(name), () => ""),
   );
   let out = "";
-  for (const b of bytes) out += pdfDoc[b] ?? "";
+  for (const byte of bytes) out += pdfDoc[byte] ?? "";
   return out;
 };
 
@@ -118,7 +120,7 @@ export const winAnsiCode = (ch: string): number | undefined => {
     winAnsi = new Map();
     baseEncoding("WinAnsiEncoding").forEach((name, code) => {
       if (name === undefined || code < 0x20) return;
-      const point = Option.flatMapNullishOr(glyphToUnicode(name), (u) => u.codePointAt(0));
+      const point = Option.flatMapNullishOr(glyphToUnicode(name), (url) => url.codePointAt(0));
       if (Option.isSome(point) && !winAnsi!.has(point.value)) winAnsi!.set(point.value, code);
     });
     winAnsi.set(0xa0, 0xa0); // no-break space
@@ -152,7 +154,7 @@ export type StandardFont = (typeof STANDARD_FONTS)[number];
 
 /** Common aliases of the standard fonts (as found in real files). */
 const ALIASES = HashMap.fromIterable<string, StandardFont>(
-  Rec.toEntries({
+  Record.toEntries({
     Arial: "Helvetica",
     "Arial,Bold": "Helvetica-Bold",
     "Arial,Italic": "Helvetica-Oblique",
@@ -180,7 +182,7 @@ const ALIASES = HashMap.fromIterable<string, StandardFont>(
 export const standardFont = (baseFont: string): Option.Option<StandardFont> => {
   const name = baseFont.replace(/^[A-Z]{6}\+/, "");
   return Option.orElse(
-    Arr.findFirst(STANDARD_FONTS, (font) => font === name),
+    Array.findFirst(STANDARD_FONTS, (font) => font === name),
     () => HashMap.get(ALIASES, name),
   );
 };
@@ -202,9 +204,10 @@ export const standardWidths = (font: StandardFont): ((glyph: string) => number |
   if (table === undefined) {
     table = new Map();
     const parts = STANDARD_WIDTHS[key].split(" ");
-    for (let i = 0; i + 1 < parts.length; i += 2) table.set(parts[i]!, Number(parts[i + 1]));
+    for (let index = 0; index + 1 < parts.length; index += 2)
+      table.set(parts[index]!, Number(parts[index + 1]));
     widthTables.set(key, table);
   }
-  const t = table;
-  return (glyph) => t.get(glyph);
+  const currentTable = table;
+  return (glyph) => currentTable.get(glyph);
 };

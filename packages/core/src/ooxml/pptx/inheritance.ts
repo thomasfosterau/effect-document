@@ -17,7 +17,7 @@
  * table.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { constFalse } from "effect/Function";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
@@ -62,7 +62,7 @@ export type ResolvedLevels = ReadonlyArray<ResolvedLevel>;
 const LEVEL_COUNT = 9;
 
 /** `lvl1pPr` ... `lvl9pPr`, by level index. */
-const LEVEL_NAMES = Arr.makeBy(LEVEL_COUNT, (n) => `lvl${n + 1}pPr`);
+const LEVEL_NAMES = Array.makeBy(LEVEL_COUNT, (index) => `lvl${index + 1}pPr`);
 
 const NO_LEVEL: Option.Option<Level> = Option.none();
 
@@ -92,7 +92,7 @@ export const buOf = (pPr?: XmlElement): Option.Option<Bu> => {
   if (auto !== undefined)
     return Option.some({ kind: "ordered", startAt: intAttr("startAt", auto) });
   return Option.map(
-    Arr.findFirst(pPr.children, (c) => buKind(c.name)),
+    Array.findFirst(pPr.children, (child) => buKind(child.name)),
     (kind): Bu => ({ kind, startAt: Option.none() }),
   );
 };
@@ -101,17 +101,17 @@ const levelOf = (pPr: XmlElement): Level => {
   const rPr = Option.fromUndefinedOr(findChild(pPr, "defRPr"));
   const mark = (name: string, on: (v: string) => boolean) =>
     Option.map(
-      Option.flatMap(rPr, (r) => attrOf(r, name)),
+      Option.flatMap(rPr, (xmlElement) => attrOf(xmlElement, name)),
       on,
     );
   return {
     bu: buOf(pPr),
     marL: intAttr("marL", pPr),
-    b: mark("b", (v) => v === "1" || v === "true"),
-    i: mark("i", (v) => v === "1" || v === "true"),
+    b: mark("b", (value) => value === "1" || value === "true"),
+    i: mark("i", (value) => value === "1" || value === "true"),
     // any underline but `none`, any strike but `noStrike`
-    u: mark("u", (v) => v !== "none"),
-    strike: mark("strike", (v) => v !== "noStrike"),
+    u: mark("u", (value) => value !== "none"),
+    strike: mark("strike", (value) => value !== "noStrike"),
   };
 };
 
@@ -119,7 +119,7 @@ const levelOf = (pPr: XmlElement): Level => {
 const parseLevels = (el?: XmlElement): Option.Option<Levels> => {
   if (el === undefined) return Option.none();
   const levels: Levels = LEVEL_NAMES.map((name) =>
-    Option.map(Option.fromUndefinedOr(el.children.find((c) => c.name === name)), levelOf),
+    Option.map(Option.fromUndefinedOr(el.children.find((child) => child.name === name)), levelOf),
   );
   return levels.some(Option.isSome) ? Option.some(levels) : Option.none();
 };
@@ -147,28 +147,30 @@ const mergeLevels = (
 ): Option.Option<Levels> =>
   Option.isNone(near) || Option.isNone(far)
     ? pick(near, far)
-    : Option.some(near.value.map((level, n) => mergeLevel(level, far.value[n] ?? NO_LEVEL)));
+    : Option.some(
+        near.value.map((level, index) => mergeLevel(level, far.value[index] ?? NO_LEVEL)),
+      );
 
 /** The chain's styles merged, nearest first. */
 const mergeChain = (chain: ReadonlyArray<Option.Option<Levels>>): Option.Option<Levels> =>
-  Arr.reduceRight(chain, Option.none<Levels>(), (far, near) => mergeLevels(near, far));
+  Array.reduceRight(chain, Option.none<Levels>(), (far, near) => mergeLevels(near, far));
 
 const finalize = (levels: Option.Option<Levels>): ResolvedLevels =>
-  Arr.makeBy(LEVEL_COUNT, (n): ResolvedLevel => {
-    const l = Option.flatMap(levels, (ls) => ls[n] ?? NO_LEVEL);
+  Array.makeBy(LEVEL_COUNT, (index): ResolvedLevel => {
+    const option = Option.flatMap(levels, (ls) => ls[index] ?? NO_LEVEL);
     return {
       bu: Option.filter(
-        Option.flatMap(l, (x) => x.bu),
+        Option.flatMap(option, (level) => level.bu),
         (bu) => bu.kind !== "none",
       ),
-      marL: Option.flatMap(l, (x) => x.marL),
-      fmt: Option.match(l, {
+      marL: Option.flatMap(option, (level) => level.marL),
+      fmt: Option.match(option, {
         onNone: () => NO_MARKS,
-        onSome: (x) => ({
-          b: Option.getOrElse(x.b, constFalse),
-          i: Option.getOrElse(x.i, constFalse),
-          u: Option.getOrElse(x.u, constFalse),
-          strike: Option.getOrElse(x.strike, constFalse),
+        onSome: (level) => ({
+          b: Option.getOrElse(level.b, constFalse),
+          i: Option.getOrElse(level.i, constFalse),
+          u: Option.getOrElse(level.u, constFalse),
+          strike: Option.getOrElse(level.strike, constFalse),
         }),
       }),
     };
@@ -238,7 +240,7 @@ class PlaceholderIndex {
   private readonly byFamily = MutableHashMap.empty<string, PlaceholderEntry>();
 
   constructor(shapes: ReadonlyArray<XmlElement>) {
-    Arr.getSomes(shapes.map(placeholderEntry)).forEach((entry) => {
+    Array.getSomes(shapes.map(placeholderEntry)).forEach((entry) => {
       Option.map(entry.idx, (idx) => addFirst(this.byIdx, idx, entry));
       addFirst(this.byType, entry.type, entry);
       addFirst(this.byFamily, phFamily(entry.type), entry);
@@ -254,7 +256,7 @@ class PlaceholderIndex {
    */
   find(type: string, idx: Option.Option<number>): Option.Option<PlaceholderEntry> {
     return Option.firstSomeOf([
-      Option.flatMap(idx, (i) => MutableHashMap.get(this.byIdx, i)),
+      Option.flatMap(idx, (index) => MutableHashMap.get(this.byIdx, index)),
       MutableHashMap.get(this.byType, type),
       MutableHashMap.get(this.byFamily, phFamily(type)),
     ]);
@@ -267,10 +269,10 @@ type StyleKind = "titleStyle" | "bodyStyle" | "otherStyle";
 const styleKind = (type: Option.Option<string>): StyleKind =>
   Option.match(type, {
     onNone: (): StyleKind => "otherStyle",
-    onSome: (t): StyleKind =>
-      t === "dt" || t === "ftr" || t === "sldNum"
+    onSome: (text): StyleKind =>
+      text === "dt" || text === "ftr" || text === "sldNum"
         ? "otherStyle"
-        : t === "title" || t === "ctrTitle"
+        : text === "title" || text === "ctrTitle"
           ? "titleStyle"
           : "bodyStyle",
   });
@@ -413,8 +415,11 @@ export class Inheritance {
     return Result.isFailure(rels)
       ? Option.none()
       : Option.map(
-          Arr.findFirst(rels.success, (r) => !r.external && r.type.endsWith(suffix)),
-          (r) => r.target,
+          Array.findFirst(
+            rels.success,
+            (relationship) => !relationship.external && relationship.type.endsWith(suffix),
+          ),
+          (relationship) => relationship.target,
         );
   }
 
@@ -453,11 +458,11 @@ export class Inheritance {
       const cSld = findChild(root, "cSld");
       return {
         name: Option.filter(
-          Option.flatMap(Option.fromUndefinedOr(cSld), (c) => attrOf(c, "name")),
+          Option.flatMap(Option.fromUndefinedOr(cSld), (xmlElement) => attrOf(xmlElement, "name")),
           (name) => name !== "",
         ),
         index: new PlaceholderIndex(shapesOf(root)),
-        master: Option.flatMap(masterPath, (m) => this.master(m, path)),
+        master: Option.flatMap(masterPath, (message) => this.master(message, path)),
         bases: MutableHashMap.empty(),
       };
     });
@@ -474,9 +479,9 @@ export class Inheritance {
         slidePath,
         `${slidePath} has no slide layout relationship, so it inherits no list styles`,
       );
-    const layout = Option.flatMap(layoutPath, (l) => this.layout(l, slidePath));
+    const layout = Option.flatMap(layoutPath, (line) => this.layout(line, slidePath));
     return {
-      layoutName: Option.flatMap(layout, (l) => l.name),
+      layoutName: Option.flatMap(layout, (layoutInfo) => layoutInfo.name),
       levelsFor: (type, idx, lst) => this.levelsFor(layout, type, idx, lst),
       boxFor: (type, idx) => boxIn(layout, type, idx),
     };
@@ -504,13 +509,13 @@ export class Inheritance {
     own: Option.Option<XmlElement>,
   ): ResolvedLevels {
     const kind = styleKind(type);
-    const master = Option.flatMap(layout, (l) => l.master);
-    const txStyle = Option.flatMap(master, (m) => m.styles[kind]);
-    const layoutPh = Option.flatMap(type, (t) =>
-      Option.flatMap(layout, (l) => l.index.find(t, idx)),
+    const master = Option.flatMap(layout, (layoutInfo) => layoutInfo.master);
+    const txStyle = Option.flatMap(master, (masterInfo) => masterInfo.styles[kind]);
+    const layoutPh = Option.flatMap(type, (text) =>
+      Option.flatMap(layout, (layoutInfo) => layoutInfo.index.find(text, idx)),
     );
-    const masterPh = Option.flatMap(type, (t) =>
-      Option.flatMap(master, (m) => m.index.find(t, idx)),
+    const masterPh = Option.flatMap(type, (text) =>
+      Option.flatMap(master, (masterInfo) => masterInfo.index.find(text, idx)),
     );
     const base = Option.isSome(layoutPh)
       ? // the layout placeholder's merged chain is the same for every slide using it
@@ -520,10 +525,10 @@ export class Inheritance {
               layoutPh.value.lst,
               // the master placeholder the *layout's* placeholder matches, not the slide's
               Option.flatMap(
-                Option.flatMap(master, (m) =>
-                  m.index.find(layoutPh.value.type, layoutPh.value.idx),
+                Option.flatMap(master, (masterInfo) =>
+                  masterInfo.index.find(layoutPh.value.type, layoutPh.value.idx),
                 ),
-                (e) => e.lst,
+                (entry) => entry.lst,
               ),
               txStyle,
               this.defaults,
@@ -535,7 +540,7 @@ export class Inheritance {
             baseOf(mergeChain([masterPh.value.lst, txStyle, this.defaults])),
           )
         : this.plainBase(layout, master, kind, txStyle);
-    const lst = Option.flatMap(own, (e) => parseLevels(e));
+    const lst = Option.flatMap(own, (xmlElement) => parseLevels(xmlElement));
     return Option.isNone(lst) ? base.resolved : finalize(mergeLevels(lst, base.levels));
   }
 }

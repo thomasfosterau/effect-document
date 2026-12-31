@@ -5,7 +5,7 @@
  * space here) are the cell's business, not its text's.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import type { FormulaResult, SheetCell } from "./ast.ts";
@@ -70,8 +70,8 @@ const KINDS = [
 const literal = (text: string): Token => ({ kind: "literal", text });
 
 const tokensOf = (code: string): ReadonlyArray<Token> =>
-  Array.from(code.matchAll(PATTERN), ({ groups = {} }): Token => {
-    const kind = KINDS.find((k) => groups[k] !== undefined);
+  globalThis.Array.from(code.matchAll(PATTERN), ({ groups = {} }): Token => {
+    const kind = KINDS.find((key) => groups[key] !== undefined);
     if (kind !== undefined) return { kind, text: groups[kind] ?? "" };
     return literal(
       groups["space"] === undefined
@@ -88,17 +88,17 @@ interface Section {
 }
 
 const COMPARE = new Map<string, (a: number, b: number) => boolean>([
-  ["<", (a, b) => a < b],
-  ["<=", (a, b) => a <= b],
-  [">", (a, b) => a > b],
-  [">=", (a, b) => a >= b],
-  ["=", (a, b) => a === b],
-  ["<>", (a, b) => a !== b],
+  ["<", (left, right) => left < right],
+  ["<=", (left, right) => left <= right],
+  [">", (left, right) => left > right],
+  [">=", (left, right) => left >= right],
+  ["=", (left, right) => left === right],
+  ["<>", (left, right) => left !== right],
 ]);
 
 const conditionOf = (tokens: ReadonlyArray<Token>): Section["condition"] =>
   Option.flatMap(
-    Arr.findFirst(tokens, (t) => t.kind === "condition"),
+    Array.findFirst(tokens, (token) => token.kind === "condition"),
     ({ text }) => {
       const [, operator = "", limit = ""] = /^([<>=]+)\s*(.*)$/.exec(text) ?? [];
       return Option.map(
@@ -119,12 +119,12 @@ const sectionsOf = (code: string): ReadonlyArray<Section> =>
       [[]],
     )
     .map((tokens) => ({
-      tokens: tokens.filter((t) => t.kind !== "condition"),
+      tokens: tokens.filter((token) => token.kind !== "condition"),
       condition: conditionOf(tokens),
     }));
 
 const has = (tokens: ReadonlyArray<Token>, kind: Token["kind"]): boolean =>
-  tokens.some((t) => t.kind === kind);
+  tokens.some((token) => token.kind === kind);
 
 // ============================================================================
 // Decimal digits
@@ -164,7 +164,7 @@ const EMPTY = new Map([
 
 /** A run of tokens with `digits` in its placeholders from the right, the first taking all that are left. */
 const fillWhole = (tokens: ReadonlyArray<Token>, digits: string, grouped: boolean): string => {
-  const first = tokens.findIndex((t) => t.kind === "digit");
+  const first = tokens.findIndex((token) => token.kind === "digit");
   // the digits shown so far, counted from the right for the thousands
   let shown = 0;
   let rest = digits;
@@ -173,12 +173,12 @@ const fillWhole = (tokens: ReadonlyArray<Token>, digits: string, grouped: boolea
     shown += 1;
     return comma ? `${digit}${digit === " " ? " " : ","}` : digit;
   };
-  return tokens.reduceRight((text, token, i) => {
+  return tokens.reduceRight((text, token, index) => {
     // a comma before every digit is only a comma
-    if (token.kind !== "digit") return (i < first ? token.text : shownLiteral(token)) + text;
-    const take = i === first ? Math.max(rest.length, 1) : 1;
+    if (token.kind !== "digit") return (index < first ? token.text : shownLiteral(token)) + text;
+    const take = index === first ? Math.max(rest.length, 1) : 1;
     return (
-      Arr.makeBy(take, () => {
+      Array.makeBy(take, () => {
         const digit = rest.at(-1) ?? EMPTY.get(token.text) ?? "";
         rest = rest.slice(0, -1);
         return placed(digit);
@@ -207,14 +207,14 @@ const fillDecimals = (tokens: ReadonlyArray<Token>, digits: string): string => {
 const shownLiteral = (token: Token): string => (token.kind === "comma" ? "" : token.text);
 
 const countDigits = (tokens: ReadonlyArray<Token>): number =>
-  tokens.filter((t) => t.kind === "digit").length;
+  tokens.filter((token) => token.kind === "digit").length;
 
 /** `tokens` before and after the first of a kind, which is in neither. */
 const splitAt = (
   tokens: ReadonlyArray<Token>,
   kind: Token["kind"],
 ): readonly [before: ReadonlyArray<Token>, after: Option.Option<ReadonlyArray<Token>>] => {
-  const at = tokens.findIndex((t) => t.kind === kind);
+  const at = tokens.findIndex((token) => token.kind === kind);
   return at === -1
     ? [tokens, Option.none()]
     : [tokens.slice(0, at), Option.some(tokens.slice(at + 1))];
@@ -222,15 +222,15 @@ const splitAt = (
 
 /** The commas right after a number's last digit, each of which divides it by a thousand. */
 const scaleOf = (tokens: ReadonlyArray<Token>): number => {
-  const last = tokens.findLastIndex((t) => t.kind === "digit");
-  const after = tokens.slice(last + 1).findIndex((t) => t.kind !== "comma");
+  const last = tokens.findLastIndex((token) => token.kind === "digit");
+  const after = tokens.slice(last + 1).findIndex((token) => token.kind !== "comma");
   return last === -1 ? 0 : after === -1 ? tokens.length - last - 1 : after;
 };
 
 /** Whether a comma stands between two digits, and so groups the thousands. */
 const isGrouped = (tokens: ReadonlyArray<Token>): boolean => {
-  const first = tokens.findIndex((t) => t.kind === "digit");
-  const last = tokens.findLastIndex((t) => t.kind === "digit");
+  const first = tokens.findIndex((token) => token.kind === "digit");
+  const last = tokens.findLastIndex((token) => token.kind === "digit");
   return has(tokens.slice(first + 1, Math.max(last, first + 1)), "comma");
 };
 
@@ -247,12 +247,12 @@ interface NumberLayout {
 const layoutOf = (tokens: ReadonlyArray<Token>): NumberLayout => {
   const [mantissa, exponent] = splitAt(tokens, "exponent");
   const [whole, decimals] = splitAt(mantissa, "point");
-  const percents = tokens.filter((t) => t.kind === "percent").length;
+  const percents = tokens.filter((token) => token.kind === "percent").length;
   const scaled = Option.match(decimals, {
     onNone: () => scaleOf(whole),
     onSome: (after) => scaleOf(after) + scaleOf(whole),
   });
-  const sign = tokens.find((t) => t.kind === "exponent")?.text ?? "";
+  const sign = tokens.find((token) => token.kind === "exponent")?.text ?? "";
   return {
     whole,
     decimals,
@@ -284,8 +284,10 @@ const scientificText = (
   // the exponent goes up in steps of the whole part's width (`##0.0E+0`: by threes)
   const step = Math.max(1, countDigits(layout.whole));
   const leading = countDigits(layout.whole) === 0 ? 1 : 0;
-  const power = (v: number) =>
-    v === 0 ? 0 : Math.floor(Number(v.toExponential(14).split("e")[1]) / step) * step + leading;
+  const power = (amount: number) =>
+    amount === 0
+      ? 0
+      : Math.floor(Number(amount.toExponential(14).split("e")[1]) / step) * step + leading;
   const places = placesOf(layout);
   const first = power(value);
   const rounded = digitsOf(value, places, -first);
@@ -296,7 +298,7 @@ const scientificText = (
   // 0 fills every place there is for a digit
   const shown = value === 0 ? { ...digits, whole: "0".repeat(step) } : digits;
   const mark = exponent < 0 ? "-" : sign.endsWith("+") ? "+" : "";
-  const at = exponentTokens.findIndex((t) => t.kind === "digit");
+  const at = exponentTokens.findIndex((exponentToken) => exponentToken.kind === "digit");
   return (
     mantissaText(layout, shown) +
     sign.slice(0, 1) +
@@ -309,26 +311,26 @@ const scientificText = (
 /** The fraction nearest `value` (0 to 1) whose denominator is at most `limit`, by continued fractions. */
 const nearestFraction = (value: number, limit: number): readonly [number, number] => {
   const step = (
-    x: number,
+    xValue: number,
     [p0, q0]: readonly [number, number],
     [p1, q1]: readonly [number, number],
   ): readonly [number, number] => {
-    const a = Math.floor(x);
-    const q2 = q0 + a * q1;
+    const whole = Math.floor(xValue);
+    const q2 = q0 + whole * q1;
     if (q2 > limit) {
-      const k = Math.floor((limit - q0) / q1);
-      const near: readonly [number, number] = [p0 + k * p1, q0 + k * q1];
+      const position = Math.floor((limit - q0) / q1);
+      const near: readonly [number, number] = [p0 + position * p1, q0 + position * q1];
       return Math.abs(p1 / q1 - value) <= Math.abs(near[0] / near[1] - value) ? [p1, q1] : near;
     }
-    const next: readonly [number, number] = [p0 + a * p1, q2];
-    return x - a < 1e-10 ? next : step(1 / (x - a), [p1, q1], next);
+    const next: readonly [number, number] = [p0 + whole * p1, q2];
+    return xValue - whole < 1e-10 ? next : step(1 / (xValue - whole), [p1, q1], next);
   };
   return step(value, [0, 1], [1, 0]);
 };
 
 /** A digit of a denominator: a placeholder, or a digit of a fixed one (`?/16`). */
-const isDenominator = (t: Token): boolean =>
-  t.kind === "digit" || (t.kind === "literal" && /^[1-9]$/.test(t.text));
+const isDenominator = (token: Token): boolean =>
+  token.kind === "digit" || (token.kind === "literal" && /^[1-9]$/.test(token.text));
 
 /** How a fraction section is laid out: `lead` (with the whole number's digits, if it has any), `gap`, `top`, `bar`, `bottom` and `tail`. */
 interface FractionLayout {
@@ -341,14 +343,14 @@ interface FractionLayout {
 }
 
 const fractionLayout = (tokens: ReadonlyArray<Token>): FractionLayout => {
-  const slash = tokens.findIndex((t) => t.kind === "slash");
-  const topEnd = tokens.slice(0, slash).findLastIndex((t) => t.kind === "digit") + 1;
-  const topStart = tokens.slice(0, topEnd).findLastIndex((t) => t.kind !== "digit") + 1;
-  const wholeEnd = tokens.slice(0, topStart).findLastIndex((t) => t.kind === "digit") + 1;
+  const slash = tokens.findIndex((token) => token.kind === "slash");
+  const topEnd = tokens.slice(0, slash).findLastIndex((token) => token.kind === "digit") + 1;
+  const topStart = tokens.slice(0, topEnd).findLastIndex((token) => token.kind !== "digit") + 1;
+  const wholeEnd = tokens.slice(0, topStart).findLastIndex((token) => token.kind === "digit") + 1;
   const leadEnd = wholeEnd === 0 ? topStart : wholeEnd;
   const after = tokens.slice(slash).findIndex(isDenominator);
   const bottomStart = after === -1 ? tokens.length : slash + after;
-  const length = tokens.slice(bottomStart).findIndex((t) => !isDenominator(t));
+  const length = tokens.slice(bottomStart).findIndex((token) => !isDenominator(token));
   const bottomEnd = length === -1 ? tokens.length : bottomStart + length;
   return {
     lead: tokens.slice(0, leadEnd),
@@ -365,7 +367,7 @@ const literalText = (tokens: ReadonlyArray<Token>): string => tokens.map(shownLi
 /** The fraction nearest `value`, with the denominator `bottom` fixes or its places allow. */
 const fractionOf = (value: number, bottom: ReadonlyArray<Token>): readonly [number, number] => {
   if (!has(bottom, "literal")) return nearestFraction(value, 10 ** Math.min(bottom.length, 7) - 1);
-  const fixed = Number(bottom.map((t) => t.text.replace(/\D/, "")).join(""));
+  const fixed = Number(bottom.map((token) => token.text.replace(/\D/, "")).join(""));
   return [Math.round(value * fixed), fixed];
 };
 
@@ -383,7 +385,7 @@ const denominatorText = (bottom: ReadonlyArray<Token>, denominator: number): str
 };
 
 const hasPlace = (tokens: ReadonlyArray<Token>, place: string): boolean =>
-  tokens.some((t) => t.kind === "digit" && t.text === place);
+  tokens.some((token) => token.kind === "digit" && token.text === place);
 
 /** A whole number in a section for fractions: no fraction, only the room for one. */
 const wholeText = (layout: FractionLayout, units: number): string => {
@@ -496,7 +498,7 @@ const clockTokens = (tokens: ReadonlyArray<Token>): ReadonlyArray<Token> => {
     else acc.push(token);
     return acc;
   }, []);
-  const units = joined.filter((t) => t.kind === "date" || t.kind === "elapsed");
+  const units = joined.filter((token) => token.kind === "date" || token.kind === "elapsed");
   const isMinutes = (token: Token): boolean => {
     const at = units.indexOf(token);
     return (
@@ -505,23 +507,26 @@ const clockTokens = (tokens: ReadonlyArray<Token>): ReadonlyArray<Token> => {
       (/^[hs]/i.test(units[at - 1]?.text ?? "") || /^s/i.test(units[at + 1]?.text ?? ""))
     );
   };
-  return joined.map((t) =>
-    isMinutes(t) ? { kind: "date", text: t.text.length > 1 ? "nn" : "n" } : t,
+  return joined.map((token) =>
+    isMinutes(token) ? { kind: "date", text: token.text.length > 1 ? "nn" : "n" } : token,
   );
 };
 
 /** Whether a token shows a part of a date, which a negative number has none of (a time does). */
-const isCalendar = (t: Token): boolean => t.kind === "date" && /^[ymde]/i.test(t.text);
+const isCalendar = (token: Token): boolean => token.kind === "date" && /^[ymde]/i.test(token.text);
 
-const isSeconds = (t: Token): boolean =>
-  (t.kind === "date" || t.kind === "elapsed") && /^s/i.test(t.text);
+const isSeconds = (token: Token): boolean =>
+  (token.kind === "date" || token.kind === "elapsed") && /^s/i.test(token.text);
 
 const padded = (value: number, width: number): string => String(value).padStart(width, "0");
 
 /** The text of a date section for a serial of 0 or more. */
 const dateText = (tokens: ReadonlyArray<Token>, serial: number): string => {
   const clock = clockTokens(tokens);
-  const places = Math.max(0, ...clock.map((t) => (t.kind === "fraction" ? t.text.length - 1 : 0)));
+  const places = Math.max(
+    0,
+    ...clock.map((token) => (token.kind === "fraction" ? token.text.length - 1 : 0)),
+  );
   // rounded to what is shown of the seconds, so that they carry
   const second = 10 ** places;
   const ticks = Math.round(Number((serial * DAY * second).toPrecision(15)));
@@ -531,27 +536,27 @@ const dateText = (tokens: ReadonlyArray<Token>, serial: number): string => {
   const hours = Math.floor(seconds / 3600) % 24;
   const twelve = has(clock, "half");
   const shown = new Map<string, (width: number) => string>([
-    ["y", (n) => (n < 3 ? padded(year % 100, 2) : padded(year, 4))],
+    ["y", (count) => (count < 3 ? padded(year % 100, 2) : padded(year, 4))],
     ["e", () => String(year)],
     [
       "m",
-      (n) =>
-        n < 3
-          ? padded(month + 1, n)
-          : ((name) => (n === 3 ? name.slice(0, 3) : n === 5 ? name.slice(0, 1) : name))(
+      (count) =>
+        count < 3
+          ? padded(month + 1, count)
+          : ((name) => (count === 3 ? name.slice(0, 3) : count === 5 ? name.slice(0, 1) : name))(
               MONTHS[month] ?? "",
             ),
     ],
     [
       "d",
-      (n) =>
-        n < 3
-          ? padded(date, n)
-          : ((name) => (n === 3 ? name.slice(0, 3) : name))(WEEKDAYS[(day + 6) % 7] ?? ""),
+      (count) =>
+        count < 3
+          ? padded(date, count)
+          : ((name) => (count === 3 ? name.slice(0, 3) : name))(WEEKDAYS[(day + 6) % 7] ?? ""),
     ],
-    ["h", (n) => padded(twelve ? ((hours + 11) % 12) + 1 : hours, Math.min(n, 2))],
-    ["n", (n) => padded(Math.floor(seconds / 60) % 60, n)],
-    ["s", (n) => padded(seconds % 60, Math.min(n, 2))],
+    ["h", (count) => padded(twelve ? ((hours + 11) % 12) + 1 : hours, Math.min(count, 2))],
+    ["n", (count) => padded(Math.floor(seconds / 60) % 60, count)],
+    ["s", (count) => padded(seconds % 60, Math.min(count, 2))],
   ]);
   // a unit shown as elapsed anywhere (`[h]`) is so wherever it is shown
   const elapsed = new Map(
@@ -560,7 +565,9 @@ const dateText = (tokens: ReadonlyArray<Token>, serial: number): string => {
       ["m", "n", 60],
       ["s", "s", 1],
     ].flatMap(([name, unit, length]) =>
-      clock.some((t) => t.kind === "elapsed" && t.text.toLowerCase().startsWith(String(name)))
+      clock.some(
+        (token) => token.kind === "elapsed" && token.text.toLowerCase().startsWith(String(name)),
+      )
         ? [[String(unit), Number(length)] as const]
         : [],
     ),
@@ -602,9 +609,11 @@ const sectionText = (tokens: ReadonlyArray<Token>, value: number): string => {
     return value < END ? dateText(tokens, value) : UNSHOWN;
   if (has(tokens, "general") || has(tokens, "value"))
     return tokens
-      .map((t) => (t.kind === "general" || t.kind === "value" ? generalText(value) : t.text))
+      .map((token) =>
+        token.kind === "general" || token.kind === "value" ? generalText(value) : token.text,
+      )
       .join("");
-  if (!has(tokens, "digit")) return tokens.map((t) => t.text).join("");
+  if (!has(tokens, "digit")) return tokens.map((token) => token.text).join("");
   if (isFraction(tokens)) return fractionText(tokens, value);
   const layout = layoutOf(tokens);
   return Option.match(layout.exponent, {
@@ -633,17 +642,17 @@ const sectionFor = (
   value: number,
 ): Option.Option<{ readonly section: Section; readonly signed: boolean }> => {
   const numeric = sections.slice(0, 3);
-  const conditional = numeric.some((s) => Option.isSome(s.condition));
+  const conditional = numeric.some((section) => Option.isSome(section.condition));
   const count = numeric.length;
-  const matches = ({ condition }: Section, i: number): boolean =>
+  const matches = ({ condition }: Section, index: number): boolean =>
     Option.match(condition, {
       onSome: (test) => test(value),
       onNone: () =>
-        i === count - 1 ||
-        (i === 0 ? (count > 2 || conditional ? value > 0 : value >= 0) : value < 0),
+        index === count - 1 ||
+        (index === 0 ? (count > 2 || conditional ? value > 0 : value >= 0) : value < 0),
     });
   const at = numeric.findIndex(matches);
-  return Option.map(Arr.get(numeric, at), (section) => ({
+  return Option.map(Array.get(numeric, at), (section) => ({
     section,
     signed: count > 1 && at === 1 && Option.isNone(section.condition) && !conditional,
   }));
@@ -661,13 +670,13 @@ const numberText = (sections: ReadonlyArray<Section>, value: number): string =>
   });
 
 const isLiteral = (tokens: ReadonlyArray<Token>): boolean =>
-  Arr.isReadonlyArrayNonEmpty(tokens) && tokens.every((t) => t.kind === "literal");
+  Array.isReadonlyArrayNonEmpty(tokens) && tokens.every((token) => token.kind === "literal");
 
 /** The section for text: the fourth, or a last one that has a place for it or is only text itself. */
 const plainText = (sections: ReadonlyArray<Section>, value: string): string => {
   const last = sections.at(-1)?.tokens ?? [];
   return sections.length > 3 || has(last, "value") || isLiteral(last)
-    ? last.map((t) => (t.kind === "value" ? value : t.text)).join("")
+    ? last.map((token) => (token.kind === "value" ? value : token.text)).join("")
     : value;
 };
 

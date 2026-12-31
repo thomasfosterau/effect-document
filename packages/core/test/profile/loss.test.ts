@@ -35,18 +35,18 @@ describe("loss report paths, severity and summary", () => {
       ]),
     ]);
     const { loss } = narrow(doc, Profiles.Csv);
-    const dates = loss.entries.filter((e) => e.feature === "cell.date");
-    expect(dates.map((e) => e.path)).toEqual([
+    const dates = loss.entries.filter((entry) => entry.feature === "cell.date");
+    expect(dates.map((date) => date.path)).toEqual([
       [1, "A2"],
       [1, "B3"],
     ]);
-    expect(dates.every((e) => e.severity === "converted")).toBe(true);
+    expect(dates.every((date) => date.severity === "converted")).toBe(true);
   });
 
   test("columns past Z get two letters", () => {
     const row = [...Array.from({ length: 27 }, () => cell.text("x")), day];
     const { loss } = narrow(document([worksheet("S", [row])]), Profiles.Csv);
-    expect(loss.entries.find((e) => e.feature === "cell.date")?.path).toEqual([0, "AB1"]);
+    expect(loss.entries.find((entry) => entry.feature === "cell.date")?.path).toEqual([0, "AB1"]);
   });
 
   test("slide content and speaker notes are located by slide and shape", () => {
@@ -63,7 +63,7 @@ describe("loss report paths, severity and summary", () => {
       ]),
     ]);
     const { loss } = narrow(doc, NoNotes);
-    expect(loss.entries.map((e) => [e.feature, e.severity, e.path])).toEqual([
+    expect(loss.entries.map((entry) => [entry.feature, entry.severity, entry.path])).toEqual([
       ["deck.notes", "dropped-content", [0, 1, "notes"]],
       ["block.header", "converted", [0, 1, 0, 1]],
     ]);
@@ -88,7 +88,7 @@ describe("loss report paths, severity and summary", () => {
         action: "converted",
         severity: "converted",
         count: 7,
-        paths: Array.from({ length: LOSS_SUMMARY_PATHS }, (_, i) => [0, `A${i + 1}`]),
+        paths: Array.from({ length: LOSS_SUMMARY_PATHS }, (_, index) => [0, `A${index + 1}`]),
       },
     ]);
   });

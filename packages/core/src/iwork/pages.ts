@@ -7,7 +7,7 @@
  * the text.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -98,17 +98,19 @@ const WANTED: ReadonlySet<number> = new Set([TP_DOCUMENT_ARCHIVE, ...BODY_TYPES,
 
 /** The identifier of the document's body storage; `None` when it has none (a page-layout document). */
 const bodyStorage = (objects: Objects): Option.Option<bigint> =>
-  Arr.findFirst(
-    Array.from(objects.values()).flatMap((o) => o.messages),
-    (m) => m.type === TP_DOCUMENT_ARCHIVE,
+  Array.findFirst(
+    globalThis.Array.from(objects.values()).flatMap((iworkObject) => iworkObject.messages),
+    (iworkMessage) => iworkMessage.type === TP_DOCUMENT_ARCHIVE,
   ).pipe(
-    Option.flatMap((m) => referenceAt(parseMessage(m.payload), TP_DOCUMENT_BODY_STORAGE_FIELD)),
+    Option.flatMap((iworkMessage) =>
+      referenceAt(parseMessage(iworkMessage.payload), TP_DOCUMENT_BODY_STORAGE_FIELD),
+    ),
     Option.filter((id) => Option.isSome(payloadOf(objects, Option.some(id), TSWP_STORAGE_ARCHIVE))),
   );
 
 /** Every storage that may be body text, in component order. */
 const textBoxes = (objects: Objects): ReadonlyArray<bigint> =>
-  Array.from(objects.keys()).filter((id) =>
+  globalThis.Array.from(objects.keys()).filter((id) =>
     Option.exists(
       payloadOf(objects, Option.some(id), TSWP_STORAGE_ARCHIVE),
       (payload) => !Option.exists(storageKind(payload), (kind) => NOT_BODY.has(kind)),
@@ -161,6 +163,7 @@ export const makePagesReader = (options: IworkReaderOptions = {}): Reader<PagesF
           "dropped-content",
           `${reader.skipped()} object(s) placed in the text (charts, shapes, movies, missing images) are not read`,
         );
+
       return trustAs<PagesFeature>(document(blocks.success, {}, reader.resources()));
     });
   return { format: "pages", profile: Pages, read, readStream: Option.none() };

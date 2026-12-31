@@ -145,7 +145,7 @@ describe("OCR engine", () => {
     Effect.gen(function* () {
       const { engine, seen } = fakeEngine(WORDS);
       const back = yield* makePdfReader({ ocr: Option.some(engine) }).read(bytes(scan(grayImage)));
-      expect(back.blocks.map((b) => blocksToText([b]))).toEqual(["Hello world", "Second"]);
+      expect(back.blocks.map((block) => blocksToText([block]))).toEqual(["Hello world", "Second"]);
       expect(back.meta.pagesWithoutText).toBeUndefined();
       expect(seen).toHaveLength(1);
       const [img] = seen;
@@ -338,7 +338,7 @@ describe("OCR engine", () => {
         PdfOcrReaderLive.pipe(Layer.provide(Layer.succeed(OcrEngine, engine))),
       );
       const back = yield* Effect.provideContext(program, services);
-      expect(back.blocks.map((b) => blocksToText([b]))).toEqual(["Hello world", "Second"]);
+      expect(back.blocks.map((block) => blocksToText([block]))).toEqual(["Hello world", "Second"]);
     }),
   );
 });
@@ -364,7 +364,7 @@ describe("ocrGlyphs", () => {
       100,
       100,
     );
-    expect(glyphs.map((g) => g.text)).toEqual(["left", "right"]);
+    expect(glyphs.map((glyph) => glyph.text)).toEqual(["left", "right"]);
   });
 
   test("blank and zero-height words are dropped", () => {
@@ -374,7 +374,7 @@ describe("ocrGlyphs", () => {
       100,
       100,
     );
-    expect(glyphs.map((g) => g.text)).toEqual(["ok"]);
+    expect(glyphs.map((glyph) => glyph.text)).toEqual(["ok"]);
   });
 
   test("text on a rotated image is not upright", () => {

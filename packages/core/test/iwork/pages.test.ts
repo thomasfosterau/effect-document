@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -82,7 +82,7 @@ const pages = (
 const read = (input: Content, lenient = false) =>
   Effect.map(
     collectDiagnostics(Pages.makePagesReader({ lenient: Option.some(lenient) }).read(input)),
-    ([doc, diagnostics]) => ({ doc, codes: diagnostics.map((d) => d.code) }),
+    ([doc, diagnostics]) => ({ doc, codes: diagnostics.map((diagnostic) => diagnostic.code) }),
   );
 
 const blocksOf = (...objects: ReadonlyArray<ReadonlyArray<number>>) =>
@@ -408,9 +408,11 @@ describe("Pages objects placed in the text", () => {
       );
       const { doc, codes } = yield* read(input);
       expect(codes).toEqual(["pages.attachmentsSkipped"]);
-      const urls = doc.blocks.flatMap((b) =>
-        Predicate.isTagged(b, "Para")
-          ? b.content.flatMap((i) => (Predicate.isTagged(i, "Image") ? [i.target.url] : []))
+      const urls = doc.blocks.flatMap((block) =>
+        Predicate.isTagged(block, "Para")
+          ? block.content.flatMap((inline) =>
+              Predicate.isTagged(inline, "Image") ? [inline.target.url] : [],
+            )
           : [],
       );
       expect(doc.blocks).toEqual([
@@ -419,7 +421,10 @@ describe("Pages objects placed in the text", () => {
       ]);
       expect(
         urls.map((url) =>
-          Option.map(resourceOf(doc, url), (r) => [r.mediaType, Option.getOrNull(r.filename)]),
+          Option.map(resourceOf(doc, url), (resource) => [
+            resource.mediaType,
+            Option.getOrNull(resource.filename),
+          ]),
         ),
       ).toEqual([
         Option.some(["image/gif", "my dot.gif"]),
@@ -495,7 +500,9 @@ describe("Pages objects placed in the text", () => {
             [RICH, TEXT],
             [[], []],
             [TEXT, TEXT],
-          ].map((row) => row.map((cell) => (Arr.isReadonlyArrayEmpty(cell) ? stored(0, 0) : cell))),
+          ].map((row) =>
+            row.map((cell) => (Array.isReadonlyArrayEmpty(cell) ? stored(0, 0) : cell)),
+          ),
           model: [
             ...varintField(MODEL.table_name_enabled, 1),
             ...varintField(MODEL.number_of_header_rows, 1),

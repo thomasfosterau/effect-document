@@ -4,7 +4,7 @@
  * cell it is in. One that Excel has no equivalent for is not translated.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { embedded, embeddedAll } from "./objects.ts";
 import {
@@ -111,8 +111,8 @@ const expression = (text: string, binds: Binds = BINDS.value): Expression => ({
 const constant = (text: string): Expression => ({ ...expression(text), constant: true });
 
 /** An operand, in parentheses when it binds more loosely than `binds`. */
-const operand = (e: Expression, binds: number): string =>
-  e.binds < binds ? `(${e.text})` : e.text;
+const operand = (entry: Expression, binds: number): string =>
+  entry.binds < binds ? `(${entry.text})` : entry.text;
 
 const columnName = (index: number): string =>
   index < 0 ? "" : columnName(Math.floor(index / 26) - 1) + String.fromCharCode(65 + (index % 26));
@@ -144,7 +144,11 @@ const referenceExpression = (reference: Reference): Expression => {
 /** A `TSP.CFUUIDArchive` as `uuidOf` spells a UUID. */
 const cfUuid = (fields: ReadonlyArray<Field>): Option.Option<string> => {
   const pair = (high: number, low: number) =>
-    Option.zipWith(getBigInt(fields, high), getBigInt(fields, low), (h, l) => (h << 32n) | l);
+    Option.zipWith(
+      getBigInt(fields, high),
+      getBigInt(fields, low),
+      (h, length) => (h << 32n) | length,
+    );
   return Option.zipWith(
     pair(CFUUID.uuid_w3, CFUUID.uuid_w2),
     pair(CFUUID.uuid_w1, CFUUID.uuid_w0),
@@ -215,9 +219,9 @@ const cellReference = (
   node: ReadonlyArray<Field>,
   context: FormulaContext,
 ): Option.Option<Expression> => {
-  const at = (n: number, index: number, absolute: number, own: number): Span =>
-    Option.map(getBytes(node, n), () => {
-      const coordinate = embedded(node, n);
+  const at = (count: number, index: number, absolute: number, own: number): Span =>
+    Option.map(getBytes(node, count), () => {
+      const coordinate = embedded(node, count);
       const isAbsolute = isVarint(coordinate, absolute, 1);
       const offset = Option.getOrElse(getSint(coordinate, index), () => 0);
       const end = { index: isAbsolute ? offset : own + offset, absolute: isAbsolute };
@@ -264,10 +268,13 @@ const tractReference = (
       from: Option.Option<number>,
       by: Option.Option<bigint>,
     ): Option.Option<End> =>
-      Option.map(isAbsolute ? from : Option.map(by, (n) => fields.own + Number(n)), (index) => ({
-        index,
-        absolute: isAbsolute,
-      }));
+      Option.map(
+        isAbsolute ? from : Option.map(by, (count) => fields.own + Number(count)),
+        (index) => ({
+          index,
+          absolute: isAbsolute,
+        }),
+      );
     return Option.map(
       Option.all([
         end(isVarint(sticky, fields.begin, 1), absoluteBegin, relativeBegin),
@@ -293,8 +300,9 @@ const tractReference = (
     all: ALL_COLUMNS,
   });
   return Option.flatten(
-    Option.map(Option.all([tableOf(node, context), rows, columns]), ([table, r, c]) =>
-      inTable(table, r, c),
+    Option.map(
+      Option.all([tableOf(node, context), rows, columns]),
+      ([table, firstSpan, secondSpan]) => inTable(table, firstSpan, secondSpan),
     ),
   );
 };
@@ -302,10 +310,13 @@ const tractReference = (
 /** The range between two references to the same table. */
 const rangeOf = (from: Expression, to: Expression): Option.Option<Expression> =>
   Option.flatten(
-    Option.zipWith(from.reference, to.reference, (a, b) =>
-      Option.getOrElse(a.sheet, () => "") === Option.getOrElse(b.sheet, () => "")
+    Option.zipWith(from.reference, to.reference, (left, right) =>
+      Option.getOrElse(left.sheet, () => "") === Option.getOrElse(right.sheet, () => "")
         ? Option.some(
-            referenceExpression({ ...a, to: Option.some(Option.getOrElse(b.to, () => b.from)) }),
+            referenceExpression({
+              ...left,
+              to: Option.some(Option.getOrElse(right.to, () => right.from)),
+            }),
           )
         : Option.none(),
     ),
@@ -338,8 +349,8 @@ const numberValue = (node: ReadonlyArray<Field>): Option.Option<Expression> =>
     ),
   );
 
-const booleanValue = (n: number) => (node: ReadonlyArray<Field>) =>
-  Option.some(constant(isVarint(node, n, 1) ? "TRUE" : "FALSE"));
+const booleanValue = (count: number) => (node: ReadonlyArray<Field>) =>
+  Option.some(constant(isVarint(node, count, 1) ? "TRUE" : "FALSE"));
 
 /** 2001-01-01, which dates count seconds from, and 1900-03-01, before which Excel's days differ. */
 const EPOCH = 978_307_200_000;
@@ -355,7 +366,7 @@ const dateValue = (node: ReadonlyArray<Field>): Option.Option<Expression> =>
       const date = new Date(time);
       const day = `DATE(${date.getUTCFullYear()},${date.getUTCMonth() + 1},${date.getUTCDate()})`;
       const clock = [date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds()];
-      return clock.every((n) => n === 0)
+      return clock.every((count) => count === 0)
         ? expression(day)
         : expression(`${day}+TIME(${clock.join(",")})`, BINDS.sum);
     }),
@@ -435,23 +446,28 @@ const take = (stack: Array<Expression>, count: number): Option.Option<ReadonlyAr
   count <= stack.length ? Option.some(stack.splice(stack.length - count)) : Option.none();
 
 const pair = (stack: Array<Expression>): Option.Option<readonly [Expression, Expression]> =>
-  Option.flatMap(take(stack, 2), ([a, b]) =>
-    a === undefined || b === undefined ? Option.none() : Option.some([a, b] as const),
+  Option.flatMap(take(stack, 2), ([firstExpression, secondExpression]) =>
+    firstExpression === undefined || secondExpression === undefined
+      ? Option.none()
+      : Option.some([firstExpression, secondExpression] as const),
   );
 
 const infix =
   (operator: string, binds: Binds): Translate =>
   (_, stack) =>
     // Excel groups a run of equal operators from the left
-    Option.map(pair(stack), ([a, b]) =>
-      expression(`${operand(a, binds)}${operator}${operand(b, binds + 1)}`, binds),
+    Option.map(pair(stack), ([firstExpression, secondExpression]) =>
+      expression(
+        `${operand(firstExpression, binds)}${operator}${operand(secondExpression, binds + 1)}`,
+        binds,
+      ),
     );
 
 const callOf: Translate = (node, stack) => {
   const name = FUNCTION_NAMES.get(varintOr0(node, NODE.AST_function_node_index));
   if (name === undefined || UNTRANSLATED.has(name)) return Option.none();
   return Option.map(take(stack, varintOr0(node, NODE.AST_function_node_numArgs)), (args) =>
-    expression(`${RENAMED.get(name) ?? name}(${args.map((a) => a.text).join(",")})`),
+    expression(`${RENAMED.get(name) ?? name}(${args.map((arg) => arg.text).join(",")})`),
   );
 };
 
@@ -459,12 +475,12 @@ const arrayOf: Translate = (node, stack) => {
   const columns = varintOr0(node, NODE.AST_array_node_numCol);
   const rows = varintOr0(node, NODE.AST_array_node_numRow);
   return take(stack, rows * columns).pipe(
-    Option.filter((cells) => cells.every((c) => c.constant)),
-    Option.filter(Arr.isReadonlyArrayNonEmpty),
+    Option.filter((cells) => cells.every((cell) => cell.constant)),
+    Option.filter(Array.isReadonlyArrayNonEmpty),
     Option.map((cells) =>
       expression(
-        `{${Arr.chunksOf(cells, columns)
-          .map((row) => row.map((c) => c.text).join(","))
+        `{${Array.chunksOf(cells, columns)
+          .map((row) => row.map((current) => current.text).join(","))
           .join(";")}}`,
       ),
     ),
@@ -487,16 +503,16 @@ const TRANSLATIONS: ReadonlyMap<number, Translate> = new Map([
   [
     TYPE.NEGATION_NODE,
     (_, stack) =>
-      Option.map(Option.fromUndefinedOr(stack.pop()), (e) => ({
-        ...expression(`-${operand(e, BINDS.negation)}`, BINDS.negation),
-        constant: e.constant,
+      Option.map(Option.fromUndefinedOr(stack.pop()), (entry) => ({
+        ...expression(`-${operand(entry, BINDS.negation)}`, BINDS.negation),
+        constant: entry.constant,
       })),
   ],
   [
     TYPE.PERCENT_NODE,
     (_, stack) =>
-      Option.map(Option.fromUndefinedOr(stack.pop()), (e) =>
-        expression(`${operand(e, BINDS.percent)}%`, BINDS.percent),
+      Option.map(Option.fromUndefinedOr(stack.pop()), (entry) =>
+        expression(`${operand(entry, BINDS.percent)}%`, BINDS.percent),
       ),
   ],
   [TYPE.FUNCTION_NODE, callOf],
@@ -512,13 +528,25 @@ const TRANSLATIONS: ReadonlyMap<number, Translate> = new Map([
     TYPE.LIST_NODE,
     (node, stack) =>
       isVarint(node, NODE.AST_list_node_numArgs, 1)
-        ? Option.map(Option.fromUndefinedOr(stack.pop()), (e) => expression(`(${e.text})`))
+        ? Option.map(Option.fromUndefinedOr(stack.pop()), (entry) => expression(`(${entry.text})`))
         : Option.none(),
   ],
   [TYPE.CELL_REFERENCE_NODE, (node, _, context) => cellReference(node, context)],
   [TYPE.COLON_TRACT_NODE, (node, _, context) => tractReference(node, context)],
-  [TYPE.COLON_NODE, (_, stack) => Option.flatMap(pair(stack), ([a, b]) => rangeOf(a, b))],
-  [TYPE.COLON_NODE_WITH_UIDS, (_, stack) => Option.flatMap(pair(stack), ([a, b]) => rangeOf(a, b))],
+  [
+    TYPE.COLON_NODE,
+    (_, stack) =>
+      Option.flatMap(pair(stack), ([firstExpression, secondExpression]) =>
+        rangeOf(firstExpression, secondExpression),
+      ),
+  ],
+  [
+    TYPE.COLON_NODE_WITH_UIDS,
+    (_, stack) =>
+      Option.flatMap(pair(stack), ([firstExpression, secondExpression]) =>
+        rangeOf(firstExpression, secondExpression),
+      ),
+  ],
   [TYPE.REFERENCE_ERROR_NODE, () => Option.some(expression("#REF!"))],
   [TYPE.REFERENCE_ERROR_WITH_UIDS, () => Option.some(expression("#REF!"))],
 ]);

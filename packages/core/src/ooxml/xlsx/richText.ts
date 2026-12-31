@@ -6,7 +6,7 @@
  * superscript or subscript (`vertAlign`); font, size and colour are not read.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import {
   CellRichText,
@@ -36,11 +36,16 @@ interface Marks {
 const NO_MARKS: Marks = { b: false, i: false, u: false, strike: false, vertAlign: "baseline" };
 
 /** Whether a run has any mark. */
-const isMarked = (m: Marks): boolean => m.b || m.i || m.u || m.strike || m.vertAlign !== "baseline";
+const isMarked = (marks: Marks): boolean =>
+  marks.b || marks.i || marks.u || marks.strike || marks.vertAlign !== "baseline";
 
 /** Whether two runs' marks are the same. */
-const sameMarks = (a: Marks, b: Marks): boolean =>
-  a.b === b.b && a.i === b.i && a.u === b.u && a.strike === b.strike && a.vertAlign === b.vertAlign;
+const sameMarks = (left: Marks, right: Marks): boolean =>
+  left.b === right.b &&
+  left.i === right.i &&
+  left.u === right.u &&
+  left.strike === right.strike &&
+  left.vertAlign === right.vertAlign;
 
 /** A boolean run property (`<b/>`, `<i val="0"/>`): on unless its `val` says off. */
 const toggle = (rPr: XmlElement, name: string): boolean => {
@@ -51,25 +56,25 @@ const toggle = (rPr: XmlElement, name: string): boolean => {
 };
 
 /** A run's marks, from its `<rPr>` (none without one). */
-const marksOf = (r: XmlElement): Marks => {
-  const rPr = findChild(r, "rPr");
+const marksOf = (xmlElement: XmlElement): Marks => {
+  const rPr = findChild(xmlElement, "rPr");
   if (rPr === undefined) return NO_MARKS;
-  const u = findChild(rPr, "u")?.attrs["val"];
+  const val = findChild(rPr, "u")?.attrs["val"];
   const vert = findChild(rPr, "vertAlign")?.attrs["val"];
   return {
     b: toggle(rPr, "b"),
     i: toggle(rPr, "i"),
-    u: findChild(rPr, "u") !== undefined && u !== "none",
+    u: findChild(rPr, "u") !== undefined && val !== "none",
     strike: toggle(rPr, "strike"),
     vertAlign: vert === "superscript" || vert === "subscript" ? vert : "baseline",
   };
 };
 
 /** A run's text: its `<t>`s, escapes decoded (a phonetic guide is not text). */
-const textOf = (r: XmlElement): string =>
+const textOf = (xmlElement: XmlElement): string =>
   decodeXstring(
-    findChildren(r, "t")
-      .map((t) => t.text)
+    findChildren(xmlElement, "t")
+      .map((child) => child.text)
       .join(""),
   );
 
@@ -81,22 +86,22 @@ const TOKENS = /(\s*\n\s*)|(\s+)|(\S+)/g;
  * which trims): `"Hello "` before a bold `"World"` keeps its space.
  */
 export const inlinesOfText = (text: string): ReadonlyArray<Inline> =>
-  Array.from(text.matchAll(TOKENS), ([, newline, , word]): Inline =>
+  globalThis.Array.from(text.matchAll(TOKENS), ([, newline, , word]): Inline =>
     word !== undefined ? str(word) : newline !== undefined ? softBreak() : space(),
   );
 
 /** `content` inside the marks `m` sets, innermost first: the reader's one canonical nesting. */
-const wrap = (content: ReadonlyArray<Inline>, m: Marks): ReadonlyArray<Inline> => {
+const wrap = (content: ReadonlyArray<Inline>, marks: Marks): ReadonlyArray<Inline> => {
   const vert =
-    m.vertAlign === "superscript"
+    marks.vertAlign === "superscript"
       ? [new Superscript({ content })]
-      : m.vertAlign === "subscript"
+      : marks.vertAlign === "subscript"
         ? [new Subscript({ content })]
         : content;
-  const strike = m.strike ? [new Strikeout({ content: vert })] : vert;
-  const under = m.u ? [new Underline({ content: strike })] : strike;
-  const em = m.i ? [new Emph({ content: under })] : under;
-  return m.b ? [new Strong({ content: em })] : em;
+  const strike = marks.strike ? [new Strikeout({ content: vert })] : vert;
+  const under = marks.u ? [new Underline({ content: strike })] : strike;
+  const em = marks.i ? [new Emph({ content: under })] : under;
+  return marks.b ? [new Strong({ content: em })] : em;
 };
 
 /**
@@ -104,15 +109,18 @@ const wrap = (content: ReadonlyArray<Inline>, m: Marks): ReadonlyArray<Inline> =
  * marked), or a `CellRichText` of its runs when any run carries a mark.
  */
 export const sharedStringOf = (si: XmlElement): string | CellRichText => {
-  const runs = findChildren(si, "r").map((r) => ({ text: textOf(r), marks: marksOf(r) }));
-  if (!runs.some((r) => isMarked(r.marks))) {
+  const runs = findChildren(si, "r").map((child) => ({
+    text: textOf(child),
+    marks: marksOf(child),
+  }));
+  if (!runs.some((run) => isMarked(run.marks))) {
     const plain = findChild(si, "t");
-    return Arr.isReadonlyArrayNonEmpty(runs)
-      ? runs.map((r) => r.text).join("")
+    return Array.isReadonlyArrayNonEmpty(runs)
+      ? runs.map((run) => run.text).join("")
       : decodeXstring(plain?.text ?? "");
   }
   return new CellRichText({
-    runs: runs.flatMap((r) => wrap(inlinesOfText(r.text), r.marks)),
+    runs: runs.flatMap((run) => wrap(inlinesOfText(run.text), run.marks)),
   });
 };
 
@@ -127,13 +135,13 @@ const LINE_BREAKS = /\r\n|\r|\n/;
  */
 export const linesOfRichText = (el: XmlElement): ReadonlyArray<ReadonlyArray<Inline>> => {
   const runs = findChildren(el, "r");
-  const marked = Arr.isReadonlyArrayNonEmpty(runs)
-    ? runs.map((r) => ({ text: textOf(r), marks: marksOf(r) }))
+  const marked = Array.isReadonlyArrayNonEmpty(runs)
+    ? runs.map((run) => ({ text: textOf(run), marks: marksOf(run) }))
     : [{ text: decodeXstring(findChild(el, "t")?.text ?? ""), marks: NO_MARKS }];
   return marked.reduce<Array<Array<Inline>>>(
     (lines, { text, marks }) => {
-      text.split(LINE_BREAKS).forEach((segment, k) => {
-        if (k > 0) lines.push([]);
+      text.split(LINE_BREAKS).forEach((segment, index) => {
+        if (index > 0) lines.push([]);
         lines.at(-1)?.push(...wrap(inlinesOfText(segment), marks));
       });
       return lines;
@@ -152,17 +160,23 @@ interface Piece {
 const piecesOf = (inlines: ReadonlyArray<Inline>, marks: Marks): ReadonlyArray<Piece> =>
   inlines.flatMap((inline): ReadonlyArray<Piece> =>
     Match.value(inline).pipe(
-      Match.tag("Str", (s) => [{ text: s.text, marks }]),
+      Match.tag("Str", (state) => [{ text: state.text, marks }]),
       Match.tag("Space", () => [{ text: " ", marks }]),
       Match.tag("SoftBreak", "LineBreak", () => [{ text: "\n", marks }]),
-      Match.tag("Strong", (n) => piecesOf(n.content, { ...marks, b: true })),
-      Match.tag("Emph", (n) => piecesOf(n.content, { ...marks, i: true })),
-      Match.tag("Underline", (n) => piecesOf(n.content, { ...marks, u: true })),
-      Match.tag("Strikeout", (n) => piecesOf(n.content, { ...marks, strike: true })),
-      Match.tag("Superscript", (n) => piecesOf(n.content, { ...marks, vertAlign: "superscript" })),
-      Match.tag("Subscript", (n) => piecesOf(n.content, { ...marks, vertAlign: "subscript" })),
+      Match.tag("Strong", (strong) => piecesOf(strong.content, { ...marks, b: true })),
+      Match.tag("Emph", (emph) => piecesOf(emph.content, { ...marks, i: true })),
+      Match.tag("Underline", (underline) => piecesOf(underline.content, { ...marks, u: true })),
+      Match.tag("Strikeout", (strikeout) =>
+        piecesOf(strikeout.content, { ...marks, strike: true }),
+      ),
+      Match.tag("Superscript", (superscript) =>
+        piecesOf(superscript.content, { ...marks, vertAlign: "superscript" }),
+      ),
+      Match.tag("Subscript", (subscript) =>
+        piecesOf(subscript.content, { ...marks, vertAlign: "subscript" }),
+      ),
       // a link's text is the cell's: the link itself is the worksheet's <hyperlinks>
-      Match.tag("Link", (n) => piecesOf(n.content, marks)),
+      Match.tag("Link", (link) => piecesOf(link.content, marks)),
       // anything else is outside the XLSX profile, and narrow replaces it before a write
       Match.orElse(() => []),
     ),
@@ -170,18 +184,18 @@ const piecesOf = (inlines: ReadonlyArray<Inline>, marks: Marks): ReadonlyArray<P
 
 /** Adjacent pieces with the same marks as one. */
 const merged = (pieces: ReadonlyArray<Piece>): ReadonlyArray<Piece> =>
-  pieces.reduce<Array<Piece>>((acc, p) => {
+  pieces.reduce<Array<Piece>>((acc, piece) => {
     const last = acc.at(-1);
-    if (last !== undefined && sameMarks(last.marks, p.marks))
-      acc[acc.length - 1] = { text: last.text + p.text, marks: p.marks };
-    else acc.push(p);
+    if (last !== undefined && sameMarks(last.marks, piece.marks))
+      acc[acc.length - 1] = { text: last.text + piece.text, marks: piece.marks };
+    else acc.push(piece);
     return acc;
   }, []);
 
 /** A run's `<rPr>` with `font` in it, or nothing for an unmarked run. */
-const rPrXml = (m: Marks, font: string): string =>
-  isMarked(m)
-    ? `<rPr>${m.b ? "<b/>" : ""}${m.i ? "<i/>" : ""}${m.strike ? "<strike/>" : ""}${m.u ? "<u/>" : ""}${font}${m.vertAlign === "baseline" ? "" : `<vertAlign val="${m.vertAlign}"/>`}</rPr>`
+const rPrXml = (marks: Marks, font: string): string =>
+  isMarked(marks)
+    ? `<rPr>${marks.b ? "<b/>" : ""}${marks.i ? "<i/>" : ""}${marks.strike ? "<strike/>" : ""}${marks.u ? "<u/>" : ""}${font}${marks.vertAlign === "baseline" ? "" : `<vertAlign val="${marks.vertAlign}"/>`}</rPr>`
     : "";
 
 /**
@@ -196,5 +210,8 @@ export const richTextRunsXml = (
   font = "",
 ): string =>
   merged(piecesOf(runs, NO_MARKS))
-    .map((p) => `<r>${rPrXml(p.marks, font)}<t xml:space="preserve">${escape(p.text)}</t></r>`)
+    .map(
+      (piece) =>
+        `<r>${rPrXml(piece.marks, font)}<t xml:space="preserve">${escape(piece.text)}</t></r>`,
+    )
     .join("");

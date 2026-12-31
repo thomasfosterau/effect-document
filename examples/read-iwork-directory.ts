@@ -20,7 +20,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { zipSync, unzipSync } from "fflate";
 import { blocksToText, bytes, type Content } from "@thomasfosterau/effect-document";
 import {
@@ -43,7 +43,7 @@ const directoryContent = (path: string, limits: BundleLimits) =>
 const unpackTo = Effect.fn("unpackTo")(function* (zipped: Uint8Array, dir: string) {
   const fs = yield* FileSystem.FileSystem;
   // a name ending in "/" is a directory entry, created with its first file
-  const files = R.toEntries(unzipSync(zipped)).filter(([name]) => !name.endsWith("/"));
+  const files = Record.toEntries(unzipSync(zipped)).filter(([name]) => !name.endsWith("/"));
   yield* Effect.forEach(
     files,
     ([name, data]) => {

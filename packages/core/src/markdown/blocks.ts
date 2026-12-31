@@ -9,7 +9,7 @@
  * Containers are a stack, not recursion, and a line costs its own length
  * however many are open.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { Fail } from "@thomasfosterau/effect-parse/Input";
 import type { State } from "@thomasfosterau/effect-parse/Input";
@@ -203,9 +203,9 @@ class Blocks {
       pos++;
     }
     for (; pos < lineEnd; pos++) {
-      const c = input.charCodeAt(pos);
-      if (c === C.Space) column++;
-      else if (c === C.Tab) column += 4 - (column % 4);
+      const code = input.charCodeAt(pos);
+      if (code === C.Space) column++;
+      else if (code === C.Tab) column += 4 - (column % 4);
       else break;
     }
     this.text = pos;
@@ -220,9 +220,9 @@ class Blocks {
   private skipColumns(columns: number): void {
     let rest = columns;
     while (rest > 0 && this.pos < this.lineEnd) {
-      const c = this.input.charCodeAt(this.pos);
-      if (c !== C.Tab) {
-        if (c !== C.Space) return;
+      const code = this.input.charCodeAt(this.pos);
+      if (code !== C.Tab) {
+        if (code !== C.Space) return;
         this.pos++;
         this.column++;
         rest--;
@@ -303,22 +303,22 @@ class Blocks {
   private matchContainers(): number {
     const { containers, quotes } = this;
     let quote = 0;
-    let i = 1;
-    for (; i < containers.length; i++) {
+    let index = 1;
+    for (; index < containers.length; index++) {
       this.findText();
-      const container = at(containers, i);
+      const container = at(containers, index);
       if (container.kind === "quote") {
         if (this.isBlank || this.indent > 3 || this.input.charCodeAt(this.text) !== C.Greater)
           break;
         this.skipQuoteMarker(container);
         quote++;
-      } else if (this.isBlank && i === containers.length - 1 && this.isEmpty(container)) break;
+      } else if (this.isBlank && index === containers.length - 1 && this.isEmpty(container)) break;
       else if (this.indent >= container.indent) this.skipColumns(container.indent);
-      else if (this.isBlank) i = this.skipAtBlank(quotes[quote] ?? containers.length);
+      else if (this.isBlank) index = this.skipAtBlank(quotes[quote] ?? containers.length);
       else break;
     }
     this.findText();
-    return i;
+    return index;
   }
 
   /** Goes on with every container up to the quote at `next`, as a blank line does; returns the last. */
@@ -334,7 +334,7 @@ class Blocks {
     return (
       this.leaf === undefined &&
       container.list === undefined &&
-      Arr.isReadonlyArrayEmpty(container.children)
+      Array.isReadonlyArrayEmpty(container.children)
     );
   }
 
@@ -440,49 +440,49 @@ class Blocks {
         this.openIndented();
         return true;
       }
-      const c = this.input.charCodeAt(this.text);
-      if (this.openLeaf(c, close, isParagraph, unmatched === undefined)) return true;
+      const code = this.input.charCodeAt(this.text);
+      if (this.openLeaf(code, close, isParagraph, unmatched === undefined)) return true;
       // `openLeaf` closes a paragraph that turns out to be definitions alone
       const continuesParagraph = this.leaf?.kind === "paragraph" && unmatched === undefined;
-      if (!this.openContainer(c, close, continuesParagraph))
-        return this.addToTable(c, continuesParagraph);
+      if (!this.openContainer(code, close, continuesParagraph))
+        return this.addToTable(code, continuesParagraph);
     }
     return false;
   }
 
-  /** Opens a container, if `c` starts one. */
-  private openContainer(c: number, close: () => void, isParagraph: boolean): boolean {
-    if (c === C.Greater) {
+  /** Opens a container, if `code` starts one. */
+  private openContainer(code: number, close: () => void, isParagraph: boolean): boolean {
+    if (code === C.Greater) {
       close();
       this.openQuote();
       return true;
     }
-    if (C.isListMarker(c)) return this.openItem(close, isParagraph);
-    return c === C.BracketOpen && this.settings.footnotes && this.openFootnote(close);
+    if (C.isListMarker(code)) return this.openItem(close, isParagraph);
+    return code === C.BracketOpen && this.settings.footnotes && this.openFootnote(close);
   }
 
-  /** Adds the line to the open table, or makes one of the open paragraph if `c` starts a delimiter row. */
-  private addToTable(c: number, isParagraph: boolean): boolean {
+  /** Adds the line to the open table, or makes one of the open paragraph if `code` starts a delimiter row. */
+  private addToTable(code: number, isParagraph: boolean): boolean {
     if (this.leaf?.kind !== "table") {
-      return isParagraph && this.settings.tables && C.isDelimiterRow(c) && this.openTable();
+      return isParagraph && this.settings.tables && C.isDelimiterRow(code) && this.openTable();
     }
     this.addRow(this.leaf);
     return true;
   }
 
-  /** Opens a block that isn't a container, if `c` starts one. */
+  /** Opens a block that isn't a container, if `code` starts one. */
   private openLeaf(
-    c: number,
+    code: number,
     close: () => void,
     isParagraph: boolean,
     isMatched: boolean,
   ): boolean {
-    switch (c) {
+    switch (code) {
       case C.Hash:
         return this.openHeading(close);
       case C.Backtick:
       case C.Tilde:
-        return this.openFence(c, close);
+        return this.openFence(code, close);
       case C.Less:
         return this.settings.html && this.openHtml(close, isParagraph);
       case C.Dollar:
@@ -490,24 +490,24 @@ class Blocks {
       case C.Equals:
         return isParagraph && isMatched && this.closeSetext(1);
       case C.Minus:
-        return (isParagraph && isMatched && this.closeSetext(2)) || this.openBreak(c, close);
+        return (isParagraph && isMatched && this.closeSetext(2)) || this.openBreak(code, close);
       case C.Star:
       case C.Underscore:
-        return this.openBreak(c, close);
+        return this.openBreak(code, close);
       default:
         return false;
     }
   }
 
-  private openBreak(c: number, close: () => void): boolean {
-    if (this.text < this.breakStop && c === this.breakChar) return false;
+  private openBreak(code: number, close: () => void): boolean {
+    if (this.text < this.breakStop && code === this.breakChar) return false;
     let count = 0;
     for (let pos = this.text; pos < this.lineEnd; pos++) {
       const next = this.input.charCodeAt(pos);
-      if (next === c) count++;
+      if (next === code) count++;
       else if (!C.isBlank(next)) {
         this.breakStop = pos;
-        this.breakChar = c;
+        this.breakChar = code;
         return false;
       }
     }
@@ -563,8 +563,9 @@ class Blocks {
     const { leaf } = this;
     if (leaf?.kind !== "paragraph") return false;
     const end = this.trimEnd(this.text, this.lineEnd);
-    const c = this.input.charCodeAt(this.text);
-    for (let pos = this.text; pos < end; pos++) if (this.input.charCodeAt(pos) !== c) return false;
+    const code = this.input.charCodeAt(this.text);
+    for (let pos = this.text; pos < end; pos++)
+      if (this.input.charCodeAt(pos) !== code) return false;
     const text = this.takeDefinitions(leaf);
     this.leaf = undefined;
     // It was all definitions, so there is nothing to underline
@@ -722,7 +723,7 @@ class Blocks {
     const markerEnd = this.state.pos;
     if (interrupts) {
       const isEmpty = this.trimEnd(markerEnd, this.lineEnd) === markerEnd;
-      if (isEmpty || Option.exists(marker.start, (n) => n !== 1)) return false;
+      if (isEmpty || Option.exists(marker.start, (count) => count !== 1)) return false;
     }
     close();
     const start = this.text;
@@ -810,7 +811,7 @@ class Blocks {
   private startBlock(line: number): void {
     const parent = at(this.containers, this.containers.length - 1);
     this.closeList(parent);
-    if (!Arr.isReadonlyArrayEmpty(parent.children) && line > parent.endLine + 1)
+    if (!Array.isReadonlyArrayEmpty(parent.children) && line > parent.endLine + 1)
       parent.spread = true;
   }
 
@@ -891,7 +892,7 @@ class Blocks {
   /** The end of the line `count` lines before the one that ends at `end`. */
   private endBefore(end: number, count: number): number {
     let pos = end;
-    for (let i = 0; i < count; i++) {
+    for (let index = 0; index < count; index++) {
       while (!C.isLineEnding(this.input.charCodeAt(pos - 1))) pos--;
       pos--;
       if (this.input.charCodeAt(pos) === C.Newline && this.input.charCodeAt(pos - 1) === C.Return)
@@ -923,7 +924,7 @@ class Blocks {
     const container = at(this.containers, this.containers.length - 1);
     if (
       container.kind !== "item" ||
-      !Arr.isReadonlyArrayEmpty(container.children) ||
+      !Array.isReadonlyArrayEmpty(container.children) ||
       container.list !== undefined
     ) {
       return source;
@@ -1000,12 +1001,12 @@ class Blocks {
     const textStarts: Array<number> = [];
     const offsets: Array<number> = [];
     let length = 0;
-    for (let i = 0; i < starts.length; i++) {
-      const start = numberAt(starts, i);
-      const end = numberAt(ends, i);
+    for (let index = 0; index < starts.length; index++) {
+      const start = numberAt(starts, index);
+      const end = numberAt(ends, index);
       texts.push(input.slice(start, end));
       // A line that follows the last one in the input needs no entry of its own
-      if (i === 0 || start !== numberAt(ends, i - 1) + 1) {
+      if (index === 0 || start !== numberAt(ends, index - 1) + 1) {
         textStarts.push(length);
         offsets.push(start);
       }
@@ -1063,7 +1064,7 @@ class Blocks {
   ): void {
     const depth = this.depth + 2;
     this.checkDepth(depth, start);
-    const children = Arr.take(cells, table.align.length).map((source): TableCell => {
+    const children = Array.take(cells, table.align.length).map((source): TableCell => {
       const content: Array<Inline> = [];
       this.addPending(source, content, depth + 1);
       const from = numberAt(source.offsets, 0);
@@ -1081,11 +1082,11 @@ class Blocks {
     let start = input.charCodeAt(from) === C.Pipe ? from + 1 : from;
     let escapes: Array<number> = [];
     for (let pos = start; pos < end; pos++) {
-      const c = input.charCodeAt(pos);
-      if (c === C.Backslash && pos + 1 < end) {
+      const code = input.charCodeAt(pos);
+      if (code === C.Backslash && pos + 1 < end) {
         if (input.charCodeAt(pos + 1) === C.Pipe) escapes.push(pos);
         pos++;
-      } else if (c === C.Pipe) {
+      } else if (code === C.Pipe) {
         cells.push(this.cellOf(start, pos, escapes));
         start = pos + 1;
         escapes = [];
@@ -1120,8 +1121,8 @@ const closeRaw = /<\/(?:script|pre|style|textarea)>/i;
 const nonEmpty = (text: string): Option.Option<string> =>
   text === "" ? Option.none() : Option.some(text);
 
-const isSameList = (a: Grammar.ListMarker, b: Grammar.ListMarker): boolean =>
-  a.delimiter === b.delimiter;
+const isSameList = (left: Grammar.ListMarker, right: Grammar.ListMarker): boolean =>
+  left.delimiter === right.delimiter;
 
 const grow = (extent: Extent, end: number, endLine: number): void => {
   extent.end = Math.max(extent.end, end);

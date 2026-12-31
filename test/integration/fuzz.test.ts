@@ -9,7 +9,7 @@
 import * as Option from "effect/Option";
 import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -71,66 +71,68 @@ interface Mutation {
   readonly what: string;
 }
 
-/** A slice length at `at`: 1 to 64 bytes, within `b`. */
-const sliceLength = (b: Uint8Array, at: number, r: Rng): number =>
-  1 + r(Math.max(1, Math.min(64, b.length - at)));
+/** A slice length at `at`: 1 to 64 bytes, within `right`. */
+const sliceLength = (right: Uint8Array, at: number, result: Rng): number =>
+  1 + result(Math.max(1, Math.min(64, right.length - at)));
 
 /** The mutations: flip bits, truncate, insert junk, duplicate a slice, delete a slice. */
 const MUTATIONS: ReadonlyArray<(b: Uint8Array, at: number, r: Rng) => Mutation> = [
-  (b, _, r) => {
-    const flips = 1 + r(8);
-    const out = Arr.makeBy(flips, () => [r(Math.max(1, b.length)), 1 << r(8)] as const).reduce(
-      (acc, [i, bit]) => {
-        acc[i] = (acc[i] ?? 0) ^ bit;
-        return acc;
-      },
-      b.slice(),
-    );
+  (right, _, result) => {
+    const flips = 1 + result(8);
+    const out = Array.makeBy(
+      flips,
+      () => [result(Math.max(1, right.length)), 1 << result(8)] as const,
+    ).reduce((acc, [item, bit]) => {
+      acc[item] = (acc[item] ?? 0) ^ bit;
+      return acc;
+    }, right.slice());
     return { out, what: `flip ${flips}` };
   },
-  (b, at) => ({ out: b.slice(0, at), what: `truncate at ${at}` }),
-  (b, at, r) => {
-    const junk = Uint8Array.from({ length: 1 + r(16) }, () => r(256));
+  (right, at) => ({ out: right.slice(0, at), what: `truncate at ${at}` }),
+  (right, at, result) => {
+    const junk = Uint8Array.from({ length: 1 + result(16) }, () => result(256));
     return {
-      out: Uint8Array.from([...b.subarray(0, at), ...junk, ...b.subarray(at)]),
+      out: Uint8Array.from([...right.subarray(0, at), ...junk, ...right.subarray(at)]),
       what: `insert ${junk.length} at ${at}`,
     };
   },
-  (b, at, r) => {
-    const len = sliceLength(b, at, r);
+  (right, at, result) => {
+    const len = sliceLength(right, at, result);
     return {
-      out: Uint8Array.from([...b.subarray(0, at + len), ...b.subarray(at)]),
+      out: Uint8Array.from([...right.subarray(0, at + len), ...right.subarray(at)]),
       what: `duplicate ${len} at ${at}`,
     };
   },
-  (b, at, r) => {
-    const len = sliceLength(b, at, r);
+  (right, at, result) => {
+    const len = sliceLength(right, at, result);
     return {
-      out: Uint8Array.from([...b.subarray(0, at), ...b.subarray(at + len)]),
+      out: Uint8Array.from([...right.subarray(0, at), ...right.subarray(at + len)]),
       what: `delete ${len} at ${at}`,
     };
   },
 ];
 
-/** One seeded mutation of `b`. */
-const mutate = (b: Uint8Array, r: Rng): Mutation => {
-  const at = r(Math.max(1, b.length));
-  const pick = MUTATIONS[r(MUTATIONS.length)] ?? MUTATIONS[0];
-  return pick === undefined ? { out: b, what: "none" } : pick(b, at, r);
+/** One seeded mutation of `right`. */
+const mutate = (right: Uint8Array, result: Rng): Mutation => {
+  const at = result(Math.max(1, right.length));
+  const pick = MUTATIONS[result(MUTATIONS.length)] ?? MUTATIONS[0];
+  return pick === undefined ? { out: right, what: "none" } : pick(right, at, result);
 };
 
 /** One seeded mutation inside one entry of a zip, re-zipped. */
-const mutateZip = (b: Uint8Array, r: Rng): Mutation => {
-  const files = unzipSync(b);
-  const names = Object.getOwnPropertyNames(files).filter((n) => !n.endsWith("/"));
-  const name = names[r(names.length)] ?? "";
-  const inner = mutate(files[name] ?? new Uint8Array(), r);
+const mutateZip = (right: Uint8Array, result: Rng): Mutation => {
+  const files = unzipSync(right);
+  const names = Object.getOwnPropertyNames(files).filter(
+    (ownPropertyName) => !ownPropertyName.endsWith("/"),
+  );
+  const name = names[result(names.length)] ?? "";
+  const inner = mutate(files[name] ?? new Uint8Array(), result);
   return { out: zipSync({ ...files, [name]: inner.out }), what: `${name}: ${inner.what}` };
 };
 
 /** Content's bytes. */
-const bytesOf = (c: Content): Uint8Array =>
-  Predicate.isTagged(c, "Bytes") ? c.bytes : strToU8(c.text);
+const bytesOf = (content: Content): Uint8Array =>
+  Predicate.isTagged(content, "Bytes") ? content.bytes : strToU8(content.text);
 
 interface Case {
   readonly format: string;
@@ -236,11 +238,11 @@ const CASES: ReadonlyArray<Case> = [
 ];
 
 /** The defect, if reading one seeded mutation of `sample` dies, described so it replays. */
-const defectAt = (c: Case, sample: Uint8Array, seed: number) => {
-  const r = rng(seed);
-  const { out, what } = c.zip ? mutateZip(sample, r) : mutate(sample, r);
-  const input = c.asText ? text(new TextDecoder().decode(out)) : bytes(out);
-  return Effect.map(Effect.exit(Effect.suspend(() => c.read(input))), (exit) =>
+const defectAt = (current: Case, sample: Uint8Array, seed: number) => {
+  const rngResult = rng(seed);
+  const { out, what } = current.zip ? mutateZip(sample, rngResult) : mutate(sample, rngResult);
+  const input = current.asText ? text(new TextDecoder().decode(out)) : bytes(out);
+  return Effect.map(Effect.exit(Effect.suspend(() => current.read(input))), (exit) =>
     Exit.isFailure(exit) && Cause.hasDies(exit.cause)
       ? [`seed ${seed} (${what}): ${Cause.pretty(exit.cause).split("\n").slice(0, 3).join(" | ")}`]
       : [],
@@ -251,12 +253,12 @@ layer(NodeServices.layer)((it) => {
   describe("mutation fuzzing", () => {
     it.effect.each(CASES)(
       "$format: every mutated input reads or fails with a ParseError",
-      (c) =>
+      (current) =>
         Effect.gen(function* () {
-          const sample = yield* c.sample;
+          const sample = yield* current.sample;
           const found = yield* Effect.forEach(
-            Arr.range(0, RUNS - 1),
-            (seed) => defectAt(c, sample, seed),
+            Array.range(0, RUNS - 1),
+            (seed) => defectAt(current, sample, seed),
             { concurrency: 1 },
           );
           expect(found.flat()).toEqual([]);
@@ -267,8 +269,10 @@ layer(NodeServices.layer)((it) => {
 
   /** A DOCX whose document part declares a billion-laughs entity chain and uses it. */
   const BILLION_LAUGHS = (() => {
-    const levels = Arr.makeBy(10, (i) =>
-      i === 0 ? `<!ENTITY lol0 "lol">` : `<!ENTITY lol${i} "${`&lol${i - 1};`.repeat(10)}">`,
+    const levels = Array.makeBy(10, (item) =>
+      item === 0
+        ? `<!ENTITY lol0 "lol">`
+        : `<!ENTITY lol${item} "${`&lol${item - 1};`.repeat(10)}">`,
     ).join("");
     const xml = `<?xml version="1.0"?><!DOCTYPE w:document [${levels}]><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>&lol9;</w:t></w:r></w:p></w:body></w:document>`;
     return zipSync({

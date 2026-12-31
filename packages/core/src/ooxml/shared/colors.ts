@@ -22,7 +22,7 @@ export const rgbOf = (color: string): Option.Option<string> => {
   const channels = /^rgb\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*\)$/i.exec(color.trim());
   return Option.map(Option.fromNullishOr(channels), ([, ...rgb]) =>
     rgb
-      .map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0"))
+      .map((name) => Math.min(255, Number(name)).toString(16).padStart(2, "0"))
       .join("")
       .toUpperCase(),
   );

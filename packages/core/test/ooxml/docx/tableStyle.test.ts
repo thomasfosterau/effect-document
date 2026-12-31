@@ -19,7 +19,7 @@ import {
 } from "@thomasfosterau/effect-document";
 import { type Docx, makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 
-const W = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;
+const text = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;
 const PKG = "http://schemas.openxmlformats.org/package/2006/relationships";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const readBody = (body: string, styles = "") =>
@@ -32,8 +32,8 @@ const readBody = (body: string, styles = "") =>
         "word/_rels/document.xml.rels": strToU8(
           `<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/></Relationships>`,
         ),
-        "word/styles.xml": strToU8(`<w:styles ${W}>${styles}</w:styles>`),
-        "word/document.xml": strToU8(`<w:document ${W}><w:body>${body}</w:body></w:document>`),
+        "word/styles.xml": strToU8(`<w:styles ${text}>${styles}</w:styles>`),
+        "word/document.xml": strToU8(`<w:document ${text}><w:body>${body}</w:body></w:document>`),
       }),
     ),
   );
@@ -69,8 +69,8 @@ const lookOf = (cell: TableCell): string =>
       onNone: () => "",
       onSome: ({ borders, background }) =>
         [
-          ...Option.toArray(borders).map((b) =>
-            [b.top, b.right, b.bottom, b.left].map(widthOf).join(" "),
+          ...Option.toArray(borders).map((border) =>
+            [border.top, border.right, border.bottom, border.left].map(widthOf).join(" "),
           ),
           ...Option.toArray(background),
         ].join(" "),
@@ -90,7 +90,7 @@ const BANDED = style(
   "Banded",
   `<w:tblPr><w:tblStyleRowBandSize w:val="1"/></w:tblPr>` +
     ["firstRow", "lastRow", "firstCol", "lastCol", "nwCell"]
-      .map((type, i) => part(type, fill(`00000${i + 1}`)))
+      .map((type, index) => part(type, fill(`00000${index + 1}`)))
       .join("") +
     part("band1Horz", fill("0000AA")) +
     part("band2Horz", fill("0000BB")) +
@@ -206,7 +206,7 @@ describe("DOCX table styles", () => {
   );
 });
 
-const tags = (blocks: ReadonlyArray<Block>) => blocks.map((b) => b._tag);
+const tags = (blocks: ReadonlyArray<Block>) => blocks.map((block) => block._tag);
 
 describe("DOCX tables in a row", () => {
   const one = table({ rows: [[[para([str("x")])]]] });

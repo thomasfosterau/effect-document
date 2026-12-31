@@ -5,7 +5,7 @@
  * report) need nothing of `narrow`.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Schema from "effect/Schema";
 import { ALL_FEATURES, type Feature } from "../schema/feature.ts";
 
@@ -161,20 +161,20 @@ export const lossReport = (
   diagnostics: ReadonlyArray<Diagnostic> = [],
 ): LossReport => {
   const items: Array<{ -readonly [K in keyof LossSummaryItem]: LossSummaryItem[K] }> = [];
-  entries.forEach((e) => {
+  entries.forEach((entry) => {
     // a summary holds one item per lost feature and action, so a scan is short
-    const item = items.find((it) => it.feature === e.feature && it.action === e.action);
+    const item = items.find((it) => it.feature === entry.feature && it.action === entry.action);
     if (item === undefined) {
       items.push({
-        feature: e.feature,
-        action: e.action,
-        severity: e.severity,
+        feature: entry.feature,
+        action: entry.action,
+        severity: entry.severity,
         count: 1,
-        paths: [e.path],
+        paths: [entry.path],
       });
     } else {
       item.count += 1;
-      if (item.paths.length < LOSS_SUMMARY_PATHS) item.paths = [...item.paths, e.path];
+      if (item.paths.length < LOSS_SUMMARY_PATHS) item.paths = [...item.paths, entry.path];
     }
   });
   return {
@@ -182,6 +182,7 @@ export const lossReport = (
     summary: items,
     diagnostics,
     isLossless:
-      Arr.isReadonlyArrayEmpty(entries) && diagnostics.every((d) => losesNothing(d.severity)),
+      Array.isReadonlyArrayEmpty(entries) &&
+      diagnostics.every((diagnostic) => losesNothing(diagnostic.severity)),
   };
 };

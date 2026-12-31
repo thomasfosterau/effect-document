@@ -38,8 +38,14 @@ const shiftRow = (absolute: string, digits: string, by: number): Option.Option<s
 };
 
 /** The shifted reference made of two parts, or `#REF!` when either is off the sheet. */
-const reference = (a: Option.Option<string>, sep: string, b: Option.Option<string>): string =>
-  Option.isSome(a) && Option.isSome(b) ? `${a.value}${sep}${b.value}` : "#REF!";
+const reference = (
+  firstOption: Option.Option<string>,
+  sep: string,
+  secondOption: Option.Option<string>,
+): string =>
+  Option.isSome(firstOption) && Option.isSome(secondOption)
+    ? `${firstOption.value}${sep}${secondOption.value}`
+    : "#REF!";
 
 /**
  * Move a formula by `rows` × `cols`: relative references shift, absolute ones
@@ -69,7 +75,7 @@ export const translateFormula = (formula: string, rows: number, cols: number): s
     // the first 12 replacer arguments after the match are TOKEN's capture groups
     const [ca, cl, ra, rd, c1a, c1, c2a, c2, r1a, r1, r2a, r2] = groups
       .slice(0, 12)
-      .map((g) => (Predicate.isString(g) ? g : undefined));
+      .map((group) => (Predicate.isString(group) ? group : undefined));
     if (cl !== undefined) {
       if (colToIndex(cl.toUpperCase()) > MAX_COL || Number.parseInt(rd!, 10) - 1 > MAX_ROW) {
         return match;
@@ -92,9 +98,9 @@ export const sheetRenames = (
   written: ReadonlyArray<string>,
 ): SheetRenames => {
   const all = new Map<string, string>();
-  names.forEach((name, i) => {
+  names.forEach((name, index) => {
     const key = name.toLowerCase();
-    if (!all.has(key)) all.set(key, written[i] ?? name);
+    if (!all.has(key)) all.set(key, written[index] ?? name);
   });
   return new Map(
     names.flatMap((name) => {

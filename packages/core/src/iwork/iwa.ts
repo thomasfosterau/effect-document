@@ -62,7 +62,7 @@ export const dechunk = (data: Uint8Array, options: DechunkOptions = {}): Uint8Ar
         decompressBlock(block, {
           maxLength: Option.some(Math.min(DEFAULT_MAX_BLOCK_LENGTH, maxLength - total)),
         }),
-      (e) => shiftOffset(toIworkError(e), at),
+      (entry) => shiftOffset(toIworkError(entry), at),
     );
     total += out.length;
     blocks.push(out);

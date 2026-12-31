@@ -2,7 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { layer } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { assert, describe, expect, test } from "vite-plus/test";
 import { SlideSize } from "@thomasfosterau/effect-document";
@@ -20,6 +20,7 @@ import { lenField, varintField } from "./encode.ts";
 const bundleOf = (name: string) =>
   Effect.gen(function* () {
     const opened = openBundle(yield* fixture(name));
+
     assert(Result.isSuccess(opened), `could not open ${name}`);
     return opened.success;
   });
@@ -27,14 +28,14 @@ const bundleOf = (name: string) =>
 /** A bundle of the given components and nothing else. */
 const bundleWith = (components: Record<string, Uint8Array>): IworkBundle => ({
   components,
-  entries: Rec.keys(components),
+  entries: Record.keys(components),
   readEntry: (path) => Effect.fail(codecError("Io", `no entry ${path}`)),
 });
 
 /** Success, or a failed test. */
-const ok = <A, E>(r: Result.Result<A, E>): A => {
-  assert(Result.isSuccess(r), "expected success");
-  return r.success;
+const ok = <A, E>(result: Result.Result<A, E>): A => {
+  assert(Result.isSuccess(result), "expected success");
+  return result.success;
 };
 
 layer(NodeServices.layer)((it) => {
@@ -48,17 +49,19 @@ layer(NodeServices.layer)((it) => {
         expect(fileFormatVersion).toBe("3.2.13");
         expect(components).toHaveLength(19);
         // every listed component is in the package, at the path the locator names
-        expect(components.every((c) => bundle.components[c.path] !== undefined)).toBe(true);
-        expect(components.find((c) => c.identifier === 7915n)?.path).toBe(
+        expect(
+          components.every((component) => bundle.components[component.path] !== undefined),
+        ).toBe(true);
+        expect(components.find((component) => component.identifier === 7915n)?.path).toBe(
           "Index/MasterSlide-7915.iwa",
         );
         expect(datas).toHaveLength(22);
         // a stored data file is at its file name; a theme's stock image is not in the package
-        expect(Option.flatMap(dataInfoOf(metadata.value, 227n), (d) => d.path)).toEqual(
-          Option.some("Data/mt-E2298BC6-2981-4132-B2DD-DF3EFA1F2546-227.jpg"),
-        );
+        expect(
+          Option.flatMap(dataInfoOf(metadata.value, 227n), (dataInfo) => dataInfo.path),
+        ).toEqual(Option.some("Data/mt-E2298BC6-2981-4132-B2DD-DF3EFA1F2546-227.jpg"));
         expect(bundle.entries).toContain("Data/mt-E2298BC6-2981-4132-B2DD-DF3EFA1F2546-227.jpg");
-        expect(Option.flatMap(dataInfoOf(metadata.value, 8n), (d) => d.path)).toEqual(
+        expect(Option.flatMap(dataInfoOf(metadata.value, 8n), (dataInfo) => dataInfo.path)).toEqual(
           Option.none(),
         );
       }),
@@ -73,7 +76,9 @@ layer(NodeServices.layer)((it) => {
         expect(metadata.value.readVersion).toEqual([2, 4, 0]);
         expect(metadata.value.components).toHaveLength(96);
         expect(
-          metadata.value.components.every((c) => bundle.components[c.path] !== undefined),
+          metadata.value.components.every(
+            (component) => bundle.components[component.path] !== undefined,
+          ),
         ).toBe(true);
       }),
     );
@@ -100,7 +105,9 @@ layer(NodeServices.layer)((it) => {
         const resolver = ok(makeObjectResolver(yield* bundleOf("simple-oneslide.key")));
         const slide = ok(resolver.resolve(8060n));
         assert(Option.isSome(slide));
-        expect(slide.value.messages.some((m) => KN_SLIDE_ARCHIVE.has(m.type))).toBe(true);
+        expect(slide.value.messages.some((message) => KN_SLIDE_ARCHIVE.has(message.type))).toBe(
+          true,
+        );
         expect(resolver.decoded()).toEqual(["Index/Slide-8060.iwa"]);
       }),
     );
@@ -122,7 +129,7 @@ layer(NodeServices.layer)((it) => {
         // object 1 is the document root inside Index/Document.iwa, which no reference hints at
         expect(Option.isSome(ok(resolver.resolve(1n)))).toBe(true);
         expect(ok(resolver.resolve(999_999_999n))).toEqual(Option.none());
-        expect(resolver.decoded()).toHaveLength(Rec.keys(bundle.components).length);
+        expect(resolver.decoded()).toHaveLength(Record.keys(bundle.components).length);
       }),
     );
 

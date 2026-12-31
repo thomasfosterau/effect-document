@@ -20,9 +20,9 @@ import {
 import { makeXlsxReader, makeXlsxWriter, type XlsxFeature } from "../../../src/ooxml/xlsx/index.ts";
 
 /** The bytes of written content. */
-const bytesOf = (c: Content): Uint8Array => {
-  assert(Predicate.isTagged(c, "Bytes"), "the XLSX writer writes bytes");
-  return c.bytes;
+const bytesOf = (content: Content): Uint8Array => {
+  assert(Predicate.isTagged(content, "Bytes"), "the XLSX writer writes bytes");
+  return content.bytes;
 };
 
 /** A workbook's shared-string part, as text. */
@@ -37,6 +37,7 @@ const withSst = (data: Uint8Array, sst: string): Uint8Array =>
 const firstSheet = (data: Uint8Array) =>
   Effect.gen(function* () {
     const doc = yield* makeXlsxReader().read(bytes(data));
+
     const ws = doc.blocks[0];
     assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"), "a worksheet");
     return ws;
@@ -51,6 +52,7 @@ const workbookWith = (si: string) =>
     const written = bytesOf(
       yield* makeXlsxWriter().write(trustAs<XlsxFeature>(document([worksheet("S", [["x"]])]))),
     );
+
     return withSst(
       written,
       `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="1"><si>${si}</si></sst>`,

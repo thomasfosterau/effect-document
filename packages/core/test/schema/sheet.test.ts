@@ -56,7 +56,7 @@ const sheetJson = (rows: unknown) => ({
 describe("sparse worksheet", () => {
   test("holds only the cells it has", () => {
     // the rows it has; within a row, a gap is a position (positional cells)
-    expect(sparse.rows.flatMap((r) => rowEntries(r))).toHaveLength(2);
+    expect(sparse.rows.flatMap((row) => rowEntries(row))).toHaveLength(2);
     expect(sheetExtent(sparse)).toEqual({ rows: 4, columns: 3 });
     expect(sheetExtent(new Worksheet({ name: "E", columns: [], rows: [], merges: [] }))).toEqual({
       rows: 0,
@@ -92,9 +92,9 @@ describe("sparse worksheet", () => {
   });
 
   test("denseRows without rectangular keeps each row to its last cell", () => {
-    expect(grid(sparse, { rectangular: Option.some(false) }).map((r) => r.length)).toEqual([
-      1, 0, 0, 3,
-    ]);
+    expect(
+      grid(sparse, { rectangular: Option.some(false) }).map((sheetCells) => sheetCells.length),
+    ).toEqual([1, 0, 0, 3]);
     expect(denseSize(sparse, { rectangular: Option.some(false) })).toBe(4 + 1 + 3);
     expect(denseSize(sparse)).toBe(4 * 4);
   });
@@ -190,7 +190,7 @@ describe("sparse worksheet", () => {
     const tableBlock = md.blocks[0];
     assert(Predicate.isTagged(tableBlock, "Table"));
     expect(tableBlock.body).toHaveLength(4);
-    expect(tableBlock.body.every((r) => r.cells.length === 3)).toBe(true);
+    expect(tableBlock.body.every((tableRow) => tableRow.cells.length === 3)).toBe(true);
   });
 
   test("narrowing a sheet too large to lay out drops it and reports the loss", () => {
@@ -206,13 +206,13 @@ describe("sparse worksheet", () => {
   const text = { _tag: "CellText", value: "v" };
 
   test("decodes rows in ascending order, a gap between cells written null", () => {
-    const r = decode(
+    const result = decode(
       sheetJson([
         { index: 1, cells: [text] },
         { index: 5, cells: [null, null, text, null, text] },
       ]),
     );
-    expect(Result.isSuccess(r)).toBe(true);
+    expect(Result.isSuccess(result)).toBe(true);
   });
 
   test.each([
@@ -277,9 +277,9 @@ describe("plain rows", () => {
       sheetRow(4, [2.5], 18),
       sheetRow(5, ["c"]),
     ]);
-    expect(rowsOf(mixed).every((r) => r instanceof SheetRow)).toBe(true);
+    expect(rowsOf(mixed).every((result) => result instanceof SheetRow)).toBe(true);
     expect(mixed.rows.map(isPlainRow)).toEqual([true, true, false, true]);
-    expect(rowsOf(mixed).map((r) => r.height)).toEqual([
+    expect(rowsOf(mixed).map((result) => result.height)).toEqual([
       Option.none(),
       Option.none(),
       Option.some(18),

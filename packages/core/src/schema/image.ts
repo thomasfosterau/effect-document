@@ -5,7 +5,7 @@
  * image codec. Pure functions over bytes; nothing is decoded but the header.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 
 /** A resolution in dots per inch, horizontally and vertically. */
@@ -47,11 +47,14 @@ export const emuExtent = (info: ImageInfo): EmuExtent => {
   };
 };
 
-const u16be = (b: Uint8Array, i: number): number => ((b[i] ?? 0) << 8) | (b[i + 1] ?? 0);
-const u16le = (b: Uint8Array, i: number): number => (b[i] ?? 0) | ((b[i + 1] ?? 0) << 8);
-const u32be = (b: Uint8Array, i: number): number => ((u16be(b, i) << 16) | u16be(b, i + 2)) >>> 0;
-const ascii = (b: Uint8Array, i: number, n: number): string =>
-  String.fromCharCode(...b.subarray(i, i + n));
+const u16be = (bytes: Uint8Array, index: number): number =>
+  ((bytes[index] ?? 0) << 8) | (bytes[index + 1] ?? 0);
+const u16le = (bytes: Uint8Array, index: number): number =>
+  (bytes[index] ?? 0) | ((bytes[index + 1] ?? 0) << 8);
+const u32be = (bytes: Uint8Array, index: number): number =>
+  ((u16be(bytes, index) << 16) | u16be(bytes, index + 2)) >>> 0;
+const ascii = (bytes: Uint8Array, index: number, count: number): string =>
+  String.fromCharCode(...bytes.subarray(index, index + count));
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const INCHES_PER_METRE = 0.0254;
@@ -70,45 +73,48 @@ const sized = (
 /** How many PNG chunks are read before the image data: real files put `pHYs` within the first few. */
 const MAX_PNG_CHUNKS = 64;
 
-/** The `pHYs` resolution among the chunks from offset `i`, before the image data; `None` past the bound. */
-const pngDpi = (b: Uint8Array, i: number, left: number): Option.Option<Dpi> => {
-  if (left === 0 || i + 8 > b.length) return Option.none();
-  const length = u32be(b, i);
-  const type = ascii(b, i + 4, 4);
+/** The `pHYs` resolution among the chunks from offset `index`, before the image data; `None` past the bound. */
+const pngDpi = (bytes: Uint8Array, index: number, left: number): Option.Option<Dpi> => {
+  if (left === 0 || index + 8 > bytes.length) return Option.none();
+  const length = u32be(bytes, index);
+  const type = ascii(bytes, index + 4, 4);
   if (type === "IDAT" || type === "IEND") return Option.none();
-  if (type === "pHYs" && length >= 9 && b[i + 16] === 1) {
+  if (type === "pHYs" && length >= 9 && bytes[index + 16] === 1) {
     return Option.some({
-      x: Math.round(u32be(b, i + 8) * INCHES_PER_METRE),
-      y: Math.round(u32be(b, i + 12) * INCHES_PER_METRE),
+      x: Math.round(u32be(bytes, index + 8) * INCHES_PER_METRE),
+      y: Math.round(u32be(bytes, index + 12) * INCHES_PER_METRE),
     });
   }
   // chunks: length, type, data, CRC
-  return pngDpi(b, i + 12 + length, left - 1);
+  return pngDpi(bytes, index + 12 + length, left - 1);
 };
 
 /** A PNG's `IHDR` size and `pHYs` resolution (when its unit is the metre). */
-const png = (b: Uint8Array): Option.Option<ImageInfo> =>
-  b.length < 24 || ascii(b, 12, 4) !== "IHDR"
+const png = (bytes: Uint8Array): Option.Option<ImageInfo> =>
+  bytes.length < 24 || ascii(bytes, 12, 4) !== "IHDR"
     ? Option.none()
-    : sized("image/png", u32be(b, 16), u32be(b, 20), pngDpi(b, 8, MAX_PNG_CHUNKS));
+    : sized("image/png", u32be(bytes, 16), u32be(bytes, 20), pngDpi(bytes, 8, MAX_PNG_CHUNKS));
 
 /** A GIF's logical screen size. */
-const gif = (b: Uint8Array): Option.Option<ImageInfo> =>
-  b.length < 10 ? Option.none() : sized("image/gif", u16le(b, 6), u16le(b, 8), Option.none());
+const gif = (bytes: Uint8Array): Option.Option<ImageInfo> =>
+  bytes.length < 10
+    ? Option.none()
+    : sized("image/gif", u16le(bytes, 6), u16le(bytes, 8), Option.none());
 
 /** Whether a JPEG marker starts a frame (`SOF0`–`SOF15`, but not DHT, JPG or DAC). */
 const isStartOfFrame = (marker: number): boolean =>
   marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
 
 /** A JFIF density, in dots per inch (unit 1) or per centimetre (unit 2). */
-const jfifDpi = (b: Uint8Array, data: number): Option.Option<Dpi> => {
-  if (ascii(b, data, 5) !== "JFIF\u0000") return Option.none();
-  const unit = b[data + 7];
-  const x = u16be(b, data + 8);
-  const y = u16be(b, data + 10);
-  if (x === 0 || y === 0) return Option.none();
-  if (unit === 1) return Option.some({ x, y });
-  if (unit === 2) return Option.some({ x: Math.round(x * 2.54), y: Math.round(y * 2.54) });
+const jfifDpi = (bytes: Uint8Array, data: number): Option.Option<Dpi> => {
+  if (ascii(bytes, data, 5) !== "JFIF\u0000") return Option.none();
+  const unit = bytes[data + 7];
+  const xValue = u16be(bytes, data + 8);
+  const yValue = u16be(bytes, data + 10);
+  if (xValue === 0 || yValue === 0) return Option.none();
+  if (unit === 1) return Option.some({ x: xValue, y: yValue });
+  if (unit === 2)
+    return Option.some({ x: Math.round(xValue * 2.54), y: Math.round(yValue * 2.54) });
   return Option.none();
 };
 
@@ -122,26 +128,27 @@ const endsHeader = (marker: number): boolean => marker === 0xd9 || marker === 0x
 /** How many JPEG markers are read before the frame: real files reach `SOFn` within a few dozen. */
 const MAX_JPEG_MARKERS = 256;
 
-/** The frame size from the marker at offset `i`, carrying the JFIF density seen; `None` past the bound. */
+/** The frame size from the marker at offset `index`, carrying the JFIF density seen; `None` past the bound. */
 const jpegFrame = (
-  b: Uint8Array,
-  i: number,
+  bytes: Uint8Array,
+  index: number,
   dpi: Option.Option<Dpi>,
   left: number,
 ): Option.Option<ImageInfo> => {
-  if (left === 0 || i + 4 > b.length) return Option.none();
-  const marker = b[i + 1] ?? 0;
-  if (b[i] !== 0xff || endsHeader(marker)) return Option.none();
+  if (left === 0 || index + 4 > bytes.length) return Option.none();
+  const marker = bytes[index + 1] ?? 0;
+  if (bytes[index] !== 0xff || endsHeader(marker)) return Option.none();
   const bare = bareMarkerLength(marker);
-  if (bare > 0) return jpegFrame(b, i + bare, dpi, left - 1);
-  if (isStartOfFrame(marker)) return sized("image/jpeg", u16be(b, i + 7), u16be(b, i + 5), dpi);
-  const seen = marker === 0xe0 ? jfifDpi(b, i + 4) : dpi;
-  return jpegFrame(b, i + 2 + u16be(b, i + 2), seen, left - 1);
+  if (bare > 0) return jpegFrame(bytes, index + bare, dpi, left - 1);
+  if (isStartOfFrame(marker))
+    return sized("image/jpeg", u16be(bytes, index + 7), u16be(bytes, index + 5), dpi);
+  const seen = marker === 0xe0 ? jfifDpi(bytes, index + 4) : dpi;
+  return jpegFrame(bytes, index + 2 + u16be(bytes, index + 2), seen, left - 1);
 };
 
 /** A JPEG's frame size, from its first start-of-frame segment, and its JFIF density. */
-const jpeg = (b: Uint8Array): Option.Option<ImageInfo> =>
-  jpegFrame(b, 2, Option.none(), MAX_JPEG_MARKERS);
+const jpeg = (bytes: Uint8Array): Option.Option<ImageInfo> =>
+  jpegFrame(bytes, 2, Option.none(), MAX_JPEG_MARKERS);
 
 /** How many bytes of an SVG are searched for its root element. */
 const SVG_SAMPLE_BYTES = 4096;
@@ -160,23 +167,25 @@ const SVG_UNITS = [
 /** CSS pixels per `unit`; `None` for a unit SVG lengths don't have. */
 const svgUnit = (unit: string): Option.Option<number> =>
   Option.map(
-    Arr.findFirst(SVG_UNITS, ([name]) => name === unit),
+    Array.findFirst(SVG_UNITS, ([name]) => name === unit),
     ([, px]) => px,
   );
 
 /** An SVG length attribute in CSS pixels; `None` for a percentage or anything unreadable. */
 const svgLength = (tag: string, name: string): Option.Option<number> => {
-  const m = new RegExp(`\\s${name}\\s*=\\s*["']\\s*([0-9.]+)\\s*([a-z]*)\\s*["']`).exec(tag);
-  if (m === null) return Option.none();
-  const value = Number(m[1]);
+  const match = new RegExp(`\\s${name}\\s*=\\s*["']\\s*([0-9.]+)\\s*([a-z]*)\\s*["']`).exec(tag);
+  if (match === null) return Option.none();
+  const value = Number(match[1]);
   return Number.isFinite(value)
-    ? Option.map(svgUnit(m[2] ?? ""), (px) => value * px)
+    ? Option.map(svgUnit(match[2] ?? ""), (px) => value * px)
     : Option.none();
 };
 
 /** An SVG's root `width` / `height`, or, without them, its `viewBox` size. */
-const svg = (b: Uint8Array): Option.Option<ImageInfo> => {
-  const head = new TextDecoder("utf-8", { fatal: false }).decode(b.subarray(0, SVG_SAMPLE_BYTES));
+const svg = (bytes: Uint8Array): Option.Option<ImageInfo> => {
+  const head = new TextDecoder("utf-8", { fatal: false }).decode(
+    bytes.subarray(0, SVG_SAMPLE_BYTES),
+  );
   const root = /<svg\b[^>]*>/i.exec(head);
   if (root === null) return Option.none();
   const tag = root[0];
@@ -199,7 +208,7 @@ const svg = (b: Uint8Array): Option.Option<ImageInfo> => {
  * GIF or SVG with a readable size. Never throws.
  */
 export const imageInfo = (bytes: Uint8Array): Option.Option<ImageInfo> => {
-  if (PNG_SIGNATURE.every((v, i) => bytes[i] === v)) return png(bytes);
+  if (PNG_SIGNATURE.every((value, index) => bytes[index] === value)) return png(bytes);
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpeg(bytes);
   const magic = ascii(bytes, 0, 6);
   if (magic === "GIF87a" || magic === "GIF89a") return gif(bytes);

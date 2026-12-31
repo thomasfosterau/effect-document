@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -37,8 +37,8 @@ const encode = Schema.encodeSync(Json);
 const decode = Schema.decodeUnknownSync(Json);
 
 const NONE = ["", [], []] as const;
-const s = (c: string) => ({ t: "Str", c }) as const;
-const plain = (c: string): PandocBlock => ({ t: "Plain", c: [s(c)] });
+const callback = (character: string) => ({ t: "Str", c: character }) as const;
+const plain = (character: string): PandocBlock => ({ t: "Plain", c: [callback(character)] });
 const LEFT = { t: "AlignLeft" } as const;
 const ANY = { t: "AlignDefault" } as const;
 
@@ -53,12 +53,12 @@ const pandoc = (
 
 const read = (json: unknown) => makePandocReader().read(text(encode(json)));
 const write = (doc: Document) =>
-  Effect.map(makePandocWriter().write(trustAs(doc)), (c) => decode(contentToText(c)));
+  Effect.map(makePandocWriter().write(trustAs(doc)), (content) => decode(contentToText(content)));
 /** The document `json` reads as and the codes of what reading it reported. */
 const readNoting = (json: unknown) =>
   Effect.map(
     collectDiagnostics(read(json)),
-    ([doc, notes]) => [doc, notes.map((n) => [n.code, n.path])] as const,
+    ([doc, notes]) => [doc, notes.map((note) => [note.code, note.path])] as const,
   );
 const writtenBlocks = (blocks: ReadonlyArray<Block>) => write(document(blocks));
 
@@ -71,70 +71,73 @@ const cell = (rowSpan: number, colSpan: number) =>
   });
 /** A paragraph inside `depth` tables of one cell. */
 const nestedTables = (depth: number) =>
-  Arr.reduce(Arr.range(1, depth), plain("x"), (b): PandocBlock => ({
+  Array.reduce(Array.range(1, depth), plain("x"), (accumulated): PandocBlock => ({
     t: "Table",
     c: [
       NONE,
       [null, []],
       [[ANY, { t: "ColWidthDefault" }]],
       [NONE, []],
-      [[NONE, 0, [], [[NONE, [[NONE, ANY, 1, 1, [b]]]]]]],
+      [[NONE, 0, [], [[NONE, [[NONE, ANY, 1, 1, [accumulated]]]]]]],
       [NONE, []],
     ],
   }));
 /** A paragraph inside `depth` quotes. */
 const nested = (depth: number) =>
-  Arr.reduce(Arr.range(1, depth), plain("x"), (b): PandocBlock => ({ t: "BlockQuote", c: [b] }));
+  Array.reduce(Array.range(1, depth), plain("x"), (accumulated): PandocBlock => ({
+    t: "BlockQuote",
+    c: [accumulated],
+  }));
 const sniffs = (input: string) => Option.isSome(sniffPandoc(text(input)));
 
 /** A document using every constructor the profile keeps, as Pandoc writes it. */
 const EVERYTHING = pandoc(
   [
-    { t: "Header", c: [2, ["intro", ["x"], [["k", "v"]]], [s("Hi")]] },
+    { t: "Header", c: [2, ["intro", ["x"], [["k", "v"]]], [callback("Hi")]] },
     {
       t: "Para",
       c: [
-        s("a"),
+        callback("a"),
         { t: "Space" },
-        { t: "Emph", c: [s("b")] },
+        { t: "Emph", c: [callback("b")] },
         { t: "SoftBreak" },
-        { t: "Strong", c: [{ t: "Underline", c: [s("c")] }] },
+        { t: "Strong", c: [{ t: "Underline", c: [callback("c")] }] },
         { t: "LineBreak" },
-        { t: "Strikeout", c: [s("d")] },
-        { t: "Superscript", c: [s("e")] },
-        { t: "Subscript", c: [s("f")] },
-        { t: "SmallCaps", c: [s("g")] },
-        { t: "Quoted", c: [{ t: "SingleQuote" }, [s("h")]] },
-        { t: "Quoted", c: [{ t: "DoubleQuote" }, [s("i")]] },
+        { t: "Strikeout", c: [callback("d")] },
+        { t: "Superscript", c: [callback("e")] },
+        { t: "Subscript", c: [callback("f")] },
+        { t: "SmallCaps", c: [callback("g")] },
+        { t: "Quoted", c: [{ t: "SingleQuote" }, [callback("h")]] },
+        { t: "Quoted", c: [{ t: "DoubleQuote" }, [callback("i")]] },
         {
           t: "Cite",
           c: [
-            ["AuthorInText", "SuppressAuthor", "NormalCitation"].map((t) => ({
-              citationId: t,
-              citationPrefix: [s("see")],
-              citationSuffix: [s("p. 3")],
-              citationMode: { t },
+            ["AuthorInText", "SuppressAuthor", "NormalCitation"].map((target) => ({
+              citationId: target,
+              citationPrefix: [callback("see")],
+              citationSuffix: [callback("p. 3")],
+              citationMode: { t: target },
               citationNoteNum: 0,
               citationHash: 0,
             })),
-            [s("[@x]")],
+            [callback("[@x]")],
           ],
         },
         { t: "Code", c: [["", ["hs"], []], "x = 1"] },
         { t: "Math", c: [{ t: "InlineMath" }, "x^2"] },
         { t: "Math", c: [{ t: "DisplayMath" }, "y"] },
         { t: "RawInline", c: ["html", "<b>"] },
-        { t: "Link", c: [["l", [], []], [s("j")], ["https://example.com", "t"]] },
-        { t: "Image", c: [NONE, [s("k")], ["k.png", ""]] },
-        { t: "Note", c: [{ t: "Para", c: [s("n")] }] },
-        { t: "Span", c: [["", ["mark"], []], [s("m")]] },
+        { t: "Link", c: [["l", [], []], [callback("j")], ["https://example.com", "t"]] },
+        { t: "Image", c: [NONE, [callback("k")], ["k.png", ""]] },
+        { t: "Note", c: [{ t: "Para", c: [callback("n")] }] },
+        { t: "Span", c: [["", ["mark"], []], [callback("m")]] },
       ],
     },
-    { t: "LineBlock", c: [[s("one")], [s("two")]] },
+    { t: "LineBlock", c: [[callback("one")], [callback("two")]] },
     { t: "CodeBlock", c: [["c", ["haskell", "numberLines"], []], "main"] },
     { t: "CodeBlock", c: [NONE, "plain"] },
     { t: "RawBlock", c: ["latex", "\\x"] },
-    { t: "BlockQuote", c: [{ t: "Para", c: [s("q")] }] },
+    { t: "BlockQuote", c: [{ t: "Para", c: [callback("q")] }] },
     { t: "OrderedList", c: [[1, { t: "DefaultStyle" }, { t: "DefaultDelim" }], [[plain("1")]]] },
     {
       t: "OrderedList",
@@ -144,7 +147,7 @@ const EVERYTHING = pandoc(
       ],
     },
     { t: "BulletList", c: [[plain("b"), { t: "BulletList", c: [[plain("c")]] }]] },
-    { t: "DefinitionList", c: [[[s("term")], [[plain("d1")], [plain("d2")]]]] },
+    { t: "DefinitionList", c: [[[callback("term")], [[plain("d1")], [plain("d2")]]]] },
     { t: "HorizontalRule" },
     { t: "Figure", c: [["f", [], []], [null, [plain("cap")]], [plain("fig")]] },
     { t: "Div", c: [["", ["warning"], []], [plain("div")]] },
@@ -207,7 +210,9 @@ describe("pandoc", () => {
     Effect.gen(function* () {
       const doc = yield* read(EVERYTHING);
       expect(
-        doc.blocks.flatMap((b) => (Predicate.isTagged(b, "CodeBlock") ? [b.language] : [])),
+        doc.blocks.flatMap((block) =>
+          Predicate.isTagged(block, "CodeBlock") ? [block.language] : [],
+        ),
       ).toEqual([Option.some("haskell"), Option.none()]);
     }),
   );
@@ -217,8 +222,11 @@ describe("pandoc", () => {
       const [doc, notes] = yield* readNoting(
         pandoc([], {
           meta: {
-            title: { t: "MetaInlines", c: [s("Two"), { t: "Space" }, s("words")] },
-            abstract: { t: "MetaBlocks", c: [{ t: "Para", c: [{ t: "Emph", c: [s("x")] }] }] },
+            title: { t: "MetaInlines", c: [callback("Two"), { t: "Space" }, callback("words")] },
+            abstract: {
+              t: "MetaBlocks",
+              c: [{ t: "Para", c: [{ t: "Emph", c: [callback("x")] }] }],
+            },
           },
         }),
       );
@@ -232,7 +240,7 @@ describe("pandoc", () => {
       const row = [["r", [], []], [[NONE, ANY, 1, 1, [plain("a")]]]];
       const [doc, notes] = yield* readNoting(
         pandoc([
-          { t: "Header", c: [9, NONE, [s("deep")]] },
+          { t: "Header", c: [9, NONE, [callback("deep")]] },
           {
             t: "Div",
             c: [
@@ -251,7 +259,7 @@ describe("pandoc", () => {
             t: "Table",
             c: [
               NONE,
-              [[s("short")], [plain("one"), plain("two")]],
+              [[callback("short")], [plain("one"), plain("two")]],
               [[ANY, { t: "ColWidthDefault" }]],
               [NONE, []],
               [
@@ -286,7 +294,7 @@ describe("pandoc", () => {
       expect(json).toEqual(
         pandoc([{ t: "Div", c: [["l", [], []], [{ t: "BulletList", c: [[plain("a")]] }]] }]),
       );
-      expect(notes.map((n) => n.code)).toEqual(["pandoc-json.listAttributes"]);
+      expect(notes.map((note) => note.code)).toEqual(["pandoc-json.listAttributes"]);
     }),
   );
 
@@ -350,7 +358,7 @@ describe("pandoc", () => {
           },
         ),
       );
-      expect(notes.map((n) => n.detail)).toEqual([
+      expect(notes.map((note) => note.detail)).toEqual([
         "4 attribute or metadata value(s) that are not text written as text",
       ]);
     }),

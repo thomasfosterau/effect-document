@@ -7,7 +7,7 @@
  * normalizes the trailing newline, so text is not necessarily byte-identical).
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -161,11 +161,11 @@ const inferenceSettings = (options: CsvInferenceOptions): InferenceSettings => (
   byCell: settingOr(options.inference, "column") === "cell",
   booleans: Option.liftPredicate(
     settingOr<readonly [string, string] | false>(options.booleans, ["true", "false"]),
-    (b): b is readonly [string, string] => b !== false,
+    (other): other is readonly [string, string] => other !== false,
   ),
   booleansCaseSensitive: settingOr(options.booleansCaseSensitive, false),
   decimalChar: settingOr(options.decimalChar, "."),
-  groupChar: Option.filter(optionOf(options.groupChar), (g) => g !== ""),
+  groupChar: Option.filter(optionOf(options.groupChar), (text) => text !== ""),
   percent: settingOr(options.percent, false),
   nullValues: settingOr(options.nullValues, [""]),
   exactNumbers: settingOr(options.exactNumbers, true),
@@ -216,7 +216,7 @@ const windowOf =
 // oxlint-disable-next-line effect/prefer-option-over-null -- one per cell of the file: the measured hot path (bench/csv.bench.ts)
 type Inferred = number | boolean | null | undefined;
 
-const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Significant digits: from the first non-zero digit to the last. */
 const significantDigits = (digits: string): string => digits.replace(/^0+/, "").replace(/0+$/, "");
@@ -230,32 +230,32 @@ const holdsDigits = (value: number, digits: string): boolean =>
   significantDigits(Math.abs(value).toExponential().replace(/e.*$/, "").replace(".", "")) ===
   significantDigits(digits);
 
-const isDigit = (c: number): boolean => c >= 48 && c <= 57;
+const isDigit = (code: number): boolean => code >= 48 && code <= 57;
 
 /** {@link plainDigits}: the value matched but has an exponent, so take the general path. */
 const WITH_EXPONENT = -2;
 
-/** The index past the run of digits in `raw` from `i`. */
-const skipDigits = (raw: string, i: number): number => {
-  let j = i;
+/** The index past the run of digits in `raw` from `index`. */
+const skipDigits = (raw: string, index: number): number => {
+  let innerIndex = index;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, run on every value that may be a number
-  while (j < raw.length && isDigit(raw.charCodeAt(j))) j++;
-  return j;
+  while (innerIndex < raw.length && isDigit(raw.charCodeAt(innerIndex))) innerIndex++;
+  return innerIndex;
 };
 
 /** The index past an integer part (`0|[1-9]\d*`) at `i`, or -1 if there is none. */
-const integerEnd = (raw: string, i: number): number => {
-  const lead = raw.charCodeAt(i);
-  if (lead === 48) return i + 1;
-  return lead >= 49 && lead <= 57 ? skipDigits(raw, i) : -1;
+const integerEnd = (raw: string, index: number): number => {
+  const lead = raw.charCodeAt(index);
+  if (lead === 48) return index + 1;
+  return lead >= 49 && lead <= 57 ? skipDigits(raw, index) : -1;
 };
 
-/** Whether an exponent (`[eE][+-]?\d+`) runs from `i` to the end of `raw`. */
-const isExponent = (raw: string, i: number): boolean => {
-  const e = raw.charCodeAt(i);
-  if (e !== 101 && e !== 69) return false;
-  const sign = raw.charCodeAt(i + 1);
-  const start = sign === 43 || sign === 45 ? i + 2 : i + 1;
+/** Whether an exponent (`[eE][+-]?\d+`) runs from `index` to the end of `raw`. */
+const isExponent = (raw: string, index: number): boolean => {
+  const code = raw.charCodeAt(index);
+  if (code !== 101 && code !== 69) return false;
+  const sign = raw.charCodeAt(index + 1);
+  const start = sign === 43 || sign === 45 ? index + 2 : index + 1;
   const end = skipDigits(raw, start);
   return end > start && end === raw.length;
 };
@@ -268,17 +268,17 @@ const isExponent = (raw: string, i: number): boolean => {
  */
 const plainDigits = (raw: string): number => {
   const sign = raw.charCodeAt(0) === 45 ? 1 : 0;
-  let i = integerEnd(raw, sign);
-  if (i === -1) return -1;
-  let digits = i - sign;
-  if (raw.charCodeAt(i) === 46) {
-    const end = skipDigits(raw, i + 1);
-    if (end === i + 1) return -1;
-    digits += end - i - 1;
-    i = end;
+  let index = integerEnd(raw, sign);
+  if (index === -1) return -1;
+  let digits = index - sign;
+  if (raw.charCodeAt(index) === 46) {
+    const end = skipDigits(raw, index + 1);
+    if (end === index + 1) return -1;
+    digits += end - index - 1;
+    index = end;
   }
-  if (i === raw.length) return digits;
-  return isExponent(raw, i) ? WITH_EXPONENT : -1;
+  if (index === raw.length) return digits;
+  return isExponent(raw, index) ? WITH_EXPONENT : -1;
 };
 
 /** A set of inference options, resolved: the value classifier and its null test. */
@@ -298,7 +298,7 @@ const makeNullTest = (options: InferenceSettings): ((raw: string) => boolean) =>
   const nulls = new Set(options.nullValues);
   // A set lookup hashes the string, and each scanned value is a fresh one:
   // look up only a value as long as some null spelling.
-  const nullLengths = Array.from(nulls, (n) => n.length);
+  const nullLengths = globalThis.Array.from(nulls, (name) => name.length);
   return (raw) => nullLengths.includes(raw.length) && nulls.has(raw);
 };
 
@@ -306,7 +306,7 @@ const makeNullTest = (options: InferenceSettings): ((raw: string) => boolean) =>
 // oxlint-disable-next-line effect/prefer-option-over-null -- called per cell of the file (bench/csv.bench.ts)
 const makeBooleanTest = (options: InferenceSettings): ((raw: string) => boolean | undefined) => {
   const caseSensitive = options.booleansCaseSensitive;
-  const fold = (s: string) => (caseSensitive ? s : s.toLowerCase());
+  const fold = (text: string) => (caseSensitive ? text : text.toLowerCase());
   const [truthy, falsy] = Option.match(options.booleans, {
     onNone: (): ReadonlyArray<string> => [],
     onSome: (spellings) => spellings.map(fold),
@@ -345,15 +345,15 @@ const makeNumberTest = (options: InferenceSettings): NumberTest => {
   const group = Option.map(options.groupChar, escapeRegExp);
   const integer = Option.match(group, {
     onNone: () => "0|[1-9]\\d*",
-    onSome: (g) => `0|[1-9]\\d{0,2}(?:${g}\\d{3})+|[1-9]\\d*`,
+    onSome: (text) => `0|[1-9]\\d{0,2}(?:${text}\\d{3})+|[1-9]\\d*`,
   });
   const number = new RegExp(
     `^(-?)(${integer})(?:${escapeRegExp(decimalChar)}(\\d+))?(?:[eE]([+-]?\\d+))?${options.percent ? "(%?)" : "()"}$`,
   );
   const ungroup = Option.match(group, {
     onNone: () => (digits: string) => digits,
-    onSome: (g) => {
-      const groups = new RegExp(g, "g");
+    onSome: (text) => {
+      const groups = new RegExp(text, "g");
       return (digits: string) => digits.replace(groups, "");
     },
   });
@@ -364,9 +364,9 @@ const makeNumberTest = (options: InferenceSettings): NumberTest => {
   /** The general path: the grammar as a regular expression, then the digits check. */
   // oxlint-disable-next-line effect/prefer-option-over-null -- called per cell under any non-default number option (bench/csv.bench.ts)
   const general = (raw: string): number | undefined => {
-    const m = number.exec(raw);
-    if (m === null) return undefined;
-    const [, sign, grouped = "", frac = "", exp, pct] = m;
+    const match = number.exec(raw);
+    if (match === null) return undefined;
+    const [, sign, grouped = "", frac = "", exp, pct] = match;
     const int = ungroup(grouped);
     // a percentage shifts the exponent, so `7%` parses exactly as 0.07
     const value =
@@ -436,7 +436,9 @@ const makeClassifier = (options: InferenceSettings): Classifier => {
     ...options.nullValues,
     ...Option.getOrElse(options.booleans, (): ReadonlyArray<string> => []),
   ];
-  const numberAt = spellings.every((s) => Number.isNaN(decimalAt(s, 0, s.length)))
+  const numberAt = spellings.every((spelling) =>
+    Number.isNaN(decimalAt(spelling, 0, spelling.length)),
+  )
     ? numbers.numberAt
     : () => Number.NaN;
   return { ...numbers, numberAt, classify, kind, isNull, asBoolean };
@@ -486,18 +488,18 @@ const sniffHeader = (
   classify: (raw: string) => Inferred,
 ): boolean => {
   const [first, ...rest] = rows;
-  if (first === undefined || !Arr.isReadonlyArrayNonEmpty(rest)) return false;
+  if (first === undefined || !Array.isReadonlyArrayNonEmpty(rest)) return false;
   if (!first.every((raw) => raw.trim() !== "" && classify(raw) === undefined)) return false;
-  return first.some((_, c) => {
+  return first.some((_, index) => {
     // a short row's missing value counts as blank
-    const values = Arr.filter(
+    const values = Array.filter(
       rest.map((row) => {
-        const raw = row[c];
+        const raw = row[index];
         return raw === undefined ? null : classify(raw);
       }),
-      (v) => v !== null,
+      (value) => value !== null,
     );
-    return Arr.isReadonlyArrayNonEmpty(values) && values.every((v) => v !== undefined);
+    return Array.isReadonlyArrayNonEmpty(values) && values.every((value) => value !== undefined);
   });
 };
 
@@ -534,7 +536,7 @@ const cellMaker = (
   const kinds = columnKinds(rows, classifier);
   const cellOf = kinds.map((kind) => columnOf(kind, classifier, asCells));
   const asText = columnOf("text", classifier, asCells);
-  return (raw, c) => (cellOf[c] ?? asText)(raw);
+  return (raw, code) => (cellOf[code] ?? asText)(raw);
 };
 
 /** Each column's kind: the type every non-null value in it has, else text. */
@@ -555,12 +557,12 @@ const classifyRow = (
   columns: Array<ColumnKind>,
 ): void => {
   // oxlint-disable-next-line effect/imperative-loops -- once per value of the file: the measured hot path (bench/csv.bench.ts), where a callback per value costs
-  for (let c = 0; c < row.length; c++) {
-    const column = columns[c] ?? "blank";
+  for (let code = 0; code < row.length; code++) {
+    const column = columns[code] ?? "blank";
     // a text column stays text whatever follows
     if (column === "text") continue;
-    const kind = kindOfValue(row[c] ?? "");
-    if (kind !== "blank") columns[c] = merge(column, kind);
+    const kind = kindOfValue(row[code] ?? "");
+    if (kind !== "blank") columns[code] = merge(column, kind);
   }
 };
 
@@ -776,7 +778,7 @@ const typedValues = (
   const kinds = columnKinds(rows, classifier);
   const columnValue = kinds.map((kind) => columnOf(kind, classifier, asValues));
   const asText = columnOf("text", classifier, asValues);
-  return rows.map((row) => row.map((raw, c) => (columnValue[c] ?? asText)(raw)));
+  return rows.map((row) => row.map((raw, index) => (columnValue[index] ?? asText)(raw)));
 };
 
 /** Context tag for dependency-injection style usage. */

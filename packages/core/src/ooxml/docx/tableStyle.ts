@@ -4,7 +4,7 @@
  * and so on, which the table's `w:tblLook` turns on.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 import { type CellLook, SIDES } from "./cellStyle.ts";
@@ -45,7 +45,10 @@ const NO_LOOK: Look = { borders: [], cell: [] };
 
 const within = (el: XmlElement, ...path: ReadonlyArray<string>): ReadonlyArray<XmlElement> =>
   path.reduce<ReadonlyArray<XmlElement>>(
-    (els, name) => els.flatMap((e) => Option.toArray(Option.fromUndefinedOr(findChild(e, name)))),
+    (els, name) =>
+      els.flatMap((xmlElement) =>
+        Option.toArray(Option.fromUndefinedOr(findChild(xmlElement, name))),
+      ),
     [el],
   );
 
@@ -75,7 +78,7 @@ export class TableStyles {
       .filter((style) => getAttr(style, "type") === "table");
     this.byId = new Map(tables.map((style) => [getAttr(style, "styleId") ?? "", style]));
     this.usual = Option.flatMapNullishOr(
-      Arr.findFirst(tables, (style) => !OFF.includes(getAttr(style, "default") ?? "0")),
+      Array.findFirst(tables, (style) => !OFF.includes(getAttr(style, "default") ?? "0")),
       (style) => getAttr(style, "styleId"),
     );
   }
@@ -106,7 +109,7 @@ export class TableStyles {
       add(WHOLE, style);
       findChildren(style, "tblStylePr").forEach((part) => add(getAttr(part, "type") ?? "", part));
     });
-    const styles = Arr.fromIterable(chain);
+    const styles = Array.fromIterable(chain);
     const style: TableStyle = {
       parts,
       bands: [bandSize(styles, "tblStyleRowBandSize"), bandSize(styles, "tblStyleColBandSize")],
@@ -167,14 +170,14 @@ const spansAt = ({ last, first, final, bands, size }: Axis, at: number): Spans =
     ...(at === 0 ? Option.toArray(first) : []),
     ...(at === last ? Option.toArray(final) : []),
   ].map((name) => ({ name, from: at, to: at }));
-  if (Arr.isReadonlyArrayNonEmpty(ends)) return { ends, band: [] };
+  if (Array.isReadonlyArrayNonEmpty(ends)) return { ends, band: [] };
   const start = Option.isSome(first) ? 1 : 0;
-  const n = Math.floor((at - start) / size);
-  const from = start + n * size;
+  const whole = Math.floor((at - start) / size);
+  const from = start + whole * size;
   return {
     ends,
     band: bands
-      .slice(n % 2, (n % 2) + 1)
+      .slice(whole % 2, (whole % 2) + 1)
       .map((name) => ({ name, from, to: Math.min(last, from + size - 1) })),
   };
 };
@@ -219,7 +222,7 @@ export const tableLooks = (
   };
   const own = lookOf(tbl);
   const adds =
-    Arr.isReadonlyArrayNonEmpty(own.borders) ||
+    Array.isReadonlyArrayNonEmpty(own.borders) ||
     own.cell.some((el) => findChild(el, "shd") !== undefined);
   const { byParts, byEdges } = adds ? noLooks() : style.looks;
 
@@ -231,9 +234,9 @@ export const tableLooks = (
     const inColumns = ({ name, from, to }: Span) =>
       [name, { ...all, left: from, right: to }] as const;
     const corner = { top: row, bottom: row, left: column, right: column };
-    const corners = down.ends.flatMap((r) =>
-      across.ends.flatMap((c) =>
-        Option.toArray(Option.fromUndefinedOr(CORNERS.get(`${r.name} ${c.name}`))).map(
+    const corners = down.ends.flatMap((end) =>
+      across.ends.flatMap((span) =>
+        Option.toArray(Option.fromUndefinedOr(CORNERS.get(`${end.name} ${span.name}`))).map(
           (name) => [name, corner] as const,
         ),
       ),
@@ -266,11 +269,13 @@ export const tableLooks = (
       ...parts.toReversed().map(([name, at]) => [style.parts.get(name) ?? NO_LOOK, at] as const),
     ];
     const look: CellLook = {
-      sides: SIDES.map((names, i) =>
-        Arr.head(
+      sides: SIDES.map((names, index) =>
+        Array.head(
           looks.flatMap(([{ borders }, at]) => {
-            const wanted = at[i] ? names : i % 2 === 0 ? ["insideH"] : ["insideV"];
-            return borders.flatMap((el) => el.children.filter((c) => wanted.includes(c.name)));
+            const wanted = at[index] ? names : index % 2 === 0 ? ["insideH"] : ["insideV"];
+            return borders.flatMap((el) =>
+              el.children.filter((child) => wanted.includes(child.name)),
+            );
           }),
         ),
       ),

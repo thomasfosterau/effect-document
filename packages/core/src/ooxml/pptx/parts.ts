@@ -4,7 +4,7 @@
  * with the size of the slides.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import type { Frame } from "./frame.ts";
 import { type DeckLayout, type DeckLayouts, layoutList, slotShapes } from "./layouts.ts";
@@ -48,7 +48,10 @@ const COLOR_MAP = `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="ac
 
 export const themeXml = (): string => {
   const accents = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"]
-    .map((c, i) => `<a:accent${i + 1}><a:srgbClr val="${c}"/></a:accent${i + 1}>`)
+    .map(
+      (character, index) =>
+        `<a:accent${index + 1}><a:srgbClr val="${character}"/></a:accent${index + 1}>`,
+    )
     .join("");
   const fill = `<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>`;
   const line = `<a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>`;
@@ -86,7 +89,7 @@ export const themeXml = (): string => {
 
 /** A list style, named `element`, whose every level has text of a size in hundredths of a point. */
 export const textStyle = (element: string, size: number): string =>
-  `<${element}>${Arr.makeBy(9, (i) => `<a:lvl${i + 1}pPr><a:defRPr sz="${size}"/></a:lvl${i + 1}pPr>`).join("")}</${element}>`;
+  `<${element}>${Array.makeBy(9, (index) => `<a:lvl${index + 1}pPr><a:defRPr sz="${size}"/></a:lvl${index + 1}pPr>`).join("")}</${element}>`;
 
 /** A shape tree holding `shapes`. */
 const spTree = (shapes: string): string =>
@@ -141,8 +144,8 @@ export const slideRelsXml = (
   `<Relationship Id="rId1" Type="${REL_SLIDE_LAYOUT}" Target="../slideLayouts/slideLayout${part}.xml"/>` +
   Option.match(notes, {
     onNone: () => "",
-    onSome: (n) =>
-      `<Relationship Id="rId2" Type="${REL_NOTES_SLIDE}" Target="../notesSlides/notesSlide${n}.xml"/>`,
+    onSome: (count) =>
+      `<Relationship Id="rId2" Type="${REL_NOTES_SLIDE}" Target="../notesSlides/notesSlide${count}.xml"/>`,
   }) +
   links +
   `</Relationships>`;
@@ -152,13 +155,13 @@ const notesShape = (
   id: number,
   name: string,
   placeholder: string,
-  [y, height]: readonly [number, number],
+  [yValue, height]: readonly [number, number],
   txBody: string,
 ): string =>
   `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/>` +
   `<p:cNvSpPr>${txBody === "" ? `<a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/>` : `<a:spLocks noGrp="1"/>`}</p:cNvSpPr>` +
   `<p:nvPr><p:ph ${placeholder}/></p:nvPr></p:nvSpPr>` +
-  `<p:spPr><a:xfrm><a:off x="685800" y="${y}"/><a:ext cx="5486400" cy="${height}"/></a:xfrm>` +
+  `<p:spPr><a:xfrm><a:off x="685800" y="${yValue}"/><a:ext cx="5486400" cy="${height}"/></a:xfrm>` +
   `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${txBody}</p:sp>`;
 
 /** The notes page's shapes, its notes being the paragraphs `paras`. */
@@ -193,12 +196,12 @@ export const notesSlideXml = (paras: string): string =>
   `<p:notes xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
   `${notesTree(paras)}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`;
 
-/** The relationships of slide `n`'s notes slide. */
-export const notesSlideRelsXml = (n: number, links: string): string =>
+/** The relationships of slide `count`'s notes slide. */
+export const notesSlideRelsXml = (count: number, links: string): string =>
   XML_DECL +
   `<Relationships xmlns="${NS_PKG_REL}">` +
   `<Relationship Id="rId1" Type="${REL_NOTES_MASTER}" Target="../notesMasters/notesMaster1.xml"/>` +
-  `<Relationship Id="rId2" Type="${REL_SLIDE}" Target="../slides/slide${n}.xml"/>` +
+  `<Relationship Id="rId2" Type="${REL_SLIDE}" Target="../slides/slide${count}.xml"/>` +
   `${links}</Relationships>`;
 
 export const rootRelsXml = (): string =>
@@ -215,9 +218,10 @@ export const contentTypesXml = (
   layouts: DeckLayouts,
   files: PictureFiles["written"],
 ): string => {
-  const slides = Array.from(
+  const slides = globalThis.Array.from(
     { length: slideCount },
-    (_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="${CT_SLIDE}"/>`,
+    (_, index) =>
+      `<Override PartName="/ppt/slides/slide${index + 1}.xml" ContentType="${CT_SLIDE}"/>`,
   ).join("");
   return (
     XML_DECL +
@@ -234,14 +238,14 @@ export const contentTypesXml = (
       .join("") +
     `<Override PartName="/ppt/theme/theme1.xml" ContentType="${CT_THEME}"/>` +
     slides +
-    (Arr.isReadonlyArrayEmpty(notes)
+    (Array.isReadonlyArrayEmpty(notes)
       ? ""
       : `<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="${CT_NOTES_MASTER}"/>` +
         `<Override PartName="/ppt/theme/theme2.xml" ContentType="${CT_THEME}"/>`) +
     notes
       .map(
-        (n) =>
-          `<Override PartName="/ppt/notesSlides/notesSlide${n}.xml" ContentType="${CT_NOTES_SLIDE}"/>`,
+        (note) =>
+          `<Override PartName="/ppt/notesSlides/notesSlide${note}.xml" ContentType="${CT_NOTES_SLIDE}"/>`,
       )
       .join("") +
     files

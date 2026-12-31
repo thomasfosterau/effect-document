@@ -17,7 +17,7 @@ const wanted = new Set(process.argv.slice(2));
 const git = (cwd, ...args) =>
   execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "inherit"] });
 
-const unknown = [...wanted].filter((id) => !manifest.corpora.some((c) => c.id === id));
+const unknown = [...wanted].filter((id) => !manifest.corpora.some((current) => current.id === id));
 if (unknown.length > 0) {
   console.error(`unknown corpus: ${unknown.join(", ")}`);
   process.exit(1);

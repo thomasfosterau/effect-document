@@ -36,7 +36,7 @@ describe("convert", () => {
 
       // sanity: the bytes are a real workbook we can read back
       const back = yield* makeXlsxReader().read(content);
-      const ws = back.blocks.find((b) => Predicate.isTagged(b, "Worksheet"));
+      const ws = back.blocks.find((block) => Predicate.isTagged(block, "Worksheet"));
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
       const grid = denseRows(ws);
       assert(Result.isSuccess(grid));
@@ -83,7 +83,7 @@ describe("convert", () => {
       });
 
       expect(loss.isLossless).toBe(false);
-      expect(loss.entries.some((e) => e.feature === "sheet.multiple")).toBe(true);
+      expect(loss.entries.some((entry) => entry.feature === "sheet.multiple")).toBe(true);
       // only the first sheet's data reaches CSV
       expect(contentToText(csv)).toBe("a,1\n");
     }),
@@ -110,7 +110,7 @@ describe("convert onLoss", () => {
       );
       assert(Predicate.isTagged(error, "ConversionError"), "expected a ConversionError");
       expect(error.reason).toContain("sheet.multiple");
-      expect(Option.map(error.loss, (l) => l.summary)).toEqual(
+      expect(Option.map(error.loss, (item) => item.summary)).toEqual(
         Option.some([
           expect.objectContaining({ feature: "sheet.multiple", action: "dropped", count: 1 }),
         ]),

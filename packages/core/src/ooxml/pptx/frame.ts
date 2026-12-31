@@ -51,10 +51,11 @@ const allowed = (width: number, height: number): readonly [number, number] => {
 /** The frame of slides of a size in points, or of PowerPoint's usual size without one. */
 export const frameOf = (size: Option.Option<SlideSize>): Frame => {
   const [width, height] = Option.match(
-    Option.filter(size, (s) => s.width > 0 && s.height > 0),
+    Option.filter(size, (slideSize) => slideSize.width > 0 && slideSize.height > 0),
     {
       onNone: () => WIDESCREEN,
-      onSome: (s) => allowed(s.width * EMU_PER_POINT, s.height * EMU_PER_POINT),
+      onSome: (slideSize) =>
+        allowed(slideSize.width * EMU_PER_POINT, slideSize.height * EMU_PER_POINT),
     },
   );
   // the lengths are those of a slide of 10 by 7.5 inches

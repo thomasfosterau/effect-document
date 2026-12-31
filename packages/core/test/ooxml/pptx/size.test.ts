@@ -40,7 +40,8 @@ const write = (...sizes: ReadonlyArray<Option.Option<readonly [number, number]>>
     const [content, diagnostics] = yield* collectDiagnostics(
       makePptxWriter().write(trustAs<FeaturesOf<typeof Pptx>>(document(shows))),
     );
-    return { content, codes: diagnostics.map((d) => d.code) };
+
+    return { content, codes: diagnostics.map((diagnostic) => diagnostic.code) };
   });
 const partsOf = (content: Content) => {
   assert(Predicate.isTagged(content, "Bytes"));

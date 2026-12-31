@@ -45,11 +45,12 @@ const writing = (blocks: ReadonlyArray<Block>, fonts: PdfFonts, options: PdfWrit
 const write = (...args: Parameters<typeof writing>) =>
   Effect.gen(function* () {
     const [content, found] = yield* collectDiagnostics(writing(...args));
+
     assert(Predicate.isTagged(content, "Bytes"), "expected bytes");
     return {
       file: PdfFile.open(content.bytes),
       data: content.bytes,
-      codes: found.map((d) => d.code),
+      codes: found.map((data) => data.code),
     };
   });
 
@@ -95,8 +96,8 @@ const contentOf = (file: PdfFile): string => {
 const linesOf = (file: PdfFile): ReadonlyArray<string> => {
   const page = file.pages()[0];
   assert(page !== undefined, "no page");
-  const lines = Map.groupBy(extractPageText(file, page).glyphs, (g) => g.y);
-  return Array.from(lines.values(), (line) => line.map((g) => g.text).join(""));
+  const lines = Map.groupBy(extractPageText(file, page).glyphs, (glyph) => glyph.y);
+  return Array.from(lines.values(), (line) => line.map((textGlyph) => textGlyph.text).join(""));
 };
 
 describe("PDF embedded fonts", () => {
@@ -147,7 +148,7 @@ describe("PDF embedded fonts", () => {
       const page = file.pages()[0];
       assert(page !== undefined, "no page");
       const { glyphs } = extractPageText(file, page);
-      expect(glyphs.map((g) => [g.text, g.x])).toEqual([
+      expect(glyphs.map((glyph) => [glyph.text, glyph.x])).toEqual([
         ["а", 50],
         ["б", 52.5],
         ["?", 60],
@@ -167,7 +168,7 @@ describe("PDF embedded fonts", () => {
       const { file } = yield* write([para([str("ё")])], text(font));
       const lengths = outlineLengths(programOf(file, "E0", "FontFile2"));
       // glyph numbers don't change: 2, which nothing uses, is empty
-      expect(lengths.map((n) => n > 0)).toEqual([true, true, false, true, true, true]);
+      expect(lengths.map((length) => length > 0)).toEqual([true, true, false, true, true, true]);
     }),
   );
 
@@ -216,7 +217,7 @@ describe("PDF embedded fonts", () => {
       );
       const [block] = (yield* readBack(data)).blocks;
       assert(Predicate.isTagged(block, "Para"), "expected a paragraph");
-      expect(block.content.map((n) => [n._tag, inlinesToText([n])])).toEqual([
+      expect(block.content.map((inline) => [inline._tag, inlinesToText([inline])])).toEqual([
         ["Strong", "бог"],
         ["Str", " и "],
         ["Emph", "мир"],
@@ -234,7 +235,7 @@ describe("PDF embedded fonts", () => {
       expect(contentOf(file)).toContain(" 1 0 0.21 1 72 ");
       const [block] = (yield* readBack(data)).blocks;
       assert(Predicate.isTagged(block, "Para"), "expected a paragraph");
-      expect(block.content.map((n) => n._tag)).toEqual(["Emph"]);
+      expect(block.content.map((inline) => inline._tag)).toEqual(["Emph"]);
     }),
   );
 
@@ -297,7 +298,7 @@ describe("PDF embedded fonts", () => {
       const { file } = yield* write([para([str("а")])], text(font));
       const lengths = outlineLengths(programOf(file, "E0", "FontFile2"));
       expect(lengths).toHaveLength(CYRILLIC.length + 1);
-      expect(lengths.every((n) => n > 0)).toBe(true);
+      expect(lengths.every((length) => length > 0)).toBe(true);
     }),
   );
 
@@ -307,7 +308,7 @@ describe("PDF embedded fonts", () => {
     ["a file cut short", testFont(CYRILLIC).slice(0, 700), /damaged or cut short/],
     [
       "a font with no outlines it can use",
-      testFont(CYRILLIC, { cids: [] }).map((b, i) => (i === 12 ? 0 : b)),
+      testFont(CYRILLIC, { cids: [] }).map((bound, index) => (index === 12 ? 0 : bound)),
       /neither TrueType nor CFF/,
     ],
   ] as const)("%s fails the write", ([, font, reason]) =>

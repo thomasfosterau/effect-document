@@ -23,7 +23,7 @@
  */
 
 import { sniffOpc } from "../shared/sniff.ts";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -175,16 +175,16 @@ const txBodyToBlocks = (
   links: TextLinks,
 ): Block[] => {
   const lists = new ListStack();
-  findChildren(txBody, "p").forEach((p) => {
-    const pPr = findChild(p, "pPr");
+  findChildren(txBody, "p").forEach((child) => {
+    const pPr = findChild(child, "pPr");
     const lvl = paragraphLevel(pPr);
     const level = levels[lvl] ?? EMPTY_LEVEL;
-    const inlines = paragraphInlines(p, level.fmt, (click) =>
+    const inlines = paragraphInlines(child, level.fmt, (click) =>
       click === undefined ? links.shape : links.links.target(click),
     );
     const own = intAttr("marL", pPr);
     const marL = Option.isSome(own) ? own : level.marL;
-    const item = itemOf(level, lvl, marL, Arr.isReadonlyArrayEmpty(inlines), pPr);
+    const item = itemOf(level, lvl, marL, Array.isReadonlyArrayEmpty(inlines), pPr);
     if (Option.isNone(item))
       // an unbulleted paragraph at an open list's margin continues its last item
       // (in a title placeholder, a paragraph outside the lists is a heading)
@@ -242,7 +242,7 @@ const shapeOf = (element: TreeElement, styles: SlideStyles, links: LinkReader): 
   const type = Option.map(ph, (key) => key.type);
   const idx = Option.flatMap(ph, (key) => key.idx);
   const txBody = findChild(sp, "txBody");
-  const asHeaders = Option.exists(type, (t) => TITLE_PLACEHOLDER_TYPES.includes(t));
+  const asHeaders = Option.exists(type, (text) => TITLE_PLACEHOLDER_TYPES.includes(text));
   const lstStyle = txBody === undefined ? undefined : findChild(txBody, "lstStyle");
   const content =
     txBody === undefined
@@ -278,7 +278,9 @@ const OBJECTS = "diagrams and embedded objects";
 
 /** Whether blocks are only the empty paragraph a text body can't do without. */
 const isBlank = (blocks: ReadonlyArray<Block>): boolean =>
-  blocks.every((b) => Predicate.isTagged(b, "Para") && Arr.isReadonlyArrayEmpty(b.content));
+  blocks.every(
+    (block) => Predicate.isTagged(block, "Para") && Array.isReadonlyArrayEmpty(block.content),
+  );
 
 /** The shapes of one slide, and what it leaves out of them. */
 class ShapeReader {
@@ -329,8 +331,8 @@ class ShapeReader {
     const read = Option.flatMap(data, ({ target }) => {
       const rels = relsOf(this.pkg, target);
       const links = this.links.of(rels);
-      const text = readDiagram(this.pkg, target, rels, (t) =>
-        txBodyToBlocks(t, false, [], { links, shape: Option.none() }),
+      const text = readDiagram(this.pkg, target, rels, (xmlElement) =>
+        txBodyToBlocks(xmlElement, false, [], { links, shape: Option.none() }),
       );
       if (Option.isSome(text)) this.missing.push(...text.value.missing, ...links.skipped);
       return text;
@@ -431,7 +433,7 @@ const slideParts = (
   }
   return {
     links: new LinkReader(rels, slides),
-    notes: Arr.isReadonlyArrayNonEmpty(notes) ? Option.some(notes) : Option.none(),
+    notes: Array.isReadonlyArrayNonEmpty(notes) ? Option.some(notes) : Option.none(),
     skipped,
   };
 };
@@ -447,7 +449,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
         const pres = requiredXml(pkg, presPath, "presentation");
 
         const rels = new Map<string, string>();
-        for (const r of pkg.rels(presPath)) rels.set(r.id, r.target);
+        for (const rel of pkg.rels(presPath)) rels.set(rel.id, rel.target);
 
         const sldIdLst = findChild(pres, "sldIdLst");
         const slideEls = sldIdLst === undefined ? [] : findChildren(sldIdLst, "sldId");
@@ -468,7 +470,7 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
           onSome: ({ width }) => width * EMU_PER_POINT,
         });
         const places = new Map(
-          slideEls.map((sldId, i) => [rels.get(getAttr(sldId, "r:id") ?? "") ?? "", i + 1]),
+          slideEls.map((sldId, index) => [rels.get(getAttr(sldId, "r:id") ?? "") ?? "", index + 1]),
         );
         const sections = readSections(pres);
         const slides: Slide[] = [];

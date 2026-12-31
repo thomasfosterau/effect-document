@@ -31,9 +31,9 @@ const SHEET = "xl/worksheets/sheet1.xml";
 const RELS = "xl/worksheets/_rels/sheet1.xml.rels";
 
 /** The bytes of written content. */
-const bytesOf = (c: Content): Uint8Array => {
-  assert(Predicate.isTagged(c, "Bytes"), "the XLSX writer writes bytes");
-  return c.bytes;
+const bytesOf = (content: Content): Uint8Array => {
+  assert(Predicate.isTagged(content, "Bytes"), "the XLSX writer writes bytes");
+  return content.bytes;
 };
 
 /** A part of a workbook, as text ("" when absent). */
@@ -48,6 +48,7 @@ const write = (sheets: ReadonlyArray<Worksheet>) =>
 const read = (data: Uint8Array) =>
   Effect.gen(function* () {
     const [doc, found] = yield* collectDiagnostics(makeXlsxReader().read(bytes(data)));
+
     const ws = doc.blocks[0];
     assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"), "a worksheet");
     return [ws, found] as const;
@@ -104,7 +105,7 @@ describe("XLSX hyperlinks", () => {
         expect(Xlsx.is(doc)).toBe(false);
         const { document: narrowed, loss } = narrow(doc, Xlsx);
         expect(Xlsx.is(narrowed)).toBe(true);
-        expect(loss.entries.map((e) => [e.feature, e.action])).toEqual([
+        expect(loss.entries.map((entry) => [entry.feature, entry.action])).toEqual([
           ["inline.link", "converted"],
         ]);
         expect(loss.entries[0]?.detail).toContain("SpreadsheetML links a whole cell");
@@ -157,7 +158,7 @@ describe("XLSX hyperlinks", () => {
           linked("b", "#S!A1"),
           3,
         ]);
-        expect(found.map((d) => [d.code, d.severity, d.path])).toEqual([
+        expect(found.map((data) => [data.code, data.severity, data.path])).toEqual([
           ["xlsx.hyperlinkDropped", "dropped-content", ["S"]],
         ]);
         expect(found[0]?.detail).toContain("C1");

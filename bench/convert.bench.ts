@@ -30,7 +30,7 @@ const csv =
     .concat(
       Array.from(
         { length: 20_000 },
-        (_, i) => `${i},item ${i},${(random() * 1000).toFixed(2)},${random() < 0.5}`,
+        (_, index) => `${index},item ${index},${(random() * 1000).toFixed(2)},${random() < 0.5}`,
       ),
     )
     .join("\n") + "\n";
@@ -40,7 +40,7 @@ const xlsx = contentToBytes(
 const docx = contentToBytes(
   run(Docx.makeDocxWriter().write(narrow(proseDocument(100), Docx.Docx).document)),
 );
-const size = (s: string) => new TextEncoder().encode(s).length;
+const size = (state: string) => new TextEncoder().encode(state).length;
 
 const groups: Array<Group> = [
   {

@@ -3,7 +3,7 @@
  * follows each its slide, by the rules of Pandoc's slide writers.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
@@ -42,8 +42,8 @@ export interface ToSlidesOptions {
 
 /** The highest heading level with content of its own, or 1. */
 const slideLevel = (blocks: ReadonlyArray<Block>): number =>
-  blocks.reduce((level, block, i) => {
-    const next = blocks[i + 1];
+  blocks.reduce((level, block, index) => {
+    const next = blocks[index + 1];
     return Predicate.isTagged(block, "Header") &&
       next !== undefined &&
       !Predicate.isTagged(next, "Header")
@@ -62,12 +62,12 @@ const pictureOf = (block: Block): Option.Option<Picture> => {
   if (!Predicate.isTagged(block, "Para") && !Predicate.isTagged(block, "Plain"))
     return Option.none();
   const [image, ...others] = block.content.filter(
-    (n) => !Predicate.isTagged(n, "Space") && !Predicate.isTagged(n, "SoftBreak"),
+    (inline) => !Predicate.isTagged(inline, "Space") && !Predicate.isTagged(inline, "SoftBreak"),
   );
   if (
     image === undefined ||
     !Predicate.isTagged(image, "Image") ||
-    Arr.isReadonlyArrayNonEmpty(others)
+    Array.isReadonlyArrayNonEmpty(others)
   )
     return Option.none();
   return Option.some(
@@ -82,13 +82,13 @@ const pictureOf = (block: Block): Option.Option<Picture> => {
 /** The shapes a block is by itself: a table, a picture, or a figure of one picture and its caption. */
 const ownShapes = (block: Block): Option.Option<ReadonlyArray<Shape>> => {
   if (Predicate.isTagged(block, "Table")) return Option.some([new TableShape({ table: block })]);
-  if (!Predicate.isTagged(block, "Figure")) return Option.map(pictureOf(block), Arr.of);
+  if (!Predicate.isTagged(block, "Figure")) return Option.map(pictureOf(block), Array.of);
   const [only, ...others] = block.content;
-  return only === undefined || Arr.isReadonlyArrayNonEmpty(others)
+  return only === undefined || Array.isReadonlyArrayNonEmpty(others)
     ? Option.none()
     : Option.map(pictureOf(only), (picture) => [
         picture,
-        ...(Arr.isReadonlyArrayEmpty(block.caption)
+        ...(Array.isReadonlyArrayEmpty(block.caption)
           ? []
           : [new TextBox({ content: block.caption })]),
       ]);
@@ -133,7 +133,7 @@ class Draft {
 
   /** The text so far as a shape: the slide's body the first time, and a text box after that. */
   private endText(): void {
-    if (Arr.isReadonlyArrayEmpty(this.text)) return;
+    if (Array.isReadonlyArrayEmpty(this.text)) return;
     this.shapes.push(
       this.hasBody ? new TextBox({ content: this.text }) : placeholder("body", this.text, 1),
     );
@@ -145,14 +145,14 @@ class Draft {
     this.endText();
     return new Slide({
       shapes: this.shapes,
-      notes: Option.liftPredicate(this.notes, Arr.isReadonlyArrayNonEmpty),
+      notes: Option.liftPredicate(this.notes, Array.isReadonlyArrayNonEmpty),
     });
   }
 }
 
 /** The texts the metadata has under `key`, if it has any. */
 const textsOf = (meta: Meta, key: string): ReadonlyArray<string> =>
-  Arr.ensure(meta[key]).filter(
+  Array.ensure(meta[key]).filter(
     (text): text is string => Predicate.isString(text) && text.trim() !== "",
   );
 
@@ -166,7 +166,7 @@ interface TitleText {
 }
 
 const titleTextOf = (meta: Meta): Option.Option<TitleText> =>
-  Option.map(Arr.head(textsOf(meta, "title")), (title) => {
+  Option.map(Array.head(textsOf(meta, "title")), (title) => {
     const [subtitles, authors, dates] = [
       textsOf(meta, "subtitle"),
       textsOf(meta, "author"),
@@ -176,9 +176,13 @@ const titleTextOf = (meta: Meta): Option.Option<TitleText> =>
       title,
       under: [...subtitles, authors.join(", "), ...dates].filter((text) => text !== ""),
       parts: new Set(
-        [title, ...subtitles, ...authors, ...authors.flatMap((a) => a.split(";")), ...dates].map(
-          (text) => text.trim(),
-        ),
+        [
+          title,
+          ...subtitles,
+          ...authors,
+          ...authors.flatMap((author) => author.split(";")),
+          ...dates,
+        ].map((text) => text.trim()),
       ),
     };
   });
@@ -187,7 +191,7 @@ const titleSlide = ({ title, under }: TitleText): Slide =>
   new Slide({
     shapes: [
       titleOf("ctrTitle", [new Str({ text: title })]),
-      ...(Arr.isReadonlyArrayEmpty(under)
+      ...(Array.isReadonlyArrayEmpty(under)
         ? []
         : [
             placeholder(
@@ -201,7 +205,7 @@ const titleSlide = ({ title, under }: TitleText): Slide =>
 
 /** The blocks after a title page's own lines, which a Word document has in its text as well as its metadata. */
 const withoutTitle = (blocks: ReadonlyArray<Block>, { parts }: TitleText): ReadonlyArray<Block> =>
-  Arr.dropWhile(
+  Array.dropWhile(
     blocks,
     (block) =>
       (Predicate.isTagged(block, "Para") || Predicate.isTagged(block, "Plain")) &&
@@ -243,8 +247,10 @@ export const toSlides = (document: Document, options: ToSlidesOptions = {}): Doc
   }
   start([]);
   const size = Option.orElse(options.size ?? Option.none(), () =>
-    Arr.head(
-      blocks.flatMap((b) => (Predicate.isTagged(b, "SlideShow") ? Option.toArray(b.size) : [])),
+    Array.head(
+      blocks.flatMap((block) =>
+        Predicate.isTagged(block, "SlideShow") ? Option.toArray(block.size) : [],
+      ),
     ),
   );
   return new Document({ meta, blocks: [new SlideShow({ size, slides })], resources, font });

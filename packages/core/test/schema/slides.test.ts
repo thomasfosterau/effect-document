@@ -25,8 +25,8 @@ import {
   type ToSlidesOptions,
 } from "@thomasfosterau/effect-document";
 
-const h = (level: 1 | 2 | 3, text: string) => header(level, [str(text)]);
-const p = (text: string) => para([str(text)]);
+const callback = (level: 1 | 2 | 3, text: string) => header(level, [str(text)]);
+const predicate = (text: string) => para([str(text)]);
 const pictured = para([image("a.png", [str("A dot")])]);
 
 /** A shape as its kind and text: `title:One`. */
@@ -50,19 +50,26 @@ describe("toSlides", () => {
   test("starts a slide at each heading of the highest level with content", () => {
     expect(
       slidesOf([
-        p("before"),
-        h(1, "Part"),
-        h(2, "One"),
-        p("a"),
-        h(3, "Inner"),
-        p("b"),
-        h(2, "Two"),
+        predicate("before"),
+        callback(1, "Part"),
+        callback(2, "One"),
+        predicate("a"),
+        callback(3, "Inner"),
+        predicate("b"),
+        callback(2, "Two"),
       ]),
     ).toEqual([["body:before"], ["title:Part"], ["title:One", "body:a|Inner|b"], ["title:Two"]]);
   });
 
   test("takes a level, and a rule for a new slide", () => {
-    const blocks = [h(1, "One"), p("a"), h(2, "Two"), horizontalRule(), horizontalRule(), p("b")];
+    const blocks = [
+      callback(1, "One"),
+      predicate("a"),
+      callback(2, "Two"),
+      horizontalRule(),
+      horizontalRule(),
+      predicate("b"),
+    ];
     expect(slidesOf(blocks)).toEqual([["title:One", "body:a|Two"], ["body:b"]]);
     expect(slidesOf(blocks, { level: Option.some(2) })).toEqual([
       ["title:One", "body:a"],
@@ -72,10 +79,17 @@ describe("toSlides", () => {
   });
 
   test("makes shapes of tables, pictures and figures", () => {
-    const figure = new Figure({ caption: [p("caption")], content: [pictured] });
-    const mixed = new Figure({ caption: [], content: [pictured, p("x")] });
+    const figure = new Figure({ caption: [predicate("caption")], content: [pictured] });
+    const mixed = new Figure({ caption: [], content: [pictured, predicate("x")] });
     expect(
-      slidesOf([p("a"), table({ rows: [[[p("cell")]]] }), pictured, p("b"), figure, mixed]),
+      slidesOf([
+        predicate("a"),
+        table({ rows: [[[predicate("cell")]]] }),
+        pictured,
+        predicate("b"),
+        figure,
+        mixed,
+      ]),
     ).toEqual([
       [
         "body:a",
@@ -91,28 +105,36 @@ describe("toSlides", () => {
 
   test("takes notes from a div of class notes", () => {
     const deck = deckOf([
-      h(1, "One"),
-      div([p("say")], Attributes.make({ classes: Option.some(["notes"]) })),
-      div([p("shown")]),
+      callback(1, "One"),
+      div([predicate("say")], Attributes.make({ classes: Option.some(["notes"]) })),
+      div([predicate("shown")]),
     ]);
     expect(deck.slides).toHaveLength(1);
-    expect(deck.slides[0]?.notes).toEqual(Option.some([p("say")]));
+    expect(deck.slides[0]?.notes).toEqual(Option.some([predicate("say")]));
     expect(deck.slides[0]?.shapes.map(shown)).toEqual(["title:One", "body:shown"]);
   });
 
   test("starts with the document's title", () => {
     const meta = { title: "Report", author: ["A", "B"], date: "2026" };
-    expect(slidesOf([p("a")], {}, meta)).toEqual([
+    expect(slidesOf([predicate("a")], {}, meta)).toEqual([
       ["ctrTitle:Report", "subTitle:A, B|2026"],
       ["body:a"],
     ]);
-    expect(slidesOf([p("a")], { titleSlide: Option.some(false) }, meta)).toEqual([["body:a"]]);
-    expect(slidesOf([p("a")], {}, { title: " ", author: "A" })).toEqual([["body:a"]]);
+    expect(slidesOf([predicate("a")], { titleSlide: Option.some(false) }, meta)).toEqual([
+      ["body:a"],
+    ]);
+    expect(slidesOf([predicate("a")], {}, { title: " ", author: "A" })).toEqual([["body:a"]]);
   });
 
   test("leaves out opening paragraphs that repeat the title slide", () => {
     const meta = { title: "Report", author: "A; B" };
-    const blocks = [p("Report"), p("A"), p("B"), p("a"), p("Report")];
+    const blocks = [
+      predicate("Report"),
+      predicate("A"),
+      predicate("B"),
+      predicate("a"),
+      predicate("Report"),
+    ];
     expect(slidesOf(blocks, {}, meta)).toEqual([
       ["ctrTitle:Report", "subTitle:A; B"],
       ["body:a|Report"],
@@ -126,9 +148,9 @@ describe("toSlides", () => {
     const size = new SlideSize({ width: 720, height: 540 });
     const inner = new SlideShow({
       size: Option.some(size),
-      slides: slideShow([slide([textBox([p("kept")])])]).slides,
+      slides: slideShow([slide([textBox([predicate("kept")])])]).slides,
     });
-    const deck = deckOf([p("a"), inner, p("b")]);
+    const deck = deckOf([predicate("a"), inner, predicate("b")]);
     expect(deck.slides.map(({ shapes }) => shapes.map(shown))).toEqual([
       ["body:a"],
       ["text:kept"],

@@ -33,7 +33,7 @@ const write = (blocks: ReadonlyArray<Block>) =>
 const roundtrip = (blocks: ReadonlyArray<Block>) =>
   Effect.flatMap(write(blocks), (content) => makeDocxReader().read(content));
 
-const W = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;
+const writer = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;
 const PKG = "http://schemas.openxmlformats.org/package/2006/relationships";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const readBody = (body: string, styles = "") =>
@@ -46,17 +46,18 @@ const readBody = (body: string, styles = "") =>
         "word/_rels/document.xml.rels": strToU8(
           `<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/></Relationships>`,
         ),
-        "word/styles.xml": strToU8(`<w:styles ${W}>${styles}</w:styles>`),
-        "word/document.xml": strToU8(`<w:document ${W}><w:body>${body}</w:body></w:document>`),
+        "word/styles.xml": strToU8(`<w:styles ${writer}>${styles}</w:styles>`),
+        "word/document.xml": strToU8(`<w:document ${writer}><w:body>${body}</w:body></w:document>`),
       }),
     ),
   );
-const p = (text: string, pPr = "") =>
+const predicate = (text: string, pPr = "") =>
   `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
-const captioned = (text: string, style = "Caption") => p(text, `<w:pStyle w:val="${style}"/>`);
+const captioned = (text: string, style = "Caption") =>
+  predicate(text, `<w:pStyle w:val="${style}"/>`);
 const picture = "<w:p><w:r><w:drawing/></w:r></w:p>";
 const tc = (text: string, tcPr = "", pPr = "") =>
-  `<w:tc><w:tcPr>${tcPr}</w:tcPr>${p(text, pPr)}</w:tc>`;
+  `<w:tc><w:tcPr>${tcPr}</w:tcPr>${predicate(text, pPr)}</w:tc>`;
 const tr = (cells: string, trPr = "") => `<w:tr><w:trPr>${trPr}</w:trPr>${cells}</w:tr>`;
 const tbl = (rows: string, props = "") => `<w:tbl><w:tblPr>${props}</w:tblPr>${rows}</w:tbl>`;
 
@@ -66,17 +67,21 @@ const lines = (sides: ReadonlyArray<string>, size = 4) =>
 const GRID = lines(["top", "left", "bottom", "right", "insideH", "insideV"]);
 
 const tablesOf = (blocks: ReadonlyArray<Block>) =>
-  blocks.filter((b): b is Table => Predicate.isTagged(b, "Table"));
+  blocks.filter((block): block is Table => Predicate.isTagged(block, "Table"));
 /** Each cell as `text`, `text rRxC` when merged. */
-const shape = (t: Table) =>
-  [...t.head, ...t.body, ...t.foot].map((row) =>
-    row.cells.map((c) => {
-      const [rows, cols] = [c.rowSpan, c.colSpan].map((n) => Option.getOrElse(n, () => 1));
-      return `${blocksToText(c.content)}${rows === 1 && cols === 1 ? "" : ` ${rows}x${cols}`}`;
+const shape = (table: Table) =>
+  [...table.head, ...table.body, ...table.foot].map((row) =>
+    row.cells.map((cell) => {
+      const [rows, cols] = [cell.rowSpan, cell.colSpan].map((option) =>
+        Option.getOrElse(option, () => 1),
+      );
+      return `${blocksToText(cell.content)}${rows === 1 && cols === 1 ? "" : ` ${rows}x${cols}`}`;
     }),
   );
 const captionsOf = (blocks: ReadonlyArray<Block>) =>
-  tablesOf(blocks).map((t) => Option.getOrElse(Option.map(t.caption, inlinesToText), () => ""));
+  tablesOf(blocks).map((table) =>
+    Option.getOrElse(Option.map(table.caption, inlinesToText), () => ""),
+  );
 
 const cellOf = (
   text: string,
@@ -128,13 +133,17 @@ describe("DOCX tables", () => {
       assert(read !== undefined);
       expect(shape(read)).toEqual([["a 2x2", "b"], ["c"], ["d", "e", "f"]]);
       expect(read.caption).toEqual(written.caption);
-      expect(read.colSpecs.map((c) => c.width)).toEqual(written.colSpecs.map((c) => c.width));
-      expect(read.body.map((row) => row.cells.map((c) => Option.getOrNull(c.align)))).toEqual([
-        [null, "right"],
-        ["left"],
-        // the only cell of its column: the column's alignment
-        [null, null, "right"],
-      ]);
+      expect(read.colSpecs.map((colSpec) => colSpec.width)).toEqual(
+        written.colSpecs.map((colSpec) => colSpec.width),
+      );
+      expect(read.body.map((row) => row.cells.map((cell) => Option.getOrNull(cell.align)))).toEqual(
+        [
+          [null, "right"],
+          ["left"],
+          // the only cell of its column: the column's alignment
+          [null, null, "right"],
+        ],
+      );
     }),
   );
 
@@ -236,7 +245,9 @@ describe("DOCX tables", () => {
             page,
         );
         expect(
-          tablesOf(blocks).map((t) => t.colSpecs.map((c) => Option.getOrNull(c.width))),
+          tablesOf(blocks).map((table) =>
+            table.colSpecs.map((colSpec) => Option.getOrNull(colSpec.width)),
+          ),
         ).toEqual([[0.25, null], [0.25, 0.5], []]);
       }),
   );
@@ -247,10 +258,10 @@ describe("DOCX tables", () => {
       const { blocks } = yield* readBody(
         captioned("Above") +
           one +
-          p("text") +
+          predicate("text") +
           one +
           captioned("Below") +
-          p("text") +
+          predicate("text") +
           picture +
           captioned("Of the picture") +
           one +
@@ -258,7 +269,7 @@ describe("DOCX tables", () => {
           one,
       );
       expect(captionsOf(blocks)).toEqual(["Above", "Below", "", "Of the next"]);
-      expect(blocks.filter((b) => blocksToText([b]) === "Of the picture")).toHaveLength(1);
+      expect(blocks.filter((block) => blocksToText([block]) === "Of the picture")).toHaveLength(1);
     }),
   );
 
@@ -266,7 +277,7 @@ describe("DOCX tables", () => {
     Effect.gen(function* () {
       const titled = tbl(tr(tc("x")), `<w:tblCaption w:val="Title"/>`);
       const { blocks } = yield* readBody(
-        captioned("Tabelle 1", "Beschriftung") + titled + p("text") + titled,
+        captioned("Tabelle 1", "Beschriftung") + titled + predicate("text") + titled,
         `<w:style w:type="paragraph" w:styleId="Beschriftung"><w:name w:val="caption"/></w:style>`,
       );
       expect(captionsOf(blocks)).toEqual(["Tabelle 1", "Title"]);
@@ -289,9 +300,9 @@ describe("DOCX tables", () => {
         ),
       });
       const [read] = tablesOf((yield* roundtrip([tableOf([[styled(look), cellOf("y")]])])).blocks);
-      expect(read?.body[0]?.cells.map((c) => Option.flatMap(c.attr, (attr) => attr.style))).toEqual(
-        [Option.some(look), Option.none()],
-      );
+      expect(
+        read?.body[0]?.cells.map((cell) => Option.flatMap(cell.attr, (attr) => attr.style)),
+      ).toEqual([Option.some(look), Option.none()]);
     }),
   );
 
@@ -314,7 +325,7 @@ describe("DOCX tables", () => {
         );
         const [table] = tablesOf(blocks);
         expect(
-          table?.body[0]?.cells.map((c) => Option.flatMap(c.attr, (attr) => attr.style)),
+          table?.body[0]?.cells.map((cell) => Option.flatMap(cell.attr, (attr) => attr.style)),
         ).toEqual([
           Option.some(Style.make({ background: Option.some("#00FF00") })),
           Option.some(
@@ -341,12 +352,12 @@ describe("DOCX tables", () => {
         foot: [new TableRow({ cells: [cellOf("total")] })],
       });
       const [content, notes] = yield* collectDiagnostics(write([written]));
-      expect(notes.map((n) => [n.code, n.severity])).toEqual([
+      expect(notes.map((note) => [note.code, note.severity])).toEqual([
         ["docx.tableFoot", "converted"],
         ["docx.cellStyleSkipped", "dropped-formatting"],
       ]);
       const [table] = tablesOf((yield* makeDocxReader().read(content)).blocks);
-      expect(table?.body.flatMap((row) => row.cells.map((c) => c.align))).toEqual([
+      expect(table?.body.flatMap((row) => row.cells.map((cell) => cell.align))).toEqual([
         Option.some("right"),
         Option.none(),
       ]);

@@ -9,7 +9,7 @@
  * that don't occur, delimiters with no opener), so the time is linear
  * whatever the text.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { Fail } from "@thomasfosterau/effect-parse/Input";
 import type { State } from "@thomasfosterau/effect-parse/Input";
@@ -147,7 +147,7 @@ interface Bracket {
 
 const isSpecial = (settings: Settings): Uint8Array => {
   const table = new Uint8Array(128);
-  for (const c of [
+  for (const code of [
     C.Newline,
     C.Bang,
     C.Ampersand,
@@ -159,7 +159,7 @@ const isSpecial = (settings: Settings): Uint8Array => {
     C.Underscore,
     C.Backtick,
   ]) {
-    table[c] = 1;
+    table[code] = 1;
   }
   if (settings.strikethrough) table[C.Tilde] = 1;
   if (settings.math) table[C.Dollar] = 1;
@@ -224,9 +224,9 @@ class Reader {
     const { text } = this;
     while (this.pos < text.length) {
       if (this.pos >= this.nextUrl && this.readUrl()) continue;
-      const c = text.charCodeAt(this.pos);
-      if (c >= 128 || this.special[c] === 0) this.readText();
-      else this.readSpecial(c);
+      const code = text.charCodeAt(this.pos);
+      if (code >= 128 || this.special[code] === 0) this.readText();
+      else this.readSpecial(code);
     }
     this.pairDelimiters(undefined);
     return this.root;
@@ -244,15 +244,19 @@ class Reader {
     const { nextUrl, special, text } = this;
     let end = this.pos + 1;
     for (; end < nextUrl; end++) {
-      const c = text.charCodeAt(end);
-      if (c < 128 && special[c] === 1 && (c !== C.Newline || text.charCodeAt(end - 1) === C.Space))
+      const code = text.charCodeAt(end);
+      if (
+        code < 128 &&
+        special[code] === 1 &&
+        (code !== C.Newline || text.charCodeAt(end - 1) === C.Space)
+      )
         break;
     }
     this.add("source", end);
   }
 
-  private readSpecial(c: number): void {
-    switch (c) {
+  private readSpecial(code: number): void {
+    switch (code) {
       case C.Newline:
         return this.readNewline();
       case C.Backslash:
@@ -273,7 +277,7 @@ class Reader {
       case C.BracketClose:
         return this.closeBracket();
       default:
-        return this.readDelimiter(c);
+        return this.readDelimiter(code);
     }
   }
 
@@ -283,7 +287,7 @@ class Reader {
     // A code span or a link may have passed it
     if (this.nextUrl < this.pos) this.nextUrl = this.urls.next(this.pos);
     if (this.nextUrl !== this.pos) return false;
-    const url = Arr.isReadonlyArrayEmpty(this.brackets) ? this.urls.read(this.pos) : undefined;
+    const url = Array.isReadonlyArrayEmpty(this.brackets) ? this.urls.read(this.pos) : undefined;
     this.nextUrl = this.urls.next(url === undefined ? this.pos + 1 : url.end);
     if (url === undefined) return false;
     append(this.add("link", url.end, url.url), new Piece("source", url.start, url.end));
@@ -525,7 +529,7 @@ class Reader {
   }
 
   private openBracket(image: boolean): void {
-    const outer = Arr.last(this.brackets);
+    const outer = Array.last(this.brackets);
     if (Option.isSome(outer)) outer.value.containsBracket = true;
     const piece = this.add("source", this.pos + (image ? 2 : 1));
     this.brackets.push({ piece, image, delimiters: this.delimiters, containsBracket: false });
@@ -643,7 +647,7 @@ class Builder {
 
   build(root: Piece, depth: number, out: Array<Inline>): number | undefined {
     const levels: Array<Level> = [{ next: root.first, out, depth, inLink: false }];
-    while (Arr.isArrayNonEmpty(levels)) {
+    while (Array.isArrayNonEmpty(levels)) {
       const level = at(levels, levels.length - 1);
       const piece = level.next;
       if (piece === undefined) {
@@ -763,7 +767,7 @@ class Builder {
   private plainText(image: Piece): string {
     let out = "";
     const pending = [image.first];
-    while (Arr.isArrayNonEmpty(pending)) {
+    while (Array.isArrayNonEmpty(pending)) {
       const piece = pending.pop();
       if (piece === undefined) continue;
       pending.push(piece.next);

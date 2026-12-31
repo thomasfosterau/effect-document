@@ -28,9 +28,9 @@ const readBody = (body: string, maxDepth: Option.Option<number> = Option.none())
     ),
   );
 
-const r = (inner: string) => `<w:r>${inner}</w:r>`;
-const t = (text: string) => r(`<w:t>${text}</w:t>`);
-const p = (inner: string, props = "") => `<w:p><w:pPr>${props}</w:pPr>${inner}</w:p>`;
+const resolve = (inner: string) => `<w:r>${inner}</w:r>`;
+const thunk = (text: string) => resolve(`<w:t>${text}</w:t>`);
+const predicate = (inner: string, props = "") => `<w:p><w:pPr>${props}</w:pPr>${inner}</w:p>`;
 const table = (cell: string) => `<w:tbl><w:tr><w:tc>${cell}</w:tc></w:tr></w:tbl>`;
 const content = (inner: string) => `<w:txbxContent>${inner}</w:txbxContent>`;
 const drawing = (graphic: string) =>
@@ -41,11 +41,11 @@ const old = (inner: string) =>
 const twoForms = (choice: string, fallback: string) =>
   `<mc:AlternateContent><mc:Choice>${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
 /** A run with a text box, as Word writes it: twice. */
-const box = (inner: string) => r(twoForms(drawing(shape(inner)), old(inner)));
+const box = (inner: string) => resolve(twoForms(drawing(shape(inner)), old(inner)));
 
 const LEFT_OUT = "pictures and drawings are not read: 1 left out";
 const outline = (blocks: ReadonlyArray<Block>) =>
-  blocks.map((b) => `${b._tag}: ${blocksToText([b])}`);
+  blocks.map((block) => `${block._tag}: ${blocksToText([block])}`);
 
 describe("reading DOCX text boxes", () => {
   it.effect.each<{
@@ -56,60 +56,71 @@ describe("reading DOCX text boxes", () => {
   }>([
     {
       name: "after the paragraph it is anchored to, once",
-      body: p(t("a") + box(p(t("box"))) + t("b")) + p(t("c")),
+      body:
+        predicate(thunk("a") + box(predicate(thunk("box"))) + thunk("b")) + predicate(thunk("c")),
       expected: ["Para: ab", "Para: box", "Para: c"],
     },
     {
       name: "a paragraph that holds nothing else",
-      body: p(box(p(t("box")))) + p(t("c")),
+      body: predicate(box(predicate(thunk("box")))) + predicate(thunk("c")),
       expected: ["Para: box", "Para: c"],
     },
     {
       name: "one of an older version of Word",
-      body: p(r(old(p(t("one")) + p(t("two"))))),
+      body: predicate(resolve(old(predicate(thunk("one")) + predicate(thunk("two"))))),
       expected: ["Para: one", "Para: two"],
     },
     {
       name: "each shape of a group",
-      body: p(r(drawing(`<wpg:wgp>${shape(p(t("one")))}${shape(p(t("two")))}</wpg:wgp>`))),
+      body: predicate(
+        resolve(
+          drawing(
+            `<wpg:wgp>${shape(predicate(thunk("one")))}${shape(predicate(thunk("two")))}</wpg:wgp>`,
+          ),
+        ),
+      ),
       expected: ["Para: one", "Para: two"],
     },
     {
       name: "a table in one, without the paragraph Word needs after it",
-      body: p(t("a") + box(table(p(t("cell"))) + p(""))),
+      body: predicate(thunk("a") + box(table(predicate(thunk("cell"))) + predicate(""))),
       expected: ["Para: a", "Table: cell"],
     },
     {
       name: "a list item's, as part of the item",
       body:
-        p(t("one") + box(p(t("box"))), `<w:numPr><w:numId w:val="1"/></w:numPr>`) +
-        p(t("two"), `<w:numPr><w:numId w:val="1"/></w:numPr>`),
+        predicate(
+          thunk("one") + box(predicate(thunk("box"))),
+          `<w:numPr><w:numId w:val="1"/></w:numPr>`,
+        ) + predicate(thunk("two"), `<w:numPr><w:numId w:val="1"/></w:numPr>`),
       expected: ["BulletList: one\nbox\ntwo"],
     },
     {
       name: "a table cell's, in the cell",
-      body: table(p(t("a") + box(p(t("box"))))) + p(t("c")),
+      body: table(predicate(thunk("a") + box(predicate(thunk("box"))))) + predicate(thunk("c")),
       expected: ["Table: a\nbox", "Para: c"],
     },
     {
       name: "one before its paragraph's caption",
-      body: p(box(p(t("box"))), "") + p(t("c"), `<w:pStyle w:val="Caption"/>`),
+      body:
+        predicate(box(predicate(thunk("box"))), "") +
+        predicate(thunk("c"), `<w:pStyle w:val="Caption"/>`),
       expected: ["Para: box", "Para: c"],
     },
     {
       name: "one in deleted text, which is dropped with it",
-      body: p(t("a") + `<w:del>${box(p(t("box")))}</w:del>`),
+      body: predicate(thunk("a") + `<w:del>${box(predicate(thunk("box")))}</w:del>`),
       expected: ["Para: a"],
     },
     {
       name: "one with no text, reported as the shape it is",
-      body: p(t("a") + box(p(""))),
+      body: predicate(thunk("a") + box(predicate(""))),
       expected: ["Para: a"],
       left: [LEFT_OUT],
     },
     {
       name: "a drawing in one, reported",
-      body: p(box(p(t("box") + r(drawing("<c:chart/>"))))),
+      body: predicate(box(predicate(thunk("box") + resolve(drawing("<c:chart/>"))))),
       expected: ["Para: box"],
       left: [LEFT_OUT],
     },
@@ -117,12 +128,12 @@ describe("reading DOCX text boxes", () => {
     Effect.gen(function* () {
       const [doc, diagnostics] = yield* readBody(body);
       expect(outline(doc.blocks)).toEqual(expected);
-      expect(diagnostics.map((d) => d.detail)).toEqual(left);
+      expect(diagnostics.map((diagnostic) => diagnostic.detail)).toEqual(left);
     }),
   );
 
   const nested = (depth: number): string =>
-    depth === 0 ? p(t("in")) : p(r(old(nested(depth - 1))));
+    depth === 0 ? predicate(thunk("in")) : predicate(resolve(old(nested(depth - 1))));
   it.effect("boxes in boxes count towards maxDepth", () =>
     Effect.gen(function* () {
       const [doc] = yield* readBody(nested(4), Option.some(4));

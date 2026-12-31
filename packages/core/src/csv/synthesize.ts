@@ -5,7 +5,7 @@
 
 import * as Random from "effect/Random";
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { cell, type Doc, document, type FeaturesOf, trustAs, worksheet } from "../index.ts";
@@ -67,7 +67,7 @@ const CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 const generateRandomContent = (lengthRange: readonly [number, number], rng: SeedableRng): string =>
   // `Array.from`, not `Arr.makeBy`: a zero length must stay empty.
-  Array.from({ length: rng.between(lengthRange[0], lengthRange[1]) }, () =>
+  globalThis.Array.from({ length: rng.between(lengthRange[0], lengthRange[1]) }, () =>
     CHARS.charAt(rng.between(0, CHARS.length - 1)),
   ).join("");
 
@@ -89,14 +89,14 @@ export const synthesizeTable = (spec: SynthesisSpec): Effect.Effect<SynthesizedT
     const rng = new SeedableRng(seed);
 
     const columns = Predicate.isNumber(spec.columns)
-      ? Array.from({ length: spec.columns }, (_, i) => `col${i}`)
+      ? globalThis.Array.from({ length: spec.columns }, (_, index) => `col${index}`)
       : spec.columns;
 
     const rawQuantity = spec.quantity;
     const quantity = Number.isFinite(rawQuantity) && rawQuantity > 0 ? Math.floor(rawQuantity) : 0;
     // Row-major, one field at a time: a seed reproduces the same table.
-    const rows = Array.from({ length: quantity }, () =>
-      Arr.map(columns, () => generateRandomContent(lengthRange, rng)),
+    const rows = globalThis.Array.from({ length: quantity }, () =>
+      Array.map(columns, () => generateRandomContent(lengthRange, rng)),
     );
 
     return { headers: columns, rows };
@@ -114,7 +114,7 @@ export const synthesizeDocument = (
       document([
         worksheet(
           sheetName,
-          rows.map((row) => row.map((v) => cell.text(v))),
+          rows.map((row) => row.map((value) => cell.text(value))),
           headers,
         ),
       ]),

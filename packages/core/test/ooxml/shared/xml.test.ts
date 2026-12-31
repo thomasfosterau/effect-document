@@ -3,7 +3,7 @@
  */
 
 import { assert, describe, expect, test } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import {
@@ -20,9 +20,9 @@ import {
 
 /** The failure of parsing `xml`, which must fail. */
 const failure = (xml: string) => {
-  const r = parseXmlResult(xml);
-  assert(Result.isFailure(r), "expected a parse failure");
-  return r.failure;
+  const xmlResult = parseXmlResult(xml);
+  assert(Result.isFailure(xmlResult), "expected a parse failure");
+  return xmlResult.failure;
 };
 
 describe("escaping", () => {
@@ -122,9 +122,9 @@ describe("parseXml", () => {
   });
 
   test("reports mismatched closing tags at the element", () => {
-    const e = failure("<a>\n  <b></a>");
-    expect(e.position).toEqual({ line: 2, column: 4 }); // the element name
-    expect(e.message).toContain("closing tag </a> does not match <b>");
+    const error = failure("<a>\n  <b></a>");
+    expect(error.position).toEqual({ line: 2, column: 4 }); // the element name
+    expect(error.message).toContain("closing tag </a> does not match <b>");
   });
 
   test("reports unterminated elements, attributes and comments with positions", () => {
@@ -169,21 +169,21 @@ describe("hardening", () => {
       `<w:b xmlns:w="urn:w" xmlns:w14="urn:w14" w14:val="0" w:val="1"><x xmlns="urn:d"/><m:t xmlns:m="urn:m"/></w:b>`,
     );
     expect(root.ns).toBe("urn:w");
-    expect(root.children.map((c) => c.ns)).toEqual(["urn:d", "urn:m"]);
+    expect(root.children.map((child) => child.ns)).toEqual(["urn:d", "urn:m"]);
     expect(getAttr(root, "val")).toBe("1");
   });
 
   test("mc:AlternateContent resolves to an understood Choice, else the Fallback", () => {
     const mc = `xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"`;
-    const w = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wps="urn:wps"`;
+    const word = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wps="urn:wps"`;
     const root = parseXml(
-      `<w:body ${mc} ${w}>` +
+      `<w:body ${mc} ${word}>` +
         `<mc:AlternateContent><mc:Choice Requires="wps"><w:p>choice</w:p></mc:Choice><mc:Fallback><w:p>fallback</w:p></mc:Fallback></mc:AlternateContent>` +
         `<mc:AlternateContent><mc:Choice Requires="w"><w:p>understood</w:p></mc:Choice><mc:Fallback><w:p>no</w:p></mc:Fallback></mc:AlternateContent>` +
         `<mc:AlternateContent/>` +
         `</w:body>`,
     );
-    expect(root.children.map((c) => c.text)).toEqual(["fallback", "understood"]);
+    expect(root.children.map((child) => child.text)).toEqual(["fallback", "understood"]);
   });
 
   test("a DOCTYPE with an internal subset is skipped and its entities never expanded", () => {
@@ -213,29 +213,33 @@ describe("hardening", () => {
   test("a structural error after a later tokenizing error still reports the tokenizing one", () => {
     // `</b>` mismatches first, but the `<1` after it does not tokenize: as
     // when every token was read before the tree, the tokenizing error wins
-    const r = parseXmlResult(`<a></b><1/></a>`);
-    expect(Result.isFailure(r) && r.failure.message).not.toContain("does not match");
+    const xmlResult = parseXmlResult(`<a></b><1/></a>`);
+    expect(Result.isFailure(xmlResult) && xmlResult.failure.message).not.toContain(
+      "does not match",
+    );
   });
 });
 
 /** A parse's tree, or its failure's message, with the fast scanner or without it. */
 const outcome = (xml: string, fast: boolean) => {
-  const r = fast ? parseXmlResult(xml, "sheetData") : parseXmlResult(xml);
-  return Result.isSuccess(r) ? { tree: r.success } : { error: r.failure.message };
+  const xmlResult = fast ? parseXmlResult(xml, "sheetData") : parseXmlResult(xml);
+  return Result.isSuccess(xmlResult)
+    ? { tree: xmlResult.success }
+    : { error: xmlResult.failure.message };
 };
 
 describe("the fast content scanner (parseXmlResult with fastContentOf)", () => {
   // a Lehmer generator, so the inputs are the same on every run
   let seed = 31;
-  const next = (n: number) => {
+  const next = (count: number) => {
     seed = (seed * 48271) % 2147483647;
-    return seed % n;
+    return seed % count;
   };
-  const pick = <A>(xs: Arr.NonEmptyReadonlyArray<A>): A =>
-    Option.getOrElse(Arr.get(xs, next(xs.length)), () => xs[0]);
+  const pick = <A>(xs: Array.NonEmptyReadonlyArray<A>): A =>
+    Option.getOrElse(Array.get(xs, next(xs.length)), () => xs[0]);
   const NS = `xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"`;
   // markup the scanner reads, and markup it must leave to the parser
-  const plain: Arr.NonEmptyReadonlyArray<string> = [
+  const plain: Array.NonEmptyReadonlyArray<string> = [
     `<c r="A1" t="s"><v>0</v></c>`,
     `<c r="B1"><v>1.5</v></c>`,
     `<c r='C1' t="inlineStr"><is><t>a &amp; b</t></is></c>`,
@@ -245,7 +249,7 @@ describe("the fast content scanner (parseXmlResult with fastContentOf)", () => {
     `\n  `,
     `<c r="G1"><v>&#x41;&lt;&#65;</v></c>`,
   ];
-  const odd: Arr.NonEmptyReadonlyArray<string> = [
+  const odd: Array.NonEmptyReadonlyArray<string> = [
     `<!-- a comment -->`,
     `<c r="A2"><v><![CDATA[x]]></v></c>`,
     `<x:c r="A3"/>`,
@@ -263,18 +267,18 @@ describe("the fast content scanner (parseXmlResult with fastContentOf)", () => {
   ];
   const row = (oddOnes: boolean) =>
     `<row r="${1 + next(9)}"${next(2) === 0 ? ` spans="1:3"` : ""}>` +
-    Array.from({ length: next(5) }, () =>
+    globalThis.Array.from({ length: next(5) }, () =>
       oddOnes && next(6) === 0 ? pick(odd) : pick(plain),
     ).join("") +
     `</row>`;
   const sheet = (oddOnes: boolean) =>
     `<?xml version="1.0"?><worksheet ${NS}><dimension ref="A1"/><sheetData>` +
-    Array.from({ length: next(4) }, () => row(oddOnes)).join(pick(["", "\n"])) +
+    globalThis.Array.from({ length: next(4) }, () => row(oddOnes)).join(pick(["", "\n"])) +
     `</sheetData>${next(3) === 0 ? "<mergeCells/>" : ""}</worksheet>`;
   test("gives the parser's tree or error, for markup it reads and markup it leaves", () => {
     const inputs = [
-      ...Array.from({ length: 1500 }, () => sheet(false)),
-      ...Array.from({ length: 1500 }, () => sheet(true)),
+      ...globalThis.Array.from({ length: 1500 }, () => sheet(false)),
+      ...globalThis.Array.from({ length: 1500 }, () => sheet(true)),
       // a damaged document around a well-formed sheetData
       `<worksheet ${NS}><sheetData><row r="1"/></sheetData>`,
       `<worksheet ${NS}><sheetData><row r="1"/></sheetData></worksheet><extra/>`,

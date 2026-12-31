@@ -24,7 +24,8 @@ import * as Csv from "@thomasfosterau/effect-document/csv";
 import { makeXlsxReader, makeXlsxWriter } from "@thomasfosterau/effect-document/ooxml/xlsx";
 
 /** The worksheets of a document. */
-const sheets = (doc: Document) => doc.blocks.filter((b) => Predicate.isTagged(b, "Worksheet"));
+const sheets = (doc: Document) =>
+  doc.blocks.filter((block) => Predicate.isTagged(block, "Worksheet"));
 
 // a quoted field spans a line break: records, not lines, are counted
 const CSV = 'name,qty\n"multi\nline",1\nb,2\nc,3\nd,4\n';
@@ -35,7 +36,7 @@ describe("CSV preview reads", () => {
       const doc = yield* Csv.makeCsvReader({ maxRows: Option.some(3) }).read(text(CSV));
       const [ws] = sheets(doc);
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
-      expect(ws.rows.map((r) => rowCellsOf(r).length)).toEqual([2, 2, 2]);
+      expect(ws.rows.map((row) => rowCellsOf(row).length)).toEqual([2, 2, 2]);
       expect(isTruncated(doc)).toBe(true);
       expect(truncationOf(doc)).toEqual(Option.some({ maxRows: 3, sheets: ["Sheet1"] }));
     }),

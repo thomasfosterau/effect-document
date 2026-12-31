@@ -12,7 +12,7 @@
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
@@ -958,9 +958,9 @@ const SheetIndex = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
  * rejects it.
  */
 const SheetCellInstance = Schema.declare(
-  (u): u is SheetCell => {
-    if (!Predicate.isObject(u)) return false;
-    const proto: unknown = Object.getPrototypeOf(u);
+  (input): input is SheetCell => {
+    if (!Predicate.isObject(input)) return false;
+    const proto: unknown = Object.getPrototypeOf(input);
     return (
       proto === CellText.prototype ||
       proto === CellNumber.prototype ||
@@ -995,7 +995,7 @@ export type RowCell = typeof RowCell.Type;
 /** A filter requiring a row's last position to hold a cell, so each row has one form. */
 const endsWithCell = Schema.makeFilter<ReadonlyArray<RowCell>>(
   (cells) =>
-    Arr.isReadonlyArrayEmpty(cells) || cells.at(-1) !== undefined
+    Array.isReadonlyArrayEmpty(cells) || cells.at(-1) !== undefined
       ? []
       : [{ path: [cells.length - 1], issue: "a row's last position is a gap" }],
   {
@@ -1058,7 +1058,7 @@ export type WorksheetRow = typeof WorksheetRow.Type;
  * isPlainRow(sheetRow(0, ["a", 1])) // false
  * ```
  */
-export const isPlainRow = (row: WorksheetRow): row is PlainRow => Array.isArray(row);
+export const isPlainRow = (row: WorksheetRow): row is PlainRow => globalThis.Array.isArray(row);
 
 /**
  * A filter requiring a worksheet's rows to have strictly ascending indexes,
@@ -1066,13 +1066,13 @@ export const isPlainRow = (row: WorksheetRow): row is PlainRow => Array.isArray(
  */
 const rowsAscending = Schema.makeFilter<ReadonlyArray<WorksheetRow>>(
   (rows) =>
-    Arr.reduce(
+    Array.reduce(
       rows,
-      { previous: -1, issues: Arr.empty<Schema.FilterIssue>() },
-      ({ previous, issues }, row, i) => {
+      { previous: -1, issues: Array.empty<Schema.FilterIssue>() },
+      ({ previous, issues }, row, position) => {
         const index = isPlainRow(row) ? previous + 1 : row.index;
         if (index <= previous)
-          issues.push({ path: [i], issue: `row ${index} is not after ${previous}` });
+          issues.push({ path: [position], issue: `row ${index} is not after ${previous}` });
         return { previous: index, issues };
       },
     ).issues,

@@ -9,9 +9,9 @@
  */
 
 import * as Option from "effect/Option";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import { makeEntries } from "./entries.ts";
 
 /** A PDF string: raw bytes, remembering whether it was written in hex form. */
@@ -69,8 +69,8 @@ export type PdfObject =
 // Constructors
 // ============================================================================
 
-const latin1 = (s: string): Uint8Array =>
-  Uint8Array.from({ length: s.length }, (_, i) => s.charCodeAt(i) & 0xff);
+const latin1 = (text: string): Uint8Array =>
+  Uint8Array.from({ length: text.length }, (_, index) => text.charCodeAt(index) & 0xff);
 
 /** A PDF string object from raw bytes, written in hex (`<…>`) when `hex` is set. */
 export const pdfString = (bytes: Uint8Array, hex = false): PdfString => ({
@@ -80,17 +80,21 @@ export const pdfString = (bytes: Uint8Array, hex = false): PdfString => ({
 });
 
 /** A string from a JavaScript string's code units, one byte each (Latin-1). */
-export const pdfLatin1 = (s: string): PdfString => pdfString(latin1(s));
+export const pdfLatin1 = (text: string): PdfString => pdfString(latin1(text));
 
 /**
  * A text string (§7.9.2.2): PDFDocEncoding-compatible ASCII when it can be,
  * otherwise UTF-16BE with a byte order mark.
  */
-export const pdfTextString = (s: string): PdfString => {
-  if (/^[\x20-\x7e\t\n\r]*$/.test(s)) return pdfLatin1(s);
+export const pdfTextString = (text: string): PdfString => {
+  if (/^[\x20-\x7e\t\n\r]*$/.test(text)) return pdfLatin1(text);
   // a byte order mark, then each UTF-16 code unit high byte first
-  const utf16 = Uint8Array.from({ length: 2 + s.length * 2 }, (_, i) =>
-    i < 2 ? (i === 0 ? 0xfe : 0xff) : (s.charCodeAt((i - 2) >> 1) >> (i % 2 === 0 ? 8 : 0)) & 0xff,
+  const utf16 = Uint8Array.from({ length: 2 + text.length * 2 }, (_, index) =>
+    index < 2
+      ? index === 0
+        ? 0xfe
+        : 0xff
+      : (text.charCodeAt((index - 2) >> 1) >> (index % 2 === 0 ? 8 : 0)) & 0xff,
   );
   return pdfString(utf16, true);
 };
@@ -111,7 +115,10 @@ export const pdfDict = (entries: PdfDictEntries | Map<string, PdfObject> = {}): 
   return {
     _tag: "Dict",
     entries: makeEntries(
-      Arr.filter(Rec.toEntries(entries), (e): e is [string, PdfObject] => e[1] !== undefined),
+      Array.filter(
+        Record.toEntries(entries),
+        (entry): entry is [string, PdfObject] => entry[1] !== undefined,
+      ),
     ),
   };
 };
@@ -128,30 +135,38 @@ export const pdfStream = (dict: PdfDict, data: Uint8Array): PdfStream => ({
 // ============================================================================
 
 /** Whether an object is a PDF string. */
-export const isString = (o?: PdfObject): o is PdfString => Predicate.isTagged(o, "String");
+export const isString = (options?: PdfObject): options is PdfString =>
+  Predicate.isTagged(options, "String");
 /** Whether an object is a PDF name, and (when given) that name. */
-export const isName = (o?: PdfObject, name?: string): o is PdfName =>
-  Predicate.isTagged(o, "Name") && (name === undefined || o.name === name);
+export const isName = (options?: PdfObject, name?: string): options is PdfName =>
+  Predicate.isTagged(options, "Name") && (name === undefined || options.name === name);
 /** Whether an object is a PDF array. */
-export const isArray = (o?: PdfObject): o is PdfArray => Predicate.isTagged(o, "Array");
+export const isArray = (options?: PdfObject): options is PdfArray =>
+  Predicate.isTagged(options, "Array");
 /** Whether an object is a PDF dictionary. */
-export const isDict = (o?: PdfObject): o is PdfDict => Predicate.isTagged(o, "Dict");
+export const isDict = (options?: PdfObject): options is PdfDict =>
+  Predicate.isTagged(options, "Dict");
 /** Whether an object is a PDF stream. */
-export const isStream = (o?: PdfObject): o is PdfStream => Predicate.isTagged(o, "Stream");
+export const isStream = (options?: PdfObject): options is PdfStream =>
+  Predicate.isTagged(options, "Stream");
 /** Whether an object is an indirect reference. */
-export const isRef = (o?: PdfObject): o is PdfRef => Predicate.isTagged(o, "Ref");
+export const isRef = (options?: PdfObject): options is PdfRef => Predicate.isTagged(options, "Ref");
 
 /** The dictionary of a dictionary or a stream, if the object is one. */
-export const dictOf = (o?: PdfObject): Option.Option<PdfDict> =>
-  isDict(o) ? Option.some(o) : isStream(o) ? Option.some(o.dict) : Option.none();
+export const dictOf = (options?: PdfObject): Option.Option<PdfDict> =>
+  isDict(options)
+    ? Option.some(options)
+    : isStream(options)
+      ? Option.some(options.dict)
+      : Option.none();
 
 const LATIN1_CHUNK = 0x2000;
 
 /** Decode a string's bytes one byte per character (Latin-1). */
 export const bytesToLatin1 = (bytes: Uint8Array): string =>
   // in chunks, to stay under the engine's limit on spread arguments
-  Arr.makeBy(Math.ceil(bytes.length / LATIN1_CHUNK), (k) =>
-    String.fromCharCode(...bytes.subarray(k * LATIN1_CHUNK, (k + 1) * LATIN1_CHUNK)),
+  Array.makeBy(Math.ceil(bytes.length / LATIN1_CHUNK), (index) =>
+    String.fromCharCode(...bytes.subarray(index * LATIN1_CHUNK, (index + 1) * LATIN1_CHUNK)),
   ).join("");
 
 /** A string's characters as bytes, one byte per character (Latin-1; higher code points are truncated). */

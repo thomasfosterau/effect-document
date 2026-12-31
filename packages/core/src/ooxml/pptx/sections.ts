@@ -32,15 +32,15 @@ export const readSections = (presentation: XmlElement): ReadonlyMap<string, stri
 export const sectionsXml = (slides: ReadonlyArray<Slide>, firstId: number): string => {
   if (slides.every(({ section }) => Option.isNone(section))) return "";
   const sections: Array<{ readonly name: string; readonly ids: Array<number> }> = [];
-  for (const [i, slide] of slides.entries()) {
+  for (const [index, slide] of slides.entries()) {
     const name = Option.getOrElse(slide.section, () => DEFAULT_SECTION);
     const last = sections.at(-1);
-    if (last?.name === name) last.ids.push(firstId + i);
-    else sections.push({ name, ids: [firstId + i] });
+    if (last?.name === name) last.ids.push(firstId + index);
+    else sections.push({ name, ids: [firstId + index] });
   }
   const list = sections
-    .map(({ name, ids }, i) => {
-      const id = `{00000000-0000-4000-8000-${(i + 1).toString(16).toUpperCase().padStart(12, "0")}}`;
+    .map(({ name, ids }, index) => {
+      const id = `{00000000-0000-4000-8000-${(index + 1).toString(16).toUpperCase().padStart(12, "0")}}`;
       const members = ids.map((slide) => `<p14:sldId id="${slide}"/>`).join("");
       return `<p14:section name="${escapeAttr(name)}" id="${id}"><p14:sldIdLst>${members}</p14:sldIdLst></p14:section>`;
     })

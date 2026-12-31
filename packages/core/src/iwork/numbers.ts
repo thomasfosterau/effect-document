@@ -6,7 +6,7 @@
  * can hold several tables, so each table becomes a worksheet.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -124,9 +124,11 @@ const WANTED: ReadonlySet<number> = new Set([
 
 /** The fields of every kept message of `type`, with its object's identifier. */
 const messagesOf = (objects: Objects, type: number) =>
-  Array.from(objects.values()).flatMap((o) =>
-    o.messages.flatMap((m) =>
-      m.type === type ? [{ id: o.identifier, fields: parseMessage(m.payload) }] : [],
+  globalThis.Array.from(objects.values()).flatMap((iworkObject) =>
+    iworkObject.messages.flatMap((message) =>
+      message.type === type
+        ? [{ id: iworkObject.identifier, fields: parseMessage(message.payload) }]
+        : [],
     ),
   );
 
@@ -146,10 +148,10 @@ const sheetsOf = (objects: Objects): ReadonlyArray<Sheet> => {
   const order = messagesOf(objects, TN_DOCUMENT_ARCHIVE).flatMap(({ fields }) =>
     referencesAt(fields, TN_DOCUMENT_SHEETS_FIELD),
   );
-  const rank = new Map(order.map((id, i) => [id, i]));
-  return Arr.sort(
-    sheets.map((sheet, i) => ({ sheet, key: rank.get(sheet.id) ?? order.length + i })),
-    Order.mapInput(Order.Number, (s: { readonly key: number }) => s.key),
+  const rank = new Map(order.map((id, index) => [id, index]));
+  return Array.sort(
+    sheets.map((sheet, index) => ({ sheet, key: rank.get(sheet.id) ?? order.length + index })),
+    Order.mapInput(Order.Number, (state: { readonly key: number }) => state.key),
   ).map(({ sheet }) => sheet);
 };
 
@@ -195,7 +197,7 @@ export const makeNumbersReader = (options: NumbersReaderOptions = {}): Reader<Nu
       // every table is read before any is made a worksheet: formulas name the others
       const sheets = yield* Effect.forEach(
         sheetsOf(objects),
-        (sheet, i) =>
+        (sheet, index) =>
           Effect.gen(function* () {
             const tables = (yield* Effect.forEach(
               sheet.drawables,
@@ -206,8 +208,9 @@ export const makeNumbersReader = (options: NumbersReaderOptions = {}): Reader<Nu
                 ),
               { concurrency: 1 },
             )).flatMap(Option.toArray);
-            const name = Option.getOrElse(sheet.name, () => `Sheet${i + 1}`);
-            const found = Arr.isReadonlyArrayEmpty(tables)
+
+            const name = Option.getOrElse(sheet.name, () => `Sheet${index + 1}`);
+            const found = Array.isReadonlyArrayEmpty(tables)
               ? [{ id: sheet.id, table: EMPTY_TABLE }]
               : tables;
             return {
@@ -241,7 +244,7 @@ export const makeNumbersReader = (options: NumbersReaderOptions = {}): Reader<Nu
         { concurrency: 1 },
       );
       yield* reportTableLosses("numbers", losses);
-      const skipped = sheets.reduce((n, sheet) => n + sheet.skipped, body.skipped());
+      const skipped = sheets.reduce((total, sheet) => total + sheet.skipped, body.skipped());
       if (skipped > 0)
         yield* logDiagnostic({
           format: "numbers",
@@ -251,9 +254,10 @@ export const makeNumbersReader = (options: NumbersReaderOptions = {}): Reader<Nu
           path: [],
           detail: `${skipped} chart(s), image(s), shape(s) or text box(es) not read`,
         });
+
       return trustAs<NumbersFeature>(
         document(
-          Arr.isReadonlyArrayEmpty(blocks)
+          Array.isReadonlyArrayEmpty(blocks)
             ? [new Worksheet({ name: "Sheet1", columns: [], rows: [], merges: [] })]
             : blocks,
         ),

@@ -107,14 +107,14 @@ class ColumnGuess<A> {
   }
 
   /** One value, guessing or keeping its column's kind. */
-  value(raw: string, c: number): A {
+  value(raw: string, code: number): A {
     const { build, typing } = this;
-    const column = this.kinds[c] ?? "blank";
+    const column = this.kinds[code] ?? "blank";
     if (column === "text") return typing.isNull(raw) ? build.blank() : build.text(raw);
     if (column === "number") return this.numberValue(raw);
     const kind = typing.kind(raw);
     if (kind === "blank") return build.blank();
-    if (column === "blank") this.kinds[c] = kind;
+    if (column === "blank") this.kinds[code] = kind;
     else if (kind !== column) this.contradicted = true;
     return kind === "number"
       ? build.number(typing.numberOf(raw))
@@ -154,7 +154,7 @@ const sniffed = (
 ): boolean =>
   others > 0 &&
   first.every((raw) => raw.trim() !== "" && typing.kind(raw) === "text") &&
-  first.some((_, c) => kinds[c] === "number" || kinds[c] === "boolean");
+  first.some((_, index) => kinds[index] === "number" || kinds[index] === "boolean");
 
 /** What one fused pass read: the held first row, if any, and the other rows built. */
 interface Pass<F, R> {
@@ -264,7 +264,7 @@ export const fusedRows = (
     ? (raw) => raw
     : options.byCell
       ? typing.cellOf
-      : (raw, c) => guess.value(raw, c);
+      : (raw, code) => guess.value(raw, code);
   // a number read in place is a plain decimal, so finite: a plain cell
   const reader = typedReader(guess, cellAt, typing, options, undefined, asCells.number);
   return Option.flatMap(typedPass(text, plan, options, guess, reader), ({ first, rows }) =>
@@ -327,17 +327,17 @@ class TypedReader<A> implements FieldReader<A> {
 
   readonly inPlace = true;
 
-  unquoted(text: string, start: number, end: number, c: number): A {
-    if (this.typing && this.byColumn && this.kinds[c] === "number") {
+  unquoted(text: string, start: number, end: number, code: number): A {
+    if (this.typing && this.byColumn && this.kinds[code] === "number") {
       const value = this.numberAt(text, start, end);
       if (!Number.isNaN(value)) return this.asNumber(value);
     }
-    return this.quoted(text.slice(start, end), c);
+    return this.quoted(text.slice(start, end), code);
   }
 
-  quoted(value: string, c: number): A {
-    if (this.typing) return this.field(value, c);
-    this.held[c] = value;
+  quoted(value: string, code: number): A {
+    if (this.typing) return this.field(value, code);
+    this.held[code] = value;
     return this.fill;
   }
 }
@@ -365,10 +365,10 @@ export const fusedValues = (
     ? (raw) => raw
     : options.byCell
       ? typing.valueOf
-      : (raw, c) => guess.value(raw, c);
+      : (raw, code) => guess.value(raw, code);
   const reader = typedReader(guess, typed, typing, options, null, asValues.number);
   const typeRow = (fields: ReadonlyArray<string>): Array<FusedValue> =>
-    fields.map((raw, c) => typed(raw, c));
+    fields.map((raw, index) => typed(raw, index));
   return Option.flatMap(typedPass(text, plan, options, guess, reader), ({ first, rows }) =>
     Option.match(first, {
       onNone: () => Option.some({ headers: Option.none(), rows }),

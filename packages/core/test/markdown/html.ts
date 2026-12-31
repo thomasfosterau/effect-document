@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import type * as Markdown from "@thomasfosterau/effect-document/Markdown";
@@ -12,8 +12,8 @@ const escape = (text: string): string =>
 
 /** Percent-encodes what a URL can't hold, but for escapes it has already. */
 const encodeUrl = (url: string): string =>
-  url.replace(/%[0-9a-fA-F]{2}|[^\w;/?:@&=+$,.!~*'()#-]+/g, (s) =>
-    /^%[0-9a-fA-F]{2}$/.test(s) ? s : encodeURIComponent(s),
+  url.replace(/%[0-9a-fA-F]{2}|[^\w;/?:@&=+$,.!~*'()#-]+/g, (text) =>
+    /^%[0-9a-fA-F]{2}$/.test(text) ? text : encodeURIComponent(text),
   );
 
 const titled = (title: Option.Option<string>): string =>
@@ -55,7 +55,7 @@ export const toHtml = (root: Markdown.Root): string => {
         footnoteReference: ({ identifier }) => {
           const count = (used.get(identifier) ?? 0) + 1;
           used.set(identifier, count);
-          const index = Array.from(used.keys()).indexOf(identifier) + 1;
+          const index = globalThis.Array.from(used.keys()).indexOf(identifier) + 1;
           const id = `${labelOf(identifier)}${count === 1 ? "" : `-${count}`}`;
           return `<sup class="footnote-ref"><a href="#fn-${labelOf(identifier)}" id="fnref-${id}" data-footnote-ref>${index}</a></sup>`;
         },
@@ -65,12 +65,12 @@ export const toHtml = (root: Markdown.Root): string => {
   const inlines = (nodes: ReadonlyArray<Markdown.Inline>): string => nodes.map(inline).join("");
 
   const cells = (row: Markdown.TableRow, tag: string, align: Markdown.Table["align"]): string => {
-    const columns = align.map((side, i) => {
+    const columns = align.map((side, index) => {
       const attribute = Option.match(side, {
         onNone: () => "",
         onSome: (name) => ` align="${name}"`,
       });
-      const content = Option.match(Arr.get(row.children, i), {
+      const content = Option.match(Array.get(row.children, index), {
         onNone: () => "",
         onSome: (cell) => inlines(cell.children),
       });
@@ -84,8 +84,8 @@ export const toHtml = (root: Markdown.Root): string => {
       onNone: () => "",
       onSome: (done) => `<input type="checkbox" ${done ? 'checked="" ' : ""}disabled="" /> `,
     });
-    const content = node.children.reduce((html, child, i) => {
-      const next = block(child, isTight, i === 0 ? checkbox : "");
+    const content = node.children.reduce((html, child, index) => {
+      const next = block(child, isTight, index === 0 ? checkbox : "");
       const isInline = next === "" || (isTight && child.type === "paragraph" && html === "");
       return `${html}${isInline || html.endsWith("\n") ? "" : "\n"}${next}`;
     }, "");
@@ -107,17 +107,17 @@ export const toHtml = (root: Markdown.Root): string => {
           const tag = ordered ? "ol" : "ul";
           const first = Option.match(start, {
             onNone: () => "",
-            onSome: (n) => (n === 1 ? "" : ` start="${n}"`),
+            onSome: (count) => (count === 1 ? "" : ` start="${count}"`),
           });
           const items = children.map((child) =>
-            item(child, !spread && !children.some((c) => c.spread)),
+            item(child, !spread && !children.some((listItem) => listItem.spread)),
           );
           return `<${tag}${first}>\n${items.join("")}</${tag}>\n`;
         },
         code: ({ lang, value }) => {
           const name = Option.match(lang, {
             onNone: () => "",
-            onSome: (s) => ` class="language-${escape(s)}"`,
+            onSome: (text) => ` class="language-${escape(text)}"`,
           });
           return `<pre><code${name}>${value === "" ? "" : `${escape(value)}\n`}</code></pre>\n`;
         },
@@ -142,13 +142,13 @@ export const toHtml = (root: Markdown.Root): string => {
   used.forEach((_, identifier) => {
     notes.push({ identifier, html: blocks(footnotes.get(identifier)?.children ?? []) });
   });
-  if (Arr.isReadonlyArrayEmpty(notes)) return body;
-  const listed = notes.map(({ html, identifier }, i) => {
+  if (Array.isReadonlyArrayEmpty(notes)) return body;
+  const listed = notes.map(({ html, identifier }, position) => {
     const label = labelOf(identifier);
-    const links = Arr.makeBy(used.get(identifier) ?? 0, (n) => {
-      const suffix = n === 0 ? "" : `-${n + 1}`;
-      const mark = n === 0 ? "" : `<sup class="footnote-ref">${n + 1}</sup>`;
-      const index = `${i + 1}${suffix}`;
+    const links = Array.makeBy(used.get(identifier) ?? 0, (count) => {
+      const suffix = count === 0 ? "" : `-${count + 1}`;
+      const mark = count === 0 ? "" : `<sup class="footnote-ref">${count + 1}</sup>`;
+      const index = `${position + 1}${suffix}`;
       return `<a href="#fnref-${label}${suffix}" class="footnote-backref" data-footnote-backref data-footnote-backref-idx="${index}" aria-label="Back to reference ${index}">↩${mark}</a>`;
     }).join(" ");
     const content = html.endsWith("</p>\n")

@@ -1,6 +1,6 @@
 /** A Numbers table's rows as a worksheet's: its values with their styled text, formulas, heights and hidden rows. */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
@@ -57,12 +57,14 @@ export const makeRowReader = (
   let named = Option.none<ReadonlyMap<string, NamedTable>>();
   const byUuid = (uuid: string): Option.Option<NamedTable> => {
     if (Option.isNone(named)) {
-      const alike = Arr.groupBy(tables, (t) => t.name.toLowerCase());
+      const alike = Array.groupBy(tables, (table) => table.name.toLowerCase());
       named = Option.some(
         new Map(
           tables
-            .filter((t) => alike[t.name.toLowerCase()]?.length === 1)
-            .flatMap((t) => Option.toArray(t.table.uuid()).map((id) => [id, t] as const)),
+            .filter((table) => alike[table.name.toLowerCase()]?.length === 1)
+            .flatMap((table) =>
+              Option.toArray(table.table.uuid()).map((id) => [id, table] as const),
+            ),
         ),
       );
     }
@@ -71,9 +73,9 @@ export const makeRowReader = (
 
   const richCell = (table: NumbersTable, position: string): Option.Option<RowCell> => {
     const text = Option.map(Option.fromUndefinedOr(table.richText.get(position)), cellText);
-    if (Option.exists(text, (t) => t.labelled)) losses.richText++;
+    if (Option.exists(text, (target) => target.labelled)) losses.richText++;
     return Option.map(
-      Option.filter(text, (t) => isRich(t.runs)),
+      Option.filter(text, (target) => isRich(target.runs)),
       ({ runs }) => new CellRichText({ runs }),
     );
   };
@@ -100,7 +102,7 @@ export const makeRowReader = (
         new CellFormula({
           formula,
           result: Option.some(result),
-          style: Option.flatMap(cellOf(value), (c) => c.style),
+          style: Option.flatMap(cellOf(value), (sheetCell) => sheetCell.style),
         }),
     );
     if (Option.isSome(cell)) losses.formulas--;
@@ -118,7 +120,7 @@ export const makeRowReader = (
         new SheetRow({
           index,
           cells: special.has(index)
-            ? Array.from(cells, (value, col) =>
+            ? globalThis.Array.from(cells, (value, col) =>
                 richCell(table, `${index}:${col}`).pipe(
                   Option.orElse(() => formulaCell(table, [index, col], value)),
                   Option.getOrElse(() => value),
@@ -130,8 +132,8 @@ export const makeRowReader = (
         }),
       );
     }
-    return Arr.sort(
-      Array.from(rows.values()),
+    return Array.sort(
+      globalThis.Array.from(rows.values()),
       Order.mapInput(Order.Number, (row: SheetRow) => row.index),
     );
   };

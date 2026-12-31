@@ -8,7 +8,7 @@
  */
 import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
@@ -21,7 +21,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 import { bytes, type Content, detect, type ParseError } from "@thomasfosterau/effect-document";
@@ -79,13 +79,13 @@ const EXPECTED_FORMAT: Record<Format, string> = {
   key: "keynote",
 };
 
-const FORMATS: ReadonlyArray<string> = Rec.keys(READERS);
+const FORMATS: ReadonlyArray<string> = Record.keys(READERS);
 const isFormat = (extension: string): extension is Format => FORMATS.includes(extension);
 
 /** The formats no pinned corpus has files of yet. A corpus that adds one takes it off this list. */
 const WITHOUT_CORPUS: ReadonlyArray<Format> = ["rtf", "pages", "key"];
 
-const WITH_CORPUS = Rec.keys(READERS).filter((format) => !WITHOUT_CORPUS.includes(format));
+const WITH_CORPUS = Record.keys(READERS).filter((format) => !WITHOUT_CORPUS.includes(format));
 
 /** How long one read may take before it counts as a hang. */
 const TIMEOUT = Duration.seconds(20);
@@ -112,7 +112,7 @@ const filesIn = (id: string, dir: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const entries = Arr.sort(yield* fs.readDirectory(dir, { recursive: true }), Order.String);
+    const entries = Array.sort(yield* fs.readDirectory(dir, { recursive: true }), Order.String);
     const found = yield* Effect.forEach(
       entries,
       (entry) => {
@@ -128,7 +128,8 @@ const filesIn = (id: string, dir: string) =>
       },
       { concurrency: 16 },
     );
-    return Arr.getSomes(found);
+
+    return Array.getSomes(found);
   });
 
 /**
@@ -146,11 +147,15 @@ const dialectAgreement = (text: string) =>
     const scanned = yield* Effect.option(
       Csv.scanCsv(text, dialect, { skipRows: options.skipRows }),
     );
+
     if (Option.isNone(scanned))
       return Option.some("the whole-file scan in the sniffed dialect failed");
     const widths = scanned.value.rows.map((row) => row.length);
-    const modal = Math.max(0, ...widths.map((w) => widths.filter((x) => x === w).length));
-    const even = Arr.isReadonlyArrayEmpty(widths) ? 1 : modal / widths.length;
+    const modal = Math.max(
+      0,
+      ...widths.map((width) => widths.filter((item) => item === width).length),
+    );
+    const even = Array.isReadonlyArrayEmpty(widths) ? 1 : modal / widths.length;
     return even + 1e-9 >= confidence
       ? Option.none()
       : Option.some(
@@ -193,7 +198,7 @@ const loadCorpus = Effect.fn("Corpus.layer")(function* () {
     },
     { concurrency: 1 },
   );
-  const files = Arr.flatten(perCorpus);
+  const files = Array.flatten(perCorpus);
   const tallies: Tallies = {
     counts: {},
     detected: {},
@@ -202,7 +207,7 @@ const loadCorpus = Effect.fn("Corpus.layer")(function* () {
     dialects: { agreed: 0, disagreements: [] },
   };
   const report = Effect.fn("Corpus.report")(function* () {
-    const formats = Rec.map(tallies.counts, ({ read, rejected }, format) => ({
+    const formats = Record.map(tallies.counts, ({ read, rejected }, format) => ({
       files: read + rejected,
       read,
       rejected,
@@ -212,21 +217,22 @@ const loadCorpus = Effect.fn("Corpus.layer")(function* () {
     yield* Console.table(formats);
     const json = yield* Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))({
       formats,
-      rejections: Arr.sort(
+      rejections: Array.sort(
         tallies.rejections,
-        Order.mapInput(Order.String, (r: { readonly file: string }) => r.file),
+        Order.mapInput(Order.String, (result: { readonly file: string }) => result.file),
       ),
-      misdetections: Arr.sort(
+      misdetections: Array.sort(
         tallies.misdetections,
-        Order.mapInput(Order.String, (r: { readonly file: string }) => r.file),
+        Order.mapInput(Order.String, (result: { readonly file: string }) => result.file),
       ),
       dialects: tallies.dialects,
     });
     yield* fs.writeFileString(path.join(root, ".corpora", "report.json"), `${json}\n`);
   });
   yield* Effect.addFinalizer(() =>
-    Arr.isReadonlyArrayEmpty(files) ? Effect.void : Effect.orDie(report()),
+    Array.isReadonlyArrayEmpty(files) ? Effect.void : Effect.orDie(report()),
   );
+
   const patterns = manifest.corpora.flatMap((corpus) => corpus.paths);
   return { patterns, files, tallies };
 });
@@ -251,7 +257,8 @@ class Corpus extends Context.Service<
 const reasonOf = (cause: Cause.Cause<unknown>): string =>
   Option.match(Cause.findErrorOption(cause), {
     onNone: () => Cause.pretty(cause),
-    onSome: (e) => (Predicate.hasProperty(e, "reason") ? String(e.reason) : String(e)),
+    onSome: (entry) =>
+      Predicate.hasProperty(entry, "reason") ? String(entry.reason) : String(entry),
   });
 
 /** How long one format's files may take in all. */
@@ -282,6 +289,7 @@ const smoke = (tallies: Tallies, { name, path, format }: CorpusFile) =>
         return yield* reader.read(bytes(data)).pipe(Effect.timeout(TIMEOUT));
       }),
     );
+
     const tally = (tallies.counts[format] ??= { read: 0, rejected: 0 });
     if (Exit.isSuccess(exit)) {
       tally.read++;
@@ -300,7 +308,7 @@ layer(Corpus.layer.pipe(Layer.provideMerge(NodeServices.layer)))("corpus smoke",
   it.effect("the corpora hold every format but those listed without one", () =>
     Effect.gen(function* () {
       const { patterns } = yield* Corpus;
-      const missing = Rec.keys(READERS).filter(
+      const missing = Record.keys(READERS).filter(
         (format) => !patterns.some((pattern) => pattern.endsWith(`.${format}`)),
       );
       expect(missing).toEqual(WITHOUT_CORPUS);
@@ -314,7 +322,7 @@ layer(Corpus.layer.pipe(Layer.provideMerge(NodeServices.layer)))("corpus smoke",
         const { files, tallies } = yield* Corpus;
         const ofFormat = files.filter((file) => file.format === format);
         // no corpus is fetched
-        ctx.skip(Arr.isReadonlyArrayEmpty(files));
+        ctx.skip(Array.isReadonlyArrayEmpty(files));
         expect(ofFormat).not.toEqual([]);
         const problems = yield* Effect.forEach(ofFormat, (file) => smoke(tallies, file), {
           concurrency: 1,

@@ -3,7 +3,7 @@
  * format and combination of them once, numbered as its cells first use it.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
@@ -30,7 +30,7 @@ const MAX_FORMAT = 255;
 class Table {
   private readonly indices: Map<string, number>;
   constructor(initial: ReadonlyArray<string>) {
-    this.indices = new Map(initial.map((xml, i) => [xml, i]));
+    this.indices = new Map(initial.map((xml, index) => [xml, index]));
   }
   indexOf(xml: string): number {
     const found = this.indices.get(xml);
@@ -41,8 +41,8 @@ class Table {
   }
   /** The fragments in `<name count="n">`, or nothing for none. */
   xml(name: string): string {
-    const all = Array.from(this.indices.keys());
-    return Arr.isReadonlyArrayEmpty(all)
+    const all = globalThis.Array.from(this.indices.keys());
+    return Array.isReadonlyArrayEmpty(all)
       ? ""
       : `<${name} count="${all.length}">${all.join("")}</${name}>`;
   }
@@ -81,13 +81,13 @@ const over = (font: Option.Option<FontProps>, base: Option.Option<FontProps>): F
   const field = <A>(of: (props: FontProps) => Option.Option<A>) =>
     Option.orElse(Option.flatMap(font, of), () => Option.flatMap(base, of));
   return FontProps.make({
-    family: field((f) => f.family),
-    size: field((f) => f.size),
-    bold: field((f) => f.bold),
-    italic: field((f) => f.italic),
-    underline: field((f) => f.underline),
-    strike: field((f) => f.strike),
-    color: field((f) => f.color),
+    family: field((value) => value.family),
+    size: field((value) => value.size),
+    bold: field((value) => value.bold),
+    italic: field((value) => value.italic),
+    underline: field((value) => value.underline),
+    strike: field((value) => value.strike),
+    color: field((value) => value.color),
   });
 };
 
@@ -95,7 +95,7 @@ const over = (font: Option.Option<FontProps>, base: Option.Option<FontProps>): F
 export const runFontXml = (style: Option.Option<Style>, base: Option.Option<FontProps>): string =>
   typefaceXml(
     over(
-      Option.flatMap(style, (s) => s.font),
+      Option.flatMap(style, (state) => state.font),
       base,
     ),
     "rFont",
@@ -122,23 +122,25 @@ const unwritable = (style: Style): ReadonlyArray<string> => {
   const font = <A>(field: (font: FontProps) => Option.Option<A>) =>
     Option.flatMap(style.font, field);
   return [
-    ...Arr.fromOption(
+    ...Array.fromOption(
       Option.filter(
-        font((f) => f.color),
+        font((field) => field.color),
         isNoColor,
       ),
-    ).map((c) => `font colour "${c}"`),
-    ...Arr.fromOption(Option.filter(style.background, isNoColor)).map((c) => `background "${c}"`),
+    ).map((character) => `font colour "${character}"`),
+    ...Array.fromOption(Option.filter(style.background, isNoColor)).map(
+      (character) => `background "${character}"`,
+    ),
     ...Option.match(style.borders, { onNone: () => [], onSome: borderColors })
       .filter(isNoColor)
-      .map((c) => `border colour "${c}"`),
-    ...Arr.fromOption(
+      .map((character) => `border colour "${character}"`),
+    ...Array.fromOption(
       Option.filter(
-        font((f) => f.size),
+        font((field) => field.size),
         (size) => !isFontSize(size),
       ),
     ).map((size) => `font size ${size}`),
-    ...Arr.fromOption(Option.filter(style.numberFormat, (code) => !isWritableFormat(code))).map(
+    ...Array.fromOption(Option.filter(style.numberFormat, (code) => !isWritableFormat(code))).map(
       () => `a number format of over ${MAX_FORMAT} characters`,
     ),
   ];
@@ -189,15 +191,15 @@ export class StyleSheet {
   private add(style: Option.Option<Style>, code: string): number {
     const field = <A>(of: (style: Style) => Option.Option<A>) => Option.flatMap(style, of);
     const font = Option.match(
-      field((s) => s.font),
+      field((state) => state.font),
       {
         onNone: () => 0,
-        onSome: (f) => this.fonts.indexOf(fontXml(over(Option.some(f), this.font))),
+        onSome: (value) => this.fonts.indexOf(fontXml(over(Option.some(value), this.font))),
       },
     );
     const fill = Option.match(
       Option.flatMap(
-        field((s) => s.background),
+        field((state) => state.background),
         argbOf,
       ),
       {
@@ -209,21 +211,21 @@ export class StyleSheet {
       },
     );
     const border = Option.match(
-      field((s) => s.borders),
-      { onNone: () => 0, onSome: (b) => this.borders.indexOf(borderXml(b)) },
+      field((state) => state.borders),
+      { onNone: () => 0, onSome: (other) => this.borders.indexOf(borderXml(other)) },
     );
     const format = this.formatId(code);
     const alignment =
       Option.match(
-        field((s) => s.align),
-        { onNone: () => "", onSome: (a) => HORIZONTAL[a] },
+        field((state) => state.align),
+        { onNone: () => "", onSome: (left) => HORIZONTAL[left] },
       ) +
       Option.match(
-        field((s) => s.verticalAlign),
-        { onNone: () => "", onSome: (a) => VERTICAL[a] },
+        field((state) => state.verticalAlign),
+        { onNone: () => "", onSome: (left) => VERTICAL[left] },
       ) +
       (Option.contains(
-        field((s) => s.wrap),
+        field((state) => state.wrap),
         true,
       )
         ? ` wrapText="1"`
@@ -256,14 +258,14 @@ export class StyleSheet {
             code: "xlsx.styleDropped",
             severity: "dropped-formatting",
             path: [],
-            detail: `not written, as Excel has no such style: ${Array.from(this.lost).join(", ")}`,
+            detail: `not written, as Excel has no such style: ${globalThis.Array.from(this.lost).join(", ")}`,
           },
         ];
   }
 
   /** The `styleSheet` element. */
   xml(namespace: string): string {
-    const formats = Array.from(
+    const formats = globalThis.Array.from(
       this.formats,
       ([code, id]) => `<numFmt numFmtId="${id}" formatCode="${escapeAttr(code)}"/>`,
     );
@@ -284,7 +286,7 @@ export class StyleSheet {
 /** A style's number format, empty for none. */
 const formatOf = (style: Option.Option<Style>): string =>
   Option.getOrElse(
-    Option.flatMap(style, (s) => s.numberFormat),
+    Option.flatMap(style, (state) => state.numberFormat),
     () => "",
   );
 

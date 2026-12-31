@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test, vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -55,22 +55,22 @@ import {
 } from "../../src/csv/index.ts";
 
 /** A printed number with its last digit nudged each way: decimals that no longer print as written. */
-const nudged = (s: string): Array<string> => {
-  const last = s.charCodeAt(s.length - 1) - 48;
+const nudged = (state: string): Array<string> => {
+  const last = state.charCodeAt(state.length - 1) - 48;
   return [last - 1, last + 1, last + 2]
-    .filter((d) => d >= 1 && d <= 9)
-    .map((d) => s.slice(0, -1) + String(d));
+    .filter((delta) => delta >= 1 && delta <= 9)
+    .map((delta) => state.slice(0, -1) + String(delta));
 };
 
 /** A number's significant digits: from the first non-zero digit to the last. */
-const significantDigits = (d: string) => d.replace(/^0+/, "").replace(/0+$/, "");
+const significantDigits = (digits: string) => digits.replace(/^0+/, "").replace(/0+$/, "");
 
 /** A CSV row's cells as nodes: the reader writes every field, so a row has no gaps. */
-const cellsOf = (row: WorksheetRow) => rowEntries(row).map(([, c]) => c);
+const cellsOf = (row: WorksheetRow) => rowEntries(row).map(([, sheetCell]) => sheetCell);
 
 /** A document's first worksheet; fails the test when it has none. */
 const firstWorksheet = (doc: Document): Worksheet => {
-  const ws = doc.blocks.find((b) => Predicate.isTagged(b, "Worksheet"));
+  const ws = doc.blocks.find((block) => Predicate.isTagged(block, "Worksheet"));
   assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"), "no worksheet");
   return ws;
 };
@@ -84,23 +84,26 @@ const readValues = (input: string, options?: CsvReaderOptions) =>
         inference: Option.some("cell"),
         ...options,
       }).read(text(input)),
-    ).rows.map((r) => cellsOf(r).map((c) => ("value" in c ? c.value : null)));
+    ).rows.map((row) =>
+      cellsOf(row).map((sheetCell) => ("value" in sheetCell ? sheetCell.value : null)),
+    );
   });
 
 /** The cell values the reader gives a small typed table under `options`. */
 const defaultValues = (options?: CsvReaderOptions) =>
   Effect.gen(function* () {
     const doc = yield* makeCsvReader(options).read(text("id,code,n\n1,007,2.5\n2,8,3\n"));
-    return firstWorksheet(doc).rows.map((r) =>
-      cellsOf(r).map((c) => ("value" in c ? c.value : null)),
+
+    return firstWorksheet(doc).rows.map((row) =>
+      cellsOf(row).map((sheetCell) => ("value" in sheetCell ? sheetCell.value : null)),
     );
   });
 
 /** The cell values the reader gives `input` under `options`, header sniffing included. */
 const sniffedValues = (input: string, options?: CsvReaderOptions) =>
   Effect.gen(function* () {
-    return firstWorksheet(yield* makeCsvReader(options).read(text(input))).rows.map((r) =>
-      cellsOf(r).map((c) => ("value" in c ? c.value : null)),
+    return firstWorksheet(yield* makeCsvReader(options).read(text(input))).rows.map((row) =>
+      cellsOf(row).map((sheetCell) => ("value" in sheetCell ? sheetCell.value : null)),
     );
   });
 
@@ -111,7 +114,7 @@ describe("CSV reader", () => {
         text("alice,30,true\nbob,,false\n"),
       );
       const ws = firstWorksheet(doc);
-      expect(cellsOf(ws.rows[0]!).map((c) => c._tag)).toEqual([
+      expect(cellsOf(ws.rows[0]!).map((sheetCell) => sheetCell._tag)).toEqual([
         "CellText",
         "CellNumber",
         "CellBoolean",
@@ -124,7 +127,9 @@ describe("CSV reader", () => {
     Effect.gen(function* () {
       const doc = yield* makeCsvReader({ inferTypes: Option.some(false) }).read(text("1,true\n"));
       const ws = firstWorksheet(doc);
-      expect(cellsOf(ws.rows[0]!).every((c) => Predicate.isTagged(c, "CellText"))).toBe(true);
+      expect(
+        cellsOf(ws.rows[0]!).every((sheetCell) => Predicate.isTagged(sheetCell, "CellText")),
+      ).toBe(true);
     }),
   );
 
@@ -134,7 +139,10 @@ describe("CSV reader", () => {
         text("name,age\nalice,30\n"),
       );
       const ws = firstWorksheet(doc);
-      expect(cellsOf(ws.rows[0]!).map((c) => c._tag)).toEqual(["CellText", "CellText"]);
+      expect(cellsOf(ws.rows[0]!).map((sheetCell) => sheetCell._tag)).toEqual([
+        "CellText",
+        "CellText",
+      ]);
       expect(cellsOf(ws.rows[1]!)[1]).toMatchObject({ _tag: "CellNumber", value: 30 });
     }),
   );
@@ -156,9 +164,9 @@ describe("CSV reader", () => {
       if (raw === "") return cell.blank();
       const lower = raw.toLowerCase();
       if (lower === "true" || lower === "false") return cell.boolean(lower === "true");
-      const m = grammar.exec(raw);
-      if (m === null) return cell.text(raw);
-      const [, sign, int = "", frac = "", exp = "0"] = m;
+      const match = grammar.exec(raw);
+      if (match === null) return cell.text(raw);
+      const [, sign, int = "", frac = "", exp = "0"] = match;
       const value = Number(`${sign}${int}.${frac || "0"}e${exp}`);
       const shortest = Math.abs(value).toExponential().replace(/e.*$/, "").replace(".", "");
       return significantDigits(shortest) === significantDigits(int + frac)
@@ -167,13 +175,15 @@ describe("CSV reader", () => {
     };
     // a Lehmer generator, so the values are the same on every run
     let seed = 2026;
-    const next = (n: number) => {
+    const next = (count: number) => {
       seed = (seed * 48271) % 2147483647;
-      return seed % n;
+      return seed % count;
     };
     const alphabet = "0123456789-+.eE x";
-    const samples = Array.from({ length: 20000 }, () =>
-      Array.from({ length: 1 + next(20) }, () => alphabet[next(alphabet.length)]).join(""),
+    const samples = globalThis.Array.from({ length: 20000 }, () =>
+      globalThis.Array.from({ length: 1 + next(20) }, () => alphabet[next(alphabet.length)]).join(
+        "",
+      ),
     );
     for (const raw of [...samples, "-", "-0", "0.0", "1e", "1e+", "1e-5", "-0e0", "9".repeat(16)]) {
       expect(inferCell(raw), raw).toEqual(reference(raw));
@@ -184,26 +194,32 @@ describe("CSV reader", () => {
     // form), random digit strings, and integers about 2^53
     const unit = () => next(2147483647) / 2147483647;
     const randomDigits = (): string => {
-      const n = 15 + next(4);
-      const digits = String(1 + next(9)) + Arr.makeBy(n - 1, () => String(next(10))).join("");
-      const point = next(n + 1);
-      return point === n
+      const sum = 15 + next(4);
+      const digits = String(1 + next(9)) + Array.makeBy(sum - 1, () => String(next(10))).join("");
+      const point = next(sum + 1);
+      return point === sum
         ? digits
         : point === 0
           ? `0.${"0".repeat(next(4))}${digits}`
           : `${digits.slice(0, point)}.${digits.slice(point)}`;
     };
-    const long = Arr.flatten(
-      Arr.makeBy(12000, () => {
+    const long = Array.flatten(
+      Array.makeBy(12000, () => {
         const printed = String((next(2) === 0 ? -1 : 1) * unit() * 10 ** (next(34) - 12));
         return [printed, ...nudged(printed), `${printed}1`, `${printed}0`, randomDigits()];
       }),
     );
-    const nearTwo53 = Arr.makeBy(2000, (i) => String(2 ** 53 + i - 1000));
+    const nearTwo53 = Array.makeBy(2000, (index) => String(2 ** 53 + index - 1000));
     // powers of two and the doubles either side of them, where the gap to the
     // next double up is twice the gap down (decimal.ts's ulpOf)
-    const nearPowers = Arr.makeBy(140, (i) => 2 ** (i - 70)).flatMap((p) =>
-      [p, p * (1 + 2 ** -52), p * (1 - 2 ** -53), p * 3, p * (3 + 2 ** -51)].map(String),
+    const nearPowers = Array.makeBy(140, (index) => 2 ** (index - 70)).flatMap((point) =>
+      [
+        point,
+        point * (1 + 2 ** -52),
+        point * (1 - 2 ** -53),
+        point * 3,
+        point * (3 + 2 ** -51),
+      ].map(String),
     );
     const mismatches = [
       ...long,
@@ -254,29 +270,29 @@ describe("CSV reader", () => {
         ["7", "8", "9"],
       ];
       let seed = 11;
-      const next = (n: number) => {
+      const next = (count: number) => {
         seed = (seed * 48271) % 2147483647;
-        return seed % n;
+        return seed % count;
       };
-      const rows = Arr.makeBy(300, () => pools.map((pool) => pool[next(pool.length)] ?? ""));
-      const csv = ["c0,c1,c2,c3,c4", ...rows.map((r) => r.join(","))].join("\n") + "\n";
+      const rows = Array.makeBy(300, () => pools.map((pool) => pool[next(pool.length)] ?? ""));
+      const csv = ["c0,c1,c2,c3,c4", ...rows.map((row) => row.join(","))].join("\n") + "\n";
       const doc = yield* makeCsvReader({ treatFirstRowAsHeader: Option.some(true) }).read(
         text(csv),
       );
       const read = firstWorksheet(doc)
         .rows.slice(1)
         .map((row) => cellsOf(row));
-      const kinds = pools.map((_, c) => {
-        const tags = Arr.dedupe(
-          rows.map((r) => inferCell(r[c] ?? "")._tag).filter((tag) => tag !== "CellBlank"),
+      const kinds = pools.map((_, index) => {
+        const tags = Array.dedupe(
+          rows.map((row) => inferCell(row[index] ?? "")._tag).filter((tag) => tag !== "CellBlank"),
         );
         return tags.length === 1 ? tags[0] : "CellText";
       });
-      const expected = rows.map((r) =>
-        r.map((raw, c) => {
+      const expected = rows.map((row) =>
+        row.map((raw, index) => {
           const inferred = inferCell(raw);
           if (Predicate.isTagged(inferred, "CellBlank")) return inferred;
-          return kinds[c] === "CellText" ? cell.text(raw) : inferred;
+          return kinds[index] === "CellText" ? cell.text(raw) : inferred;
         }),
       );
       expect(read).toEqual(expected);
@@ -380,7 +396,7 @@ describe("CSV reader", () => {
         nullValues: Option.some(["", "NA", "NULL"]),
         treatFirstRowAsHeader: Option.some(false),
       }).read(text("NA,NULL,,na\n"));
-      expect(cellsOf(firstWorksheet(doc).rows[0]!).map((c) => c._tag)).toEqual([
+      expect(cellsOf(firstWorksheet(doc).rows[0]!).map((sheetCell) => sheetCell._tag)).toEqual([
         "CellBlank",
         "CellBlank",
         "CellBlank",
@@ -641,11 +657,11 @@ describe("CSV scanner", () => {
 
   it.effect("an unclosed quote fails with its line and column", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(scanCsv('a,b\nc,"d\ne\n'));
-      expect(Result.isFailure(r)).toBe(true);
-      assert(Result.isFailure(r));
-      expect(r.failure.reason).toContain("closing quote");
-      expect(r.failure.position).toEqual(
+      const result = yield* Effect.result(scanCsv('a,b\nc,"d\ne\n'));
+      expect(Result.isFailure(result)).toBe(true);
+      assert(Result.isFailure(result));
+      expect(result.failure.reason).toContain("closing quote");
+      expect(result.failure.position).toEqual(
         Option.some(SourcePosition.make({ row: Option.some(3), column: Option.some(0) })),
       );
     }),
@@ -653,10 +669,10 @@ describe("CSV scanner", () => {
 
   it.effect("rejects rows with the wrong column count", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(
+      const result = yield* Effect.result(
         scanCsv("a,b\n1\n", undefined, { treatFirstRowAsHeader: Option.some(true) }),
       );
-      expect(Result.isFailure(r) && r.failure.position).toEqual(
+      expect(Result.isFailure(result) && result.failure.position).toEqual(
         Option.some(SourcePosition.make({ row: Option.some(1) })),
       );
     }),
@@ -664,8 +680,10 @@ describe("CSV scanner", () => {
 
   it.effect("without headers, rows must match the first row's width", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(scanCsv("a,b\nc\n"));
-      expect(Result.isFailure(r) && r.failure.reason).toBe("Row 1 has 1 columns, expected 2");
+      const result = yield* Effect.result(scanCsv("a,b\nc\n"));
+      expect(Result.isFailure(result) && result.failure.reason).toBe(
+        "Row 1 has 1 columns, expected 2",
+      );
       expect(yield* scannedRows("a,b\nc\n", { allowVariableColumns: Option.some(true) })).toEqual([
         ["a", "b"],
         ["c"],
@@ -675,10 +693,10 @@ describe("CSV scanner", () => {
 
   it.effect("column-count errors report the source row", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(
+      const result = yield* Effect.result(
         scanCsv('# note\n\na,"b\nc"\r\nd\n', undefined, { lineCommentMarker: Option.some("#") }),
       );
-      expect(Result.isFailure(r) && r.failure.position).toEqual(
+      expect(Result.isFailure(result) && result.failure.position).toEqual(
         Option.some(SourcePosition.make({ row: Option.some(4) })),
       );
     }),
@@ -686,7 +704,7 @@ describe("CSV scanner", () => {
 
   it.effect("validating column counts stays linear in the input", () =>
     Effect.gen(function* () {
-      const body = Arr.makeBy(2000, (i) => `${i},x${i},"q ${i}"`).join("\n");
+      const body = Array.makeBy(2000, (index) => `${index},x${index},"q ${index}"`).join("\n");
       const csv = `a,b,c\n${body}\nlast,row,here\n`;
       // count every source position read, by the grammar or by a row-position
       // lookup (a counter, not `vi.spyOn`: recording each call's arguments
@@ -724,38 +742,42 @@ const collect = (chunks: ReadonlyArray<string>, options?: Parameters<typeof scan
   );
 
 const chunksOf = (source: string, size: number): ReadonlyArray<string> =>
-  Arr.makeBy(Math.ceil(source.length / size), (i) => source.slice(i * size, (i + 1) * size));
+  Array.makeBy(Math.ceil(source.length / size), (index) =>
+    source.slice(index * size, (index + 1) * size),
+  );
 /** A scan's rows, or its failure's reason and position. */
 const outcome = (
-  r: Result.Result<ReadonlyArray<ReadonlyArray<string>>, ParseError>,
+  result: Result.Result<ReadonlyArray<ReadonlyArray<string>>, ParseError>,
 ):
   | { readonly rows: ReadonlyArray<ReadonlyArray<string>> }
   | Pick<ParseError, "reason" | "position"> =>
-  Result.match(r, {
+  Result.match(result, {
     onSuccess: (rows) => ({ rows: [...rows] }),
     onFailure: ({ reason, position }) => ({ reason, position }),
   });
 const scanWhole = (source: string, options: Parameters<typeof scanCsv>[2]) =>
-  Effect.result(Effect.map(scanCsv(source, undefined, options), (t) => t.rows));
+  Effect.result(
+    Effect.map(scanCsv(source, undefined, options), (scannedTable) => scannedTable.rows),
+  );
 
 /** A scan's rows, or its failure's reason. */
-const scanOutcome = (r: Result.Result<ScannedTable, ParseError>) =>
-  Result.match(r, {
-    onSuccess: (t): Result.Result<ReadonlyArray<ReadonlyArray<string>>, string> =>
-      Result.succeed(t.rows),
-    onFailure: (e) => Result.fail(e.reason),
+const scanOutcome = (result: Result.Result<ScannedTable, ParseError>) =>
+  Result.match(result, {
+    onSuccess: (scannedTable): Result.Result<ReadonlyArray<ReadonlyArray<string>>, string> =>
+      Result.succeed(scannedTable.rows),
+    onFailure: (error) => Result.fail(error.reason),
   });
 
-const sameRows = Arr.makeEquivalence(Arr.makeEquivalence(Equivalence.String));
+const sameRows = Array.makeEquivalence(Array.makeEquivalence(Equivalence.String));
 
 /** Whether two scans have the same rows, or fail for the same reason. */
 const sameOutcome = (
-  a: Result.Result<ReadonlyArray<ReadonlyArray<string>>, string>,
-  b: Result.Result<ReadonlyArray<ReadonlyArray<string>>, string>,
+  left: Result.Result<ReadonlyArray<ReadonlyArray<string>>, string>,
+  right: Result.Result<ReadonlyArray<ReadonlyArray<string>>, string>,
 ): boolean =>
-  Result.isSuccess(a) && Result.isSuccess(b)
-    ? sameRows(a.success, b.success)
-    : Result.isFailure(a) && Result.isFailure(b) && a.failure === b.failure;
+  Result.isSuccess(left) && Result.isSuccess(right)
+    ? sameRows(left.success, right.success)
+    : Result.isFailure(left) && Result.isFailure(right) && left.failure === right.failure;
 
 describe("CSV scanner fast path", () => {
   // `scanCsv` scans common dialects by hand (src/fast.ts) and anything else
@@ -771,18 +793,18 @@ describe("CSV scanner fast path", () => {
   ];
   // a Lehmer generator, so the inputs are the same on every run
   let seed = 7;
-  const next = (n: number) => {
+  const next = (count: number) => {
     seed = (seed * 48271) % 2147483647;
-    return seed % n;
+    return seed % count;
   };
   const alphabet = ["a", "b", ",", ";", "\t", '"', "'", "\r", "\n", " ", "\r\n", "é"];
   const samples = [
-    ...Arr.makeBy(4000, () =>
-      Arr.makeBy(next(24), () => alphabet[next(alphabet.length)] ?? "").join(""),
+    ...Array.makeBy(4000, () =>
+      Array.makeBy(next(24), () => alphabet[next(alphabet.length)] ?? "").join(""),
     ),
     // records about as wide as the widest row literal (src/row.ts), and wider
-    ...Arr.makeBy(200, () =>
-      Arr.makeBy(3, () => Arr.makeBy(28 + next(8), () => "a").join(",")).join(
+    ...Array.makeBy(200, () =>
+      Array.makeBy(3, () => Array.makeBy(28 + next(8), () => "a").join(",")).join(
         alphabet[7 + next(2)] ?? "\n",
       ),
     ),
@@ -803,6 +825,7 @@ describe("CSV scanner fast path", () => {
                 scanCsv(`junk\n${source}`, dialect, { ...options, skipRows: Option.some(1) }),
               ),
             );
+
             return sameOutcome(fast, grammar)
               ? []
               : [{ dialect: dialect.separator + dialect.wrapper, source, fast, grammar }];
@@ -815,12 +838,12 @@ describe("CSV scanner fast path", () => {
 
   it.effect("an unclosed quote still fails where the grammar says", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(scanCsv('a,b\n"open,c\n'));
+      const result = yield* Effect.result(scanCsv('a,b\n"open,c\n'));
       // the grammar's position: the end of the input, where the closing quote was due
-      expect(Result.isFailure(r) && r.failure.position).toEqual(
+      expect(Result.isFailure(result) && result.failure.position).toEqual(
         Option.some(SourcePosition.make({ row: Option.some(2), column: Option.some(0) })),
       );
-      expect(Result.isFailure(r) && r.failure.reason).toContain("Unclosed quoted field");
+      expect(Result.isFailure(result) && result.failure.reason).toContain("Unclosed quoted field");
     }),
   );
 });
@@ -834,22 +857,24 @@ const readOutcome = (options: CsvReaderOptions, csv: string) =>
       ),
       {
         onSuccess: (doc) => ({ doc }),
-        onFailure: (e) => ({ reason: Predicate.isTagged(e, "ParseError") ? e.reason : e.message }),
+        onFailure: (error) => ({
+          reason: Predicate.isTagged(error, "ParseError") ? error.reason : error.message,
+        }),
       },
     );
   });
 
 /** A general-path outcome with the junk line's offset taken out of its row numbers. */
-const unshift = <O extends object>(o: O): O =>
-  "reason" in o && Predicate.isString(o.reason)
+const unshift = <O extends object>(value: O): O =>
+  "reason" in value && Predicate.isString(value.reason)
     ? {
-        ...o,
-        reason: o.reason.replace(
+        ...value,
+        reason: value.reason.replace(
           /^Row (\d+)/,
-          (_match: string, n: string) => `Row ${Number(n) - 1}`,
+          (_match: string, name: string) => `Row ${Number(name) - 1}`,
         ),
       }
-    : o;
+    : value;
 
 describe("CSV reader fast path", () => {
   // `read` types rows in one pass (src/fused.ts) when it can, and otherwise
@@ -857,9 +882,9 @@ describe("CSV reader fast path", () => {
   // general path on the same rows, so the two must give the same document,
   // or the same failure.
   let seed = 19;
-  const next = (n: number) => {
+  const next = (count: number) => {
     seed = (seed * 48271) % 2147483647;
-    return seed % n;
+    return seed % count;
   };
   const pools = [
     ["1", "2.5", "-3", "", "1e2"],
@@ -873,14 +898,16 @@ describe("CSV reader fast path", () => {
   const table = (): string => {
     // now and then a table wider than the widest row literal (src/row.ts)
     const width = next(10) === 0 ? 30 + next(6) : 1 + next(4);
-    const columns = Arr.makeBy(width, () => pools[next(pools.length)] ?? []);
-    const header = next(2) === 0 ? [columns.map((_, c) => `h${c}`)] : [];
-    const rows = Arr.makeBy(next(6), () => {
+    const columns = Array.makeBy(width, () => pools[next(pools.length)] ?? []);
+    const header = next(2) === 0 ? [columns.map((_, index) => `h${index}`)] : [];
+    const rows = Array.makeBy(next(6), () => {
       const row = columns.map((pool) => pool[next(pool.length)] ?? "");
       // now and then a row of another width
       return next(12) === 0 ? row.slice(1) : row;
     });
-    return [...header, ...rows].map((r) => r.join(",")).join(next(2) === 0 ? "\n" : "\r\n");
+    return [...header, ...rows]
+      .map((result) => result.join(","))
+      .join(next(2) === 0 ? "\n" : "\r\n");
   };
   const optionSets: ReadonlyArray<CsvReaderOptions> = [
     {},
@@ -911,11 +938,11 @@ describe("CSV reader fast path", () => {
         // the reader builds its rows unchecked, so a row the schema would reject
         // would pass silently: a decode of each document's encoding checks every
         // cell, on both paths
-        const tables = Arr.makeBy(400, table);
+        const tables = Array.makeBy(400, table);
         const reads = optionSets.flatMap((options) =>
           tables.flatMap((csv) =>
-            [csv, `junk\n${csv}`].map((source, i) => ({
-              options: i === 0 ? options : { ...options, skipRows: Option.some(1) },
+            [csv, `junk\n${csv}`].map((source, index) => ({
+              options: index === 0 ? options : { ...options, skipRows: Option.some(1) },
               source,
             })),
           ),
@@ -923,8 +950,8 @@ describe("CSV reader fast path", () => {
         const docs = (yield* Effect.forEach(
           reads,
           ({ options, source }) =>
-            Effect.map(Effect.result(makeCsvReader(options).read(text(source))), (r) =>
-              Result.isSuccess(r) ? [r.success] : [],
+            Effect.map(Effect.result(makeCsvReader(options).read(text(source))), (result) =>
+              Result.isSuccess(result) ? [result.success] : [],
             ),
           { concurrency: 1 },
         )).flat();
@@ -936,7 +963,7 @@ describe("CSV reader fast path", () => {
 
   it.effect("gives the general path's document or failure", () =>
     Effect.gen(function* () {
-      const tables = Arr.makeBy(1500, table);
+      const tables = Array.makeBy(1500, table);
       const cases = optionSets.flatMap((options) => tables.map((csv) => ({ options, csv })));
       const fast = yield* Effect.forEach(cases, ({ options, csv }) => readOutcome(options, csv), {
         concurrency: 1,
@@ -956,11 +983,11 @@ const readValuesOutcome = (options: CsvReaderOptions, csv: string) =>
   Effect.gen(function* () {
     return Result.match(yield* Effect.result(makeCsvReader(options).read(text(csv))), {
       onSuccess: (doc) => ({
-        rows: firstWorksheet(doc).rows.map((r) =>
-          cellsOf(r).map((c) => ("value" in c ? c.value : null)),
+        rows: firstWorksheet(doc).rows.map((row) =>
+          cellsOf(row).map((sheetCell) => ("value" in sheetCell ? sheetCell.value : null)),
         ),
       }),
-      onFailure: (e) => ({ reason: e.reason }),
+      onFailure: (error) => ({ reason: error.reason }),
     });
   });
 
@@ -969,17 +996,21 @@ const rowsOutcome = (options: CsvReaderOptions, csv: string) =>
   Effect.gen(function* () {
     return Result.match(yield* Effect.result(readCsvRows(csv, options)), {
       onSuccess: ({ headers, rows }) => ({ rows: [...Option.toArray(headers), ...rows] }),
-      onFailure: (e) => ({ reason: e.reason }),
+      onFailure: (error) => ({ reason: error.reason }),
     });
   });
 
 /** Four rows of `w` numbers, integers and halves among them. */
-const numberRows = (w: number) =>
-  Arr.makeBy(4, (r) => Arr.makeBy(w, (c) => (r * 41 + c) / 4 + (c % 2 === 0 ? 0 : 0.5)));
+const numberRows = (weight: number) =>
+  Array.makeBy(4, (index) =>
+    Array.makeBy(weight, (code) => (index * 41 + code) / 4 + (code % 2 === 0 ? 0 : 0.5)),
+  );
 
 /** Each row's values, a blank as an empty string. */
 const rowsIn = (doc: Document) =>
-  firstWorksheet(doc).rows.map((row) => cellsOf(row).map((c) => ("value" in c ? c.value : "")));
+  firstWorksheet(doc).rows.map((row) =>
+    cellsOf(row).map((sheetCell) => ("value" in sheetCell ? sheetCell.value : "")),
+  );
 
 describe("CSV preview (maxRows)", () => {
   // pieces that stress what ends a record: quotes that open a field or don't,
@@ -1000,9 +1031,9 @@ describe("CSV preview (maxRows)", () => {
     " ",
     "#c",
   ];
-  const inputs = Array.from({ length: 600 }, (_, seed) => {
+  const inputs = globalThis.Array.from({ length: 600 }, (_, seed) => {
     let state = seed + 1;
-    return Array.from({ length: 4 + (seed % 24) }, () => {
+    return globalThis.Array.from({ length: 4 + (seed % 24) }, () => {
       state = (state * 48271) % 2147483647;
       return PIECES[state % PIECES.length]!;
     }).join("");
@@ -1049,11 +1080,12 @@ describe("CSV preview (maxRows)", () => {
                 }),
               { concurrency: 1, discard: true },
             );
+
             return 1;
           }),
         { concurrency: 1 },
       );
-      expect(checked.filter((n) => n === 1).length).toBeGreaterThan(100);
+      expect(checked.filter((count) => count === 1).length).toBeGreaterThan(100);
     }),
   );
 
@@ -1067,7 +1099,7 @@ describe("CSV preview (maxRows)", () => {
     "agrees across the edge of its window, for text and bytes (%s)",
     ([_, options, eol]) =>
       Effect.forEach(
-        Arr.range(65_520, 65_540),
+        Array.range(65_520, 65_540),
         (width) =>
           Effect.gen(function* () {
             const reader = makeCsvReader({
@@ -1129,28 +1161,30 @@ describe("CSV preview (maxRows)", () => {
 describe("readCsvRows", () => {
   // the scan copies a row by a literal of its width up to 32, and slices a
   // wider one (src/row.ts); rows of numbers have literals of their own
-  it.effect.each(Arr.makeBy(40, (i) => i + 1))("copies a row of width %i out of the scan", (w) =>
-    Effect.gen(function* () {
-      // rows of numbers, then a wider one and a narrower one
-      const expected = [
-        ...numberRows(w),
-        [...Arr.makeBy(w, () => 1.25), 7],
-        Arr.makeBy(w - 1, (c) => c + 0.75),
-      ].filter(Arr.isArrayNonEmpty);
-      const csv = expected.map((row) => row.join(",")).join("\n");
-      const options = {
-        treatFirstRowAsHeader: Option.some(false),
-        allowVariableColumns: Option.some(true),
-      };
-      expect((yield* readCsvRows(csv, options)).rows).toEqual(expected);
-      const doc = yield* makeCsvReader(options).read(text(csv));
-      expect(firstWorksheet(doc).rows.map(rowCellsOf)).toEqual(expected);
-      // a CSV document's rows are plain rows
-      expect(firstWorksheet(doc).rows.every(isPlainRow)).toBe(true);
-      const words = Arr.makeBy(w, (c) => `w${c}`);
-      const scanned = yield* scanCsv(`${words.join(",")}\n${words.join(",")}\n`);
-      expect(scanned.rows).toEqual([words, words]);
-    }),
+  it.effect.each(Array.makeBy(40, (index) => index + 1))(
+    "copies a row of width %i out of the scan",
+    (weight) =>
+      Effect.gen(function* () {
+        // rows of numbers, then a wider one and a narrower one
+        const expected = [
+          ...numberRows(weight),
+          [...Array.makeBy(weight, () => 1.25), 7],
+          Array.makeBy(weight - 1, (index) => index + 0.75),
+        ].filter(Array.isArrayNonEmpty);
+        const csv = expected.map((row) => row.join(",")).join("\n");
+        const options = {
+          treatFirstRowAsHeader: Option.some(false),
+          allowVariableColumns: Option.some(true),
+        };
+        expect((yield* readCsvRows(csv, options)).rows).toEqual(expected);
+        const doc = yield* makeCsvReader(options).read(text(csv));
+        expect(firstWorksheet(doc).rows.map(rowCellsOf)).toEqual(expected);
+        // a CSV document's rows are plain rows
+        expect(firstWorksheet(doc).rows.every(isPlainRow)).toBe(true);
+        const words = Array.makeBy(weight, (index) => `w${index}`);
+        const scanned = yield* scanCsv(`${words.join(",")}\n${words.join(",")}\n`);
+        expect(scanned.rows).toEqual([words, words]);
+      }),
   );
 
   it.effect("reads a header and typed values", () =>
@@ -1225,16 +1259,16 @@ describe("readCsvRows", () => {
 
   it.effect("fails as read does", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(readCsvRows('a,b\n"open\n'));
-      expect(Result.isFailure(r) && r.failure.reason).toContain("Unclosed quoted field");
+      const result = yield* Effect.result(readCsvRows('a,b\n"open\n'));
+      expect(Result.isFailure(result) && result.failure.reason).toContain("Unclosed quoted field");
     }),
   );
 
   // the same tables and options as the reader's fast-path test, with long decimals among them
   let seed = 23;
-  const next = (n: number) => {
+  const next = (count: number) => {
     seed = (seed * 48271) % 2147483647;
-    return seed % n;
+    return seed % count;
   };
   const pools = [
     ["1", "2.5", "-3", "", "1e2"],
@@ -1249,13 +1283,15 @@ describe("readCsvRows", () => {
   const table = (): string => {
     // now and then a table wider than the widest row literal (src/row.ts)
     const width = next(10) === 0 ? 30 + next(6) : 1 + next(4);
-    const columns = Arr.makeBy(width, () => pools[next(pools.length)] ?? []);
-    const header = next(2) === 0 ? [columns.map((_, c) => `h${c}`)] : [];
-    const rows = Arr.makeBy(next(6), () => {
+    const columns = Array.makeBy(width, () => pools[next(pools.length)] ?? []);
+    const header = next(2) === 0 ? [columns.map((_, index) => `h${index}`)] : [];
+    const rows = Array.makeBy(next(6), () => {
       const row = columns.map((pool) => pool[next(pool.length)] ?? "");
       return next(12) === 0 ? row.slice(1) : row;
     });
-    return [...header, ...rows].map((r) => r.join(",")).join(next(2) === 0 ? "\n" : "\r\n");
+    return [...header, ...rows]
+      .map((result) => result.join(","))
+      .join(next(2) === 0 ? "\n" : "\r\n");
   };
   const optionSets: ReadonlyArray<CsvReaderOptions> = [
     {},
@@ -1276,7 +1312,7 @@ describe("readCsvRows", () => {
   ];
   it.effect("gives read's values, by its one-pass path and its general one", () =>
     Effect.gen(function* () {
-      const tables = Arr.makeBy(1500, table);
+      const tables = Array.makeBy(1500, table);
       const cases = optionSets.flatMap((options) => tables.map((csv) => ({ options, csv })));
       const rows = yield* Effect.forEach(cases, ({ options, csv }) => rowsOutcome(options, csv), {
         concurrency: 1,
@@ -1300,8 +1336,8 @@ describe("readCsvRows", () => {
 describe("CSV stream scanner", () => {
   it.effect("rows may be split across chunks anywhere", () =>
     Effect.gen(function* () {
-      const r = yield* collect(['a,"b', '\n""c"', '""\r', "\nd,e"]);
-      expect(Result.isSuccess(r) && [...r.success]).toEqual([
+      const result = yield* collect(['a,"b', '\n""c"', '""\r', "\nd,e"]);
+      expect(Result.isSuccess(result) && [...result.success]).toEqual([
         ["a", 'b\n"c"'],
         ["d", "e"],
       ]);
@@ -1312,7 +1348,7 @@ describe("CSV stream scanner", () => {
     Effect.gen(function* () {
       const first = yield* pipe(
         Stream.concat(Stream.make("a,b\n"), Stream.never),
-        (s) => scanCsvStream(s, undefined, { treatFirstRowAsHeader: Option.some(false) }),
+        (state) => scanCsvStream(state, undefined, { treatFirstRowAsHeader: Option.some(false) }),
         Stream.take(1),
         Stream.runCollect,
       );
@@ -1332,7 +1368,7 @@ describe("CSV stream scanner", () => {
   it.effect("emits the rows before a bad one, then fails at it, within one chunk", () =>
     Effect.gen(function* () {
       const seen: Array<ReadonlyArray<string>> = [];
-      const r = yield* Effect.result(
+      const result = yield* Effect.result(
         Stream.runForEach(
           scanCsvStream(Stream.make("h1,h2\n1,2\n3,4\n5\n6,7\n"), undefined, {
             treatFirstRowAsHeader: Option.some(true),
@@ -1344,17 +1380,19 @@ describe("CSV stream scanner", () => {
         ["1", "2"],
         ["3", "4"],
       ]);
-      expect(Result.isFailure(r) && r.failure.reason).toBe("Row 3 has 1 columns, expected 2");
+      expect(Result.isFailure(result) && result.failure.reason).toBe(
+        "Row 3 has 1 columns, expected 2",
+      );
     }),
   );
 
   it.effect("a stream failing its header check emits nothing", () =>
     Effect.gen(function* () {
-      const r = yield* collect(["a,a\n1,2\n"], {
+      const result = yield* collect(["a,a\n1,2\n"], {
         treatFirstRowAsHeader: Option.some(true),
         validateHeaders: Option.some(true),
       });
-      expect(outcome(r)).toEqual({
+      expect(outcome(result)).toEqual({
         reason: 'Header "a" appears in columns 1 and 2',
         position: Option.some(SourcePosition.make({ row: Option.some(0), column: Option.some(1) })),
       });
@@ -1363,17 +1401,17 @@ describe("CSV stream scanner", () => {
 
   it.effect("skipRows drops physical lines across chunk boundaries", () =>
     Effect.gen(function* () {
-      const r = yield* collect(["junk", " line\nmore\na,b\n"], { skipRows: Option.some(2) });
-      expect(Result.isSuccess(r) && [...r.success]).toEqual([["a", "b"]]);
+      const result = yield* collect(["junk", " line\nmore\na,b\n"], { skipRows: Option.some(2) });
+      expect(Result.isSuccess(result) && [...result.success]).toEqual([["a", "b"]]);
     }),
   );
 
   it.effect("skipRows counts bare CR and CRLF split across chunks", () =>
     Effect.gen(function* () {
-      const r = yield* collect(["junk\r", "\nmore\r", "a,b\r", "\nc,d\n"], {
+      const result = yield* collect(["junk\r", "\nmore\r", "a,b\r", "\nc,d\n"], {
         skipRows: Option.some(2),
       });
-      expect(Result.isSuccess(r) && [...r.success]).toEqual([
+      expect(Result.isSuccess(result) && [...result.success]).toEqual([
         ["a", "b"],
         ["c", "d"],
       ]);
@@ -1382,11 +1420,11 @@ describe("CSV stream scanner", () => {
 
   it.effect("syntax errors carry their source position", () =>
     Effect.gen(function* () {
-      const r = yield* collect(["x\n", "a,b\nc,", '"d\ne\n'], { skipRows: Option.some(1) });
-      expect(Result.isFailure(r) && r.failure.reason).toBe(
+      const result = yield* collect(["x\n", "a,b\nc,", '"d\ne\n'], { skipRows: Option.some(1) });
+      expect(Result.isFailure(result) && result.failure.reason).toBe(
         "Unclosed quoted field: expected a closing quote",
       );
-      expect(Result.isFailure(r) && r.failure.position).toEqual(
+      expect(Result.isFailure(result) && result.failure.position).toEqual(
         Option.some(SourcePosition.make({ row: Option.some(4), column: Option.some(0) })),
       );
     }),
@@ -1394,8 +1432,8 @@ describe("CSV stream scanner", () => {
 
   it.effect("column-count errors report the source row", () =>
     Effect.gen(function* () {
-      const r = yield* collect(['a,"b\nc"\n\n', "d\n"]);
-      expect(Result.isFailure(r) && r.failure.position).toEqual(
+      const result = yield* collect(['a,"b\nc"\n\n', "d\n"]);
+      expect(Result.isFailure(result) && result.failure.position).toEqual(
         Option.some(SourcePosition.make({ row: Option.some(3) })),
       );
     }),
@@ -1403,11 +1441,11 @@ describe("CSV stream scanner", () => {
 
   it.effect("providedHeaders replace the header row and set the width", () =>
     Effect.gen(function* () {
-      const r = yield* collect(["h\n1,2\n"], {
+      const result = yield* collect(["h\n1,2\n"], {
         treatFirstRowAsHeader: Option.some(true),
         providedHeaders: Option.some(["x", "y"]),
       });
-      expect(Result.isSuccess(r) && [...r.success]).toEqual([["1", "2"]]);
+      expect(Result.isSuccess(result) && [...result.success]).toEqual([["1", "2"]]);
     }),
   );
 
@@ -1436,7 +1474,7 @@ describe("CSV stream scanner", () => {
           }),
         { concurrency: "unbounded" },
       );
-      expect(pairs.map((p) => p.streamed)).toEqual(pairs.map((p) => p.whole));
+      expect(pairs.map((pair) => pair.streamed)).toEqual(pairs.map((pair) => pair.whole));
     }),
   );
 
@@ -1456,8 +1494,8 @@ describe("CSV stream scanner", () => {
 
   it.effect("ignores a leading byte order mark", () =>
     Effect.gen(function* () {
-      const r = yield* collect(["", "﻿a,b\n"]);
-      expect(Result.isSuccess(r) && [...r.success]).toEqual([["a", "b"]]);
+      const result = yield* collect(["", "﻿a,b\n"]);
+      expect(Result.isSuccess(result) && [...result.success]).toEqual([["a", "b"]]);
     }),
   );
 });
@@ -1467,14 +1505,16 @@ const sheet = (rows: ReadonlyArray<ReadonlyArray<SheetCell>>) =>
 const written = (rows: ReadonlyArray<ReadonlyArray<SheetCell>>, options?: CsvWriterOptions) =>
   Effect.gen(function* () {
     const out = yield* makeCsvWriter(options).write(sheet(rows));
+
     return Predicate.isTagged(out, "Text") ? out.text : "";
   });
 
 /** The reason the CSV writer fails `rows` under `options`, if it fails. */
 const failure = (rows: ReadonlyArray<ReadonlyArray<SheetCell>>, options: CsvWriterOptions) =>
   Effect.gen(function* () {
-    const r = yield* Effect.result(makeCsvWriter(options).write(sheet(rows)));
-    return Result.isFailure(r) ? r.failure.reason : undefined;
+    const result = yield* Effect.result(makeCsvWriter(options).write(sheet(rows)));
+
+    return Result.isFailure(result) ? result.failure.reason : undefined;
   });
 
 describe("CSV writer", () => {
@@ -1569,7 +1609,9 @@ describe("CSV writer", () => {
 
   it.effect("keeps rows holding a single blank cell", () =>
     Effect.gen(function* () {
-      const rows = ["a", "", "b", "", "c"].map((v) => [v === "" ? cell.blank() : cell.text(v)]);
+      const rows = ["a", "", "b", "", "c"].map((value) => [
+        value === "" ? cell.blank() : cell.text(value),
+      ]);
       const out = yield* written(rows);
       expect(out).toBe('a\n""\nb\n""\nc\n');
       expect(firstWorksheet(yield* makeCsvReader().read(text(out))).rows).toHaveLength(5);
@@ -1609,7 +1651,9 @@ describe("CSV writer", () => {
       ]);
       expect(yield* written([[cell.number(1e21)]])).toBe("1000000000000000000000\n");
       expect(
-        yield* written([[cell.number(1.5)]], { formatNumber: Option.some((n) => n.toFixed(2)) }),
+        yield* written([[cell.number(1.5)]], {
+          formatNumber: Option.some((count) => count.toFixed(2)),
+        }),
       ).toBe("1.50\n");
     }),
   );
@@ -1651,7 +1695,7 @@ describe("CSV writer", () => {
         (prefix) => written([[cell.text(`${prefix}cmd()`)]]),
         { concurrency: "unbounded" },
       );
-      expect(outs).toEqual(prefixes.map((p) => `"'${p}cmd()"\n`));
+      expect(outs).toEqual(prefixes.map((prefix) => `"'${prefix}cmd()"\n`));
       // a field that merely holds one is untouched
       expect(yield* written([[cell.text("a=b"), cell.text("c-d"), cell.text(" e")]])).toBe(
         'a=b,c-d," e"\n',
@@ -1681,7 +1725,10 @@ describe("CSV writer", () => {
       const rows = [[cell.text("=1+1")], [cell.text("plain")]];
       const collectChunks = (options?: CsvWriterOptions) =>
         Stream.runCollect(
-          renderCsvStream(Stream.fromIterable(rows.map((cells, i) => sheetRow(i, cells))), options),
+          renderCsvStream(
+            Stream.fromIterable(rows.map((cells, index) => sheetRow(index, cells))),
+            options,
+          ),
         );
       expect([...(yield* collectChunks())]).toEqual([`"'=1+1"\n`, "plain\n"]);
       expect([...(yield* collectChunks({ escapeFormulae: Option.some(false) }))]).toEqual([
@@ -1699,10 +1746,10 @@ describe("CSV writer", () => {
         '"a",1,"true",""\n',
       );
       expect(yield* written([row], { quoting: Option.some("none") })).toBe("a,1,true,\n");
-      const r = yield* Effect.result(
+      const result = yield* Effect.result(
         makeCsvWriter({ quoting: Option.some("none") }).write(sheet([[cell.text("a,b")]])),
       );
-      expect(Result.isFailure(r) && r.failure.reason).toBe(
+      expect(Result.isFailure(result) && result.failure.reason).toBe(
         "Row 0 has a field that needs quotes and cannot be written without quoting",
       );
     }),
@@ -1822,7 +1869,7 @@ describe("CSV writer", () => {
 
   it.effect("pads a sheet of many rows without overflowing the stack", () =>
     Effect.gen(function* () {
-      const rows = Array.from({ length: 300_000 }, (_, i) => [cell.number(i)]);
+      const rows = globalThis.Array.from({ length: 300_000 }, (_, index) => [cell.number(index)]);
       const out = yield* makeCsvWriter({ padRows: Option.some(true) }).write(
         trustAs<CsvFeature>(document([worksheet("S", rows)])),
       );
@@ -1832,8 +1879,8 @@ describe("CSV writer", () => {
 
   test("renderField quotes only a field that needs it, as the minimal mode does", () => {
     expect(
-      ["plain", "a,b", 'say "hi"', "two\nlines", "cr\r", " edge", "edge\u00a0", ""].map((f) =>
-        renderField(f, StandardDialect),
+      ["plain", "a,b", 'say "hi"', "two\nlines", "cr\r", " edge", "edge\u00a0", ""].map((field) =>
+        renderField(field, StandardDialect),
       ),
     ).toEqual([
       "plain",
@@ -1858,7 +1905,10 @@ describe("CSV writer", () => {
         bom: Option.some(true),
       };
       const chunks = yield* Stream.runCollect(
-        renderCsvStream(Stream.fromIterable(rows.map((cells, i) => sheetRow(i, cells))), options),
+        renderCsvStream(
+          Stream.fromIterable(rows.map((cells, index) => sheetRow(index, cells))),
+          options,
+        ),
       );
       expect([...chunks]).toEqual(["﻿", "x,y\n", "a,1000000000000000000000\n", ",\n", '"b,c",\n']);
       expect([...chunks].join("")).toBe(yield* written(rows, options));
@@ -1869,18 +1919,18 @@ describe("CSV writer", () => {
 describe("synthesizeDocument", () => {
   it.effect("is reproducible with a seed and conforms to CSV", () =>
     Effect.gen(function* () {
-      const a = yield* synthesizeDocument({
+      const firstDoc = yield* synthesizeDocument({
         columns: ["x", "y"],
         quantity: 5,
         seed: Option.some(42),
       });
-      const b = yield* synthesizeDocument({
+      const secondDoc = yield* synthesizeDocument({
         columns: ["x", "y"],
         quantity: 5,
         seed: Option.some(42),
       });
-      expect(a).toEqual(b);
-      const ws = firstWorksheet(a);
+      expect(firstDoc).toEqual(secondDoc);
+      const ws = firstWorksheet(firstDoc);
       expect(ws.rows).toHaveLength(6); // header + 5
     }),
   );
@@ -1894,8 +1944,10 @@ const stream = (input: string, options: Parameters<typeof scanCsvStream>[2]) =>
 describe("validateHeaders", () => {
   it.effect("is off by default: duplicate and empty names are kept", () =>
     Effect.gen(function* () {
-      const r = yield* scan(",a,a\n1,2,3\n", { treatFirstRowAsHeader: Option.some(true) });
-      expect(Result.isSuccess(r) && r.success.headers).toEqual(Option.some(["", "a", "a"]));
+      const result = yield* scan(",a,a\n1,2,3\n", { treatFirstRowAsHeader: Option.some(true) });
+      expect(Result.isSuccess(result) && result.success.headers).toEqual(
+        Option.some(["", "a", "a"]),
+      );
     }),
   );
 
@@ -1921,13 +1973,13 @@ describe("validateHeaders", () => {
 
   it.effect("rejects a repeated name, naming both columns", () =>
     Effect.gen(function* () {
-      const r = yield* scan("a,b,a\n1,2,3\n", {
+      const result = yield* scan("a,b,a\n1,2,3\n", {
         treatFirstRowAsHeader: Option.some(true),
         validateHeaders: Option.some(true),
       });
-      assert(Result.isFailure(r));
-      expect(r.failure.reason).toBe('Header "a" appears in columns 1 and 3');
-      expect(r.failure.position).toEqual(
+      assert(Result.isFailure(result));
+      expect(result.failure.reason).toBe('Header "a" appears in columns 1 and 3');
+      expect(result.failure.position).toEqual(
         Option.some(SourcePosition.make({ row: Option.some(0), column: Option.some(2) })),
       );
     }),
@@ -1940,7 +1992,7 @@ describe("validateHeaders", () => {
         validateHeaders: Option.some(true),
       });
       assert(Result.isFailure(bad));
-      expect(Option.flatMap(bad.failure.position, (p) => p.row)).toEqual(Option.none());
+      expect(Option.flatMap(bad.failure.position, (part) => part.row)).toEqual(Option.none());
       const good = yield* scan("a,b\n1,2\n", {
         treatFirstRowAsHeader: Option.some(true),
         validateHeaders: Option.some(true),

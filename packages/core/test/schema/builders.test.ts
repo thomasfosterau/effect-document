@@ -92,7 +92,7 @@ describe("builders", () => {
           "block.horizontalRule",
           "block.rawBlock",
         ] as const
-      ).filter((f) => !features.has(f)),
+      ).filter((field) => !features.has(field)),
     ).toEqual([]);
   });
 

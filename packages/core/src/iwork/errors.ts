@@ -9,7 +9,7 @@
  */
 
 import * as Option from "effect/Option";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -60,58 +60,60 @@ export class IworkError extends Schema.TaggedError<IworkError, { readonly brand:
   },
 ) {
   override get message(): string {
-    const where = Arr.getSomes([
+    const where = Array.getSomes([
       this.component,
       Option.map(this.objectId, (id) => `object ${id}`),
       Option.map(this.offset, (offset) => `offset ${offset}`),
     ]);
-    return Arr.isReadonlyArrayNonEmpty(where) ? `${where.join(", ")}: ${this.detail}` : this.detail;
+    return Array.isReadonlyArrayNonEmpty(where)
+      ? `${where.join(", ")}: ${this.detail}`
+      : this.detail;
   }
 }
 
 /** Whether a caught value is the codec's {@link IworkError}. */
-export const isIworkError = (u: unknown): u is IworkError => u instanceof IworkError;
+export const isIworkError = (input: unknown): input is IworkError => input instanceof IworkError;
 
 /** Fail at an offset (a shorthand for the codec's many checks). */
 export const codecError = (reason: IworkErrorReason, detail: string, offset?: number): IworkError =>
   new IworkError({ reason, detail, offset: Option.fromUndefinedOr(offset) });
 
 /** Move an error's offset by `by` bytes (an inner buffer's position in its outer one). */
-export const shiftOffset = (e: IworkError, by: number): IworkError =>
-  by === 0 || Option.isNone(e.offset)
-    ? e
-    : new IworkError({ ...fields(e), offset: Option.some(e.offset.value + by) });
+export const shiftOffset = (error: IworkError, by: number): IworkError =>
+  by === 0 || Option.isNone(error.offset)
+    ? error
+    : new IworkError({ ...fields(error), offset: Option.some(error.offset.value + by) });
 
 /** Fill in the component / object an error happened in, keeping any already set. */
 export const withLocation = (
-  e: IworkError,
+  error: IworkError,
   location: {
     readonly component?: Option.Option<string>;
     readonly objectId?: Option.Option<bigint>;
   },
 ): IworkError => {
-  const component = Option.orElse(e.component, () => optionOf(location.component));
-  const objectId = Option.orElse(e.objectId, () => optionOf(location.objectId));
+  const component = Option.orElse(error.component, () => optionOf(location.component));
+  const objectId = Option.orElse(error.objectId, () => optionOf(location.objectId));
   if (
-    Option.isSome(component) === Option.isSome(e.component) &&
-    Option.isSome(objectId) === Option.isSome(e.objectId)
+    Option.isSome(component) === Option.isSome(error.component) &&
+    Option.isSome(objectId) === Option.isSome(error.objectId)
   )
-    return e;
-  return new IworkError({ ...fields(e), component, objectId });
+    return error;
+  return new IworkError({ ...fields(error), component, objectId });
 };
 
 /** Convert an effect-parse error (from a framing grammar) into an `IworkError`. */
-export const fromParseError = (e: ParseError.ParseError<unknown>): IworkError => {
-  const what = e.description ?? `expected ${e.expected.join(" or ")}`;
-  const detail = Arr.isReadonlyArrayNonEmpty(e.context)
-    ? `${e.context.join(" in ")}: ${what}`
+export const fromParseError = (error: ParseError.ParseError<unknown>): IworkError => {
+  const what = error.description ?? `expected ${error.expected.join(" or ")}`;
+  const detail = Array.isReadonlyArrayNonEmpty(error.context)
+    ? `${error.context.join(" in ")}: ${what}`
     : what;
   return new IworkError({
     // running out of input (a short take, or a failure at the very end) is truncation
-    reason: e.kind === "Take" || e.offset >= e.input.length ? "Truncated" : "Malformed",
+    reason: error.kind === "Take" || error.offset >= error.input.length ? "Truncated" : "Malformed",
     detail,
-    offset: Option.some(e.offset),
-    cause: e,
+    offset: Option.some(error.offset),
+    cause: error,
   });
 };
 
@@ -125,13 +127,13 @@ export const toIworkError = (cause: unknown): IworkError =>
         cause,
       });
 
-const fields = (e: IworkError) => ({
-  reason: e.reason,
-  detail: e.detail,
-  component: e.component,
-  objectId: e.objectId,
-  offset: e.offset,
-  cause: e.cause,
+const fields = (error: IworkError) => ({
+  reason: error.reason,
+  detail: error.detail,
+  component: error.component,
+  objectId: error.objectId,
+  offset: error.offset,
+  cause: error.cause,
 });
 
 /** A caught value's message (every error has one), else its string form. */
@@ -144,8 +146,8 @@ export const describeCause = (cause: unknown): string =>
  * Run `f`, rethrowing a failure as `map` makes it: the synchronous codec's
  * boundary for re-positioning or classifying an inner layer's throw.
  */
-export const rethrowing = <A>(f: () => A, map: (cause: unknown) => IworkError): A => {
-  const result = Result.try({ try: f, catch: map });
+export const rethrowing = <A>(transform: () => A, map: (cause: unknown) => IworkError): A => {
+  const result = Result.try({ try: transform, catch: map });
   if (Result.isFailure(result)) throw result.failure;
   return result.success;
 };

@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import type { Diagnostic } from "../profile/loss.ts";
 
 /**
@@ -10,11 +10,11 @@ export const skippedContent = (
   format: string,
   kinds: ReadonlyArray<string>,
 ): ReadonlyArray<Diagnostic> =>
-  Arr.dedupe(kinds).map((kind): Diagnostic => ({
+  Array.dedupe(kinds).map((kind): Diagnostic => ({
     format,
     stage: "read",
     code: `${format}.contentSkipped`,
     severity: "dropped-content",
     path: [],
-    detail: `${kind} are not read: ${kinds.filter((k) => k === kind).length} left out`,
+    detail: `${kind} are not read: ${kinds.filter((key) => key === kind).length} left out`,
   }));

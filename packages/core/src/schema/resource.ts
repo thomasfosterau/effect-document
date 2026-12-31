@@ -42,15 +42,15 @@ export const resourceIdOf = (url: string): Option.Option<string> =>
     : Option.none();
 
 /** Whether two byte arrays hold the same bytes. */
-const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
-  a.length === b.length && a.every((v, i) => v === b[i]);
+const sameBytes = (left: Uint8Array, right: Uint8Array): boolean =>
+  left.length === right.length && left.every((value, index) => value === right[index]);
 
 /** Whether two resources are the same content of the same media type (their file names aside). */
-export const sameResource = (a: Resource, b: Resource): boolean =>
-  a.mediaType === b.mediaType && sameBytes(a.bytes, b.bytes);
+export const sameResource = (left: Resource, right: Resource): boolean =>
+  left.mediaType === right.mediaType && sameBytes(left.bytes, right.bytes);
 
 /** An unsigned 32-bit value as eight hex digits. */
-const hex32 = (n: number): string => (n >>> 0).toString(16).padStart(8, "0");
+const hex32 = (count: number): string => (count >>> 0).toString(16).padStart(8, "0");
 
 /**
  * An id derived from a resource's content: two 32-bit hashes (FNV-1a and
@@ -88,12 +88,12 @@ const addUnder = (
   resources: Resources,
   resource: Resource,
   base: string,
-  n: number,
+  count: number,
 ): AddedResource => {
-  const id = n === 0 ? base : `${base}-${n}`;
+  const id = count === 0 ? base : `${base}-${count}`;
   const existing = resources[id];
   if (existing === undefined) return { resources: { ...resources, [id]: resource }, id };
   return sameResource(existing, resource)
     ? { resources, id }
-    : addUnder(resources, resource, base, n + 1);
+    : addUnder(resources, resource, base, count + 1);
 };

@@ -3,7 +3,7 @@
 import { ENUMS, FIELDS, TYPE_IDS } from "../../src/iwork/schema.generated.ts";
 import { f32, fixedField, lenField, record, varintField } from "./encode.ts";
 
-export const utf8 = (s: string): number[] => Array.from(new TextEncoder().encode(s));
+export const utf8 = (text: string): number[] => Array.from(new TextEncoder().encode(text));
 export const reference = (field: number, id: number) => lenField(field, varintField(1, id));
 
 /** Little-endian bytes written by a `DataView` setter. */
@@ -12,16 +12,16 @@ const le = (size: number, write: (view: DataView) => void): number[] => {
   write(view);
   return Array.from(new Uint8Array(view.buffer));
 };
-export const u32 = (n: number) => le(4, (v) => v.setUint32(0, n, true));
-export const f64 = (n: number) => le(8, (v) => v.setFloat64(0, n, true));
+export const u32 = (count: number) => le(4, (dataView) => dataView.setUint32(0, count, true));
+export const f64 = (count: number) => le(8, (dataView) => dataView.setFloat64(0, count, true));
 
 /** A decimal128: `coefficient` × 10^`exponent`. */
 export const decimal = (coefficient: bigint, exponent: number, negative = false) =>
-  le(16, (v) => {
+  le(16, (dataView) => {
     const high =
       (coefficient >> 64n) | (BigInt(exponent + 0x1820) << 49n) | (negative ? 1n << 63n : 0n);
-    v.setBigUint64(0, BigInt.asUintN(64, coefficient), true);
-    v.setBigUint64(8, high, true);
+    dataView.setBigUint64(0, BigInt.asUintN(64, coefficient), true);
+    dataView.setBigUint64(8, high, true);
   });
 
 /** A stored cell: version 5, its type, its flags, and the fields the flags announce. */
@@ -78,7 +78,7 @@ interface LayoutSpec {
   readonly hidden?: ReadonlyArray<readonly [index: number, reason: number]>;
 }
 
-const uuid = (n: number) => [...varintField(1, n), ...varintField(2, 7)];
+const uuid = (count: number) => [...varintField(1, count), ...varintField(2, 7)];
 
 /** A `TST.HeaderStorageBucket`. */
 const bucket = ({ headers = [] }: LayoutSpec) =>
@@ -98,7 +98,7 @@ const extent = ({ hidden = [] }: LayoutSpec) =>
 
 /** The UUIDs of the first `count` indexes, sorted, and the index of each. */
 const uuidMap = (sorted: number, indexes: number, count: number) => {
-  const order = Array.from({ length: count }, (_, i) => count - 1 - i);
+  const order = Array.from({ length: count }, (_, index) => count - 1 - index);
   return [
     ...order.flatMap((index) => lenField(sorted, uuid(100 - index))),
     ...order.flatMap((index) => varintField(indexes, index)),
@@ -118,7 +118,7 @@ const tileRow = (
   const offsets = cells.flatMap((cell) => {
     const at = cell === GAP ? -1 : buffer.length / (wide ? 4 : 1);
     buffer.push(...cell);
-    return le(2, (v) => v.setInt16(0, at, true));
+    return le(2, (dataView) => dataView.setInt16(0, at, true));
   });
   return [
     ...varintField(1, index),
@@ -130,12 +130,12 @@ const tileRow = (
 
 /** The objects of one table, its `TST.TableInfoArchive` being object `id`. */
 export const tableObjects = (id: number, spec: TableSpec): number[] => {
-  const columns = Math.max(0, ...spec.rows.map((r) => (r === "absent" ? 0 : r.length)));
+  const columns = Math.max(0, ...spec.rows.map((row) => (row === "absent" ? 0 : row.length)));
   const tile = [
-    ...spec.rows.flatMap((cells, i) =>
+    ...spec.rows.flatMap((cells, index) =>
       cells === "absent"
         ? []
-        : lenField(5, tileRow(i, cells, spec.wide === true, spec.old === true)),
+        : lenField(5, tileRow(index, cells, spec.wide === true, spec.old === true)),
     ),
     ...varintField(7, spec.old === true ? 0 : 1),
   ];
@@ -174,15 +174,15 @@ export const tableObjects = (id: number, spec: TableSpec): number[] => {
     ...reference(4, id + 5),
   ];
   const segment = lenField(3, [...varintField(1, 2), ...lenField(3, utf8("two"))]);
-  const formulas = (spec.formulas ?? []).flatMap((nodes, i) =>
+  const formulas = (spec.formulas ?? []).flatMap((nodes, index) =>
     lenField(3, [
-      ...varintField(1, i + 1),
+      ...varintField(1, index + 1),
       ...lenField(FIELDS["TST.TableDataList.ListEntry"].formula, lenField(1, nodes)),
     ]),
   );
-  const formats = (spec.formats ?? []).flatMap((format, i) =>
+  const formats = (spec.formats ?? []).flatMap((format, index) =>
     lenField(3, [
-      ...varintField(1, i + 1),
+      ...varintField(1, index + 1),
       ...lenField(FIELDS["TST.TableDataList.ListEntry"].format, format),
     ]),
   );

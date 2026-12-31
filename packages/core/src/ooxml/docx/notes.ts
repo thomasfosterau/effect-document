@@ -4,7 +4,7 @@
  * relationships of its own.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import type { Diagnostic } from "../../index.ts";
 import type { OpcReader, Relationship } from "../shared/opc.ts";
@@ -27,7 +27,7 @@ export const NOTE_REFERENCES: ReadonlyMap<string, NoteKind> = new Map([
 
 /** The targets of relationships by id. */
 export const targetsOf = (rels: ReadonlyArray<Relationship>): ReadonlyMap<string, string> =>
-  new Map(rels.map((r) => [r.id, r.target]));
+  new Map(rels.map((rel) => [rel.id, rel.target]));
 
 /** The notes a document's text refers to. */
 export class DocumentNotes {
@@ -41,9 +41,12 @@ export class DocumentNotes {
 
   constructor(pkg: OpcReader, docRels: ReadonlyArray<Relationship>) {
     this.notes = new Map(
-      Arr.dedupe([...NOTE_REFERENCES.values()]).flatMap((kind) =>
+      Array.dedupe([...NOTE_REFERENCES.values()]).flatMap((kind) =>
         Option.match(
-          Arr.findLast(docRels, (r) => !r.external && r.type.endsWith(`/${kind}s`)),
+          Array.findLast(
+            docRels,
+            (docRel) => !docRel.external && docRel.type.endsWith(`/${kind}s`),
+          ),
           {
             onNone: () => [],
             onSome: ({ target }) => {
@@ -63,7 +66,7 @@ export class DocumentNotes {
 
   /** Every note of the document, referred to or not. */
   get all(): ReadonlyArray<XmlElement> {
-    return Array.from(this.notes.values(), (note) => note.el);
+    return globalThis.Array.from(this.notes.values(), (note) => note.el);
   }
 
   /**

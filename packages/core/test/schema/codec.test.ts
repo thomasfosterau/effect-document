@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { assert, describe, expect, test } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -53,30 +53,34 @@ import {
   worksheet,
 } from "../../src/index.ts";
 
-const x = (): Para => para([new Str({ text: "x" })]);
+const callback = (): Para => para([new Str({ text: "x" })]);
 
 /** Every kind of recursive field, one wrapper per chain. */
 const chains: ReadonlyArray<readonly [string, (b: Block) => Block]> = [
-  ["block quotes", (b) => new BlockQuote({ content: [b] })],
-  ["divs", (b) => new Div({ content: [b] })],
-  ["figures", (b) => new Figure({ caption: [x()], content: [b] })],
-  ["bullet lists", (b) => new BulletList({ items: [[b]] })],
-  ["ordered lists", (b) => new OrderedList({ start: Option.some(3), items: [[x()], [b]] })],
+  ["block quotes", (block) => new BlockQuote({ content: [block] })],
+  ["divs", (block) => new Div({ content: [block] })],
+  ["figures", (block) => new Figure({ caption: [callback()], content: [block] })],
+  ["bullet lists", (block) => new BulletList({ items: [[block]] })],
+  [
+    "ordered lists",
+    (block) => new OrderedList({ start: Option.some(3), items: [[callback()], [block]] }),
+  ],
   [
     "tables",
-    (b) => table({ caption: Option.some([str("c")]), headers: Option.some(["h"]), rows: [[[b]]] }),
+    (block) =>
+      table({ caption: Option.some([str("c")]), headers: Option.some(["h"]), rows: [[[block]]] }),
   ],
   [
     "definition lists",
-    (b) =>
+    (block) =>
       new DefinitionList({
-        items: [new DefinitionItem({ term: [str("t")], definitions: [[b]] })],
+        items: [new DefinitionItem({ term: [str("t")], definitions: [[block]] })],
       }),
   ],
-  ["notes", (b) => para([new Note({ content: [b] })])],
+  ["notes", (block) => para([new Note({ content: [block] })])],
   [
     "citations and line blocks",
-    (b) =>
+    (block) =>
       new LineBlock({
         lines: [
           [
@@ -86,7 +90,7 @@ const chains: ReadonlyArray<readonly [string, (b: Block) => Block]> = [
                 new Citation({
                   id: "c",
                   mode: "normal",
-                  prefix: [new Note({ content: [b] })],
+                  prefix: [new Note({ content: [block] })],
                   suffix: [],
                 }),
               ],
@@ -95,27 +99,29 @@ const chains: ReadonlyArray<readonly [string, (b: Block) => Block]> = [
         ],
       }),
   ],
-  ["text boxes", (b) => slideShow([slide([textBox([b])], [x()])])],
+  ["text boxes", (block) => slideShow([slide([textBox([block])], [callback()])])],
   [
     "table shapes and placeholders",
-    (b) =>
+    (block) =>
       slideShow([
         slide([
-          new Placeholder({ placeholderType: "body", content: [x()] }),
-          new TableShape({ table: table({ rows: [[[b]]] }) }),
+          new Placeholder({ placeholderType: "body", content: [callback()] }),
+          new TableShape({ table: table({ rows: [[[block]]] }) }),
         ]),
       ]),
   ],
   [
     "rich-text cells",
-    (b) =>
-      worksheet("S", [[cell.text("a"), new CellRichText({ runs: [new Note({ content: [b] })] })]]),
+    (block) =>
+      worksheet("S", [
+        [cell.text("a"), new CellRichText({ runs: [new Note({ content: [block] })] })],
+      ]),
   ],
   [
     "comment bodies",
-    (b) =>
+    (block) =>
       worksheetWithComment(
-        new Comment({ author: Option.some("A"), content: [x(), b], replies: [] }),
+        new Comment({ author: Option.some("A"), content: [callback(), block], replies: [] }),
         "S",
       ),
   ],
@@ -125,21 +131,29 @@ const chains: ReadonlyArray<readonly [string, (b: Block) => Block]> = [
 const worksheetWithComment = (comment: Comment, name: string): Block =>
   withSheetComments(worksheet(name, [["a"]]), [new CellComment({ row: 0, col: 0, comment })]);
 
-/** A comment whose replies chain `n` deep, each reply a comment with a body of its own. */
-const replyChain = (n: number): Comment =>
-  Array.from({ length: n }).reduce<Comment>(
-    (inner, _, i) =>
-      new Comment({ author: Option.some(`r${i}`), content: [x()], replies: [inner] }),
-    new Comment({ content: [x()], replies: [] }),
+/** A comment whose replies chain `count` deep, each reply a comment with a body of its own. */
+const replyChain = (count: number): Comment =>
+  globalThis.Array.from({ length: count }).reduce<Comment>(
+    (inner, _, index) =>
+      new Comment({ author: Option.some(`r${index}`), content: [callback()], replies: [inner] }),
+    new Comment({ content: [callback()], replies: [] }),
   );
 
 const DEEP = 5_000;
 
-const wrapped = (wrap: (b: Block) => Block, n: number): Document =>
-  document([Array.from({ length: n }).reduce<Block>((b) => wrap(b), x())]);
+const wrapped = (wrap: (b: Block) => Block, count: number): Document =>
+  document([
+    globalThis.Array.from({ length: count }).reduce<Block>(
+      (accumulated) => wrap(accumulated),
+      callback(),
+    ),
+  ]);
 
-const emphasised = (n: number): Inline =>
-  Array.from({ length: n }).reduce<Inline>((i) => new Emph({ content: [i] }), str("y"));
+const emphasised = (count: number): Inline =>
+  globalThis.Array.from({ length: count }).reduce<Inline>(
+    (accumulated) => new Emph({ content: [accumulated] }),
+    str("y"),
+  );
 
 /** JSON text for a value, so key order counts in a comparison. */
 const toJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -148,9 +162,9 @@ const toJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const schemaJson = (doc: Document): string => toJson(Schema.encodeUnknownSync(Document)(doc));
 
 /** A result's success, failing the test otherwise. */
-const ok = <A, E>(r: Result.Result<A, E>): A => {
-  assert(Result.isSuccess(r));
-  return r.success;
+const ok = <A, E>(result: Result.Result<A, E>): A => {
+  assert(Result.isSuccess(result));
+  return result.success;
 };
 
 const encoded = (doc: Document): DocumentEncoded => ok(encodeDocumentResult(doc));
@@ -216,9 +230,10 @@ describe("the stack-safe Document codec", () => {
     const sheet = back.blocks[0];
     assert(Predicate.isTagged(sheet, "Worksheet"));
     // walk down the chain by loop: `toEqual` would recurse and overflow
-    const levels = Arr.unfold(
-      Option.map(Option.flatMap(sheet.comments, Arr.head), (c) => c.comment),
-      (found) => Option.map(found, (c) => [1, Option.fromUndefinedOr(c.replies[0])] as const),
+    const levels = Array.unfold(
+      Option.map(Option.flatMap(sheet.comments, Array.head), (cellComment) => cellComment.comment),
+      (found) =>
+        Option.map(found, (comment) => [1, Option.fromUndefinedOr(comment.replies[0])] as const),
     );
     expect(levels).toHaveLength(DEEP + 1);
   });
@@ -231,8 +246,8 @@ describe("the stack-safe Document codec", () => {
           initials: Option.some("A"),
           date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe(0))),
           resolved: Option.some(true),
-          content: [x()],
-          replies: [new Comment({ author: Option.some("Bo"), content: [x()], replies: [] })],
+          content: [callback()],
+          replies: [new Comment({ author: Option.some("Bo"), content: [callback()], replies: [] })],
         }),
         "S",
       ),
@@ -307,7 +322,7 @@ describe("the stack-safe Document codec", () => {
 
   it.effect("the Effect forms succeed and fail as the Result forms do", () =>
     Effect.gen(function* () {
-      const doc = document([x()]);
+      const doc = document([callback()]);
       const json = yield* encodeDocument(doc);
       expect(yield* decodeDocument(json)).toEqual(doc);
       const error = yield* Effect.flip(decodeDocument({ meta: {}, blocks: 1 }));

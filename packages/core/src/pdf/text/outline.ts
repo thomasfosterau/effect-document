@@ -8,7 +8,7 @@
  * damaged or cyclic outline ends rather than loops.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import type { PdfFile } from "../cos/file.ts";
@@ -30,7 +30,7 @@ export const outlineTitle = (text: string): string => text.replace(/\s+/g, " ").
 /** The document's outline items, in document order (empty when it has none). */
 export const readOutline = (file: PdfFile): ReadonlyArray<OutlineItem> => {
   const root = file.lookupDict(file.catalog, "Outlines");
-  const first = Option.flatMapNullishOr(root, (r) => r.entries.get("First"));
+  const first = Option.flatMapNullishOr(root, (pdfDict) => pdfDict.entries.get("First"));
   if (Option.isNone(first)) return [];
   const seen = MutableHashSet.empty<string>();
   /** The item a `/First` or `/Next` points at, unless it was seen already. */
@@ -40,21 +40,24 @@ export const readOutline = (file: PdfFile): ReadonlyArray<OutlineItem> => {
       if (MutableHashSet.has(seen, key)) return Option.none();
       MutableHashSet.add(seen, key);
     }
-    const d = file.resolve(ref);
-    return isDict(d) ? Option.some(d) : Option.none();
+    const resolveResult = file.resolve(ref);
+    return isDict(resolveResult) ? Option.some(resolveResult) : Option.none();
   };
   // the work list holds each next item to visit and its depth, in reverse document order
   const work: Array<readonly [PdfObject, number]> = [[first.value, 1]];
-  return Arr.unfold(0, (count): Option.Option<readonly [ReadonlyArray<OutlineItem>, number]> => {
+  return Array.unfold(0, (count): Option.Option<readonly [ReadonlyArray<OutlineItem>, number]> => {
     const next = work.pop();
     if (next === undefined || count >= MAX_ITEMS) return Option.none();
     const [ref, depth] = next;
     const found = item(ref);
     if (Option.isNone(found)) return Option.some([[], count + 1] as const);
-    const d = found.value;
+    const value = found.value;
     // the next sibling comes after this item's children
-    work.push([d.entries.get("Next") ?? null, depth], [d.entries.get("First") ?? null, depth + 1]);
-    const title = file.resolve(d.entries.get("Title"));
+    work.push(
+      [value.entries.get("Next") ?? null, depth],
+      [value.entries.get("First") ?? null, depth + 1],
+    );
+    const title = file.resolve(value.entries.get("Title"));
     return Option.some([
       isString(title) ? [{ title: outlineTitle(decodeTextString(title.bytes)), depth }] : [],
       count + 1,

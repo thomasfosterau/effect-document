@@ -60,14 +60,17 @@ layer(NodeServices.layer)((it) => {
         );
         ctx.skip(!(yield* fs.exists(file)));
         const doc = yield* Numbers.makeNumbersReader().read(bytes(yield* fs.readFile(file)));
-        const sheets = doc.blocks.flatMap((b) =>
-          Predicate.isTagged(b, "Worksheet")
+        const sheets = doc.blocks.flatMap((block) =>
+          Predicate.isTagged(block, "Worksheet")
             ? [
                 [
-                  b.name,
-                  rowsOf(b).reduce((n, row) => n + rowEntries(row).length, 0),
-                  b.merges
-                    .map((m) => [m.fromRow, m.fromCol, m.toRow, m.toCol])
+                  block.name,
+                  rowsOf(block).reduce(
+                    (accumulated, row) => accumulated + rowEntries(row).length,
+                    0,
+                  ),
+                  block.merges
+                    .map((merge) => [merge.fromRow, merge.fromCol, merge.toRow, merge.toCol])
                     .toSorted(([r1 = 0, c1 = 0], [r2 = 0, c2 = 0]) => r1 - r2 || c1 - c2),
                 ],
               ]

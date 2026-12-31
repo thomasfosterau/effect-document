@@ -42,7 +42,8 @@ const SAME = { prototype: true, keys: true, equal: true };
 const INVALID = "Schema validation failed";
 
 /** A cell from a string: text in column 0, a number after. */
-const toCell = (v: string, col: number) => (col === 0 ? cell.text(v) : cell.number(Number(v)));
+const toCell = (value: string, col: number) =>
+  col === 0 ? cell.text(value) : cell.number(Number(value));
 
 describe("constructors without the schema pass", () => {
   test("cells and text runs are the nodes `new` builds", () => {
@@ -115,21 +116,21 @@ describe("constructors without the schema pass", () => {
   });
 
   test("sparseRow fails on out-of-order columns or a bad position, with a SchemaError", () => {
-    const a = cell.text("a");
+    const cellText = cell.text("a");
     expect(() =>
       sparseRow(0, [
-        [2, a],
-        [1, a],
+        [2, cellText],
+        [1, cellText],
       ]),
     ).toThrow(Schema.SchemaError);
     expect(() =>
       sparseRow(0, [
-        [1, a],
-        [1, a],
+        [1, cellText],
+        [1, cellText],
       ]),
     ).toThrow(Schema.SchemaError);
     expect(() => sparseRow(-1, [])).toThrow(INVALID);
-    expect(() => sparseRow(0, [[0.5, a]])).toThrow(Schema.SchemaError);
+    expect(() => sparseRow(0, [[0.5, cellText]])).toThrow(Schema.SchemaError);
   });
 
   test("worksheetFromRows is `new Worksheet` of the rows, and checks their order as it does", () => {

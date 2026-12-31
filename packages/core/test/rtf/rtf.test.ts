@@ -1,6 +1,6 @@
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -33,7 +33,7 @@ const write = (blocks: ReadonlyArray<Block>, options?: RtfWriterOptions) =>
   });
 
 /** A string's UTF-8 bytes, as a list to spread into a byte array. */
-const ascii = (s: string) => [...new TextEncoder().encode(s)];
+const ascii = (state: string) => [...new TextEncoder().encode(state)];
 
 describe("RTF writer", () => {
   it.effect("emits a valid RTF wrapper with paragraphs", () =>
@@ -136,13 +136,13 @@ describe("RTF reader", () => {
       ]);
       const rtf = yield* makeRtfWriter().write(input);
       const back = yield* makeRtfReader().read(rtf);
-      expect(back.blocks.map((b) => b._tag)).toEqual(["Para"]);
+      expect(back.blocks.map((block) => block._tag)).toEqual(["Para"]);
       expect(blocksToText(back.blocks)).toBe("Hello bold italic");
       // formatting survived: there is a Strong and an Emph somewhere
       const para0 = back.blocks[0];
       expect(para0?._tag).toBe("Para");
       assert(para0?._tag === "Para");
-      const tags = para0.content.map((i) => i._tag);
+      const tags = para0.content.map((inline) => inline._tag);
       expect(tags).toContain("Strong");
       expect(tags).toContain("Emph");
       expect(Rtf.is(back)).toBe(true);
@@ -165,7 +165,9 @@ describe("RTF reader", () => {
         "\\pard\\s2\\b Named\\b0\\par Still\\par\\pard\\outlinelevel3 Outline\\par\\pard Body\\par}";
       const back = yield* makeRtfReader().read(text(styled));
       expect(
-        back.blocks.map((b) => (Predicate.isTagged(b, "Header") ? `h${b.level}` : b._tag)),
+        back.blocks.map((block) =>
+          Predicate.isTagged(block, "Header") ? `h${block.level}` : block._tag,
+        ),
       ).toEqual(["h2", "h2", "h4", "Para"]);
       // the style's own bold is not Strong
       expect(back.blocks[0]).toEqual(header(2, [str("Named")]));
@@ -194,10 +196,10 @@ describe("RTF reader", () => {
       const back = yield* makeRtfReader().read(
         text("{\\rtf1 \\b1  bold\\b0  plain\\u-3913 ?x\\par}"),
       );
-      const p = back.blocks[0];
-      expect(p?._tag).toBe("Para");
-      assert(p?._tag === "Para");
-      expect(p.content.map((i) => i._tag)).toEqual(["Strong", "Str"]);
+      const block = back.blocks[0];
+      expect(block?._tag).toBe("Para");
+      assert(block?._tag === "Para");
+      expect(block.content.map((inline) => inline._tag)).toEqual(["Strong", "Str"]);
       // -3913 + 65536 = 0xF0B7; its "?" fallback is skipped
       expect(blocksToText(back.blocks)).toBe(" bold plain\uf0b7x");
     }),
@@ -224,7 +226,7 @@ const readText = (rtf: string) =>
   });
 const readParas = (rtf: string) =>
   Effect.gen(function* () {
-    return (yield* makeRtfReader().read(text(rtf))).blocks.map((b) => blocksToText([b]));
+    return (yield* makeRtfReader().read(text(rtf))).blocks.map((block) => blocksToText([block]));
   });
 const readError = (input: Content) => Effect.flip(makeRtfReader().read(input));
 
@@ -239,7 +241,7 @@ describe("RTF reader: character decoding", () => {
   it.effect("cp1252's 0x80–0x9F decode as the WHATWG windows-1252 characters on every Node", () =>
     Effect.gen(function* () {
       // Node 22's TextDecoder("windows-1252") yields the C1 controls here
-      const escapes = Arr.makeBy(32, (i) => `\\'${(0x80 + i).toString(16)}`).join("");
+      const escapes = Array.makeBy(32, (index) => `\\'${(0x80 + index).toString(16)}`).join("");
       expect(yield* readText(`{\\rtf1\\ansi\\ansicpg1252 ${escapes}\\par}`)).toBe(
         "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ",
       );
@@ -326,10 +328,10 @@ describe("RTF reader: formatting state", () => {
   it.effect("\\plain resets character formatting", () =>
     Effect.gen(function* () {
       const back = yield* makeRtfReader().read(text("{\\rtf1 \\b\\i bold\\plain not\\par}"));
-      const p = back.blocks[0];
-      expect(p?._tag).toBe("Para");
-      assert(p?._tag === "Para");
-      expect(p.content.map((i) => i._tag)).toEqual(["Strong", "Str"]);
+      const block = back.blocks[0];
+      expect(block?._tag).toBe("Para");
+      assert(block?._tag === "Para");
+      expect(block.content.map((inline) => inline._tag)).toEqual(["Strong", "Str"]);
       expect(blocksToText(back.blocks)).toBe("boldnot");
     }),
   );
@@ -451,7 +453,7 @@ describe("RTF reader: lexer and robustness", () => {
 
 const skippedDetails = (body: string) =>
   Effect.map(collectDiagnostics(makeRtfReader().read(text(`{\\rtf1 ${body}}`))), ([, found]) =>
-    found.map((d) => [d.code, d.detail]),
+    found.map((data) => [data.code, data.detail]),
   );
 
 describe("RTF content the reader leaves out", () => {

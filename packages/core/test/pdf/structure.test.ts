@@ -5,7 +5,7 @@
 
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
 import { assert, describe, expect } from "vite-plus/test";
@@ -46,11 +46,12 @@ const BULLET = "\x7f";
 
 const write = (blocks: ReadonlyArray<Block>, meta: Meta = {}) =>
   Effect.gen(function* () {
-    const c = yield* makePdfWriter({ compress: Option.some(false) }).write(
+    const content = yield* makePdfWriter({ compress: Option.some(false) }).write(
       trustAs<PdfFeature>(document(blocks, meta)),
     );
-    assert(Predicate.isTagged(c, "Bytes"));
-    return PdfFile.open(c.bytes);
+
+    assert(Predicate.isTagged(content, "Bytes"));
+    return PdfFile.open(content.bytes);
   });
 
 /** Each page's marked content: its text by MCID, and the artifacts' operators. */
@@ -96,25 +97,29 @@ type Shape = { readonly S: string; readonly K: ReadonlyArray<Shape | string> };
 const structure = (file: PdfFile): Shape => {
   const pages = markedContent(file);
   const pageOf = (ref?: PdfObject): number =>
-    pages.findIndex((p) => isRef(ref) && Option.exists(p.ref, (own) => own.num === ref.num));
+    pages.findIndex((page) => isRef(ref) && Option.exists(page.ref, (own) => own.num === ref.num));
   const tree = dictAt(file, file.catalog, "StructTreeRoot");
   const shape = (elem: PdfDict): Shape => {
     const own = pageOf(elem.entries.get("Pg"));
-    const k = file.resolve(elem.entries.get("K"));
-    const kids = isArray(k) ? k.items : k === null ? [] : [k];
+    const resolveResult = file.resolve(elem.entries.get("K"));
+    const kids = isArray(resolveResult)
+      ? resolveResult.items
+      : resolveResult === null
+        ? []
+        : [resolveResult];
     return {
       S: Option.getOrElse(file.lookupName(elem, "S"), () => "?"),
       K: kids.map((kid): Shape | string => {
         if (Predicate.isNumber(kid)) return pages[own]?.texts[kid] ?? "";
-        const d = file.resolve(kid);
-        assert(isDict(d));
-        const type = file.lookupName(d, "Type");
+        const data = file.resolve(kid);
+        assert(isDict(data));
+        const type = file.lookupName(data, "Type");
         if (Option.contains(type, "MCR")) {
-          const mcid = Option.getOrElse(file.lookupNumber(d, "MCID"), () => -1);
-          return pages[pageOf(d.entries.get("Pg"))]?.texts[mcid] ?? "";
+          const mcid = Option.getOrElse(file.lookupNumber(data, "MCID"), () => -1);
+          return pages[pageOf(data.entries.get("Pg"))]?.texts[mcid] ?? "";
         }
         if (Option.contains(type, "OBJR")) return "[link]";
-        return shape(d);
+        return shape(data);
       }),
     };
   };
@@ -212,9 +217,9 @@ describe("the PDF writer's structure tree", () => {
         codeBlock("c"),
       ]);
       const root = dictAt(file, file.catalog, "StructTreeRoot", "K");
-      const kids = itemsAt(file, root, "K").map((k) => file.resolve(k));
-      const attr = (i: number, key: string): Option.Option<string> => {
-        const elem = kids[i];
+      const kids = itemsAt(file, root, "K").map((key) => file.resolve(key));
+      const attr = (index: number, key: string): Option.Option<string> => {
+        const elem = kids[index];
         assert(isDict(elem));
         return file.lookupName(dictAt(file, elem, "A"), key);
       };
@@ -226,7 +231,7 @@ describe("the PDF writer's structure tree", () => {
 
   it.effect("the parent tree maps every MCID and link annotation to its element", () =>
     Effect.gen(function* () {
-      const words = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ");
+      const words = globalThis.Array.from({ length: 900 }, (_, index) => `word${index}`).join(" ");
       const file = yield* write([
         para([str(words)]),
         para([link([str("a link")], "https://example.com")]),
@@ -236,8 +241,8 @@ describe("the PDF writer's structure tree", () => {
       const tree = dictAt(file, file.catalog, "StructTreeRoot");
       const nums = itemsAt(file, dictAt(file, tree, "ParentTree"), "Nums");
       // the number tree's `[key value key value …]` pairs
-      const pairs = Arr.chunksOf(nums, 2);
-      const entry = (key: number) => pairs.find(([k]) => k === key)?.[1];
+      const pairs = Array.chunksOf(nums, 2);
+      const entry = (key: number) => pairs.find(([value]) => value === key)?.[1];
       /** Whether element `ref`'s kids include MCID `mcid` on page `page`. */
       const owns = (ref: PdfObject, page: number, mcid: number): boolean => {
         const elem = file.resolve(ref);
@@ -249,19 +254,19 @@ describe("the PDF writer's structure tree", () => {
           Option.exists(pages[page]?.ref ?? Option.none(), (own) => own.num === pg.num);
         return kids.some((kid) => {
           if (Predicate.isNumber(kid)) return kid === mcid && onPage(ownPage);
-          const d = file.resolve(kid);
+          const resolveResult = file.resolve(kid);
           return (
-            isDict(d) &&
-            Option.contains(file.lookupNumber(d, "MCID"), mcid) &&
-            onPage(d.entries.get("Pg"))
+            isDict(resolveResult) &&
+            Option.contains(file.lookupNumber(resolveResult, "MCID"), mcid) &&
+            onPage(resolveResult.entries.get("Pg"))
           );
         });
       };
-      pages.forEach((page, p) => {
-        const owners = entry(p);
+      pages.forEach((page, index) => {
+        const owners = entry(index);
         assert(isArray(owners));
         expect(owners.items.length).toBe(page.texts.length);
-        owners.items.forEach((owner, mcid) => expect(owns(owner, p, mcid)).toBe(true));
+        owners.items.forEach((owner, mcid) => expect(owns(owner, index, mcid)).toBe(true));
       });
       // the paragraph that runs over a page break has content on both pages
       const first = structure(file).K[0];
@@ -284,7 +289,7 @@ describe("the PDF writer's structure tree", () => {
       assert(isDict(linkElem));
       expect(file.lookupName(linkElem, "S")).toEqual(Option.some("Link"));
       const objr = itemsAt(file, linkElem, "K")
-        .map((k) => file.resolve(k))
+        .map((value) => file.resolve(value))
         .find(isDict);
       assert(objr !== undefined);
       const obj = objr.entries.get("Obj");

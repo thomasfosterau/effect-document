@@ -13,7 +13,7 @@
 
 import * as Option from "effect/Option";
 
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 
 // ============================================================================
 // Feature taxonomy
@@ -247,7 +247,10 @@ export type TaggedNode = { readonly _tag: keyof typeof TAG_FEATURE };
 
 /** {@link TAG_FEATURE} by tag, each feature in an `Option` made once: it is looked up per node. */
 const tagFeatures: ReadonlyMap<string, Option.Option<Feature>> = /*#__PURE__*/ new Map(
-  /*#__PURE__*/ Object.entries(TAG_FEATURE).map(([tag, f]) => [tag, Option.some<Feature>(f)]),
+  /*#__PURE__*/ Object.entries(TAG_FEATURE).map(([tag, field]) => [
+    tag,
+    Option.some<Feature>(field),
+  ]),
 );
 
 /** The feature represented by a node's tag, if the tag is mapped. */
@@ -406,7 +409,7 @@ export const ALL_REVIEW_FEATURES: ReadonlyArray<ReviewFeature> = [
 ];
 
 /** Every per-node id facet. */
-export const ALL_ID_FEATURES: ReadonlyArray<IdFeature> = Rec.values(ID_FEATURE);
+export const ALL_ID_FEATURES: ReadonlyArray<IdFeature> = Record.values(ID_FEATURE);
 
 /** Every per-node style facet. */
 export const ALL_STYLE_FEATURES: ReadonlyArray<StyleFeature> = ["attr.style.tableCell"];

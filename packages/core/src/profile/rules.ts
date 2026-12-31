@@ -62,7 +62,7 @@ export const fieldMatches = (node: RuleNode, match: FieldMatch): boolean => {
   if (!Predicate.hasProperty(node, match.field)) return false;
   const held = node[match.field];
   const value = Option.isOption(held) ? Option.getOrUndefined(held) : held;
-  return match.oneOf.some((v) => v === value);
+  return match.oneOf.some((ruleValue) => ruleValue === value);
 };
 
 /** Whether `node` is one an {@link OnlyWithin} rule accepts as its container (already of the rule's `within`). */
@@ -105,13 +105,14 @@ export interface Whole {
 /** An inline's child inlines: its `content`, when it holds inlines; none otherwise. */
 export const childInlines = (inline: Inline): ReadonlyArray<Inline> =>
   Predicate.hasProperty(inline, "content") && Array.isArray(inline.content)
-    ? inline.content.filter((c): c is Inline => Predicate.hasProperty(c, "_tag"))
+    ? inline.content.filter((current): current is Inline => Predicate.hasProperty(current, "_tag"))
     : [];
 
 /** How many nodes of `feature` `inlines` hold, at any depth. */
 const countOf = (inlines: ReadonlyArray<Inline>, feature: Feature): number =>
   inlines.reduce(
-    (n, inline) => n + (isOf(inline, feature) ? 1 : 0) + countOf(childInlines(inline), feature),
+    (total, inline) =>
+      total + (isOf(inline, feature) ? 1 : 0) + countOf(childInlines(inline), feature),
     0,
   );
 

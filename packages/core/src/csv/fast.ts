@@ -69,36 +69,36 @@ export const fastPlan = (dialect: CsvDialect, options: ScanSettings): Option.Opt
 };
 
 /** Whether a character is the whitespace a blank line may hold (` \t\f\v`, less the separator). */
-const isBlank = (c: number, plan: FastPlan): boolean =>
-  c !== plan.separator && (c === 32 || c === 9 || c === 12 || c === 11);
+const isBlank = (code: number, plan: FastPlan): boolean =>
+  code !== plan.separator && (code === 32 || code === 9 || code === 12 || code === 11);
 
-/** The index of the line break (or the end) ending a blank line at `p`, else -1. */
-const blankLineEnd = (text: string, p: number, plan: FastPlan): number => {
+/** The index of the line break (or the end) ending a blank line at `position`, else -1. */
+const blankLineEnd = (text: string, position: number, plan: FastPlan): number => {
   // a line starting past the space character is no blank line: almost every one
-  if (text.charCodeAt(p) > 32) return -1;
-  let q = p;
+  if (text.charCodeAt(position) > 32) return -1;
+  let quotient = position;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, once per line
-  while (q < text.length && isBlank(text.charCodeAt(q), plan)) q++;
-  const c = text.charCodeAt(q);
-  return q === text.length || c === LF || c === CR ? q : -1;
+  while (quotient < text.length && isBlank(text.charCodeAt(quotient), plan)) quotient++;
+  const code = text.charCodeAt(quotient);
+  return quotient === text.length || code === LF || code === CR ? quotient : -1;
 };
 
-/** The index past the line break at `p` (CRLF, LF or a bare CR), or `p` at the end. */
-const afterLineBreak = (text: string, p: number): number => {
-  const c = text.charCodeAt(p);
-  if (c === CR) return text.charCodeAt(p + 1) === LF ? p + 2 : p + 1;
-  return c === LF ? p + 1 : p;
+/** The index past the line break at `position` (CRLF, LF or a bare CR), or `position` at the end. */
+const afterLineBreak = (text: string, position: number): number => {
+  const code = text.charCodeAt(position);
+  if (code === CR) return text.charCodeAt(position + 1) === LF ? position + 2 : position + 1;
+  return code === LF ? position + 1 : position;
 };
 
-/** The index of the separator or line break (or the end) after text at `p`, a character at a time. */
-const textEnd = (text: string, p: number, separator: number): number => {
-  let q = p;
+/** The index of the separator or line break (or the end) after text at `position`, a character at a time. */
+const textEnd = (text: string, position: number, separator: number): number => {
+  let quotient = position;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, of the text after a closing wrapper (almost always none)
-  for (; q < text.length; q++) {
-    const c = text.charCodeAt(q);
-    if (c === separator || c === LF || c === CR) break;
+  for (; quotient < text.length; quotient++) {
+    const code = text.charCodeAt(quotient);
+    if (code === separator || code === LF || code === CR) break;
   }
-  return q;
+  return quotient;
 };
 
 /**
@@ -133,17 +133,22 @@ interface Scan<T> {
   field: T;
 }
 
-/** The index of `c` at or after `p` in `text`, or its length if there is none. */
-const find = (text: string, c: string, p: number): number => {
-  const i = text.indexOf(c, p);
-  return i === -1 ? text.length : i;
+/** The index of `character` at or after `position` in `text`, or its length if there is none. */
+const find = (text: string, character: string, position: number): number => {
+  const found = text.indexOf(character, position);
+  return found === -1 ? text.length : found;
 };
 
-/** The end of unquoted text at `p`: the next separator or line break, or the end. */
-const unquotedEnd = (text: string, p: number, plan: FastPlan, scan: Scan<unknown>): number => {
-  if (scan.separator < p) scan.separator = find(text, plan.separatorChar, p);
-  if (scan.lf < p) scan.lf = find(text, "\n", p);
-  if (scan.cr < p) scan.cr = find(text, "\r", p);
+/** The end of unquoted text at `position`: the next separator or line break, or the end. */
+const unquotedEnd = (
+  text: string,
+  position: number,
+  plan: FastPlan,
+  scan: Scan<unknown>,
+): number => {
+  if (scan.separator < position) scan.separator = find(text, plan.separatorChar, position);
+  if (scan.lf < position) scan.lf = find(text, "\n", position);
+  if (scan.cr < position) scan.cr = find(text, "\r", position);
   const end = scan.separator < scan.lf ? scan.separator : scan.lf;
   return scan.cr < end ? scan.cr : end;
 };
@@ -158,14 +163,14 @@ const closingWrapper = (
   plan: FastPlan,
   scan: Scan<unknown>,
 ): number => {
-  let i = text.indexOf(plan.wrapper, from);
+  let found = text.indexOf(plan.wrapper, from);
   scan.doubled = false;
   // oxlint-disable-next-line effect/imperative-loops -- one native search per wrapper in the field
-  while (i !== -1 && text.charCodeAt(i + 1) === plan.quote) {
+  while (found !== -1 && text.charCodeAt(found + 1) === plan.quote) {
     scan.doubled = true;
-    i = text.indexOf(plan.wrapper, i + 2);
+    found = text.indexOf(plan.wrapper, found + 2);
   }
-  return i;
+  return found;
 };
 
 /**
@@ -197,14 +202,19 @@ const unquote = (
 };
 
 /**
- * Read the quoted field at `p` into `scan.quoted`: its content, doubled
+ * Read the quoted field at `position` into `scan.quoted`: its content, doubled
  * wrappers halved, then any text after the closing wrapper as written. The
  * index past it, or -1 if it is never closed.
  */
-const readQuoted = (text: string, p: number, plan: FastPlan, scan: Scan<unknown>): number => {
-  const close = closingWrapper(text, p + 1, plan, scan);
+const readQuoted = (
+  text: string,
+  position: number,
+  plan: FastPlan,
+  scan: Scan<unknown>,
+): number => {
+  const close = closingWrapper(text, position + 1, plan, scan);
   if (close === -1) return -1;
-  const value = unquote(text, p + 1, close, plan, scan.doubled);
+  const value = unquote(text, position + 1, close, plan, scan.doubled);
   const end = textEnd(text, close + 1, plan.separator);
   scan.quoted = end === close + 1 ? value : value + text.slice(close + 1, end);
   return end;
@@ -238,26 +248,26 @@ const STRINGS: FieldReader<string> = {
 };
 
 /**
- * Read field `n` at `p` into `scan.field`, quoted or not: the index past it,
+ * Read field `count` at `position` into `scan.field`, quoted or not: the index past it,
  * or {@link UNCLOSED} on an unclosed quote.
  */
 const readField = <T>(
   text: string,
-  p: number,
+  position: number,
   plan: FastPlan,
   scan: Scan<T>,
   reader: FieldReader<T>,
-  n: number,
+  count: number,
 ): number => {
-  if (text.charCodeAt(p) === plan.quote) {
-    const next = readQuoted(text, p, plan, scan);
-    if (next !== -1) scan.field = reader.quoted(scan.quoted, n);
+  if (text.charCodeAt(position) === plan.quote) {
+    const next = readQuoted(text, position, plan, scan);
+    if (next !== -1) scan.field = reader.quoted(scan.quoted, count);
     return next === -1 ? UNCLOSED : next;
   }
-  const end = unquotedEnd(text, p, plan, scan);
+  const end = unquotedEnd(text, position, plan, scan);
   scan.field = reader.inPlace
-    ? reader.unquoted(text, p, end, n)
-    : reader.quoted(text.slice(p, end), n);
+    ? reader.unquoted(text, position, end, count)
+    : reader.quoted(text.slice(position, end), count);
   return end;
 };
 
@@ -282,22 +292,22 @@ type RecordReader = <T>(
 
 const readRecord: RecordReader = (text, start, plan, scan, reader, onRow) => {
   const fields = startRecord(scan);
-  let p = start;
-  let n = 0;
+  let currentStart = start;
+  let count = 0;
   // only a reader that reads fields in place makes numbers: the string scan
   // skips the tracking (6 of its 40 ms on bench/csv.bench.ts's floats table)
   let allNumbers = reader.inPlace;
   // oxlint-disable-next-line effect/imperative-loops -- once per field of the file: the measured hot path (bench/csv.bench.ts)
   for (;;) {
-    p = readField(text, p, plan, scan, reader, n);
-    if (p === UNCLOSED) return UNCLOSED;
-    const number = place(scan, fields, n, scan.field);
+    currentStart = readField(text, currentStart, plan, scan, reader, count);
+    if (currentStart === UNCLOSED) return UNCLOSED;
+    const number = place(scan, fields, count, scan.field);
     if (allNumbers) allNumbers = number;
-    n++;
-    if (text.charCodeAt(p) !== plan.separator) break;
-    p++;
+    count++;
+    if (text.charCodeAt(currentStart) !== plan.separator) break;
+    currentStart++;
   }
-  return endRecord(text, p, scan, fields, n, allNumbers, onRow);
+  return endRecord(text, currentStart, scan, fields, count, allNumbers, onRow);
 };
 
 /**
@@ -311,16 +321,16 @@ const startRecord = <T>(scan: Scan<T>): Array<T> => {
   return Option.isSome(numbers) ? numbers.value : scan.scratch;
 };
 
-/** Put field `n` of a record (see {@link storeNumber}): whether it is a number. */
-const place = <T>(scan: Scan<T>, fields: Array<T>, n: number, value: T): boolean => {
+/** Put field `count` of a record (see {@link storeNumber}): whether it is a number. */
+const place = <T>(scan: Scan<T>, fields: Array<T>, count: number, value: T): boolean => {
   const number = Predicate.isNumber(value);
-  if (number && scan.doubles) storeNumber(fields, n, value);
-  else store(fields, n, value);
+  if (number && scan.doubles) storeNumber(fields, count, value);
+  else store(fields, count, value);
   return number;
 };
 
 /**
- * Finish a record of `n` fields ending at `p` (its line break): copy it out
+ * Finish a record of `count` fields ending at `position` (its line break): copy it out
  * of the scratch (see `row.ts`), keep or drop the number scratch, hand the
  * row to `onRow` (with whether it is a row of numbers copied from the number
  * scratch, an array of doubles), and return the index past its line break, or
@@ -328,22 +338,22 @@ const place = <T>(scan: Scan<T>, fields: Array<T>, n: number, value: T): boolean
  */
 const endRecord = <T>(
   text: string,
-  p: number,
+  position: number,
   scan: Scan<T>,
   fields: Array<T>,
-  n: number,
+  count: number,
   allNumbers: boolean,
   onRow: (fields: Array<T>, numbers: boolean) => boolean,
 ): number => {
   const numbers = allNumbers && scan.doubles;
-  const row = copyRow(fields, n, numbers);
-  keepNumbers(scan, fields, n, allNumbers);
-  return onRow(row, numbers) ? afterLineBreak(text, p) : STOPPED;
+  const row = copyRow(fields, count, numbers);
+  keepNumbers(scan, fields, count, allNumbers);
+  return onRow(row, numbers) ? afterLineBreak(text, position) : STOPPED;
 };
 
-/** Set field `n` of a record's array (growing it by one when `n` is its length). */
-const store = <T>(fields: Array<T>, n: number, value: T): void => {
-  if (n < fields.length) fields[n] = value;
+/** Set field `count` of a record's array (growing it by one when `count` is its length). */
+const store = <T>(fields: Array<T>, count: number, value: T): void => {
+  if (count < fields.length) fields[count] = value;
   else fields.push(value);
 };
 
@@ -353,8 +363,8 @@ const store = <T>(fields: Array<T>, n: number, value: T): void => {
  * numbers, so V8 keeps it storing doubles. Shared with the generic store, it
  * learns from generic arrays and turns these to generic ones too.
  */
-const storeNumber = <T>(fields: Array<T>, n: number, value: T): void => {
-  if (n < fields.length) fields[n] = value;
+const storeNumber = <T>(fields: Array<T>, count: number, value: T): void => {
+  if (count < fields.length) fields[count] = value;
   else fields.push(value);
 };
 
@@ -363,7 +373,12 @@ const storeNumber = <T>(fields: Array<T>, n: number, value: T): void => {
  * anything but numbers (it may then hold other values), made from the row
  * when it held only numbers and there was none.
  */
-const keepNumbers = <T>(scan: Scan<T>, fields: Array<T>, n: number, allNumbers: boolean): void => {
+const keepNumbers = <T>(
+  scan: Scan<T>,
+  fields: Array<T>,
+  count: number,
+  allNumbers: boolean,
+): void => {
   const doubles = Option.isSome(scan.numbers);
   if (!allNumbers) {
     if (doubles) scan.numbers = Option.none();
@@ -371,7 +386,7 @@ const keepNumbers = <T>(scan: Scan<T>, fields: Array<T>, n: number, allNumbers: 
   // a scratch of doubles, not of the row's own values: a row of small
   // integers would give an array of small integers, which each later row
   // leaves (`map` builds its array by kind; `slice` would copy a generic one)
-  else if (!doubles) scan.numbers = Option.some(fields.slice(0, n).map(doubleFill));
+  else if (!doubles) scan.numbers = Option.some(fields.slice(0, count).map(doubleFill));
 };
 
 /**
@@ -392,19 +407,19 @@ const doubleFill = <T>(value: T): T =>
 const plainRecord: RecordReader = (text, start, plan, scan, reader, onRow) => {
   const fields = startRecord(scan);
   let allNumbers = true;
-  let p = start;
-  let n = 0;
+  let currentStart = start;
+  let count = 0;
   // oxlint-disable-next-line effect/imperative-loops -- once per field of the file: the measured hot path (bench/csv.bench.ts)
   for (;;) {
-    const end = unquotedEnd(text, p, plan, scan);
-    const number = place(scan, fields, n, reader.unquoted(text, p, end, n));
+    const end = unquotedEnd(text, currentStart, plan, scan);
+    const number = place(scan, fields, count, reader.unquoted(text, currentStart, end, count));
     if (allNumbers) allNumbers = number;
-    n++;
-    p = end;
+    count++;
+    currentStart = end;
     if (text.charCodeAt(end) !== plan.separator) break;
-    p++;
+    currentStart++;
   }
-  return endRecord(text, p, scan, fields, n, allNumbers, onRow);
+  return endRecord(text, currentStart, scan, fields, count, allNumbers, onRow);
 };
 
 /**
@@ -427,28 +442,28 @@ const stringRecord = (
   let sep = scan.separator;
   let lf = scan.lf;
   let cr = scan.cr;
-  let p = start;
-  let n = 0;
+  let currentStart = start;
+  let count = 0;
   // oxlint-disable-next-line effect/imperative-loops -- once per field of the file: the measured hot path (bench/csv.bench.ts)
   for (;;) {
-    if (sep < p) sep = find(text, separator, p);
-    if (lf < p) lf = find(text, "\n", p);
-    if (cr < p) cr = find(text, "\r", p);
+    if (sep < currentStart) sep = find(text, separator, currentStart);
+    if (lf < currentStart) lf = find(text, "\n", currentStart);
+    if (cr < currentStart) cr = find(text, "\r", currentStart);
     const lineEnd = cr < lf ? cr : lf;
     const end = sep < lineEnd ? sep : lineEnd;
-    store(fields, n, text.slice(p, end));
-    n++;
+    store(fields, count, text.slice(currentStart, end));
+    count++;
     // at the end of the text every search gives its length: no separator
     if (end !== sep || end === text.length) {
-      p = end;
+      currentStart = end;
       break;
     }
-    p = end + 1;
+    currentStart = end + 1;
   }
   scan.separator = sep;
   scan.lf = lf;
   scan.cr = cr;
-  return onRow(copyRow(fields, n, false)) ? afterLineBreak(text, p) : STOPPED;
+  return onRow(copyRow(fields, count, false)) ? afterLineBreak(text, currentStart) : STOPPED;
 };
 
 /** A fresh scan state, its fields placeholders `fill`. */
@@ -495,7 +510,7 @@ const fastEachRow = (
   const plan = unquotedPlan(text, given);
   if (plan.quote !== -1) return fastEachRecord(text, plan, STRINGS, onRow);
   const scan = newScan("");
-  return eachLine(text, plan, (p) => stringRecord(text, p, plan, scan, onRow));
+  return eachLine(text, plan, (position) => stringRecord(text, position, plan, scan, onRow));
 };
 
 /**
@@ -504,13 +519,13 @@ const fastEachRow = (
  * `filterEmpty` is set.
  */
 const eachLine = (text: string, plan: FastPlan, record: (p: number) => number): FastScanEnd => {
-  let p = 0;
+  let position = 0;
   // oxlint-disable-next-line effect/imperative-loops -- once per line of the file
-  while (p < text.length) {
-    const blank = plan.filterEmpty ? blankLineEnd(text, p, plan) : -1;
-    p = blank !== -1 ? afterLineBreak(text, blank) : record(p);
-    if (p === UNCLOSED) return "unclosed";
-    if (p === STOPPED) return "stopped";
+  while (position < text.length) {
+    const blank = plan.filterEmpty ? blankLineEnd(text, position, plan) : -1;
+    position = blank !== -1 ? afterLineBreak(text, blank) : record(position);
+    if (position === UNCLOSED) return "unclosed";
+    if (position === STOPPED) return "stopped";
   }
   return "done";
 };
@@ -529,8 +544,8 @@ export const fastEachRecord = <T>(
     text,
     plan,
     plain
-      ? (p) => plainRecord(text, p, plan, scan, reader, onRow)
-      : (p) => readRecord(text, p, plan, scan, reader, onRow),
+      ? (position) => plainRecord(text, position, plan, scan, reader, onRow)
+      : (position) => readRecord(text, position, plan, scan, reader, onRow),
   );
 };
 
@@ -578,10 +593,10 @@ export const fastPrefix = (
   const scan = newScan("");
   let seen = 0;
   let end = 0;
-  const scanned = eachLine(text, plan, (p) => {
+  const scanned = eachLine(text, plan, (position) => {
     if (seen >= records) return STOPPED;
     seen++;
-    end = readRecord(text, p, plan, scan, STRINGS, () => true);
+    end = readRecord(text, position, plan, scan, STRINGS, () => true);
     return end;
   });
   return scanned === "unclosed" ? Option.none() : Option.some({ end, more: scanned === "stopped" });

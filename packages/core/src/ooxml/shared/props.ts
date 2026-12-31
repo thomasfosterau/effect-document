@@ -10,10 +10,10 @@
  * taken from the clock.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import type { Diagnostic, Meta } from "../../index.ts";
 import { XML_DECL, type OpcReader } from "./opc.ts";
@@ -76,7 +76,7 @@ const W3CDTF =
   /^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01])(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?)?)?$/;
 
 /** Whether `s` is a W3CDTF date: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, or a date with `Thh:mm[:ss[.s]]` and `Z` or `±hh:mm`. */
-const isW3cdtf = (s: string): boolean => W3CDTF.test(s);
+const isW3cdtf = (text: string): boolean => W3CDTF.test(text);
 
 /** `meta[key]` when it is a non-empty string. */
 const stringOf = (meta: Meta, key: string): Option.Option<string> => {
@@ -87,8 +87,9 @@ const stringOf = (meta: Meta, key: string): Option.Option<string> => {
 /** The date keys of `meta` that hold a string but not a W3CDTF date: not written. */
 const invalidDates = (meta: Meta): ReadonlyArray<string> =>
   CORE_FIELDS.filter(
-    (f) => f.date && Option.exists(stringOf(meta, f.key), (value) => !isW3cdtf(value)),
-  ).map((f) => f.key);
+    (coreField) =>
+      coreField.date && Option.exists(stringOf(meta, coreField.key), (value) => !isW3cdtf(value)),
+  ).map((coreField) => coreField.key);
 
 /**
  * The core-properties part (`docProps/core.xml`) for `meta`: each string value
@@ -100,21 +101,21 @@ const invalidDates = (meta: Meta): ReadonlyArray<string> =>
  */
 export const corePropsXml = (meta: Meta): string => {
   const skipped = invalidDates(meta);
-  const elements = CORE_FIELDS.flatMap((f) =>
-    skipped.includes(f.key)
+  const elements = CORE_FIELDS.flatMap((coreField) =>
+    skipped.includes(coreField.key)
       ? []
-      : Arr.fromOption(
+      : Array.fromOption(
           Option.map(
-            stringOf(meta, f.key),
+            stringOf(meta, coreField.key),
             (value) =>
-              `<${f.prefix}:${f.name}${f.date ? ' xsi:type="dcterms:W3CDTF"' : ""}>${escapeXml(value)}</${f.prefix}:${f.name}>`,
+              `<${coreField.prefix}:${coreField.name}${coreField.date ? ' xsi:type="dcterms:W3CDTF"' : ""}>${escapeXml(value)}</${coreField.prefix}:${coreField.name}>`,
           ),
         ),
   );
   const open =
     XML_DECL +
     `<cp:coreProperties xmlns:cp="${NS_CP}" xmlns:dc="${NS_DC}" xmlns:dcterms="${NS_DCTERMS}" xmlns:xsi="${NS_XSI}"`;
-  return Arr.isReadonlyArrayEmpty(elements)
+  return Array.isReadonlyArrayEmpty(elements)
     ? open + "/>"
     : open + ">" + elements.join("") + "</cp:coreProperties>";
 };
@@ -167,7 +168,7 @@ export const metadataDiagnostics = (format: string, meta: Meta): ReadonlyArray<D
 const childText = (root: XmlElement, ns: string, name: string): Option.Option<string> =>
   Option.filter(
     Option.map(
-      Option.fromUndefinedOr(root.children.find((c) => c.ns === ns && c.name === name)),
+      Option.fromUndefinedOr(root.children.find((child) => child.ns === ns && child.name === name)),
       (el) => el.text.trim(),
     ),
     (text) => text !== "",
@@ -175,9 +176,14 @@ const childText = (root: XmlElement, ns: string, name: string): Option.Option<st
 
 /** The keys of `core` (a core-properties root) that `meta` carries. */
 const coreMeta = (core: XmlElement): Record<string, string> =>
-  Rec.fromEntries(
-    CORE_FIELDS.flatMap((f) =>
-      Arr.fromOption(Option.map(childText(core, f.ns, f.name), (value) => [f.key, value] as const)),
+  Record.fromEntries(
+    CORE_FIELDS.flatMap((coreField) =>
+      Array.fromOption(
+        Option.map(
+          childText(core, coreField.ns, coreField.name),
+          (value) => [coreField.key, value] as const,
+        ),
+      ),
     ),
   );
 
@@ -207,7 +213,9 @@ const readPart = (
 ): readonly [Record<string, string>, ReadonlyArray<Diagnostic>] => {
   const located = Result.try({
     try: () =>
-      Option.fromUndefinedOr(pkg.rels("").find((r) => !r.external && r.type.endsWith(relSuffix))),
+      Option.fromUndefinedOr(
+        pkg.rels("").find((rel) => !rel.external && rel.type.endsWith(relSuffix)),
+      ),
     catch: (cause) => unreadable(format, "_rels/.rels", cause),
   });
   if (Result.isFailure(located)) return [{}, [located.failure]];

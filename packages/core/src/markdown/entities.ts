@@ -293,8 +293,8 @@ const build = (): Map<string, string> => {
   // The one value that is itself a separator
   const out = new Map([["NewLine", "\n"]]);
   const words = source.slice(1, -1).split(/[ \n]/);
-  for (let i = 0; i + 1 < words.length; i += 2) {
-    for (const name of at(words, i).split(",")) out.set(name, at(words, i + 1));
+  for (let index = 0; index + 1 < words.length; index += 2) {
+    for (const name of at(words, index).split(",")) out.set(name, at(words, index + 1));
   }
   return out;
 };
