@@ -54,7 +54,7 @@ export interface IworkObject {
 const parseIn = (data: Uint8Array, message: Uint8Array): Field[] =>
   rethrowing(
     () => parseMessage(message),
-    (e) => shiftOffset(toIworkError(e), message.byteOffset - data.byteOffset),
+    (entry) => shiftOffset(toIworkError(entry), message.byteOffset - data.byteOffset),
   );
 
 /**

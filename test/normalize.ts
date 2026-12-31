@@ -24,14 +24,14 @@
  * `integration/profile-property.test.ts`.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import {
   type Attributes,
   type Block,
@@ -117,18 +117,20 @@ export type Normal = ReadonlyArray<NormalBlock>;
 // Normalising
 // ============================================================================
 
-/** `xs` without its trailing items that satisfy `p`. */
-const dropRightWhile = <A>(xs: ReadonlyArray<A>, p: (a: A) => boolean): Array<A> =>
-  Arr.reverse(Arr.dropWhile(Arr.reverse(xs), p));
+/** `xs` without its trailing items that satisfy `predicate`. */
+const dropRightWhile = <A>(xs: ReadonlyArray<A>, predicate: (a: A) => boolean): Array<A> =>
+  Array.reverse(Array.dropWhile(Array.reverse(xs), predicate));
 
 const VERTICAL: ReadonlySet<string> = new Set(["Superscript", "Subscript"]);
 
 /** The marks in effect inside `mark`, as a canonical string (sorted, deduplicated). */
 const withMark = (marks: string, mark: string): string =>
-  Arr.sort(
-    Arr.dedupe([
+  Array.sort(
+    Array.dedupe([
       // a run is raised or lowered, not both: the innermost wins
-      ...marks.split("|").filter((m) => m !== "" && !(VERTICAL.has(m) && VERTICAL.has(mark))),
+      ...marks
+        .split("|")
+        .filter((part) => part !== "" && !(VERTICAL.has(part) && VERTICAL.has(mark))),
       mark,
     ]),
     Order.String,
@@ -140,13 +142,17 @@ const wordsOf = (text: string, marks: string): ReadonlyArray<Token> =>
   text
     .split(/(\s+)/)
     .flatMap((part): ReadonlyArray<Token> =>
-      Str.isEmpty(part) ? [] : /^\s+$/.test(part) ? [SPACE] : [{ _tag: "Word", text: part, marks }],
+      String.isEmpty(part)
+        ? []
+        : /^\s+$/.test(part)
+          ? [SPACE]
+          : [{ _tag: "Word", text: part, marks }],
     );
 
 /** Inline code as a token; whitespace at its edges is a space beside it. */
 const codeOf = (text: string, marks: string): ReadonlyArray<Token> => [
   ...(/^\s/.test(text) ? [SPACE] : []),
-  ...(Str.isEmpty(text.trim()) ? [] : [{ _tag: "Code", text: text.trim(), marks } as const]),
+  ...(String.isEmpty(text.trim()) ? [] : [{ _tag: "Code", text: text.trim(), marks } as const]),
   ...(/\s$/.test(text) ? [SPACE] : []),
 ];
 
@@ -213,8 +219,8 @@ type CodeToken = Extract<Token, { readonly _tag: "Code" }>;
 /** `prev` and `word` as one word, when `prev` is a word with the same marks. */
 const joinWord = (prev: Option.Option<Token>, word: WordToken): Option.Option<Token> =>
   prev.pipe(
-    Option.filter((x): x is WordToken => isWord(x) && x.marks === word.marks),
-    Option.map((x) => ({ ...x, text: x.text + word.text })),
+    Option.filter((item): item is WordToken => isWord(item) && item.marks === word.marks),
+    Option.map((item) => ({ ...item, text: item.text + word.text })),
   );
 
 /**
@@ -225,7 +231,7 @@ const joinToken = (out: ReadonlyArray<Token>, token: Token): Option.Option<Token
   Match.valueTags(token, {
     Space: () => (isGap(out.at(-1)) ? Option.some("drop" as const) : Option.none()),
     Break: (br) => (isSpace(out.at(-1)) ? Option.some(br) : Option.none()),
-    Word: (word) => joinWord(Arr.last(out), word),
+    Word: (word) => joinWord(Array.last(out), word),
     Code: () => Option.none(),
   });
 
@@ -233,17 +239,17 @@ const joinToken = (out: ReadonlyArray<Token>, token: Token): Option.Option<Token
 const joinCode = (prev: Option.Option<Token>, token: Token): Option.Option<Token> =>
   isCode(token)
     ? prev.pipe(
-        Option.filter((a): a is CodeToken => isCode(a) && a.marks === token.marks),
-        Option.map((a) => ({ ...a, text: `${a.text} ${token.text}` })),
+        Option.filter((value): value is CodeToken => isCode(value) && value.marks === token.marks),
+        Option.map((value) => ({ ...value, text: `${value.text} ${token.text}` })),
       )
     : Option.none();
 
 /** Inline code, a space and inline code with the same marks: one code span. */
 const pushCode = (merged: Array<Token>, token: Token): Array<Token> => {
-  const b = merged.at(-1);
+  const other = merged.at(-1);
   const joined =
-    b !== undefined && isSpace(b)
-      ? joinCode(Arr.get(merged, merged.length - 2), token)
+    other !== undefined && isSpace(other)
+      ? joinCode(Array.get(merged, merged.length - 2), token)
       : Option.none();
   if (Option.isSome(joined)) merged.splice(-2, 2, joined.value);
   else merged.push(token);
@@ -322,15 +328,15 @@ const normalizeBlock = (block: Block): NormalBlock =>
 
 /** A node's id, if its attributes have one. */
 const idOf = (attr: Option.Option<Attributes>): Option.Option<string> =>
-  Option.flatMap(attr, (a) => a.id);
+  Option.flatMap(attr, (value) => value.id);
 
 /** A comment in normal form: its body normalised as any blocks are. */
 const normalizeComment = (comment: Comment): NormalComment => ({
   meta: [
     Option.getOrElse(comment.author, () => ""),
     Option.getOrElse(comment.initials, () => ""),
-    Option.match(comment.date, { onNone: () => "", onSome: (d) => d.toISOString() }),
-    String(Option.getOrElse(comment.resolved, () => "")),
+    Option.match(comment.date, { onNone: () => "", onSome: (data) => data.toISOString() }),
+    globalThis.String(Option.getOrElse(comment.resolved, () => "")),
   ].join("|"),
   content: normalizeBlocks(comment.content),
   replies: comment.replies.map(normalizeComment),
@@ -357,15 +363,15 @@ const normalizeShape = (shape: Shape): NormalShape =>
 /** Inline content as the text a cell holds: words as they are, a space as one, a break as a line break. */
 const cellText = (inlines: ReadonlyArray<Inline>): string =>
   inlines
-    .map((i) =>
-      Predicate.isTagged(i, "Str")
-        ? i.text
-        : Predicate.isTagged(i, "Space")
+    .map((inline) =>
+      Predicate.isTagged(inline, "Str")
+        ? inline.text
+        : Predicate.isTagged(inline, "Space")
           ? " "
-          : Predicate.isTagged(i, "SoftBreak") || Predicate.isTagged(i, "LineBreak")
+          : Predicate.isTagged(inline, "SoftBreak") || Predicate.isTagged(inline, "LineBreak")
             ? "\n"
-            : Predicate.hasProperty(i, "content") && Array.isArray(i.content)
-              ? cellText(i.content)
+            : Predicate.hasProperty(inline, "content") && globalThis.Array.isArray(inline.content)
+              ? cellText(inline.content)
               : "",
     )
     .join("");
@@ -373,21 +379,29 @@ const cellText = (inlines: ReadonlyArray<Inline>): string =>
 const normalizeCell = (cell: SheetCell): NormalCell =>
   Match.value(cell).pipe(
     Match.tag("CellText", "CellError", ({ _tag, value }) => ({ _tag, value })),
-    Match.tag("CellNumber", ({ value }) => ({ _tag: "CellNumber", value: String(value) })),
-    Match.tag("CellBoolean", ({ value }) => ({ _tag: "CellBoolean", value: String(value) })),
+    Match.tag("CellNumber", ({ value }) => ({
+      _tag: "CellNumber",
+      value: globalThis.String(value),
+    })),
+    Match.tag("CellBoolean", ({ value }) => ({
+      _tag: "CellBoolean",
+      value: globalThis.String(value),
+    })),
     Match.tag("CellBlank", () => ({ _tag: "CellBlank", value: "" })),
     Match.tag("CellFormula", ({ formula, result }) => ({
       _tag: "CellFormula",
       // an error in brackets, so that it isn't its literal as text
       value: `${formula} = ${encodeJson(
-        Option.getOrNull(Option.map(result, (r) => (Predicate.isObject(r) ? [r.value] : r))),
+        Option.getOrNull(
+          Option.map(result, (value) => (Predicate.isObject(value) ? [value.value] : value)),
+        ),
       )}`,
     })),
     Match.tag("CellDate", ({ value }) => ({ _tag: "CellDate", value: value.toISOString() })),
     // a rich cell is its runs in normal form; one with no mark says what a text cell does
     Match.tag("CellRichText", ({ runs }): NormalCell => {
       const tokens = normalizeInlines(runs);
-      return tokens.some((t) => "marks" in t && t.marks !== "")
+      return tokens.some((token) => "marks" in token && token.marks !== "")
         ? { _tag: "CellRichText", value: encodeJson(tokens) }
         : { _tag: "CellText", value: cellText(runs) };
     }),
@@ -406,7 +420,7 @@ const normalizeGrid = (sheet: Worksheet): ReadonlyArray<ReadonlyArray<NormalCell
     denseGrid(sheet).map((cells) =>
       dropRightWhile(cells, Predicate.isTagged("CellBlank")).map(normalizeCell),
     ),
-    Arr.isReadonlyArrayEmpty,
+    Array.isReadonlyArrayEmpty,
   );
 
 /** A document in normal form (its blocks; metadata is ignored). */
@@ -422,16 +436,25 @@ export const normalJson = (normal: Normal): string => encodeJson(normal);
 // ============================================================================
 
 /** Rewrite every list of blocks in a normal form, innermost first. */
-export const mapBlockLists = (normal: Normal, f: (blocks: Normal) => Normal): Normal => {
-  const list = (blocks: Normal): Normal => f(blocks.map(block));
-  const block = (b: NormalBlock): NormalBlock =>
-    Match.value(b).pipe(
-      Match.tag("Quote", "Div", (q): NormalBlock => ({ ...q, content: list(q.content) })),
-      Match.tag("Bullets", "Ordered", (l): NormalBlock => ({ ...l, items: l.items.map(list) })),
-      Match.tag("Table", (t): NormalBlock => ({ ...t, rows: t.rows.map((r) => r.map(list)) })),
-      Match.tag("Slides", (s): NormalBlock => ({
-        ...s,
-        slides: s.slides.map((shapes) =>
+export const mapBlockLists = (normal: Normal, transform: (blocks: Normal) => Normal): Normal => {
+  const list = (blocks: Normal): Normal => transform(blocks.map(block));
+  const block = (normalBlock: NormalBlock): NormalBlock =>
+    Match.value(normalBlock).pipe(
+      Match.tag("Quote", "Div", (query): NormalBlock => ({
+        ...query,
+        content: list(query.content),
+      })),
+      Match.tag("Bullets", "Ordered", (item): NormalBlock => ({
+        ...item,
+        items: item.items.map(list),
+      })),
+      Match.tag("Table", (target): NormalBlock => ({
+        ...target,
+        rows: target.rows.map((row) => row.map(list)),
+      })),
+      Match.tag("Slides", (state): NormalBlock => ({
+        ...state,
+        slides: state.slides.map((shapes) =>
           shapes.map((shape) => ({ ...shape, content: list(shape.content) })),
         ),
       })),
@@ -441,5 +464,5 @@ export const mapBlockLists = (normal: Normal, f: (blocks: Normal) => Normal): No
 };
 
 /** Rewrite every block in a normal form. */
-export const mapBlocks = (normal: Normal, f: (block: NormalBlock) => NormalBlock): Normal =>
-  mapBlockLists(normal, (blocks) => blocks.map(f));
+export const mapBlocks = (normal: Normal, transform: (block: NormalBlock) => NormalBlock): Normal =>
+  mapBlockLists(normal, (blocks) => blocks.map(transform));

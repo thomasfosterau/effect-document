@@ -1,7 +1,8 @@
+import * as Record from "effect/Record";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { zipSync } from "fflate";
@@ -20,7 +21,7 @@ import * as Numbers from "../../src/iwork/numbers.ts";
 import * as Pages from "../../src/iwork/pages.ts";
 import { bvxContainer, lenField, record, varintField } from "./encode.ts";
 
-const utf8 = (s: string): number[] => Array.from(new TextEncoder().encode(s));
+const utf8 = (text: string): number[] => globalThis.Array.from(new TextEncoder().encode(text));
 
 /** A one-object `.iwa` holding a `TSWP.StorageArchive` (type 2001) with this text. */
 const storageIwa = (id: number, text: string): Uint8Array =>
@@ -29,9 +30,10 @@ const storageIwa = (id: number, text: string): Uint8Array =>
 /** The reason of the `IworkError` behind a reader's failure. */
 const failureReason = (read: Effect.Effect<unknown, ParseError>) =>
   Effect.gen(function* () {
-    const r = yield* Effect.result(read);
-    return Result.isFailure(r) && isIworkError(r.failure.cause)
-      ? r.failure.cause.reason
+    const result = yield* Effect.result(read);
+
+    return Result.isFailure(result) && isIworkError(result.failure.cause)
+      ? result.failure.cause.reason
       : undefined;
   });
 
@@ -70,8 +72,8 @@ describe("non-iWork input fails with a typed reason", () => {
   );
 
   test("the codec reports it too", () => {
-    const r = openBundle(zipSync({ "Index.xml.gz": new Uint8Array([1]) }));
-    expect(Result.isFailure(r) && r.failure.message).toMatch(/iWork '09/);
+    const bundle = openBundle(zipSync({ "Index.xml.gz": new Uint8Array([1]) }));
+    expect(Result.isFailure(bundle) && bundle.failure.message).toMatch(/iWork '09/);
   });
 });
 
@@ -91,7 +93,9 @@ describe("Keynote slide components", () => {
       expect(
         show.slides.map((slide) =>
           blocksToText(
-            slide.shapes.flatMap((s) => (Predicate.isTagged(s, "TextBox") ? s.content : [])),
+            slide.shapes.flatMap((shape) =>
+              Predicate.isTagged(shape, "TextBox") ? shape.content : [],
+            ),
           ),
         ),
       ).toEqual(["first", "second", "third"]);
@@ -105,7 +109,7 @@ describe("Keynote slide components", () => {
       "Index/Slide-9.iwa",
       "Index/Slide-8060.iwa",
     ];
-    expect(Arr.sort(paths, ComponentPathOrder)).toEqual([
+    expect(Array.sort(paths, ComponentPathOrder)).toEqual([
       "Index/Slide-9.iwa",
       "Index/Slide-8060.iwa",
       "Index/Slide-8060-2.iwa",
@@ -135,13 +139,15 @@ describe("Numbers sheet order", () => {
         ...lenField(1, varintField(1, 10)),
       ];
       const stream = [
-        ...sheets.flatMap((s) => record(s.id, [s])),
+        ...sheets.flatMap((sheet) => record(sheet.id, [sheet])),
         ...record(1, [{ type: 1, payload: documentArchive }]),
       ];
       const workbook = zipSync({ "Index/Document.iwa": chunk(new Uint8Array(stream)) });
       const doc = yield* Numbers.makeNumbersReader().read(bytes(workbook));
       expect(
-        doc.blocks.map((b) => (Predicate.isTagged(b, "Worksheet") ? b.name : undefined)),
+        doc.blocks.map((block) =>
+          Predicate.isTagged(block, "Worksheet") ? block.name : undefined,
+        ),
       ).toEqual(["First", "Second", "Unlisted"]);
     }),
   );
@@ -191,12 +197,10 @@ describe("LZFSE-container (bvx*) components", () => {
 const packageOf = (components: Record<string, ReadonlyArray<number>>) =>
   bytes(
     zipSync(
-      Object.fromEntries(
-        Object.entries(components).map(([name, stream]) => [
-          `Index/${name}.iwa`,
-          chunk(new Uint8Array(stream)),
-        ]),
-      ),
+      Record.mapEntries(components, (stream, name) => [
+        `Index/${name}.iwa`,
+        chunk(new Uint8Array(stream)),
+      ]),
     ),
   );
 const root = (type: number, payload: ReadonlyArray<number>) => record(1, [{ type, payload }]);
@@ -275,7 +279,7 @@ describe("Pages body text", () => {
     Effect.gen(function* () {
       const input = pagesOf([...others, ...storage(20, "One\nTwo\u0005Three", 0)]);
       const [doc, diagnostics] = yield* collectDiagnostics(Pages.makePagesReader().read(input));
-      expect(doc.blocks.map((b) => blocksToText([b]))).toEqual(["One", "Two", "Three"]);
+      expect(doc.blocks.map((block) => blocksToText([block]))).toEqual(["One", "Two", "Three"]);
       expect(diagnostics).toEqual([]);
     }),
   );
@@ -285,7 +289,7 @@ describe("Pages body text", () => {
       const input = pagesOf(storage(20, "Before \uFFFC after\n\uFFFC", 0));
       const [doc, diagnostics] = yield* collectDiagnostics(Pages.makePagesReader().read(input));
       expect(doc.blocks).toHaveLength(1);
-      expect(diagnostics.map((d) => [d.code, d.detail])).toEqual([
+      expect(diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.detail])).toEqual([
         [
           "pages.attachmentsSkipped",
           "2 object(s) placed in the text (charts, shapes, movies, missing images) are not read",
@@ -298,8 +302,8 @@ describe("Pages body text", () => {
     Effect.gen(function* () {
       const input = pagesOf([...others, ...storage(21, "In a box", 3)], false);
       const [doc, diagnostics] = yield* collectDiagnostics(Pages.makePagesReader().read(input));
-      expect(doc.blocks.map((b) => blocksToText([b]))).toEqual(["Template", "In a box"]);
-      expect(diagnostics.map((d) => d.code)).toEqual(["pages.noBody"]);
+      expect(doc.blocks.map((block) => blocksToText([block]))).toEqual(["Template", "In a box"]);
+      expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["pages.noBody"]);
     }),
   );
 });

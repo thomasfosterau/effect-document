@@ -13,11 +13,11 @@
  * comment. A comment's body is one paragraph per line of its text.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import {
@@ -98,14 +98,14 @@ const commentOf = (fields: {
  * single empty line (an empty comment).
  */
 const bodyOf = (lines: ReadonlyArray<ReadonlyArray<Inline>>): ReadonlyArray<Block> =>
-  lines.length === 1 && Arr.isReadonlyArrayEmpty(lines[0] ?? [])
+  lines.length === 1 && Array.isReadonlyArrayEmpty(lines[0] ?? [])
     ? []
     : lines.map((content) => new Para({ content }));
 
 /** The legacy comments of a `<comments>` part: each with its author, in file order. */
 const legacyComments = (root: XmlElement): ReadonlyArray<Found> => {
-  const authors = findChildren(findChild(root, "authors") ?? root, "author").map((a) =>
-    decodeXstring(a.text),
+  const authors = findChildren(findChild(root, "authors") ?? root, "author").map((child) =>
+    decodeXstring(child.text),
   );
   const list = findChild(root, "commentList");
   return (list === undefined ? [] : findChildren(list, "comment")).map((el) => {
@@ -143,7 +143,9 @@ const threadedOf = (el: XmlElement): Threaded => ({
   parentId: Option.filter(Option.fromUndefinedOr(getAttr(el, "parentId")), (id) => id !== ""),
   ref: getAttr(el, "ref") ?? "",
   time: getAttr(el, "dT") ?? "",
-  done: Option.map(Option.fromUndefinedOr(getAttr(el, "done")), (d) => ["1", "true"].includes(d)),
+  done: Option.map(Option.fromUndefinedOr(getAttr(el, "done")), (digits) =>
+    ["1", "true"].includes(digits),
+  ),
   person: Option.fromUndefinedOr(getAttr(el, "personId")),
   text: decodeXstring(findChild(el, "text")?.text ?? ""),
 });
@@ -158,18 +160,18 @@ const plainLines = (text: string): ReadonlyArray<ReadonlyArray<Inline>> =>
 
 /** A threaded comment as a comment with the given replies. */
 const threadedComment = (
-  t: Threaded,
+  threaded: Threaded,
   replies: ReadonlyArray<Comment>,
   persons: Readonly<Record<string, string>>,
 ): Comment =>
   commentOf({
     author: Option.filter(
-      Option.flatMap(t.person, (id) => Rec.get(persons, id)),
+      Option.flatMap(threaded.person, (id) => Record.get(persons, id)),
       (name) => name !== "",
     ),
-    date: timeOf(t.time),
-    resolved: t.done,
-    lines: plainLines(t.text),
+    date: timeOf(threaded.time),
+    resolved: threaded.done,
+    lines: plainLines(threaded.text),
     replies,
   });
 
@@ -184,29 +186,32 @@ const threadedComments = (
   persons: Readonly<Record<string, string>>,
 ): ReadonlyArray<Found> => {
   const all = findChildren(root, "threadedComment").map(threadedOf);
-  const refs = Arr.dedupe(all.map((t) => t.ref));
+  const refs = Array.dedupe(all.map((threaded) => threaded.ref));
   return refs.flatMap((ref) => {
-    const thread = Arr.sort(
-      all.filter((t) => t.ref === ref),
+    const thread = Array.sort(
+      all.filter((threaded) => threaded.ref === ref),
       timeOrder,
     );
     const head =
-      thread.find((t) => Option.isNone(t.parentId)) ?? Option.getOrUndefined(Arr.head(thread));
+      thread.find((threaded) => Option.isNone(threaded.parentId)) ??
+      Option.getOrUndefined(Array.head(thread));
     if (head === undefined) return [];
-    const replies = thread.filter((t) => t !== head).map((t) => threadedComment(t, [], persons));
+    const replies = thread
+      .filter((threaded) => threaded !== head)
+      .map((threaded) => threadedComment(threaded, [], persons));
     return [{ ref, comment: threadedComment(head, replies, persons) }];
   });
 };
 
 /** Threaded comments by their time (ISO strings order as the times do; the sort is stable). */
-const timeOrder = Order.mapInput(Order.String, (t: Threaded) => t.time);
+const timeOrder = Order.mapInput(Order.String, (threaded: Threaded) => threaded.time);
 
 /** The people of the workbook's `person.xml`, by id: their display names. */
 export const readPersons = (root: XmlElement): Readonly<Record<string, string>> =>
-  Rec.fromEntries(
-    findChildren(root, "person").flatMap((p) => {
-      const id = getAttr(p, "id");
-      const name = getAttr(p, "displayName");
+  Record.fromEntries(
+    findChildren(root, "person").flatMap((child) => {
+      const id = getAttr(child, "id");
+      const name = getAttr(child, "displayName");
       return id === undefined || name === undefined ? [] : [[id, name] as const];
     }),
   );
@@ -240,13 +245,15 @@ export const readSheetComments = (
   sources: CommentSources,
   rels: ReadonlyArray<Relationship>,
 ): SheetCommentsRead => {
-  const internal = rels.filter((r) => !r.external);
-  const legacyRel = internal.find((r) => r.type === REL_COMMENTS);
-  const threadedRel = internal.find((r) => r.type === REL_THREADED_COMMENTS);
+  const internal = rels.filter((rel) => !rel.external);
+  const legacyRel = internal.find((relationship) => relationship.type === REL_COMMENTS);
+  const threadedRel = internal.find((relationship) => relationship.type === REL_THREADED_COMMENTS);
   if (legacyRel === undefined && threadedRel === undefined) return { comments: [], notes: [] };
-  const legacy = Option.fromUndefinedOr(legacyRel).pipe(Option.map((r) => partOf(sources.pkg, r)));
+  const legacy = Option.fromUndefinedOr(legacyRel).pipe(
+    Option.map((relationship) => partOf(sources.pkg, relationship)),
+  );
   const threaded = Option.fromUndefinedOr(threadedRel).pipe(
-    Option.map((r) => partOf(sources.pkg, r)),
+    Option.map((relationship) => partOf(sources.pkg, relationship)),
   );
   const missing = [legacy, threaded].flatMap((part) =>
     Option.isSome(part) && Result.isFailure(part.value) ? [part.value.failure] : [],
@@ -256,12 +263,14 @@ export const readSheetComments = (
     onSome: (part) =>
       Result.isSuccess(part) ? threadedComments(part.success, sources.persons()) : [],
   });
-  const covered = threads.map((t) => t.ref);
+  const covered = threads.map((thread) => thread.ref);
   const notes = Option.match(legacy, {
     onNone: () => [],
     onSome: (part) =>
       Result.isSuccess(part)
-        ? legacyComments(part.success).filter((f) => !covered.includes(f.ref))
+        ? legacyComments(part.success).filter(
+            (legacyComment) => !covered.includes(legacyComment.ref),
+          )
         : [],
   });
   const anchored = [...notes, ...threads].map((found) => ({
@@ -277,15 +286,15 @@ export const readSheetComments = (
       : [new CellComment({ row: at.value.row, col: at.value.col, comment: found.comment })],
   );
   return {
-    comments: Arr.sort(comments, byPosition),
+    comments: Array.sort(comments, byPosition),
     notes: [...missing, ...unplaced],
   };
 };
 
 /** Row-major order of a sheet's comments (the sort is stable). */
 const byPosition = Order.combine(
-  Order.mapInput(Order.Number, (c: CellComment) => c.row),
-  Order.mapInput(Order.Number, (c: CellComment) => c.col),
+  Order.mapInput(Order.Number, (cellComment: CellComment) => cellComment.row),
+  Order.mapInput(Order.Number, (cellComment: CellComment) => cellComment.col),
 );
 
 /** The writer's diagnostic for the comments of `sheet` whose date or initials Excel's notes and threads can't hold. */
@@ -342,24 +351,24 @@ export interface CommentsXml {
 /** A comment's text: its paragraphs, one per line, as the runs of a `<text>`. */
 const textXml = (content: ReadonlyArray<Block>): string =>
   richTextRunsXml(
-    content.flatMap((block, i): ReadonlyArray<Inline> => {
+    content.flatMap((block, index): ReadonlyArray<Inline> => {
       const inlines =
         Predicate.isTagged(block, "Para") || Predicate.isTagged(block, "Plain")
           ? block.content
           : [str(blocksToText([block]))];
-      return i === 0 ? inlines : [softBreak(), ...inlines];
+      return index === 0 ? inlines : [softBreak(), ...inlines];
     }),
     escapeXstring,
   );
 
 /** The shape Excel shows a note with, hidden until the cell is hovered. */
-const shapeXml = (dataId: number, n: number, row: number, col: number): string => {
+const shapeXml = (dataId: number, count: number, row: number, col: number): string => {
   // the note's box: two columns wide and four rows tall, to the right of and
   // just above its cell, as Excel places a new one
   const top = Math.max(row - 1, 0);
   return (
-    `<v:shape id="_x0000_s${dataId * 1024 + n}" type="#_x0000_t202" ` +
-    `style='position:absolute;margin-left:80pt;margin-top:2pt;width:108pt;height:60pt;z-index:${n};visibility:hidden' ` +
+    `<v:shape id="_x0000_s${dataId * 1024 + count}" type="#_x0000_t202" ` +
+    `style='position:absolute;margin-left:80pt;margin-top:2pt;width:108pt;height:60pt;z-index:${count};visibility:hidden' ` +
     `fillcolor="#ffffe1" o:insetmode="auto">` +
     `<v:fill color2="#ffffe1"/>` +
     `<v:shadow on="t" color="black" obscured="t"/>` +
@@ -380,13 +389,13 @@ const vmlXml = (dataId: number, positions: ReadonlyArray<readonly [row: number, 
   `<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="${dataId}"/></o:shapelayout>` +
   `<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe">` +
   `<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>` +
-  positions.map(([row, col], i) => shapeXml(dataId, i + 1, row, col)).join("") +
+  positions.map(([row, col], index) => shapeXml(dataId, index + 1, row, col)).join("") +
   `</xml>`;
 
 /** Why a comment can't be written, if it can't. */
-const unwritable = (c: CellComment): Option.Option<string> => {
-  const at = toA1(c.col, c.row);
-  if (c.col >= MAX_COLUMNS || c.row >= MAX_ROWS)
+const unwritable = (cellComment: CellComment): Option.Option<string> => {
+  const at = toA1(cellComment.col, cellComment.row);
+  if (cellComment.col >= MAX_COLUMNS || cellComment.row >= MAX_ROWS)
     return Option.some(
       `a comment on ${at}, outside the sheet's ${MAX_COLUMNS} columns and ${MAX_ROWS} rows`,
     );
@@ -395,7 +404,7 @@ const unwritable = (c: CellComment): Option.Option<string> => {
 
 /** The sorted, distinct cells' comments in the order they are written: row-major. */
 const sortedComments = (comments: ReadonlyArray<CellComment>): ReadonlyArray<CellComment> =>
-  Arr.sort(comments, byPosition);
+  Array.sort(comments, byPosition);
 
 /** A comment and its replies in thread order: replies to replies follow the reply, depth first (Excel keeps a thread flat). */
 const threadMembers = (root: Comment): ReadonlyArray<Comment> => [
@@ -404,22 +413,25 @@ const threadMembers = (root: Comment): ReadonlyArray<Comment> => [
 ];
 
 /** The name a comment is written under: its author's, empty for none. */
-const authorName = (c: Comment): string => Option.getOrElse(c.author, () => "");
+const authorName = (comment: Comment): string => Option.getOrElse(comment.author, () => "");
 
 /** The names of the people who write the threads of `sheets`, in order of first use (a comment without an author is the empty name). */
 export const commentPeople = (
   sheets: ReadonlyArray<ReadonlyArray<CellComment>>,
 ): ReadonlyArray<string> =>
-  Arr.dedupe(
+  Array.dedupe(
     sheets.flatMap((comments) =>
-      sortedComments(comments).flatMap((c) =>
-        isThreadComment(c.comment) ? threadMembers(c.comment).map(authorName) : [],
+      sortedComments(comments).flatMap((sortedComment) =>
+        isThreadComment(sortedComment.comment)
+          ? threadMembers(sortedComment.comment).map(authorName)
+          : [],
       ),
     ),
   );
 
-/** `n` as `width` upper-case hex digits. */
-const hex = (n: number, width: number): string => n.toString(16).toUpperCase().padStart(width, "0");
+/** `count` as `width` upper-case hex digits. */
+const hex = (count: number, width: number): string =>
+  count.toString(16).toUpperCase().padStart(width, "0");
 
 /**
  * The id of the `n`th comment (0 the root, then the replies in order) of the
@@ -429,8 +441,8 @@ const hex = (n: number, width: number): string => n.toString(16).toUpperCase().p
  * sheet and `n` in the node field. No two comments of a workbook share one,
  * and none shares a person's id (whose column field, `FFFF`, no cell has).
  */
-const threadCommentId = (sheet: number, row: number, col: number, n: number): string =>
-  `{${hex(row, 8)}-${hex(col, 4)}-4000-8000-${hex(sheet, 6)}${hex(n, 6)}}`;
+const threadCommentId = (sheet: number, row: number, col: number, count: number): string =>
+  `{${hex(row, 8)}-${hex(col, 4)}-4000-8000-${hex(sheet, 6)}${hex(count, 6)}}`;
 
 /** The id of the `index`th person of {@link commentPeople}: a braced GUID derived from it (see `threadCommentId`). */
 const personId = (index: number): string => `{00000000-FFFF-4000-8000-${hex(index, 12)}}`;
@@ -449,8 +461,8 @@ export const personsXml = (names: ReadonlyArray<string>): string =>
   `<personList xmlns="${NS_THREADED}" xmlns:x="${NS_MAIN}">` +
   names
     .map(
-      (name, i) =>
-        `<person displayName="${escapeAttr(name)}" id="${personId(i)}" userId="${escapeAttr(name)}" providerId="None"/>`,
+      (name, index) =>
+        `<person displayName="${escapeAttr(name)}" id="${personId(index)}" userId="${escapeAttr(name)}" providerId="None"/>`,
     )
     .join("") +
   `</personList>`;
@@ -468,18 +480,21 @@ const plainText = (content: ReadonlyArray<Block>): string =>
 /** A comment's `dT`: UTC time as Excel writes it (no zone), none for a date that is not one. */
 const timeOfDate = (date: Option.Option<Date>): Option.Option<string> =>
   Option.map(
-    Option.filter(date, (d) => !Number.isNaN(d.getTime())),
-    (d) => d.toISOString().replace(/Z$/, ""),
+    Option.filter(date, (data) => !Number.isNaN(data.getTime())),
+    (data) => data.toISOString().replace(/Z$/, ""),
   );
 
 /** A comment's text with its lines indented under the "Comment:" or "Reply:" heading of the placeholder. */
-const indented = (c: Comment): string => plainText(c.content).replaceAll("\n", "\n    ");
+const indented = (comment: Comment): string =>
+  plainText(comment.content).replaceAll("\n", "\n    ");
 
 /** The note Excel keeps beside a thread for programs that don't read threads, which the reader ignores. */
 const placeholderText = (members: ReadonlyArray<Comment>): string => {
   return (
     "[Threaded comment]\n\nYour version of Excel allows you to read this threaded comment; however, any edits to it will get removed if the file is opened in a newer version of Excel. Learn more: https://go.microsoft.com/fwlink/?linkid=870924\n\n" +
-    members.map((m, i) => `${i === 0 ? "Comment" : "Reply"}:\n    ${indented(m)}`).join("\n")
+    members
+      .map((member, index) => `${index === 0 ? "Comment" : "Reply"}:\n    ${indented(member)}`)
+      .join("\n")
   );
 };
 
@@ -491,33 +506,35 @@ const threadXml = (
   people: ReadonlyArray<string>,
 ): string =>
   members
-    .map((m, n) => {
-      const person = Math.max(people.indexOf(authorName(m)), 0);
-      const dT = Option.match(timeOfDate(m.date), {
+    .map((member, index) => {
+      const person = Math.max(people.indexOf(authorName(member)), 0);
+      const dT = Option.match(timeOfDate(member.date), {
         onNone: () => "",
-        onSome: (t) => ` dT="${t}"`,
+        onSome: (text) => ` dT="${text}"`,
       });
-      const parent = n === 0 ? "" : ` parentId="${ids[0]}"`;
-      const done = Option.match(m.resolved, {
+      const parent = index === 0 ? "" : ` parentId="${ids[0]}"`;
+      const done = Option.match(member.resolved, {
         onNone: () => "",
         onSome: (resolved) => ` done="${resolved ? 1 : 0}"`,
       });
       return (
-        `<threadedComment ref="${ref}"${dT} personId="${personId(person)}" id="${ids[n]}"${parent}${done}>` +
-        `<text xml:space="preserve">${escapeXstring(plainText(m.content))}</text></threadedComment>`
+        `<threadedComment ref="${ref}"${dT} personId="${personId(person)}" id="${ids[index]}"${parent}${done}>` +
+        `<text xml:space="preserve">${escapeXstring(plainText(member.content))}</text></threadedComment>`
       );
     })
     .join("");
 
 /** A comment's time as the reader sorts replies by it: its `dT`, the empty string for none. */
-const timeKey = (m: Comment): string => Option.getOrElse(timeOfDate(m.date), () => "");
+const timeKey = (comment: Comment): string => Option.getOrElse(timeOfDate(comment.date), () => "");
 
 /** Whether a thread's members are as the reader finds them: in time order (undated first), with no reply to a reply. */
 const keepsShape = (root: Comment): boolean => {
   const replies = root.replies;
   return (
-    replies.every((r) => Arr.isReadonlyArrayEmpty(r.replies)) &&
-    replies.every((r, i) => i === 0 || timeKey(replies[i - 1] ?? r) <= timeKey(r))
+    replies.every((reply) => Array.isReadonlyArrayEmpty(reply.replies)) &&
+    replies.every(
+      (reply, index) => index === 0 || timeKey(replies[index - 1] ?? reply) <= timeKey(reply),
+    )
   );
 };
 
@@ -541,67 +558,73 @@ export const commentsXml = (
   sheet: number,
   people: ReadonlyArray<string>,
 ): Result.Result<CommentsXml, string> => {
-  const [problem] = comments.flatMap((c) => Option.toArray(unwritable(c)));
+  const [problem] = comments.flatMap((comment) => Option.toArray(unwritable(comment)));
   if (problem !== undefined) return Result.fail(problem);
   const sorted = sortedComments(comments);
-  const twice = sorted.find((c, i) => {
-    const before = sorted[i - 1];
-    return before !== undefined && before.row === c.row && before.col === c.col;
+  const twice = sorted.find((cellComment, index) => {
+    const before = sorted[index - 1];
+    return before !== undefined && before.row === cellComment.row && before.col === cellComment.col;
   });
   if (twice !== undefined)
     return Result.fail(`two comments on ${toA1(twice.col, twice.row)}: a cell has one`);
-  const threads = sorted.map((c) => {
-    if (!isThreadComment(c.comment)) return Option.none();
-    const members = threadMembers(c.comment);
+  const threads = sorted.map((cellComment) => {
+    if (!isThreadComment(cellComment.comment)) return Option.none();
+    const members = threadMembers(cellComment.comment);
     return Option.some({
       members,
-      ids: members.map((_, n) => threadCommentId(sheet, c.row, c.col, n)),
+      ids: members.map((_, index) =>
+        threadCommentId(sheet, cellComment.row, cellComment.col, index),
+      ),
     });
   });
-  const authorOf = (c: CellComment, i: number): string =>
-    Option.match(threads[i] ?? Option.none(), {
-      onNone: () => authorName(c.comment),
+  const authorOf = (cellComment: CellComment, index: number): string =>
+    Option.match(threads[index] ?? Option.none(), {
+      onNone: () => authorName(cellComment.comment),
       onSome: ({ ids }) => `tc=${ids[0]}`,
     });
-  const authors = Arr.dedupe(sorted.map(authorOf));
+  const authors = Array.dedupe(sorted.map(authorOf));
   const list = sorted
-    .map((c, i) => {
-      const body = Option.match(threads[i] ?? Option.none(), {
-        onNone: () => textXml(c.comment.content),
+    .map((cellComment, index) => {
+      const body = Option.match(threads[index] ?? Option.none(), {
+        onNone: () => textXml(cellComment.comment.content),
         onSome: ({ members }) =>
           `<t xml:space="preserve">${escapeXstring(placeholderText(members))}</t>`,
       });
-      return `<comment ref="${toA1(c.col, c.row)}" authorId="${authors.indexOf(authorOf(c, i))}"><text>${body}</text></comment>`;
+      return `<comment ref="${toA1(cellComment.col, cellComment.row)}" authorId="${authors.indexOf(authorOf(cellComment, index))}"><text>${body}</text></comment>`;
     })
     .join("");
-  const threaded = sorted.flatMap((c, i) =>
-    Arr.fromOption(threads[i] ?? Option.none()).map(({ members, ids }) =>
-      threadXml(members, ids, toA1(c.col, c.row), people),
+  const threaded = sorted.flatMap((cellComment, index) =>
+    Array.fromOption(threads[index] ?? Option.none()).map(({ members, ids }) =>
+      threadXml(members, ids, toA1(cellComment.col, cellComment.row), people),
     ),
   );
   return Result.succeed({
     comments:
       `<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-      `<authors>${authors.map((a) => `<author>${escapeXstring(a)}</author>`).join("")}</authors>` +
+      `<authors>${authors.map((author) => `<author>${escapeXstring(author)}</author>`).join("")}</authors>` +
       `<commentList>${list}</commentList></comments>`,
-    threaded: Arr.isReadonlyArrayNonEmpty(threaded)
+    threaded: Array.isReadonlyArrayNonEmpty(threaded)
       ? Option.some(
           `<ThreadedComments xmlns="${NS_THREADED}" xmlns:x="${NS_MAIN}">${threaded.join("")}</ThreadedComments>`,
         )
       : Option.none(),
     unkept: sorted
-      .filter((c, i) =>
-        Option.isSome(threads[i] ?? Option.none())
-          ? threadMembers(c.comment).some((m) => Option.isSome(m.initials))
-          : Option.isSome(c.comment.date) || Option.isSome(c.comment.initials),
+      .filter((cellComment, index) =>
+        Option.isSome(threads[index] ?? Option.none())
+          ? threadMembers(cellComment.comment).some((threadMember) =>
+              Option.isSome(threadMember.initials),
+            )
+          : Option.isSome(cellComment.comment.date) || Option.isSome(cellComment.comment.initials),
       )
-      .map((c) => toA1(c.col, c.row)),
+      .map((cellComment) => toA1(cellComment.col, cellComment.row)),
     reshaped: sorted
-      .filter((c) => isThreadComment(c.comment) && !keepsShape(c.comment))
-      .map((c) => toA1(c.col, c.row)),
+      .filter(
+        (cellComment) => isThreadComment(cellComment.comment) && !keepsShape(cellComment.comment),
+      )
+      .map((cellComment) => toA1(cellComment.col, cellComment.row)),
     vml: vmlXml(
       dataId,
-      sorted.map((c) => [c.row, c.col] as const),
+      sorted.map((cellComment) => [cellComment.row, cellComment.col] as const),
     ),
   });
 };

@@ -22,7 +22,7 @@ catalog:
   "@effect/platform-node": 4.1.6
   "@effect/vitest": 4.1.6
   "@arethetypeswrong/cli": ^0.18.5
-  "@enfect/oxlint": ^0.10.0
+  "@enfect/oxlint": ^0.15.0
   # For `./encoding` only (effect-ext's `/Encoding`, which imports only `effect`).
   "@thomasfosterau/effect-ext": ^0.4.0
   # The parser combinators; consumers get it as an optional peer (below).

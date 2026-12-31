@@ -84,7 +84,9 @@ describe("write profiles round-trip", () => {
               const sample = sampleFor(feature, family);
               if (Option.isNone(sample)) return;
               const doc = sample.value;
-              const back = yield* Effect.flatMap(writer.write(trustAs(doc)), (c) => reader.read(c));
+              const back = yield* Effect.flatMap(writer.write(trustAs(doc)), (current) =>
+                reader.read(current),
+              );
               const kept =
                 collectFeatures(back).has(feature) ||
                 (TEXTUAL.has(feature) &&
@@ -124,7 +126,7 @@ describe("convert keeps what both sides can hold", () => {
 
   test("narrowing to DOCX reports the rule the writer can't round-trip", () => {
     const { loss } = narrow(document([new HorizontalRule()]), Docx.format.writeProfile);
-    expect(loss.entries.map((e) => e.feature)).toContain("block.horizontalRule");
+    expect(loss.entries.map((entry) => entry.feature)).toContain("block.horizontalRule");
   });
 });
 
@@ -158,7 +160,7 @@ describe("writers check their document against the profile", () => {
         expect(expected.loss.isLossless).toBe(false);
         const [content, notes] = yield* collectDiagnostics(writer.write(trustAs(outside.value)));
         expect(content).toEqual(yield* writer.write(expected.document));
-        expect(notes.map((n) => [n.code, n.severity, n.path])).toEqual(
+        expect(notes.map((note) => [note.code, note.severity, note.path])).toEqual(
           expected.loss.summary.map((item) => [
             `${format.id}.nonConforming`,
             item.severity,

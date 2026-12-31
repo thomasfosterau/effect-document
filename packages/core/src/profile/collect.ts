@@ -5,9 +5,9 @@
  */
 
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import { type Attributes, usedAttrFeatures } from "../schema/attributes.ts";
 import {
   type Block,
@@ -42,12 +42,12 @@ import {
 } from "./rules.ts";
 
 /** A node's attributes, none for a kind of node that has no `attr`. */
-const attrOf = (n: Inline | Block | Shape): Option.Option<Attributes> =>
-  "attr" in n ? n.attr : Option.none();
+const attrOf = (node: Inline | Block | Shape): Option.Option<Attributes> =>
+  "attr" in node ? node.attr : Option.none();
 
 const addTag = (tag: string, acc: Set<Feature>): void => {
-  const f = featureOfTag(tag);
-  if (Option.isSome(f)) acc.add(f.value);
+  const option = featureOfTag(tag);
+  if (Option.isSome(option)) acc.add(option.value);
 };
 
 /** A node's facet of each kind of attribute, by its tag. */
@@ -60,7 +60,7 @@ const FACET_OF: Readonly<Record<AttrFeature, (tag: string) => Feature>> = {
 
 /** A node's attribute facets, as those of `node` (its tag). */
 const addAttr = (attr: Option.Option<Attributes>, node: string, acc: Set<Feature>): void => {
-  usedAttrFeatures(attr).forEach((f) => acc.add(FACET_OF[f](node)));
+  usedAttrFeatures(attr).forEach((usedAttrFeature) => acc.add(FACET_OF[usedAttrFeature](node)));
 };
 
 // Each walk adds a node's own features and pushes its children onto an
@@ -75,20 +75,20 @@ type Work =
 type Stack = Work[];
 
 const pushInlines = (ns: ReadonlyArray<Inline>, stack: Stack): void => {
-  ns.forEach((n) => stack.push({ k: "inline", n }));
+  ns.forEach((inline) => stack.push({ k: "inline", n: inline }));
 };
 
 const pushBlocks = (ns: ReadonlyArray<Block>, stack: Stack): void => {
-  ns.forEach((n) => stack.push({ k: "block", n }));
+  ns.forEach((block) => stack.push({ k: "block", n: block }));
 };
 
 type Walk<N extends { readonly _tag: string }> = TagHandlers<N, [Set<Feature>, Stack], void>;
 
 const inlineContent = (
-  n: { readonly content: ReadonlyArray<Inline> },
+  node: { readonly content: ReadonlyArray<Inline> },
   _: Set<Feature>,
   stack: Stack,
-) => pushInlines(n.content, stack);
+) => pushInlines(node.content, stack);
 const leaf = (): void => {};
 
 /** Push an inline's children; its own tag and attributes are recorded by `walkInline`. */
@@ -103,15 +103,15 @@ const INLINE_CHILDREN: Walk<Inline> = {
   Quoted: inlineContent,
   Link: inlineContent,
   Span: inlineContent,
-  Cite: (n, _, stack) => {
-    pushInlines(n.content, stack);
-    n.citations.forEach((c) => {
-      pushInlines(c.prefix, stack);
-      pushInlines(c.suffix, stack);
+  Cite: (cite, _, stack) => {
+    pushInlines(cite.content, stack);
+    cite.citations.forEach((citation) => {
+      pushInlines(citation.prefix, stack);
+      pushInlines(citation.suffix, stack);
     });
   },
-  Image: (n, _, stack) => pushInlines(n.alt, stack),
-  Note: (n, _, stack) => pushBlocks(n.content, stack),
+  Image: (image, _, stack) => pushInlines(image.alt, stack),
+  Note: (note, _, stack) => pushBlocks(note.content, stack),
   Str: leaf,
   Space: leaf,
   SoftBreak: leaf,
@@ -121,37 +121,37 @@ const INLINE_CHILDREN: Walk<Inline> = {
   RawInline: leaf,
 };
 
-const walkInline = (n: Inline, acc: Set<Feature>, stack: Stack): void => {
-  addTag(n._tag, acc);
-  addAttr(attrOf(n), n._tag, acc);
-  dispatchTag(INLINE_CHILDREN, n, acc, stack);
+const walkInline = (inline: Inline, acc: Set<Feature>, stack: Stack): void => {
+  addTag(inline._tag, acc);
+  addAttr(attrOf(inline), inline._tag, acc);
+  dispatchTag(INLINE_CHILDREN, inline, acc, stack);
 };
 
-const walkTable = (t: Table, acc: Set<Feature>, stack: Stack): void => {
-  if (Option.isSome(t.caption)) pushInlines(t.caption.value, stack);
-  const rows = [...t.head, ...t.body, ...t.foot];
+const walkTable = (table: Table, acc: Set<Feature>, stack: Stack): void => {
+  if (Option.isSome(table.caption)) pushInlines(table.caption.value, stack);
+  const rows = [...table.head, ...table.body, ...table.foot];
   rows.forEach((row) =>
-    row.cells.forEach((c) => {
-      addAttr(c.attr, "TableCell", acc);
-      pushBlocks(c.content, stack);
+    row.cells.forEach((cell) => {
+      addAttr(cell.attr, "TableCell", acc);
+      pushBlocks(cell.content, stack);
     }),
   );
 };
 
-const walkCell = (c: SheetCell, acc: Set<Feature>, stack: Stack): void => {
-  addTag(c._tag, acc);
-  if (Option.isSome(c.style)) acc.add("cell.style");
-  if (Predicate.isTagged(c, "CellRichText")) pushInlines(c.runs, stack);
+const walkCell = (sheetCell: SheetCell, acc: Set<Feature>, stack: Stack): void => {
+  addTag(sheetCell._tag, acc);
+  if (Option.isSome(sheetCell.style)) acc.add("cell.style");
+  if (Predicate.isTagged(sheetCell, "CellRichText")) pushInlines(sheetCell.runs, stack);
 };
 
 /** Whether an optional flag of a node is there and true. */
 export const isSet = (flag: Option.Option<boolean>): boolean => Option.isSome(flag) && flag.value;
 
 /** Whether a worksheet hides anything: itself, a column or a row (`sheet.hidden`). */
-const hidesAnything = (w: Worksheet): boolean =>
-  Option.isSome(w.visibility) ||
-  w.columns.some((col) => isSet(col.hidden)) ||
-  w.rows.some((row) => !isPlainRow(row) && isSet(row.hidden));
+const hidesAnything = (worksheet: Worksheet): boolean =>
+  Option.isSome(worksheet.visibility) ||
+  worksheet.columns.some((col) => isSet(col.hidden)) ||
+  worksheet.rows.some((row) => !isPlainRow(row) && isSet(row.hidden));
 
 /**
  * The feature a walked node stands for: its tag's, or `review.comments` for a
@@ -166,8 +166,8 @@ const workFeature = (work: Work): Option.Option<Feature> =>
  * The test behind `review.threads`; a format that writes threads writes a
  * comment as one by this test.
  */
-export const isThreadComment = (c: Comment): boolean =>
-  Arr.isReadonlyArrayNonEmpty(c.replies) || Option.isSome(c.resolved);
+export const isThreadComment = (comment: Comment): boolean =>
+  Array.isReadonlyArrayNonEmpty(comment.replies) || Option.isSome(comment.resolved);
 
 /**
  * The features a walked node is inside of, for a structural rule's `within`:
@@ -183,24 +183,27 @@ const workContainers = (work: Work): ReadonlyArray<Feature> =>
     : Option.toArray(featureOfTag(work.n._tag));
 
 /** A comment's body goes on the stack, and so do its replies, which are always of a thread. */
-const walkComment = (c: Comment, acc: Set<Feature>, stack: Stack): void => {
-  if (isThreadComment(c)) acc.add("review.threads");
-  pushBlocks(c.content, stack);
-  c.replies.forEach((reply) => stack.push({ k: "comment", n: reply, thread: true }));
+const walkComment = (comment: Comment, acc: Set<Feature>, stack: Stack): void => {
+  if (isThreadComment(comment)) acc.add("review.threads");
+  pushBlocks(comment.content, stack);
+  comment.replies.forEach((reply) => stack.push({ k: "comment", n: reply, thread: true }));
 };
 
-const walkWorksheet = (w: Worksheet, acc: Set<Feature>, stack: Stack): void => {
-  if (Option.isSome(w.comments) && Arr.isReadonlyArrayNonEmpty(w.comments.value)) {
+const walkWorksheet = (worksheet: Worksheet, acc: Set<Feature>, stack: Stack): void => {
+  if (
+    Option.isSome(worksheet.comments) &&
+    Array.isReadonlyArrayNonEmpty(worksheet.comments.value)
+  ) {
     acc.add("review.comments");
-    w.comments.value.forEach(({ comment }) =>
+    worksheet.comments.value.forEach(({ comment }) =>
       stack.push({ k: "comment", n: comment, thread: isThreadComment(comment) }),
     );
   }
-  if (Arr.isReadonlyArrayNonEmpty(w.merges)) acc.add("sheet.merges");
-  if (Arr.isReadonlyArrayNonEmpty(w.columns)) acc.add("sheet.columns");
-  if (w.columns.some((col) => Option.isSome(col.style))) acc.add("cell.style");
-  if (hidesAnything(w)) acc.add("sheet.hidden");
-  w.rows.forEach((row) =>
+  if (Array.isReadonlyArrayNonEmpty(worksheet.merges)) acc.add("sheet.merges");
+  if (Array.isReadonlyArrayNonEmpty(worksheet.columns)) acc.add("sheet.columns");
+  if (worksheet.columns.some((col) => Option.isSome(col.style))) acc.add("cell.style");
+  if (hidesAnything(worksheet)) acc.add("sheet.hidden");
+  worksheet.rows.forEach((row) =>
     rowCellsOf(row).forEach((position) => {
       // a bare scalar has only its tag's feature: no cell node is built to learn it
       if (Predicate.isString(position)) acc.add("cell.text");
@@ -212,21 +215,21 @@ const walkWorksheet = (w: Worksheet, acc: Set<Feature>, stack: Stack): void => {
 };
 
 const SHAPE_CHILDREN: Walk<Shape> = {
-  TextBox: (s, _, stack) => pushBlocks(s.content, stack),
-  Placeholder: (s, _, stack) => pushBlocks(s.content, stack),
-  TableShape: (s, acc, stack) => walkTable(s.table, acc, stack),
+  TextBox: (textBox, _, stack) => pushBlocks(textBox.content, stack),
+  Placeholder: (placeholder, _, stack) => pushBlocks(placeholder.content, stack),
+  TableShape: (tableShape, acc, stack) => walkTable(tableShape.table, acc, stack),
   Picture: leaf,
 };
 
-const walkShape = (s: Shape, acc: Set<Feature>, stack: Stack): void => {
-  addTag(s._tag, acc);
-  addAttr(attrOf(s), s._tag, acc);
-  if (Option.isSome(s.geometry)) acc.add("shape.geometry");
-  dispatchTag(SHAPE_CHILDREN, s, acc, stack);
+const walkShape = (shape: Shape, acc: Set<Feature>, stack: Stack): void => {
+  addTag(shape._tag, acc);
+  addAttr(attrOf(shape), shape._tag, acc);
+  if (Option.isSome(shape.geometry)) acc.add("shape.geometry");
+  dispatchTag(SHAPE_CHILDREN, shape, acc, stack);
 };
 
-const walkSlideShow = (d: SlideShow, acc: Set<Feature>, stack: Stack): void => {
-  d.slides.forEach((sl) => {
+const walkSlideShow = (slideShow: SlideShow, acc: Set<Feature>, stack: Stack): void => {
+  slideShow.slides.forEach((sl) => {
     addAttr(sl.attr, "Slide", acc);
     if (Option.isSome(sl.layout)) acc.add("deck.layout");
     if (isSet(sl.hidden)) acc.add("deck.hidden");
@@ -240,38 +243,38 @@ const walkSlideShow = (d: SlideShow, acc: Set<Feature>, stack: Stack): void => {
 };
 
 const blockContent = (
-  n: { readonly content: ReadonlyArray<Block> },
+  node: { readonly content: ReadonlyArray<Block> },
   _: Set<Feature>,
   stack: Stack,
-) => pushBlocks(n.content, stack);
+) => pushBlocks(node.content, stack);
 const listItems = (
-  n: { readonly items: ReadonlyArray<ReadonlyArray<Block>> },
+  node: { readonly items: ReadonlyArray<ReadonlyArray<Block>> },
   _: Set<Feature>,
   stack: Stack,
 ) => {
-  n.items.forEach((item) => pushBlocks(item, stack));
+  node.items.forEach((item) => pushBlocks(item, stack));
 };
 
 const BLOCK_CHILDREN: Walk<Block> = {
   Plain: inlineContent,
   Para: inlineContent,
   Header: inlineContent,
-  LineBlock: (b, _, stack) => {
-    b.lines.forEach((line) => pushInlines(line, stack));
+  LineBlock: (lineBlock, _, stack) => {
+    lineBlock.lines.forEach((line) => pushInlines(line, stack));
   },
   CodeBlock: leaf,
   RawBlock: leaf,
   HorizontalRule: leaf,
   BlockQuote: blockContent,
   Div: blockContent,
-  Figure: (b, _, stack) => {
-    pushBlocks(b.caption, stack);
-    pushBlocks(b.content, stack);
+  Figure: (figure, _, stack) => {
+    pushBlocks(figure.caption, stack);
+    pushBlocks(figure.content, stack);
   },
   OrderedList: listItems,
   BulletList: listItems,
-  DefinitionList: (b, _, stack) => {
-    b.items.forEach((item) => {
+  DefinitionList: (definitionList, _, stack) => {
+    definitionList.items.forEach((item) => {
       pushInlines(item.term, stack);
       item.definitions.forEach((def) => pushBlocks(def, stack));
     });
@@ -281,10 +284,10 @@ const BLOCK_CHILDREN: Walk<Block> = {
   SlideShow: walkSlideShow,
 };
 
-const walkBlock = (b: Block, acc: Set<Feature>, stack: Stack): void => {
-  addTag(b._tag, acc);
-  addAttr(attrOf(b), b._tag, acc);
-  dispatchTag(BLOCK_CHILDREN, b, acc, stack);
+const walkBlock = (block: Block, acc: Set<Feature>, stack: Stack): void => {
+  addTag(block._tag, acc);
+  addAttr(attrOf(block), block._tag, acc);
+  dispatchTag(BLOCK_CHILDREN, block, acc, stack);
 };
 
 /** Record one node's own features into `acc` and push its children onto `stack`. */
@@ -302,7 +305,7 @@ const walk = (work: Work, acc: Set<Feature>, stack: Stack): void => {
 
 /** Walk everything on `stack`, recording features into `acc`; `visit` sees each node first. */
 const drain = (stack: Stack, acc: Set<Feature>, visit?: (work: Work) => void): void => {
-  while (Arr.isReadonlyArrayNonEmpty(stack)) {
+  while (Array.isReadonlyArrayNonEmpty(stack)) {
     const work = stack.pop()!;
     visit?.(work);
     walk(work, acc, stack);
@@ -313,9 +316,9 @@ const drain = (stack: Stack, acc: Set<Feature>, visit?: (work: Work) => void): v
 export const collectFeatures = (doc: Document): Set<Feature> => {
   const acc = new Set<Feature>();
   let worksheetCount = 0;
-  for (const b of doc.blocks) if (Predicate.isTagged(b, "Worksheet")) worksheetCount += 1;
+  for (const block of doc.blocks) if (Predicate.isTagged(block, "Worksheet")) worksheetCount += 1;
   if (worksheetCount > 1) acc.add("sheet.multiple");
-  if (Option.exists(doc.resources, (bag) => !Rec.isEmptyRecord(bag))) acc.add("doc.resources");
+  if (Option.exists(doc.resources, (bag) => !Record.isEmptyRecord(bag))) acc.add("doc.resources");
   if (Option.isSome(doc.font)) acc.add("doc.font");
 
   const stack: Stack = [];
@@ -345,19 +348,19 @@ export const collectFeaturesWithin = (doc: Document, within: Feature): Set<Featu
 
 /** Features the document uses that are not in `allowed`. */
 export const unsupportedFeatures = (doc: Document, allowed: ReadonlySet<Feature>): Feature[] => {
-  return [...collectFeatures(doc)].filter((f) => !allowed.has(f));
+  return [...collectFeatures(doc)].filter((feature) => !allowed.has(feature));
 };
 
 /** The features of `whole` rules about rich cells that `ws`'s rich cells break. */
 const wholeViolations = (ws: Worksheet, whole: ReadonlyArray<Whole>): ReadonlyArray<Feature> => {
-  const rules = whole.filter((r) => r.within === "cell.richText");
-  if (Arr.isReadonlyArrayEmpty(rules)) return [];
+  const rules = whole.filter((result) => result.within === "cell.richText");
+  if (Array.isReadonlyArrayEmpty(rules)) return [];
   return rules
     .filter((rule) =>
       ws.rows.some((row) =>
         rowCellsOf(row).some((position) => {
-          const c = cellNode(position);
-          return Predicate.isTagged(c, "CellRichText") && breaksWhole(c.runs, rule);
+          const sheetCell = cellNode(position);
+          return Predicate.isTagged(sheetCell, "CellRichText") && breaksWhole(sheetCell.runs, rule);
         }),
       ),
     )
@@ -380,15 +383,15 @@ export const placementViolations = (
   whole: ReadonlyArray<Whole> = [],
 ): Feature[] => {
   if (
-    Arr.isReadonlyArrayEmpty(onlyWithin) &&
-    Arr.isReadonlyArrayEmpty(fieldValues) &&
-    Arr.isReadonlyArrayEmpty(whole)
+    Array.isReadonlyArrayEmpty(onlyWithin) &&
+    Array.isReadonlyArrayEmpty(fieldValues) &&
+    Array.isReadonlyArrayEmpty(whole)
   )
     return [];
   const out: Feature[] = [];
   const outside: ReadonlyArray<boolean> = onlyWithin.map(() => false);
   const stack: Array<{ readonly work: Work; readonly inside: ReadonlyArray<boolean> }> =
-    doc.blocks.map((n) => ({ work: { k: "block", n }, inside: outside }));
+    doc.blocks.map((block) => ({ work: { k: "block", n: block }, inside: outside }));
   const scratch = new Set<Feature>();
   for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
     const { work, inside } = item;
@@ -399,16 +402,16 @@ export const placementViolations = (
       if (Option.contains(feature, rule.feature) && !fieldMatches(work.n, rule))
         out.push(rule.feature);
     });
-    onlyWithin.forEach((rule, i) => {
-      if (Option.contains(feature, rule.feature) && inside[i] !== true) out.push(rule.feature);
+    onlyWithin.forEach((rule, index) => {
+      if (Option.contains(feature, rule.feature) && inside[index] !== true) out.push(rule.feature);
     });
     const childInside = onlyWithin.map(
-      (rule, i) =>
-        inside[i] === true || (containers.includes(rule.within) && isContainer(work.n, rule)),
+      (rule, index) =>
+        inside[index] === true || (containers.includes(rule.within) && isContainer(work.n, rule)),
     );
     const children: Stack = [];
     walk(work, scratch, children);
     children.forEach((child) => stack.push({ work: child, inside: childInside }));
   }
-  return Arr.dedupe(out);
+  return Array.dedupe(out);
 };

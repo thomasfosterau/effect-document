@@ -10,8 +10,8 @@
 
 import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
-import * as Arr from "effect/Array";
-import * as Rec from "effect/Record";
+import * as Array from "effect/Array";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import type { AttrFeature } from "./feature.ts";
 
@@ -179,21 +179,21 @@ export const AttrPolicy = {
 /** The attribute facets actually populated on an `Attributes` value. */
 export const usedAttrFeatures = (attr: Option.Option<Attributes>): AttrFeature[] => {
   if (Option.isNone(attr)) return [];
-  const a = attr.value;
+  const value = attr.value;
   const out: AttrFeature[] = [];
-  if (Option.isSome(a.id)) out.push("attr.id");
-  if (Option.exists(a.classes, Arr.isReadonlyArrayNonEmpty)) out.push("attr.classes");
-  if (Option.exists(a.data, (data) => !Rec.isEmptyRecord(data))) out.push("attr.keyValue");
-  if (Option.isSome(a.style)) out.push("attr.style");
+  if (Option.isSome(value.id)) out.push("attr.id");
+  if (Option.exists(value.classes, Array.isReadonlyArrayNonEmpty)) out.push("attr.classes");
+  if (Option.exists(value.data, (data) => !Record.isEmptyRecord(data))) out.push("attr.keyValue");
+  if (Option.isSome(value.style)) out.push("attr.style");
   return out;
 };
 
 /** The attribute facets a policy permits, as features. */
-export const policyFeatures = (p: AttrPolicy): AttrFeature[] => {
+export const policyFeatures = (attrPolicy: AttrPolicy): AttrFeature[] => {
   const out: AttrFeature[] = [];
-  if (p.id) out.push("attr.id");
-  if (p.classes) out.push("attr.classes");
-  if (p.keyValue) out.push("attr.keyValue");
-  if (p.style) out.push("attr.style");
+  if (attrPolicy.id) out.push("attr.id");
+  if (attrPolicy.classes) out.push("attr.classes");
+  if (attrPolicy.keyValue) out.push("attr.keyValue");
+  if (attrPolicy.style) out.push("attr.style");
   return out;
 };

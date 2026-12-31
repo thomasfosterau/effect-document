@@ -53,22 +53,22 @@ export class PdfSyntaxError extends Schema.TaggedError<
 // ============================================================================
 
 const WHITESPACE = new Uint8Array(256);
-for (const c of [0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]) WHITESPACE[c] = 1;
+for (const code of [0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]) WHITESPACE[code] = 1;
 const DELIMITER = new Uint8Array(256);
-for (const c of "()<>[]{}/%") DELIMITER[c.charCodeAt(0)] = 1;
+for (const character of "()<>[]{}/%") DELIMITER[character.charCodeAt(0)] = 1;
 
 /** Whether a byte is PDF white-space (NUL, tab, LF, FF, CR or space). */
-export const isWhitespace = (c: number): boolean => WHITESPACE[c] === 1;
-const isRegular = (c: number): boolean => WHITESPACE[c] === 0 && DELIMITER[c] === 0;
-const isDigit = (c: number): boolean => c >= 0x30 && c <= 0x39;
+export const isWhitespace = (code: number): boolean => WHITESPACE[code] === 1;
+const isRegular = (code: number): boolean => WHITESPACE[code] === 0 && DELIMITER[code] === 0;
+const isDigit = (code: number): boolean => code >= 0x30 && code <= 0x39;
 
-const hexValue = (c: number): number =>
-  c >= 0x30 && c <= 0x39
-    ? c - 0x30
-    : c >= 0x41 && c <= 0x46
-      ? c - 0x37
-      : c >= 0x61 && c <= 0x66
-        ? c - 0x57
+const hexValue = (code: number): number =>
+  code >= 0x30 && code <= 0x39
+    ? code - 0x30
+    : code >= 0x41 && code <= 0x46
+      ? code - 0x37
+      : code >= 0x61 && code <= 0x66
+        ? code - 0x57
         : -1;
 
 // ============================================================================
@@ -92,21 +92,21 @@ const EOF: Token = { kind: "eof" };
 const DICT_OPEN: Token = { kind: "punct", char: "<<" };
 const DICT_CLOSE: Token = { kind: "punct", char: ">>" };
 
-/** The byte a one-letter escape (`\n`, `\r`, `\t`, `\b`, `\f`) stands for, if `e` is one. */
-const simpleEscape = (e: number): number | undefined => {
-  if (e === 0x6e) return 0x0a;
-  if (e === 0x72) return 0x0d;
-  if (e === 0x74) return 0x09;
-  if (e === 0x62) return 0x08;
-  return e === 0x66 ? 0x0c : undefined;
+/** The byte a one-letter escape (`\n`, `\r`, `\t`, `\b`, `\f`) stands for, if `end` is one. */
+const simpleEscape = (end: number): number | undefined => {
+  if (end === 0x6e) return 0x0a;
+  if (end === 0x72) return 0x0d;
+  if (end === 0x74) return 0x09;
+  if (end === 0x62) return 0x08;
+  return end === 0x66 ? 0x0c : undefined;
 };
 
 /** The one-byte punctuation token a byte starts (`[`, `]`, `{`, `}`), if any. */
-const bracketAt = (c: number): Token | undefined => {
-  if (c === 0x5b) return { kind: "punct", char: "[" };
-  if (c === 0x5d) return { kind: "punct", char: "]" };
-  if (c === 0x7b) return { kind: "punct", char: "{" };
-  return c === 0x7d ? { kind: "punct", char: "}" } : undefined;
+const bracketAt = (code: number): Token | undefined => {
+  if (code === 0x5b) return { kind: "punct", char: "[" };
+  if (code === 0x5d) return { kind: "punct", char: "]" };
+  if (code === 0x7b) return { kind: "punct", char: "{" };
+  return code === 0x7d ? { kind: "punct", char: "}" } : undefined;
 };
 
 /** A cursor over PDF bytes. */
@@ -124,9 +124,9 @@ export class Lexer {
   skipWhitespace(): void {
     const buf = this.buf;
     while (this.pos < buf.length) {
-      const c = buf[this.pos]!;
-      if (WHITESPACE[c] === 1) this.pos++;
-      else if (c === 0x25) {
+      const bufEntry = buf[this.pos]!;
+      if (WHITESPACE[bufEntry] === 1) this.pos++;
+      else if (bufEntry === 0x25) {
         // % comment, to the end of the line
         while (this.pos < buf.length && buf[this.pos] !== 0x0a && buf[this.pos] !== 0x0d)
           this.pos++;
@@ -140,21 +140,21 @@ export class Lexer {
     const buf = this.buf;
     if (this.pos >= buf.length) return EOF;
     const start = this.pos;
-    const c = buf[this.pos]!;
-    const bracket = bracketAt(c);
+    const bufEntry = buf[this.pos]!;
+    const bracket = bracketAt(bufEntry);
     if (bracket !== undefined) {
       this.pos++;
       return bracket;
     }
-    if (c === 0x3c) return this.lessThan();
-    if (c === 0x3e) return this.greaterThan();
-    if (c === 0x28) return { kind: "value", value: this.literalString() };
-    if (c === 0x2f) return { kind: "value", value: this.name() };
-    if (c === 0x29) {
+    if (bufEntry === 0x3c) return this.lessThan();
+    if (bufEntry === 0x3e) return this.greaterThan();
+    if (bufEntry === 0x28) return { kind: "value", value: this.literalString() };
+    if (bufEntry === 0x2f) return { kind: "value", value: this.name() };
+    if (bufEntry === 0x29) {
       this.pos++; // a stray `)`
       return this.next();
     }
-    if (isDigit(c) || c === 0x2b || c === 0x2d || c === 0x2e)
+    if (isDigit(bufEntry) || bufEntry === 0x2b || bufEntry === 0x2d || bufEntry === 0x2e)
       return { kind: "value", value: this.number() };
     while (this.pos < buf.length && isRegular(buf[this.pos]!)) this.pos++;
     if (this.pos === start) {
@@ -162,7 +162,7 @@ export class Lexer {
       return this.next();
     }
     let word = "";
-    for (let i = start; i < this.pos; i++) word += String.fromCharCode(buf[i]!);
+    for (let index = start; index < this.pos; index++) word += String.fromCharCode(buf[index]!);
     return { kind: "keyword", word };
   }
 
@@ -199,12 +199,12 @@ export class Lexer {
     let scale = 0;
     let sawDot = false;
     while (this.pos < buf.length) {
-      const c = buf[this.pos]!;
-      if (isDigit(c)) {
-        value = value * 10 + (c - 0x30);
+      const bufEntry = buf[this.pos]!;
+      if (isDigit(bufEntry)) {
+        value = value * 10 + (bufEntry - 0x30);
         if (sawDot) scale++;
-      } else if (c === 0x2e && !sawDot) sawDot = true;
-      else if (c === 0x2e || c === 0x2d) {
+      } else if (bufEntry === 0x2e && !sawDot) sawDot = true;
+      else if (bufEntry === 0x2e || bufEntry === 0x2d) {
         // junk such as `1.2.3` or `5-`: swallow it with the number
       } else break;
       this.pos++;
@@ -218,8 +218,8 @@ export class Lexer {
     this.pos++; // '/'
     let name = "";
     while (this.pos < buf.length && isRegular(buf[this.pos]!)) {
-      const c = buf[this.pos]!;
-      if (c === 0x23) {
+      const bufEntry = buf[this.pos]!;
+      if (bufEntry === 0x23) {
         const hi = hexValue(buf[this.pos + 1] ?? 0);
         const lo = hexValue(buf[this.pos + 2] ?? 0);
         if (hi >= 0 && lo >= 0) {
@@ -228,7 +228,7 @@ export class Lexer {
           continue;
         }
       }
-      name += String.fromCharCode(c);
+      name += String.fromCharCode(bufEntry);
       this.pos++;
     }
     return pdfName(name);
@@ -241,13 +241,13 @@ export class Lexer {
     const out: number[] = [];
     let hi = -1;
     while (this.pos < buf.length) {
-      const c = buf[this.pos++]!;
-      if (c === 0x3e) break;
-      const v = hexValue(c);
-      if (v < 0) continue;
-      if (hi < 0) hi = v;
+      const bufEntry = buf[this.pos++]!;
+      if (bufEntry === 0x3e) break;
+      const hexValueValue = hexValue(bufEntry);
+      if (hexValueValue < 0) continue;
+      if (hi < 0) hi = hexValueValue;
       else {
-        out.push(hi * 16 + v);
+        out.push(hi * 16 + hexValueValue);
         hi = -1;
       }
     }
@@ -259,31 +259,31 @@ export class Lexer {
   /** After a `\` in a literal string: decode one escape sequence into `out`. */
   private escape(out: number[]): void {
     const buf = this.buf;
-    const e = buf[this.pos++]!;
-    const simple = simpleEscape(e);
+    const bufEntry = buf[this.pos++]!;
+    const simple = simpleEscape(bufEntry);
     if (simple !== undefined) {
       out.push(simple);
       return;
     }
-    if (e === 0x0d) {
+    if (bufEntry === 0x0d) {
       // line continuation
       if (buf[this.pos] === 0x0a) this.pos++;
       return;
     }
-    if (e === 0x0a) return;
-    if (e >= 0x30 && e <= 0x37) {
+    if (bufEntry === 0x0a) return;
+    if (bufEntry >= 0x30 && bufEntry <= 0x37) {
       // \ddd: up to three octal digits
-      let v = e - 0x30;
-      for (let i = 0; i < 2; i++) {
-        const d = buf[this.pos];
-        if (d === undefined || d < 0x30 || d > 0x37) break;
-        v = v * 8 + (d - 0x30);
+      let difference = bufEntry - 0x30;
+      for (let index = 0; index < 2; index++) {
+        const delta = buf[this.pos];
+        if (delta === undefined || delta < 0x30 || delta > 0x37) break;
+        difference = difference * 8 + (delta - 0x30);
         this.pos++;
       }
-      out.push(v & 0xff);
+      out.push(difference & 0xff);
       return;
     }
-    out.push(e); // \( \) \\ and unknown escapes: the character itself
+    out.push(bufEntry); // \( \) \\ and unknown escapes: the character itself
   }
 
   private literalString(): PdfObject {
@@ -292,19 +292,19 @@ export class Lexer {
     const out: number[] = [];
     let depth = 1;
     while (this.pos < buf.length) {
-      let c = buf[this.pos++]!;
-      if (c === 0x28) depth++;
-      else if (c === 0x29) {
+      let bufEntry = buf[this.pos++]!;
+      if (bufEntry === 0x28) depth++;
+      else if (bufEntry === 0x29) {
         if (--depth === 0) break;
-      } else if (c === 0x0d) {
+      } else if (bufEntry === 0x0d) {
         if (buf[this.pos] === 0x0a) this.pos++;
-        c = 0x0a;
-      } else if (c === 0x5c) {
+        bufEntry = 0x0a;
+      } else if (bufEntry === 0x5c) {
         if (this.pos >= buf.length) break;
         this.escape(out);
         continue;
       }
-      out.push(c);
+      out.push(bufEntry);
     }
     return pdfString(new Uint8Array(out), false);
   }
@@ -321,8 +321,8 @@ export type LengthResolver = (length: PdfObject) => Option.Option<number>;
 type Item = PdfObject | Keyword;
 
 /** Whether a parsed item is a bare keyword (`obj`, `R`, an operator) rather than an object. */
-export const isKeyword = (x?: PdfObject | Keyword): x is Keyword =>
-  Predicate.isTagged(x, "Keyword");
+export const isKeyword = (item?: PdfObject | Keyword): item is Keyword =>
+  Predicate.isTagged(item, "Keyword");
 
 const ENDSTREAM = [0x65, 0x6e, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6d]; // "endstream"
 
@@ -330,12 +330,13 @@ const ENDSTREAM = [0x65, 0x6e, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6d]; // "en
 export const indexOf = (buf: Uint8Array, needle: ReadonlyArray<number>, from = 0): number => {
   const first = needle[0]!;
   outer: for (
-    let i = buf.indexOf(first, from);
-    i >= 0 && i <= buf.length - needle.length;
-    i = buf.indexOf(first, i + 1)
+    let index = buf.indexOf(first, from);
+    index >= 0 && index <= buf.length - needle.length;
+    index = buf.indexOf(first, index + 1)
   ) {
-    for (let j = 1; j < needle.length; j++) if (buf[i + j] !== needle[j]) continue outer;
-    return i;
+    for (let innerIndex = 1; innerIndex < needle.length; innerIndex++)
+      if (buf[index + innerIndex] !== needle[innerIndex]) continue outer;
+    return index;
   }
   return -1;
 };
@@ -346,21 +347,22 @@ export const lastIndexOf = (
   needle: ReadonlyArray<number>,
   from = buf.length,
 ): number => {
-  for (let i = Math.min(from, buf.length - needle.length); i >= 0; i--) {
+  for (let index = Math.min(from, buf.length - needle.length); index >= 0; index--) {
     let match = true;
-    for (let j = 0; j < needle.length; j++) {
-      if (buf[i + j] !== needle[j]) {
+    for (let innerIndex = 0; innerIndex < needle.length; innerIndex++) {
+      if (buf[index + innerIndex] !== needle[innerIndex]) {
         match = false;
         break;
       }
     }
-    if (match) return i;
+    if (match) return index;
   }
   return -1;
 };
 
 /** A string's character codes as a byte array. */
-export const ascii = (s: string): number[] => Array.from(s, (c) => c.charCodeAt(0));
+export const ascii = (text: string): number[] =>
+  Array.from(text, (character) => character.charCodeAt(0));
 
 /** An indirect object (`num gen obj … endobj`): its number, generation and value. */
 export interface IndirectObject {
@@ -399,9 +401,9 @@ export class Parser {
 
   private token(): Token {
     if (this.peeked !== undefined) {
-      const t = this.peeked;
+      const peeked = this.peeked;
       this.peeked = undefined;
-      return t;
+      return peeked;
     }
     return this.lexer.next();
   }
@@ -417,27 +419,27 @@ export class Parser {
 
   /** Read one object; a bare keyword comes back as a `Keyword`; `undefined` at end of input. */
   item(): Item | undefined {
-    const t = this.token();
-    if (t.kind === "eof") {
+    const token = this.token();
+    if (token.kind === "eof") {
       return undefined;
-    } else if (t.kind === "value") {
-      if (Predicate.isNumber(t.value) && Number.isInteger(t.value) && t.value >= 0)
-        return this.maybeRef(t.value);
-      return t.value;
-    } else if (t.kind === "keyword") {
-      if (t.word === "true") {
+    } else if (token.kind === "value") {
+      if (Predicate.isNumber(token.value) && Number.isInteger(token.value) && token.value >= 0)
+        return this.maybeRef(token.value);
+      return token.value;
+    } else if (token.kind === "keyword") {
+      if (token.word === "true") {
         return true;
-      } else if (t.word === "false") {
+      } else if (token.word === "false") {
         return false;
-      } else if (t.word === "null") {
+      } else if (token.word === "null") {
         return null;
       }
-      return { _tag: "Keyword", word: t.word };
-    } else if (t.kind === "punct") {
-      if (t.char === "[" || t.char === "<<") {
-        return this.container(t.char);
+      return { _tag: "Keyword", word: token.word };
+    } else if (token.kind === "punct") {
+      if (token.char === "[" || token.char === "<<") {
+        return this.container(token.char);
       } else {
-        return { _tag: "Keyword", word: t.char };
+        return { _tag: "Keyword", word: token.char };
       }
     }
     return undefined;
@@ -460,12 +462,15 @@ export class Parser {
   /** Read one object, treating a keyword where an object belongs as an error. */
   object(): PdfObject {
     const start = this.pos;
-    const x = this.item();
-    if (x === undefined)
+    const itemResult = this.item();
+    if (itemResult === undefined)
       throw new PdfSyntaxError({ reason: "unexpected end of input", offset: start });
-    if (isKeyword(x))
-      throw new PdfSyntaxError({ reason: `unexpected keyword "${x.word}"`, offset: start });
-    return x;
+    if (isKeyword(itemResult))
+      throw new PdfSyntaxError({
+        reason: `unexpected keyword "${itemResult.word}"`,
+        offset: start,
+      });
+    return itemResult;
   }
 
   /** `12 0 R` after reading `12`, or just the number. */
@@ -480,8 +485,8 @@ export class Parser {
       gen.value >= 0
     ) {
       this.peeked = undefined;
-      const r = this.peek();
-      if (r.kind === "keyword" && r.word === "R") {
+      const token = this.peek();
+      if (token.kind === "keyword" && token.word === "R") {
         this.peeked = undefined;
         return pdfRef(num, gen.value);
       }
@@ -494,24 +499,24 @@ export class Parser {
   private array(): PdfObject {
     const items: PdfObject[] = [];
     for (;;) {
-      const t = this.peek();
-      if (t.kind === "eof") break;
-      if (t.kind === "punct" && t.char === "]") {
+      const token = this.peek();
+      if (token.kind === "eof") break;
+      if (token.kind === "punct" && token.char === "]") {
         this.peeked = undefined;
         break;
       }
-      if (t.kind === "punct" && t.char === ">>") break; // unterminated: let the dictionary close
+      if (token.kind === "punct" && token.char === ">>") break; // unterminated: let the dictionary close
       if (
-        t.kind === "keyword" &&
-        t.word !== "true" &&
-        t.word !== "false" &&
-        t.word !== "null" &&
-        t.word !== "R"
+        token.kind === "keyword" &&
+        token.word !== "true" &&
+        token.word !== "false" &&
+        token.word !== "null" &&
+        token.word !== "R"
       )
         break;
-      const x = this.item();
-      if (x === undefined || isKeyword(x)) continue;
-      items.push(x);
+      const itemResult = this.item();
+      if (itemResult === undefined || isKeyword(itemResult)) continue;
+      items.push(itemResult);
     }
     return pdfArray(items);
   }
@@ -519,23 +524,30 @@ export class Parser {
   private dictOrStream(): PdfObject {
     const entries = new Map<string, PdfObject>();
     for (;;) {
-      const t = this.peek();
-      if (t.kind === "eof") break;
-      if (t.kind === "punct" && t.char === ">>") {
+      const firstToken = this.peek();
+      if (firstToken.kind === "eof") break;
+      if (firstToken.kind === "punct" && firstToken.char === ">>") {
         this.peeked = undefined;
         break;
       }
-      if (t.kind === "keyword" && (t.word === "endobj" || t.word === "stream" || t.word === "obj"))
+      if (
+        firstToken.kind === "keyword" &&
+        (firstToken.word === "endobj" || firstToken.word === "stream" || firstToken.word === "obj")
+      )
         break;
       this.peeked = undefined;
-      if (t.kind !== "value" || !Predicate.isTagged(t.value, "Name")) continue;
-      const key = t.value.name;
-      const v = this.peek();
-      if (v.kind === "punct" && v.char === ">>") {
+      if (firstToken.kind !== "value" || !Predicate.isTagged(firstToken.value, "Name")) continue;
+      const key = firstToken.value.name;
+      const secondToken = this.peek();
+      if (secondToken.kind === "punct" && secondToken.char === ">>") {
         entries.set(key, null); // a key with no value
         continue;
       }
-      if (v.kind === "keyword" && (v.word === "endobj" || v.word === "stream")) break;
+      if (
+        secondToken.kind === "keyword" &&
+        (secondToken.word === "endobj" || secondToken.word === "stream")
+      )
+        break;
       const value = this.item();
       if (value !== undefined && !isKeyword(value)) entries.set(key, value);
     }
@@ -561,11 +573,11 @@ export class Parser {
       ? Option.some(declared)
       : Option.flatMap(
           Option.fromUndefinedOr(declared),
-          (d) => this.resolveLength?.(d) ?? Option.none(),
+          (value) => this.resolveLength?.(value) ?? Option.none(),
         );
     const length = Option.filter(
       resolved,
-      (n) => n >= 0 && Number.isFinite(n) && this.endstreamAt(start + n),
+      (count) => count >= 0 && Number.isFinite(count) && this.endstreamAt(start + count),
     );
 
     let end: number;
@@ -590,9 +602,10 @@ export class Parser {
   private endstreamAt(pos: number): boolean {
     const buf = this.lexer.buf;
     if (pos > buf.length) return false;
-    let p = pos;
-    while (p < buf.length && isWhitespace(buf[p]!)) p++;
-    for (let j = 0; j < ENDSTREAM.length; j++) if (buf[p + j] !== ENDSTREAM[j]) return false;
+    let currentPos = pos;
+    while (currentPos < buf.length && isWhitespace(buf[currentPos]!)) currentPos++;
+    for (let innerIndex = 0; innerIndex < ENDSTREAM.length; innerIndex++)
+      if (buf[currentPos + innerIndex] !== ENDSTREAM[innerIndex]) return false;
     return true;
   }
 
@@ -637,7 +650,8 @@ export interface Operation {
   readonly operands: ReadonlyArray<PdfObject>;
 }
 
-const EI_END = (buf: Uint8Array, i: number): boolean => i >= buf.length || isWhitespace(buf[i]!);
+const EI_END = (buf: Uint8Array, index: number): boolean =>
+  index >= buf.length || isWhitespace(buf[index]!);
 
 /**
  * Tokenize a content stream into operations (§7.8.2). Inline images
@@ -650,19 +664,25 @@ export const parseContentStream = (bytes: Uint8Array): Operation[] => {
   const ops: Operation[] = [];
   let operands: PdfObject[] = [];
   for (;;) {
-    const x = parser.item();
-    if (x === undefined) break;
-    if (!isKeyword(x)) {
-      operands.push(x);
+    const itemResult = parser.item();
+    if (itemResult === undefined) break;
+    if (!isKeyword(itemResult)) {
+      operands.push(itemResult);
       continue;
     }
-    if (x.word === "BI") {
+    if (itemResult.word === "BI") {
       ops.push({ op: "BI", operands: [inlineImage(parser, lexer)] });
       operands = [];
       continue;
     }
-    if (x.word === "]" || x.word === ">>" || x.word === "{" || x.word === "}") continue;
-    ops.push({ op: x.word, operands });
+    if (
+      itemResult.word === "]" ||
+      itemResult.word === ">>" ||
+      itemResult.word === "{" ||
+      itemResult.word === "}"
+    )
+      continue;
+    ops.push({ op: itemResult.word, operands });
     operands = [];
   }
   return ops;
@@ -683,17 +703,17 @@ const inlineImage = (parser: Parser, lexer: Lexer): PdfStream => {
   }
   const buf = lexer.buf;
   const start = lexer.pos + 1; // one whitespace byte after ID
-  let i = start;
-  for (; i < buf.length - 1; i++) {
+  let currentStart = start;
+  for (; currentStart < buf.length - 1; currentStart++) {
     if (
-      buf[i] === 0x45 &&
-      buf[i + 1] === 0x49 &&
-      isWhitespace(buf[i - 1] ?? 0x20) &&
-      EI_END(buf, i + 2)
+      buf[currentStart] === 0x45 &&
+      buf[currentStart + 1] === 0x49 &&
+      isWhitespace(buf[currentStart - 1] ?? 0x20) &&
+      EI_END(buf, currentStart + 2)
     )
       break;
   }
-  const end = i >= buf.length - 1 ? buf.length : i;
+  const end = currentStart >= buf.length - 1 ? buf.length : currentStart;
   lexer.pos = Math.min(buf.length, end + 2);
   return pdfStream(pdfDict(entries), buf.subarray(start, Math.max(start, end - 1)));
 };

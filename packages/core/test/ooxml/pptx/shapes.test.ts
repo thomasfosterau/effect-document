@@ -43,8 +43,8 @@ import { unplaced } from "./unplaced.ts";
 /** The header of a PNG of a size in pixels, all of it that is read. */
 const png = (width: number, height: number): Uint8Array => {
   const data = new DataView(new ArrayBuffer(33));
-  [0x89504e47, 0x0d0a1a0a, 13, 0x49484452, width, height].forEach((n, i) =>
-    data.setUint32(i * 4, n),
+  [0x89504e47, 0x0d0a1a0a, 13, 0x49484452, width, height].forEach((count, index) =>
+    data.setUint32(index * 4, count),
   );
   return new Uint8Array(data.buffer);
 };
@@ -65,8 +65,10 @@ const partsOf = (content: Content) => {
   return unzipSync(content.bytes);
 };
 const shapesOf = (doc: Document): ReadonlyArray<Shape> =>
-  doc.blocks.flatMap((b) =>
-    Predicate.isTagged(b, "SlideShow") ? b.slides.flatMap((s) => s.shapes.map(unplaced)) : [],
+  doc.blocks.flatMap((block) =>
+    Predicate.isTagged(block, "SlideShow")
+      ? block.slides.flatMap((state) => state.shapes.map(unplaced))
+      : [],
   );
 const read = (content: Content) => collectDiagnostics(makePptxReader().read(content));
 
@@ -97,7 +99,12 @@ const readSlide = (shapes: string) =>
         }),
       ),
     );
-    return { doc, shapes: shapesOf(doc), details: diagnostics.map((d) => d.detail) };
+
+    return {
+      doc,
+      shapes: shapesOf(doc),
+      details: diagnostics.map((diagnostic) => diagnostic.detail),
+    };
   });
 
 const pic = (blip: string, about = "", nvPr = "", click = "") =>
@@ -106,8 +113,8 @@ const pic = (blip: string, about = "", nvPr = "", click = "") =>
 const EMBED = `r:embed="rIdP"`;
 
 const picturesOf = (shapes: ReadonlyArray<Shape>) =>
-  shapes.flatMap((s) => (Predicate.isTagged(s, "Picture") ? [s] : []));
-const sizeOf = (p: Picture) => Option.flatMap(p.attr, (a) => a.data);
+  shapes.flatMap((shape) => (Predicate.isTagged(shape, "Picture") ? [shape] : []));
+const sizeOf = (picture: Picture) => Option.flatMap(picture.attr, (value) => value.data);
 const sized = (data: Record<string, string>, src = FILE) =>
   new Picture({
     src,
@@ -127,7 +134,9 @@ describe("PPTX pictures", () => {
       assert(one !== undefined && grouped !== undefined && linked !== undefined);
       expect(one.alt).toEqual(Option.some("a & b"));
       expect(sizeOf(one)).toEqual(Option.some({ width: "2in", height: "1in" }));
-      expect(Option.map(resourceOf(doc, one.src), (r) => r.bytes)).toEqual(Option.some(png(2, 2)));
+      expect(Option.map(resourceOf(doc, one.src), (resource) => resource.bytes)).toEqual(
+        Option.some(png(2, 2)),
+      );
       // the group scales it, so what it says isn't its size
       expect([grouped.src, grouped.alt, grouped.attr]).toEqual([
         one.src,
@@ -190,15 +199,17 @@ describe("PPTX pictures", () => {
       const xml = strFromU8(partsOf(content)["ppt/slides/slide1.xml"] ?? new Uint8Array());
       const boxes = Array.from(
         xml.matchAll(/<a:off x="(\d+)" y="(\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"/g),
-        ([, ...n]) => n.map(Number),
+        ([, ...rest]) => rest.map(Number),
       );
       expect(boxes).toHaveLength(4);
       const [first] = boxes;
       // twenty inches by fifteen, made smaller
       expect((first?.[2] ?? 0) / (first?.[3] ?? 1)).toBeCloseTo(4 / 3, 4);
-      const ends = boxes.map(([, y = 0, , height = 0]) => y + height);
+      const ends = boxes.map(([, yValue = 0, , height = 0]) => yValue + height);
       expect(ends.at(-1)).toBeLessThan(6_858_000);
-      expect(boxes.slice(1).every(([, y = 0], i) => y > (ends[i] ?? 0))).toBe(true);
+      expect(boxes.slice(1).every(([, yValue = 0], index) => yValue > (ends[index] ?? 0))).toBe(
+        true,
+      );
     }),
   );
 
@@ -208,7 +219,7 @@ describe("PPTX pictures", () => {
         sized({}, "resource:none"),
         sized({ loading: "lazy" }),
       );
-      expect(diagnostics.map((d) => d.code)).toEqual([
+      expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
         "pptx.imageMissing",
         "pptx.imageAttributesSkipped",
       ]);
@@ -237,17 +248,20 @@ const tableBack = (table: Table) =>
   Effect.gen(function* () {
     const [content, diagnostics] = yield* write(new TableShape({ table }));
     const [doc] = yield* read(content);
+
     const shapes = shapesOf(doc);
     const back = shapes.at(-1);
     assert(back !== undefined && Predicate.isTagged(back, "TableShape"));
-    return { back: back.table, shapes, codes: diagnostics.map((d) => d.code) };
+    return { back: back.table, shapes, codes: diagnostics.map((diagnostic) => diagnostic.code) };
   });
 const CENTER = Option.some("center" as const);
 const RIGHT = Option.some("right" as const);
 
 /** What the cells of rows hold, but for how they look. */
 const show = (rows: ReadonlyArray<TableRow>) =>
-  rows.map(({ cells }) => cells.map((c) => [blocksToText(c.content), c.colSpan, c.rowSpan]));
+  rows.map(({ cells }) =>
+    cells.map((cell) => [blocksToText(cell.content), cell.colSpan, cell.rowSpan]),
+  );
 
 /** An `a:tc` of a word. */
 const tc = (text: string, attrs = "") =>
@@ -284,7 +298,9 @@ describe("PPTX tables", () => {
         show([...table.head, ...table.body, ...table.foot]),
       );
       expect([back.head.length, back.foot.length]).toEqual([1, 1]);
-      expect(back.colSpecs.map((c) => c.width)).toEqual(table.colSpecs.map((c) => c.width));
+      expect(back.colSpecs.map((colSpec) => colSpec.width)).toEqual(
+        table.colSpecs.map((colSpec) => colSpec.width),
+      );
       expect(back.body[2]?.cells[0]).toEqual(table.body[2]?.cells[0]);
       // the last column's cells differ, so each has its own alignment
       expect(back.body[0]?.cells[1]?.align).toEqual(RIGHT);
@@ -339,9 +355,11 @@ describe("PPTX tables", () => {
       expect(table.head).toEqual([
         row(cellOf("a", { colSpan: Option.some(2), rowSpan: Option.some(2) })),
       ]);
-      expect(table.body.map((r) => r.cells.map((c): ReadonlyArray<Block> => c.content))).toEqual([
-        [[]],
-      ]);
+      expect(
+        table.body.map((tableRow) =>
+          tableRow.cells.map((cell): ReadonlyArray<Block> => cell.content),
+        ),
+      ).toEqual([[[]]]);
     }),
   );
 });

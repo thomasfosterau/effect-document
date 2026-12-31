@@ -13,7 +13,7 @@
  * test in `test/xlsx/sheetData.test.ts` holds it to that.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { CellBlank, type PlainCell, type SheetCell } from "../../index.ts";
@@ -49,10 +49,11 @@ const NO_VALUE: SheetCell = /*#__PURE__*/ new CellBlank();
 /** The row no cell has gone into yet. */
 const NO_ROW: RowCellsSoFar = { cells: [] };
 
-const isNameCode = (c: number): boolean =>
-  (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57);
+const isNameCode = (code: number): boolean =>
+  (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57);
 
-const isSpaceCode = (c: number): boolean => c === 32 || c === 9 || c === 10 || c === 13;
+const isSpaceCode = (code: number): boolean =>
+  code === 32 || code === 9 || code === 10 || code === 13;
 
 /**
  * The scan's state: where it is, the attribute values of the tag just read,
@@ -88,14 +89,14 @@ interface Scan {
   rowProps: boolean;
 }
 
-/** The end of the plain name at `p` (a letter, then letters and digits), or `NONE`. */
-const nameEnd = (xml: string, p: number): number => {
-  const c = xml.charCodeAt(p);
-  if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90))) return NONE;
-  let j = p + 1;
+/** The end of the plain name at `position` (a letter, then letters and digits), or `NONE`. */
+const nameEnd = (xml: string, position: number): number => {
+  const code = xml.charCodeAt(position);
+  if (!((code >= 97 && code <= 122) || (code >= 65 && code <= 90))) return NONE;
+  let sum = position + 1;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, once per tag of a large part (bench/xlsx.bench.ts)
-  while (isNameCode(xml.charCodeAt(j))) j++;
-  return j;
+  while (isNameCode(xml.charCodeAt(sum))) sum++;
+  return sum;
 };
 
 /** Whether `xml` from `start` to `end` is exactly `name`. */
@@ -106,8 +107,8 @@ const isName = (xml: string, start: number, end: number, name: string): boolean 
 const hasAttribute = (scan: Scan, name: string): boolean => {
   const { names, xml } = scan;
   // oxlint-disable-next-line effect/imperative-loops -- over a row tag's few attributes, once per row of a large part (bench/xlsx.bench.ts: a whole-part search instead cost 2.6 ms a 20k-row read)
-  for (let i = 0; i < names.length; i += 2)
-    if (isName(xml, names[i] ?? 0, names[i + 1] ?? 0, name)) return true;
+  for (let index = 0; index < names.length; index += 2)
+    if (isName(xml, names[index] ?? 0, names[index + 1] ?? 0, name)) return true;
   return false;
 };
 
@@ -116,56 +117,61 @@ const isDuplicate = (scan: Scan, start: number, end: number): boolean => {
   const { names, xml } = scan;
   const length = end - start;
   // oxlint-disable-next-line effect/imperative-loops -- over a tag's few attributes, once per tag of a large part
-  for (let i = 0; i < names.length; i += 2) {
-    const from = names[i] ?? 0;
-    if ((names[i + 1] ?? 0) - from !== length) continue;
+  for (let index = 0; index < names.length; index += 2) {
+    const from = names[index] ?? 0;
+    if ((names[index + 1] ?? 0) - from !== length) continue;
     let same = true;
     // oxlint-disable-next-line effect/imperative-loops -- a character comparison, without slicing either name
-    for (let k = 0; k < length && same; k++)
-      same = xml.charCodeAt(from + k) === xml.charCodeAt(start + k);
+    for (let position = 0; position < length && same; position++)
+      same = xml.charCodeAt(from + position) === xml.charCodeAt(start + position);
     if (same) return true;
   }
   return false;
 };
 
 /**
- * Read the attributes of the start tag whose name ends at `p`, keeping where
+ * Read the attributes of the start tag whose name ends at `position`, keeping where
  * `r`, `t` and `s` are (`scan.rStart` …), and set `scan.p` past the tag: false for
  * anything the XML layer's fast scanner leaves to the parser (a prefixed or
  * unusual name, `xmlns`, spaces around `=`, a duplicate, an entity in `r`,
  * `t` or `s`, which the scan would have to decode).
  */
-const startTag = (scan: Scan, p: number): boolean => {
+const startTag = (scan: Scan, position: number): boolean => {
   const { xml } = scan;
   scan.rStart = scan.rEnd = scan.tStart = scan.tEnd = scan.sStart = scan.sEnd = NONE;
   scan.names.length = 0;
-  let j = p;
+  let innerIndex = position;
   // oxlint-disable-next-line effect/imperative-loops -- once per attribute of a tag of a large part
   for (;;) {
-    const spaced = j;
+    const spaced = innerIndex;
     // oxlint-disable-next-line effect/imperative-loops -- a character scan over whitespace
-    while (isSpaceCode(xml.charCodeAt(j))) j++;
-    const c = xml.charCodeAt(j);
-    if (c === GT) {
+    while (isSpaceCode(xml.charCodeAt(innerIndex))) innerIndex++;
+    const code = xml.charCodeAt(innerIndex);
+    if (code === GT) {
       scan.empty = false;
-      scan.p = j + 1;
+      scan.p = innerIndex + 1;
       return true;
     }
-    if (c === SLASH) {
+    if (code === SLASH) {
       scan.empty = true;
-      scan.p = j + 2;
-      return xml.charCodeAt(j + 1) === GT;
+      scan.p = innerIndex + 2;
+      return xml.charCodeAt(innerIndex + 1) === GT;
     }
-    if (j === spaced) return false;
-    const end = nameEnd(xml, j);
+    if (innerIndex === spaced) return false;
+    const end = nameEnd(xml, innerIndex);
     const quote = xml.charCodeAt(end + 1);
     if (end === NONE || xml.charCodeAt(end) !== EQ || (quote !== DQUOTE && quote !== SQUOTE))
       return false;
     const close = xml.indexOf(quote === DQUOTE ? '"' : "'", end + 2);
-    if (close === NONE || isName(xml, j, end, "xmlns") || isDuplicate(scan, j, end)) return false;
-    scan.names.push(j, end);
-    const isR = isName(xml, j, end, "r");
-    if (isR || isName(xml, j, end, "t")) {
+    if (
+      close === NONE ||
+      isName(xml, innerIndex, end, "xmlns") ||
+      isDuplicate(scan, innerIndex, end)
+    )
+      return false;
+    scan.names.push(innerIndex, end);
+    const isR = isName(xml, innerIndex, end, "r");
+    if (isR || isName(xml, innerIndex, end, "t")) {
       if (hasEntity(xml, end + 2, close)) return false;
       if (isR) {
         scan.rStart = end + 2;
@@ -174,12 +180,12 @@ const startTag = (scan: Scan, p: number): boolean => {
         scan.tStart = end + 2;
         scan.tEnd = close;
       }
-    } else if (isName(xml, j, end, "s")) {
+    } else if (isName(xml, innerIndex, end, "s")) {
       if (hasEntity(xml, end + 2, close)) return false;
       scan.sStart = end + 2;
       scan.sEnd = close;
     }
-    j = close + 1;
+    innerIndex = close + 1;
   }
 };
 
@@ -212,7 +218,7 @@ const closeTag = (scan: Scan, name: string): boolean => {
 /** Whether the text from `start` to `end` holds an entity (an `&`). */
 const hasEntity = (xml: string, start: number, end: number): boolean => {
   // oxlint-disable-next-line effect/imperative-loops -- a character scan over one value (an indexOf could run on past it, to the end of the part)
-  for (let i = start; i < end; i++) if (xml.charCodeAt(i) === AMP) return true;
+  for (let index = start; index < end; index++) if (xml.charCodeAt(index) === AMP) return true;
   return false;
 };
 
@@ -225,14 +231,14 @@ const textOf = (xml: string, start: number, end: number): string => {
 /** The digits from `start` to `end` as a number, or -1 when there are none, others, or too many to be exact. */
 const digitsValue = (xml: string, start: number, end: number): number => {
   if (end <= start || end - start > 15) return -1;
-  let n = 0;
+  let count = 0;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, once per cell of a large part
-  for (let i = start; i < end; i++) {
-    const d = xml.charCodeAt(i) - 48;
-    if (d < 0 || d > 9) return -1;
-    n = n * 10 + d;
+  for (let index = start; index < end; index++) {
+    const difference = xml.charCodeAt(index) - 48;
+    if (difference < 0 || difference > 9) return -1;
+    count = count * 10 + difference;
   }
-  return n;
+  return count;
 };
 
 /**
@@ -246,15 +252,15 @@ const readRef = (xml: string, start: number, end: number): typeof refColumn => {
   refColumn.row = -1;
   if (start === NONE) return refColumn;
   let col = 0;
-  let i = start;
+  let currentStart = start;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, once per cell of a large part
-  for (; i < end && i - start < 4; i++) {
-    const c = xml.charCodeAt(i);
-    if (c < 65 || c > 90) break;
-    col = col * 26 + (c - 64);
+  for (; currentStart < end && currentStart - start < 4; currentStart++) {
+    const code = xml.charCodeAt(currentStart);
+    if (code < 65 || code > 90) break;
+    col = col * 26 + (code - 64);
   }
-  const row = digitsValue(xml, i, end);
-  if (i > start && row > 0) {
+  const row = digitsValue(xml, currentStart, end);
+  if (currentStart > start && row > 0) {
     refColumn.col = col - 1;
     refColumn.row = row - 1;
     return refColumn;
@@ -278,11 +284,11 @@ const valueOf = (
   if (!typed || isName(xml, scan.tStart, scan.tEnd, "n")) {
     if (vStart === NONE) return BLANK;
     const text = textOf(xml, vStart, vEnd);
-    const n = Number(text);
+    const count = Number(text);
     // as `numberCell`: blank when all space (which `Number` reads as 0), the
     // text when not a finite number
-    if (!Number.isFinite(n)) return text;
-    return n === 0 && text.trim() === "" ? BLANK : n;
+    if (!Number.isFinite(count)) return text;
+    return count === 0 && text.trim() === "" ? BLANK : count;
   }
   if (isName(xml, scan.tStart, scan.tEnd, "s")) {
     if (vStart === NONE) return BLANK;
@@ -292,13 +298,13 @@ const valueOf = (
       BLANK
     );
   }
-  const c = cellOfText(
+  const sheetCell = cellOfText(
     xml.slice(scan.tStart, scan.tEnd),
     vStart === NONE ? Option.none() : Option.some(textOf(xml, vStart, vEnd)),
     inline,
     scan.sharedStrings,
   );
-  return Predicate.isTagged(c, "CellBlank") ? BLANK : plainOrCell(c);
+  return Predicate.isTagged(sheetCell, "CellBlank") ? BLANK : plainOrCell(sheetCell);
 };
 
 /**
@@ -311,7 +317,7 @@ const inlineText = (scan: Scan): Option.Option<string> => {
   let text = "";
   // oxlint-disable-next-line effect/imperative-loops -- once per <t> of an inline string
   while (!closeTag(scan, "is")) {
-    if (!openTag(scan, "t") || Arr.isReadonlyArrayNonEmpty(scan.names)) return Option.none();
+    if (!openTag(scan, "t") || Array.isReadonlyArrayNonEmpty(scan.names)) return Option.none();
     if (scan.empty) continue;
     const start = scan.p;
     const lt = scan.xml.indexOf("<", start);
@@ -455,11 +461,11 @@ export const scanSheetData = (
     if (!openTag(scan, "row")) return Option.none();
     if (!scan.rowProps && scan.names.length > 2)
       scan.rowProps = hasAttribute(scan, "customHeight") || hasAttribute(scan, "hidden");
-    const r = scan.rStart;
-    if (r === NONE) rowIndex++;
+    const rStart = scan.rStart;
+    if (rStart === NONE) rowIndex++;
     else {
-      const digits = digitsValue(xml, r, scan.rEnd);
-      rowIndex = (digits === -1 ? Number.parseInt(xml.slice(r, scan.rEnd), 10) : digits) - 1;
+      const digits = digitsValue(xml, rStart, scan.rEnd);
+      rowIndex = (digits === -1 ? Number.parseInt(xml.slice(rStart, scan.rEnd), 10) : digits) - 1;
     }
     if (!rowContent(scan, rowIndex)) return Option.none();
   }

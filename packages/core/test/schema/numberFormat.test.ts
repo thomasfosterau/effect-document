@@ -93,9 +93,9 @@ describe("numberFormatter", () => {
     ];
     // a Lehmer generator, so the codes are the same on every run
     let seed = 7;
-    const next = (n: number) => {
+    const next = (count: number) => {
       seed = (seed * 48271) % 2147483647;
-      return seed % n;
+      return seed % count;
     };
     const values = [0, 1, -1, 0.5, 1e-300, 1.7976931348623157e308, 45293.6, "x"];
     const texts = Array.from({ length: 4000 }, () => {

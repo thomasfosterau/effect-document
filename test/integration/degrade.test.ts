@@ -35,7 +35,7 @@ describe("narrow degrades content", () => {
       });
       const back = yield* Rtf.makeRtfReader().read(content);
       expect(blocksToText(back.blocks)).toBe("a\tb\n1\t2");
-      expect(loss.entries.map((e) => [e.feature, e.action])).toEqual([
+      expect(loss.entries.map((entry) => [entry.feature, entry.action])).toEqual([
         ["sheet.worksheet", "converted"],
       ]);
     }),
@@ -44,7 +44,7 @@ describe("narrow degrades content", () => {
   test("a horizontal rule becomes a *** paragraph", () => {
     const { document: out, loss } = narrow(document([new HorizontalRule({})]), Prose);
     expect(blocksToText(out.blocks)).toBe("***");
-    expect(loss.entries.map((e) => e.action)).toEqual(["converted"]);
+    expect(loss.entries.map((entry) => entry.action)).toEqual(["converted"]);
   });
 
   test("an image keeps its alt text and URL", () => {
@@ -53,6 +53,6 @@ describe("narrow degrades content", () => {
     expect(blocksToText(out.blocks)).toBe("logo (https://example.com/l.png)");
     const bare = new Image({ alt: [], target: { url: "x.png" } });
     expect(blocksToText(narrow(document([para([bare])]), Prose).document.blocks)).toBe("(x.png)");
-    expect(out.blocks.every((b) => Predicate.isTagged(b, "Para"))).toBe(true);
+    expect(out.blocks.every((block) => Predicate.isTagged(block, "Para"))).toBe(true);
   });
 });

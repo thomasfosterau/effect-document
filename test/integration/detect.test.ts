@@ -100,6 +100,7 @@ const WRITTEN: ReadonlyArray<readonly [string, () => ReturnType<typeof writeWith
 const fixture = (path: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
+
     return bytes(
       yield* fs.readFile(new URL(`../../packages/core/test/${path}`, import.meta.url).pathname),
     );
@@ -182,7 +183,7 @@ layer(NodeServices.layer)((it) => {
           formats: FORMATS,
           hints: Option.some({ fileName: Option.some("book.xlsx") }),
         });
-        expect(candidates.map((c) => c.format.id)).toEqual(["xlsx"]);
+        expect(candidates.map((candidate) => candidate.format.id)).toEqual(["xlsx"]);
         expect(candidates[0]?.evidence).toContain("xl/workbook.xml");
         expect(candidates[0]?.evidence).toContain("extension .xlsx");
       }),
@@ -197,7 +198,7 @@ layer(NodeServices.layer)((it) => {
         const ranked = yield* detect(text("x"), { formats: [throwing, kept] }).pipe(
           Effect.provideService(Logger.CurrentLoggers, new Set([logger])),
         );
-        expect(ranked.map((c) => c.format.id)).toEqual(["kept"]);
+        expect(ranked.map((current) => current.format.id)).toEqual(["kept"]);
         expect(logged).toEqual([["a format's sniffer threw", new Boom()]]);
       }),
     );

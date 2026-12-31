@@ -37,9 +37,10 @@ import { dictAt, itemsAt } from "./lookup.ts";
 
 const write = (blocks: ReadonlyArray<Block>) =>
   Effect.gen(function* () {
-    const c = yield* makePdfWriter().write(trustAs<PdfFeature>(document(blocks)));
-    assert(Predicate.isTagged(c, "Bytes"));
-    return c.bytes;
+    const content = yield* makePdfWriter().write(trustAs<PdfFeature>(document(blocks)));
+
+    assert(Predicate.isTagged(content, "Bytes"));
+    return content.bytes;
   });
 
 const read = (data: Uint8Array) => makePdfReader().read(bytes(data));
@@ -47,7 +48,7 @@ const read = (data: Uint8Array) => makePdfReader().read(bytes(data));
 describe("the writer's outline", () => {
   it.effect("has an item per heading, nested by level, going to its page", () =>
     Effect.gen(function* () {
-      const filler = para([str(Array.from({ length: 700 }, (_, i) => `w${i}`).join(" "))]);
+      const filler = para([str(Array.from({ length: 700 }, (_, index) => `w${index}`).join(" "))]);
       const file = PdfFile.open(
         yield* write([
           header(1, [str("One")]),
@@ -75,9 +76,9 @@ describe("the writer's outline", () => {
       expect(pages.length).toBeGreaterThan(1);
       const target = dest[0];
       assert(isRef(target));
-      expect(pages.findIndex((p) => Option.exists(p.ref, (ref) => ref.num === target.num))).toBe(
-        pages.length - 1,
-      );
+      expect(
+        pages.findIndex((page) => Option.exists(page.ref, (ref) => ref.num === target.num)),
+      ).toBe(pages.length - 1);
       expect(dest[1]).toEqual(pdfName("XYZ"));
     }),
   );
@@ -126,8 +127,8 @@ const untagged = (
   });
 };
 
-const text = (size: number, y: number, s: string): string =>
-  `BT /F ${size} Tf 72 ${y} Td (${s}) Tj ET`;
+const text = (size: number, yValue: number, state: string): string =>
+  `BT /F ${size} Tf 72 ${yValue} Td (${state}) Tj ET`;
 
 const body = text(11, 640, "Body text that is set in the most common size of all, by far.");
 
@@ -153,8 +154,8 @@ describe("reading heading levels from the outline", () => {
           return [top];
         },
       );
-      const levels = (yield* read(data)).blocks.flatMap((b) =>
-        Predicate.isTagged(b, "Header") ? [b.level] : [],
+      const levels = (yield* read(data)).blocks.flatMap((block) =>
+        Predicate.isTagged(block, "Header") ? [block.level] : [],
       );
       expect(levels).toEqual([2, 3]);
     }),
@@ -166,8 +167,8 @@ describe("reading heading levels from the outline", () => {
         [text(20, 720, "Chapter"), text(16, 690, "Section"), body].join("\n"),
         (pdf, parent) => [pdf.add(outlineItem("Elsewhere", { Parent: parent }))],
       );
-      const levels = (yield* read(data)).blocks.flatMap((b) =>
-        Predicate.isTagged(b, "Header") ? [b.level] : [],
+      const levels = (yield* read(data)).blocks.flatMap((block) =>
+        Predicate.isTagged(block, "Header") ? [block.level] : [],
       );
       expect(levels).toEqual([1, 2]);
     }),
@@ -176,10 +177,13 @@ describe("reading heading levels from the outline", () => {
   it.effect("a cyclic outline ends", () =>
     Effect.gen(function* () {
       const data = untagged(body, (pdf, parent) => {
-        const a = pdf.alloc();
-        const b = pdf.add(outlineItem("B", { Parent: parent, Next: a }));
-        pdf.set(a, outlineItem("A", { Parent: parent, Next: b, First: a }));
-        return [a];
+        const firstPdfRef = pdf.alloc();
+        const secondPdfRef = pdf.add(outlineItem("B", { Parent: parent, Next: firstPdfRef }));
+        pdf.set(
+          firstPdfRef,
+          outlineItem("A", { Parent: parent, Next: secondPdfRef, First: firstPdfRef }),
+        );
+        return [firstPdfRef];
       });
       const file = PdfFile.open(data);
       expect(readOutline(file)).toEqual([

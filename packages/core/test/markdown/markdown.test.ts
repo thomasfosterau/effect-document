@@ -1,12 +1,12 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import { it } from "@effect/vitest";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
 import { Parser, ParserStream } from "@thomasfosterau/effect-parse";
@@ -19,8 +19,8 @@ import { toHtml } from "./html.ts";
 /** The value of `result`, failing the test when it is a failure. */
 const succeeded = <A, E>(result: Result.Result<A, E>): A =>
   Result.match(result, {
-    onFailure: (e) => assert.fail(`expected success, got: ${String(e)}`),
-    onSuccess: (a) => a,
+    onFailure: (entry) => assert.fail(`expected success, got: ${globalThis.String(entry)}`),
+    onSuccess: (value) => value,
   });
 
 interface Example {
@@ -44,10 +44,10 @@ const html = (input: string, options?: Markdown.ParserOptions): string =>
 const conforms = (
   examples: ReadonlyArray<Example>,
   options: Markdown.ParserOptions,
-  normalize: (rendered: string) => string = (s) => s,
+  normalize: (rendered: string) => string = (text) => text,
 ): void => {
-  const sections = Arr.groupBy(examples, ({ section }) => section);
-  it.each(Arr.dedupe(examples.map(({ section }) => section)))("%s", (section) => {
+  const sections = Array.groupBy(examples, ({ section }) => section);
+  it.each(Array.dedupe(examples.map(({ section }) => section)))("%s", (section) => {
     const own = sections[section] ?? [];
     const actual = own.map(({ example, markdown }) => ({
       example,
@@ -98,12 +98,12 @@ describe("cmark-gfm's extension tests", () => {
 
 /** Every node of a tree, a level at a time: recursion would overflow on the deepest. */
 const nodesOf = (root: Markdown.Root): ReadonlyArray<Markdown.Node> =>
-  Arr.flatten(
-    Arr.unfold<ReadonlyArray<Markdown.Node>, ReadonlyArray<Markdown.Node>>([root], (level) => {
+  Array.flatten(
+    Array.unfold<ReadonlyArray<Markdown.Node>, ReadonlyArray<Markdown.Node>>([root], (level) => {
       const next = level.flatMap((node): ReadonlyArray<Markdown.Node> =>
         "children" in node ? node.children : [],
       );
-      return Arr.isReadonlyArrayEmpty(level) ? Option.none() : Option.some([level, next]);
+      return Array.isReadonlyArrayEmpty(level) ? Option.none() : Option.some([level, next]);
     }),
   );
 
@@ -112,60 +112,64 @@ const countOf = (root: Markdown.Root, type: string): number =>
 
 describe("pathological input", () => {
   // Large enough that quadratic time takes far longer than the limit
-  const n = 50_000;
-  const times = (text: string, count = n) => text.repeat(count);
+  const total = 50_000;
+  const times = (text: string, count = total) => text.repeat(count);
   const cases: ReadonlyArray<readonly [string, string, Readonly<Record<string, number>>]> = [
     // From cmark's test/pathological_tests.py
     [
       "nested strong emphasis",
       `${times("*a **a ")}b${times(" a** a*")}`,
-      { emphasis: n, strong: n },
+      { emphasis: total, strong: total },
     ],
     ["emphasis closers with no openers", times("a_ "), { emphasis: 0 }],
     ["emphasis openers with no closers", times("_a "), { emphasis: 0 }],
     ["link closers with no openers", times("a]"), { text: 1 }],
     ["link openers with no closers", times("[a"), { text: 1 }],
     ["mismatched openers and closers", times("*a_ "), { emphasis: 0 }],
-    ["openers before mismatched closers", `${times("*a ")}${times("_a*_ ")}`, { emphasis: n }],
+    ["openers before mismatched closers", `${times("*a ")}${times("_a*_ ")}`, { emphasis: total }],
     ["runs whose lengths are multiples of three", `a**b${times("c* ")}`, { emphasis: 0 }],
     ["link openers and emphasis closers", times("[ a_"), { text: 1 }],
     ["unfinished links", times("[ (]("), { link: 0 }],
-    ["links after image openers", times("![[]()"), { link: n, image: 0 }],
+    ["links after image openers", times("![[]()"), { link: total, image: 0 }],
     ["nested brackets", `${times("[")}a${times("]")}`, { text: 1 }],
-    ["nested block quotes", `${times("> ")}a`, { blockquote: n }],
+    ["nested block quotes", `${times("> ")}a`, { blockquote: total }],
     [
       "backtick runs of every length",
-      Arr.makeBy(1000, (i) => `e${"`".repeat(i)}`).join(""),
+      Array.makeBy(1000, (index) => `e${"`".repeat(index)}`).join(""),
       { inlineCode: 0 },
     ],
     ["unclosed destinations in angle brackets", times("[a](<b"), { link: 0 }],
     ["unclosed destinations", times("[a](b"), { link: 0 }],
     ["unclosed comments", `</${times("<!--")}`, { html: 0 }],
-    ["blank lines in nested lists", `${times("- ")}x${times("\n")}`, { list: n }],
-    ["blank lines in nested lists in a quote", `> ${times("- ")}x\n${times(">\n")}`, { list: n }],
+    ["blank lines in nested lists", `${times("- ")}x${times("\n")}`, { list: total }],
+    [
+      "blank lines in nested lists in a quote",
+      `> ${times("- ")}x\n${times(">\n")}`,
+      { list: total },
+    ],
     [
       "emphasis in nested block quotes",
       `${times(">")}${times("a*")}`,
-      { blockquote: n, emphasis: n / 2 },
+      { blockquote: total, emphasis: total / 2 },
     ],
     [
       "many references",
-      `${Arr.makeBy(n, (i) => `[${i}]: u\n`).join("")}\n${times("[0] ")}`,
-      { definition: n, link: n },
+      `${Array.makeBy(total, (index) => `[${index}]: u\n`).join("")}\n${times("[0] ")}`,
+      { definition: total, link: total },
     ],
     // Others
     ["unclosed instructions", times("<?"), { html: 1 }],
     ["unclosed declarations in text", `a${times("<!A ")}`, { html: 0 }],
     ["unclosed CDATA in text", `a${times("<![CDATA[")}`, { html: 0 }],
-    ["links after link openers", `${times("[")}${times("[a](b)")}`, { link: n }],
+    ["links after link openers", `${times("[")}${times("[a](b)")}`, { link: total }],
     ["nested images", `${times("![")}a${times("](b)")}`, { image: 1 }],
-    ["thematic breaks that are lists", `${times("* ")}a`, { list: n }],
-    ["setext underlines of definitions", times("[a]: b\n===\n"), { heading: n / 2 }],
+    ["thematic breaks that are lists", `${times("* ")}a`, { list: total }],
+    ["setext underlines of definitions", times("[a]: b\n===\n"), { heading: total / 2 }],
     ["strikethrough of either length", times("~a ~~b "), { delete: 0 }],
     [
       "tables short of cells",
       `${times("a|")}\n${times("-|")}\n${times("a\n")}`,
-      { table: 1, tableRow: n + 1 },
+      { table: 1, tableRow: total + 1 },
     ],
     ["autolink literals with an invalid domain", times("_www.a_b"), { link: 0 }],
     ["autolink literals after an open bracket", times("[http://a"), {}],
@@ -178,15 +182,15 @@ describe("pathological input", () => {
       `a ${times("$$$ ")}$$${times(" $a")}`,
       { inlineMath: 0 },
     ],
-    ["unclosed maths blocks", times("> $$\n\n"), { math: n }],
-    ["lines that go on after maths", times("$$a$$ b\n"), { paragraph: 1, inlineMath: n }],
-    ["footnote references", `${times("[^a]")}\n\n[^a]: b`, { footnoteReference: n }],
+    ["unclosed maths blocks", times("> $$\n\n"), { math: total }],
+    ["lines that go on after maths", times("$$a$$ b\n"), { paragraph: 1, inlineMath: total }],
+    ["footnote references", `${times("[^a]")}\n\n[^a]: b`, { footnoteReference: total }],
   ];
   it.each(cases)("%s", (_, input, counts) => {
     const start = performance.now();
     const root = parse(input, { extensions: gfmWithMath, maxDepth: Option.some(Infinity) });
     expect(performance.now() - start).toBeLessThan(5000);
-    expect(R.map(counts, (_count, type) => countOf(root, type))).toEqual(counts);
+    expect(Record.map(counts, (_count, type) => countOf(root, type))).toEqual(counts);
   });
 });
 
@@ -294,14 +298,14 @@ describe("spans", () => {
   });
 
   const fragments = [
-    ...Array.from('*_`[]()!<>#|:~\\- \t\n"@^=1'),
+    ...globalThis.Array.from('*_`[]()!<>#|:~\\- \t\n"@^=1'),
     "$",
     "$$",
-    ...Str.split(
+    ...String.split(
       "a,é,😀,> ,- ,2. ,**,~~,```,---,&amp;,<b>,<!--,-->,    ,[ ] ,](/u),|-|-|,|a\\|b|",
       ",",
     ),
-    ...Str.split("[a]: /b,[a],[^a],[^a]: ,https://a.b,www.a.b,a@b.c,\r\n,\r,\n\n,\0", ","),
+    ...String.split("[a]: /b,[a],[^a],[^a]: ,https://a.b,www.a.b,a@b.c,\r\n,\r,\n\n,\0", ","),
   ];
   const Document = Schema.Array(Schema.Literals(fragments)).check(Schema.isMaxLength(30));
 
@@ -310,18 +314,18 @@ describe("spans", () => {
     { parts: Document },
     ({ parts }) => {
       const input = parts.join("");
-      Arr.forEach([{}, gfm, { extensions: gfmWithMath, html: Option.some(false) }], (options) => {
+      Array.forEach([{}, gfm, { extensions: gfmWithMath, html: Option.some(false) }], (options) => {
         const root = parse(input, options);
         expect("html" in options && countOf(root, "html") > 0).toBe(false);
         expect(root.span).toEqual({ start: 0, end: input.length });
-        Arr.forEach(nodesOf(root), (node) => {
+        Array.forEach(nodesOf(root), (node) => {
           const children = "children" in node ? node.children : [];
           const offsets = [
             node.span.start,
             ...children.flatMap(({ span }) => [span.start, span.end]),
             node.span.end,
           ];
-          expect(offsets).toEqual(Arr.sort(offsets, Order.Number));
+          expect(offsets).toEqual(Array.sort(offsets, Order.Number));
         });
         expect(Schema.decodeSync(Markdown.Root)(Schema.encodeSync(Markdown.Root)(root))).toEqual(
           root,

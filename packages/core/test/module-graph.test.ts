@@ -9,7 +9,7 @@
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { expect } from "vite-plus/test";
 import { options } from "../vite.config.ts";
 
@@ -29,7 +29,7 @@ const specifier =
 
 /** The package a bare specifier names (`@scope/name/sub` → `@scope/name`). */
 const packageOf = (spec: string): string =>
-  Arr.join(Arr.take(spec.split("/"), spec.startsWith("@") ? 2 : 1), "/");
+  Array.join(Array.take(spec.split("/"), spec.startsWith("@") ? 2 : 1), "/");
 
 /** Every package reachable from `entry` (a path relative to the package root). */
 const externals = Effect.fn("externals")(function* (entry: string) {
@@ -44,11 +44,11 @@ const externals = Effect.fn("externals")(function* (entry: string) {
       : Effect.gen(function* () {
           seen.add(file);
           const text = (yield* fs.readFileString(file)).replace(comment, "");
-          const specs = Arr.flatMap([...text.matchAll(specifier)], (match) =>
+          const specs = Array.flatMap([...text.matchAll(specifier)], (match) =>
             Option.toArray(Option.fromNullishOr(match[1] ?? match[2] ?? match[3])),
           );
-          const relative = Arr.filter(specs, (spec) => spec.startsWith("."));
-          for (const spec of Arr.filter(specs, (s) => !s.startsWith("."))) {
+          const relative = Array.filter(specs, (spec) => spec.startsWith("."));
+          for (const spec of Array.filter(specs, (state) => !state.startsWith("."))) {
             found.add(packageOf(spec));
           }
           yield* Effect.forEach(relative, (spec) => visit(path.resolve(path.dirname(file), spec)), {
@@ -57,8 +57,9 @@ const externals = Effect.fn("externals")(function* (entry: string) {
           });
         });
   yield* visit(path.resolve(root, entry));
-  return Arr.sort(
-    Arr.filter([...found], (name) => name !== "effect"),
+
+  return Array.sort(
+    Array.filter([...found], (name) => name !== "effect"),
     Order.String,
   );
 });
@@ -72,7 +73,7 @@ class ModuleGraph extends Context.Service<
     ModuleGraph,
     Effect.map(
       Effect.forEach(
-        R.toEntries(options.entries),
+        Record.toEntries(options.entries),
         ([key, file]) => Effect.map(externals(file), (reached) => [key, reached] as const),
         { concurrency: 1 },
       ),

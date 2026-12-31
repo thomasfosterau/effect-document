@@ -7,7 +7,7 @@
  * is a `location` (`Sheet2!A1`), written and read as a `#`-prefixed URL.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -54,7 +54,9 @@ interface CellRangeLink {
 const urlOf = (el: XmlElement, rels: ReadonlyArray<SheetRelationship>): Option.Option<string> => {
   const id = getAttr(el, "id");
   const location = getAttr(el, "location");
-  const rel = rels.find((r) => r.id === id && r.type === REL_HYPERLINK);
+  const rel = rels.find(
+    (sheetRelationship) => sheetRelationship.id === id && sheetRelationship.type === REL_HYPERLINK,
+  );
   const fragment = location === undefined || location === "" ? "" : `#${location}`;
   return rel === undefined
     ? fragment === ""
@@ -95,17 +97,20 @@ export const readHyperlinks = (
 /** A cell with the link around its content: a text cell's or a rich cell's; any other kind can't hold one. */
 const linkedCell = (cell: SheetCell, target: Target): Option.Option<SheetCell> =>
   Match.value(cell).pipe(
-    Match.tag("CellText", (c) =>
+    Match.tag("CellText", (cellText) =>
       Option.some(
         new CellRichText({
-          runs: [new Link({ content: inlinesOfText(c.value), target })],
-          style: c.style,
+          runs: [new Link({ content: inlinesOfText(cellText.value), target })],
+          style: cellText.style,
         }),
       ),
     ),
-    Match.tag("CellRichText", (c) =>
+    Match.tag("CellRichText", (cellRichText) =>
       Option.some(
-        new CellRichText({ runs: [new Link({ content: c.runs, target })], style: c.style }),
+        new CellRichText({
+          runs: [new Link({ content: cellRichText.runs, target })],
+          style: cellRichText.style,
+        }),
       ),
     ),
     Match.orElse(() => Option.none()),
@@ -118,11 +123,12 @@ const linkAt = (
   col: number,
 ): Option.Option<Target> =>
   Option.map(
-    Arr.findLast(
+    Array.findLast(
       links,
-      (l) => row >= l.fromRow && row <= l.toRow && col >= l.fromCol && col <= l.toCol,
+      (link) =>
+        row >= link.fromRow && row <= link.toRow && col >= link.fromCol && col <= link.toCol,
     ),
-    (l) => l.target,
+    (cellRangeLink) => cellRangeLink.target,
   );
 
 /** {@link withHyperlinks}'s result: the rows, and the cells a link could not be kept on (A1 addresses). */
@@ -144,7 +150,7 @@ export const withHyperlinks = (
   rows: ReadonlyArray<WorksheetRow>,
   links: ReadonlyArray<CellRangeLink>,
 ): LinkedRows => {
-  if (Arr.isReadonlyArrayEmpty(links)) return { rows, unlinked: [] };
+  if (Array.isReadonlyArrayEmpty(links)) return { rows, unlinked: [] };
   const unlinked: Array<string> = [];
   let previous = -1;
   const out = rows.map((row): WorksheetRow => {
@@ -161,7 +167,7 @@ export const withHyperlinks = (
         return position;
       });
     });
-    if (linked.every((c, col) => c === cells[col])) return row;
+    if (linked.every((current, col) => current === cells[col])) return row;
     return isPlainRow(row)
       ? linked
       : new SheetRow({ index: row.index, cells: linked, height: row.height, hidden: row.hidden });
@@ -190,7 +196,9 @@ export const unlinkedDiagnostic = (
 const linksIn = (inlines: ReadonlyArray<Inline>): ReadonlyArray<Link> =>
   inlines.flatMap((inline): ReadonlyArray<Link> => {
     if (Predicate.isTagged(inline, "Link")) return [inline, ...linksIn(inline.content)];
-    return "content" in inline && Array.isArray(inline.content) ? linksIn(inline.content) : [];
+    return "content" in inline && globalThis.Array.isArray(inline.content)
+      ? linksIn(inline.content)
+      : [];
   });
 
 /** A cell hyperlink to write: its cell and where it points. */
@@ -205,7 +213,7 @@ export interface CellHyperlink {
  * rule keeps a link to a rich cell's only run, which the writer checks first.
  */
 export const cellHyperlink = (cell: CellRichText, ref: string): Option.Option<CellHyperlink> =>
-  Option.map(Arr.head(linksIn(cell.runs)), (first) => ({ ref, target: first.target }));
+  Option.map(Array.head(linksIn(cell.runs)), (first) => ({ ref, target: first.target }));
 
 /** A worksheet's hyperlinks as `<hyperlinks>` and the relationships its external ones need. */
 export interface HyperlinksXml {
@@ -235,7 +243,7 @@ export const hyperlinksXml = (
     return `<hyperlink ref="${ref}" r:id="${id}"${tooltip}/>`;
   });
   return {
-    xml: Arr.isReadonlyArrayEmpty(items) ? "" : `<hyperlinks>${items.join("")}</hyperlinks>`,
+    xml: Array.isReadonlyArrayEmpty(items) ? "" : `<hyperlinks>${items.join("")}</hyperlinks>`,
     rels,
   };
 };

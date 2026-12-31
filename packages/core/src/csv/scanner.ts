@@ -8,7 +8,7 @@
  * ({@link scanCsvStream}).
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import {
   Compiler,
   Input,
@@ -99,7 +99,10 @@ export const scanSettings = (options: CsvScanOptions = {}): ScanSettings => ({
   filterEmpty: settingOr(options.filterEmpty, true),
   trimWhitespace: settingOr(options.trimWhitespace, false),
   allowVariableColumns: settingOr(options.allowVariableColumns, false),
-  lineCommentMarker: Option.filter(optionOf(options.lineCommentMarker), (m) => m !== ""),
+  lineCommentMarker: Option.filter(
+    optionOf(options.lineCommentMarker),
+    (message) => message !== "",
+  ),
   quoteAnywhere: settingOr(options.quoteAnywhere, false),
 });
 
@@ -112,7 +115,7 @@ const lineEnding = Parser.alt(Token.literal("\r\n"), Token.literal("\n"), Token.
 const endOfLine = Parser.alt(Parser.asVoid(lineEnding), Parser.eof);
 /** Horizontal whitespace, for blank and comment lines. */
 const concat = <E, R>(part: Parser.Parser<string, E, R>): Parser.Parser<string, E, R> =>
-  Parser.fold(part, { init: () => "", f: (acc, s) => acc + s });
+  Parser.fold(part, { init: () => "", f: (acc, text) => acc + text });
 
 /**
  * A non-empty piece of text before the next separator or line break, also
@@ -173,8 +176,8 @@ const makeQuoted = ({ wrapper, doubleWrapper }: CsvDialect): Parser.Parser<strin
 /** Whitespace that may be trimmed before a quoted field (or fill a blank line). */
 const leadingSpace = (separator: string): Parser.Parser<string> =>
   Token.takeWhile(
-    Array.from(" \t\f\v")
-      .filter((c) => !separator.includes(c))
+    globalThis.Array.from(" \t\f\v")
+      .filter((character) => !separator.includes(character))
       .join(""),
   );
 
@@ -188,7 +191,7 @@ const makeField = (dialect: CsvDialect, options: ScanSettings): Parser.Parser<st
   const { separator, wrapper } = dialect;
   const trim = options.trimWhitespace;
   const trimmed = (field: Parser.Parser<string>) =>
-    trim ? Parser.map(field, (f) => f.trim()) : field;
+    trim ? Parser.map(field, (value) => value.trim()) : field;
   if (wrapper === "") return trimmed(makeText(separator));
   const quoted = makeQuoted(dialect);
   if (options.quoteAnywhere) {
@@ -243,9 +246,9 @@ const makeRow = (dialect: CsvDialect, options: ScanSettings): Parser.Parser<Scan
   );
 };
 
-/** Skip `n` physical lines, each ended by CRLF, LF or a bare CR. */
-const skipLines = (n: number): Parser.Parser<unknown> =>
-  Parser.repeat(Parser.seq(Token.takeTill("\r\n"), endOfLine), n);
+/** Skip `count` physical lines, each ended by CRLF, LF or a bare CR. */
+const skipLines = (count: number): Parser.Parser<unknown> =>
+  Parser.repeat(Parser.seq(Token.takeTill("\r\n"), endOfLine), count);
 
 /** A 0-based row and column in the source text. */
 interface TextPosition {
@@ -257,11 +260,11 @@ interface TextPosition {
 const positionAt = (text: string, offset: number): TextPosition => {
   let row = 0;
   let lineStart = 0;
-  for (let i = 0; i < offset; i++) {
-    const c = text.charCodeAt(i);
-    if (c === 10 || (c === 13 && text.charCodeAt(i + 1) !== 10)) {
+  for (let index = 0; index < offset; index++) {
+    const code = text.charCodeAt(index);
+    if (code === 10 || (code === 13 && text.charCodeAt(index + 1) !== 10)) {
       row++;
-      lineStart = i + 1;
+      lineStart = index + 1;
     }
   }
   return { row, column: offset - lineStart };
@@ -270,22 +273,22 @@ const positionAt = (text: string, offset: number): TextPosition => {
 /** Line breaks in a field (CRLF, LF or a bare CR); most fields have none, so they are checked for first. */
 const breaksIn = (field: string): number => {
   if (!field.includes("\n") && !field.includes("\r")) return 0;
-  let n = 0;
+  let count = 0;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, of the rare field that holds a line break
-  for (let i = 0; i < field.length; i++) {
-    const c = field.charCodeAt(i);
-    if (c === 10 || (c === 13 && field.charCodeAt(i + 1) !== 10)) n++;
+  for (let index = 0; index < field.length; index++) {
+    const code = field.charCodeAt(index);
+    if (code === 10 || (code === 13 && field.charCodeAt(index + 1) !== 10)) count++;
   }
-  return n;
+  return count;
 };
 
 /** Physical lines taken by a scanned row: one, plus any quoted line breaks. */
 const linesIn = (row: ScannedRow): number => {
-  let n = 1;
+  let count = 1;
   if (row !== null) {
-    for (const field of row) n += breaksIn(field);
+    for (const field of row) count += breaksIn(field);
   }
-  return n;
+  return count;
 };
 
 /**
@@ -293,17 +296,20 @@ const linesIn = (row: ScannedRow): number => {
  * stream errors are positioned within the buffer of unconsumed input, which
  * always starts at a row boundary.
  */
-const fromSyntaxError = (e: SyntaxError.ParseError, firstRow: number): ParseError => {
+const fromSyntaxError = (error: SyntaxError.ParseError, firstRow: number): ParseError => {
   // every CSV grammar runs on string input, so its errors carry a string
-  const { row, column } = positionAt(Predicate.isString(e.input) ? e.input : "", e.offset);
+  const { row, column } = positionAt(
+    Predicate.isString(error.input) ? error.input : "",
+    error.offset,
+  );
   return new ParseError({
     format: "csv",
-    reason: e.description ?? `expected ${SyntaxError.formatExpected(e.expected)}`,
+    reason: error.description ?? `expected ${SyntaxError.formatExpected(error.expected)}`,
     code: Option.some("MalformedText"),
     position: Option.some(
       SourcePosition.make({ row: Option.some(firstRow + row), column: Option.some(column) }),
     ),
-    cause: e,
+    cause: error,
   });
 };
 
@@ -336,11 +342,11 @@ const headerError = (
   row: Option.Option<number>,
 ): Option.Option<ParseError> =>
   Option.map(
-    Arr.findFirstWithIndex(headers, (name, i): Option.Option<string> => {
-      if (name.trim() === "") return Option.some(`Header ${i + 1} is empty`);
+    Array.findFirstWithIndex(headers, (name, index): Option.Option<string> => {
+      if (name.trim() === "") return Option.some(`Header ${index + 1} is empty`);
       const first = headers.indexOf(name);
-      return first < i
-        ? Option.some(`Header "${name}" appears in columns ${first + 1} and ${i + 1}`)
+      return first < index
+        ? Option.some(`Header "${name}" appears in columns ${first + 1} and ${index + 1}`)
         : Option.none();
     }),
     ([reason, column]) =>
@@ -399,7 +405,7 @@ const splitAfterHeader = (
     : Effect.void;
   // record `i` of `fields` is record `i + 1` of the text
   return Effect.flatMap(validated, () =>
-    splitRows(Option.some(headers), fields, 0, (i) => rowOf(i + 1), options),
+    splitRows(Option.some(headers), fields, 0, (index) => rowOf(index + 1), options),
   );
 };
 
@@ -409,10 +415,11 @@ const splitAll = (
   rowOf: (i: number) => number,
   options: ScanSettings,
 ): Effect.Effect<ScannedTable, ParseError> => {
-  if (Arr.isReadonlyArrayEmpty(fields)) return Effect.succeed({ headers: Option.none(), rows: [] });
+  if (Array.isReadonlyArrayEmpty(fields))
+    return Effect.succeed({ headers: Option.none(), rows: [] });
   const dropFirst = options.treatFirstRowAsHeader;
   const headers = Option.orElse(options.providedHeaders, () =>
-    dropFirst ? Arr.head(fields) : Option.none(),
+    dropFirst ? Array.head(fields) : Option.none(),
   );
   const skip = dropFirst ? 1 : 0;
   const validated =
@@ -434,7 +441,7 @@ const splitRows = (
       onNone: () => fields[skip]?.length ?? 0,
       onSome: (names) => names.length,
     });
-    const bad = fields.findIndex((record, i) => i >= skip && record.length !== width);
+    const bad = fields.findIndex((record, index) => index >= skip && record.length !== width);
     if (bad !== -1)
       return Effect.fail(columnCountError(rowOf(bad), fields[bad]?.length ?? 0, width));
   }
@@ -479,15 +486,15 @@ const memoized = <P>(
   // least recently used first
   const cache = new Map<string, P>();
   return (dialect, options) => {
-    const k = key(dialect, options);
-    let parser = cache.get(k);
+    const keyText = key(dialect, options);
+    let parser = cache.get(keyText);
     if (parser === undefined) {
       parser = build(dialect, options);
       if (cache.size >= maxCachedParsers) cache.delete(cache.keys().next().value!);
     } else {
-      cache.delete(k);
+      cache.delete(keyText);
     }
-    cache.set(k, parser);
+    cache.set(keyText, parser);
     return parser;
   };
 };
@@ -532,13 +539,13 @@ const recordRows = (
   // offsets ascend, so one walk over the text counts the line breaks before
   // each (CRLF, LF and a bare CR, as `positionAt` does)
   let row = 0;
-  let i = 0;
+  let index = 0;
   // oxlint-disable-next-line effect/imperative-loops -- one walk over the text, as `positionAt` makes for one offset
   for (const [offset, record] of located.success) {
     // oxlint-disable-next-line effect/imperative-loops -- as above
-    for (; i < offset; i++) {
-      const c = source.charCodeAt(i);
-      if (c === 10 || (c === 13 && source.charCodeAt(i + 1) !== 10)) row++;
+    for (; index < offset; index++) {
+      const code = source.charCodeAt(index);
+      if (code === 10 || (code === 13 && source.charCodeAt(index + 1) !== 10)) row++;
     }
     if (record !== null) rows.push(row);
   }
@@ -682,10 +689,10 @@ const rowsOf = (
   opts: ScanSettings,
 ): ((i: number) => number) => {
   let rows = Option.none<ReadonlyArray<number>>();
-  return (i) => {
+  return (index) => {
     const known = Option.getOrElse(rows, () => recordRows(source, dialect, opts));
     rows = Option.some(known);
-    return known[i] ?? 0;
+    return known[index] ?? 0;
   };
 };
 
@@ -752,31 +759,31 @@ const dropBom = <E, R>(chunks: Stream.Stream<string, E, R>): Stream.Stream<strin
  * stream of text chunks. A CRLF may be split across chunks.
  */
 const dropLines =
-  <E, R>(n: number) =>
+  <E, R>(count: number) =>
   (chunks: Stream.Stream<string, E, R>): Stream.Stream<string, E, R> =>
-    n <= 0
+    count <= 0
       ? chunks
       : Stream.mapAccum(
           chunks,
-          () => ({ remaining: n, afterCr: false }),
+          () => ({ remaining: count, afterCr: false }),
           (state, chunk) => {
             if (state.remaining === 0 && !state.afterCr) return [state, [chunk]] as const;
             if (chunk === "") return [state, []] as const;
             let remaining = state.remaining;
             let afterCr = false;
             // an LF just after a CR belongs to the same line break
-            let i = state.afterCr && chunk.charCodeAt(0) === 10 ? 1 : 0;
-            while (remaining > 0 && i < chunk.length) {
-              const c = chunk.charCodeAt(i++);
-              if (c === 10) {
+            let index = state.afterCr && chunk.charCodeAt(0) === 10 ? 1 : 0;
+            while (remaining > 0 && index < chunk.length) {
+              const code = chunk.charCodeAt(index++);
+              if (code === 10) {
                 remaining--;
-              } else if (c === 13) {
+              } else if (code === 13) {
                 remaining--;
-                if (i === chunk.length) afterCr = true;
-                else if (chunk.charCodeAt(i) === 10) i++;
+                if (index === chunk.length) afterCr = true;
+                else if (chunk.charCodeAt(index) === 10) index++;
               }
             }
-            const rest = remaining > 0 ? "" : chunk.slice(i);
+            const rest = remaining > 0 ? "" : chunk.slice(index);
             return [{ remaining, afterCr }, rest === "" ? [] : [rest]] as const;
           },
         );
@@ -819,24 +826,24 @@ export const scanStreamWith = <E, R>(
         nextRow += linesIn(fields);
         return { row, fields };
       }),
-      Stream.mapError((e) => {
-        if (SyntaxError.isParseError(e)) {
+      Stream.mapError((entry) => {
+        if (SyntaxError.isParseError(entry)) {
           // a grammar failure from this stream's own string parser
-          return fromSyntaxError(e, nextRow);
+          return fromSyntaxError(entry, nextRow);
         }
-        if (e instanceof ParserStream.BufferLimitError) {
+        if (entry instanceof ParserStream.BufferLimitError) {
           return new ParseError({
             format: "csv",
-            reason: `a row starting on row ${nextRow} exceeds ${e.limit} characters`,
+            reason: `a row starting on row ${nextRow} exceeds ${entry.limit} characters`,
             code: Option.some("LimitExceeded"),
             position: Option.some(SourcePosition.make({ row: Option.some(nextRow) })),
-            cause: e,
+            cause: entry,
           });
         }
         // anything else is the input stream's own failure, `E`
-        return e;
+        return entry;
       }),
-      Stream.filter((r): r is Located => r.fields !== null),
+      Stream.filter((result): result is Located => result.fields !== null),
       // A chunk at a time (the scan emits every row of an input chunk at
       // once), as pure code: a row that fails ends its chunk with `halt`,
       // after the rows before it, and the failure is raised after them.
@@ -859,7 +866,7 @@ export const scanStreamWith = <E, R>(
         },
       ),
       // ends the stream (and stops reading its input) at a failure
-      Stream.takeWhile((r): r is ReadonlyArray<string> => r !== halt),
+      Stream.takeWhile((result): result is ReadonlyArray<string> => result !== halt),
       Stream.concat(
         Stream.suspend(() =>
           Option.match(failure, { onNone: () => Stream.empty, onSome: Stream.fail }),

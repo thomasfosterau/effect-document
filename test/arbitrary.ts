@@ -13,7 +13,7 @@
 
 import * as DateTime from "effect/DateTime";
 import * as Arbitrary from "effect/Arbitrary";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -91,17 +91,17 @@ const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
 
 /** One of `options`, chosen uniformly. */
 const oneOf = <A>(options: ReadonlyArray<Arbitrary.Arbitrary<A>>): Arbitrary.Arbitrary<A> =>
-  Arbitrary.flatMap(int(0, options.length - 1), (i) => Arr.getUnsafe(options, i));
+  Arbitrary.flatMap(int(0, options.length - 1), (item) => Array.getUnsafe(options, item));
 
 /** One of the constant `values`. */
 const pick = <A>(values: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
-  Arbitrary.map(int(0, values.length - 1), (i) => Arr.getUnsafe(values, i));
+  Arbitrary.map(int(0, values.length - 1), (item) => Array.getUnsafe(values, item));
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /** A word: letters only, so it never reads as a number, a boolean or markup. */
 const word: Arbitrary.Arbitrary<string> = Arbitrary.map(
-  Arbitrary.array(pick(Array.from(LETTERS)), { minLength: 1, maxLength: 7 }),
+  Arbitrary.array(pick(globalThis.Array.from(LETTERS)), { minLength: 1, maxLength: 7 }),
   (chars) => chars.join(""),
 );
 
@@ -112,9 +112,9 @@ const MARKER_LIKE = /^([a-zA-Z]|[ivxlcdm]{1,5})[.)]$/;
 const proseWord = (options: ShapeOptions): Arbitrary.Arbitrary<string> =>
   Arbitrary.map(
     Arbitrary.all([word, pick(["", "", "", ".", ",", "!", "?", ";", ":", "-"])]),
-    ([w, p]) =>
+    ([writer, part]) =>
       // the punctuation moves off a word that would read as a list marker
-      options.markerLikeWords === false && MARKER_LIKE.test(w + p) ? w : w + p,
+      options.markerLikeWords === false && MARKER_LIKE.test(writer + part) ? writer : writer + part,
   );
 
 /** Words joined by single spaces. */
@@ -191,16 +191,19 @@ const inlines = (
   }
   const seps = separators(has);
   // Without any separator a profile can only hold one segment per run of text.
-  const maxSegments = Arr.isReadonlyArrayEmpty(seps) ? 1 : 4;
+  const maxSegments = Array.isReadonlyArrayEmpty(seps) ? 1 : 4;
   return Arbitrary.flatMap(
     Arbitrary.array(oneOf(segments), { minLength: 1, maxLength: maxSegments }),
     (parts) =>
       Arbitrary.map(
-        Arbitrary.array(pick(Arr.isReadonlyArrayEmpty(seps) ? [new Space()] : seps), {
+        Arbitrary.array(pick(Array.isReadonlyArrayEmpty(seps) ? [new Space()] : seps), {
           minLength: parts.length,
           maxLength: parts.length,
         }),
-        (gaps) => parts.flatMap((part, i) => (i === 0 ? [part] : [Arr.getUnsafe(gaps, i), part])),
+        (gaps) =>
+          parts.flatMap((part, index) =>
+            index === 0 ? [part] : [Array.getUnsafe(gaps, index), part],
+          ),
       ),
   );
 };
@@ -229,15 +232,15 @@ interface Ctx {
 const admit = (ctx: Ctx, within: Feature, holds: (where: FieldMatch) => boolean): Ctx => {
   const admitted = ctx.onlyWithin
     .filter(
-      (r) =>
-        r.within === within &&
-        ctx.profile(r.feature) &&
-        Option.match(r.where ?? Option.none(), { onNone: () => true, onSome: holds }),
+      (onlyWithin) =>
+        onlyWithin.within === within &&
+        ctx.profile(onlyWithin.feature) &&
+        Option.match(onlyWithin.where ?? Option.none(), { onNone: () => true, onSome: holds }),
     )
-    .map((r) => r.feature);
-  return Arr.isReadonlyArrayEmpty(admitted)
+    .map((onlyWithin) => onlyWithin.feature);
+  return Array.isReadonlyArrayEmpty(admitted)
     ? ctx
-    : { ...ctx, has: (f) => ctx.has(f) || admitted.includes(f) };
+    : { ...ctx, has: (feature) => ctx.has(feature) || admitted.includes(feature) };
 };
 
 /** The numbers a `fieldValues` rule allows a `feature` node's `field`, or `fallback` without one. */
@@ -247,14 +250,18 @@ const numberChoices = (
   field: string,
   fallback: Arbitrary.Arbitrary<number>,
 ): Arbitrary.Arbitrary<number> => {
-  const rule = ctx.fieldValues.find((r) => r.feature === feature && r.field === field);
+  const rule = ctx.fieldValues.find(
+    (fieldValue) => fieldValue.feature === feature && fieldValue.field === field,
+  );
   return rule === undefined ? fallback : pick(rule.oneOf.filter(Predicate.isNumber));
 };
 
 /** The context for the contents of a `within` node: without the features a rule keeps out of it. */
 const inside = (ctx: Ctx, within: Feature): Ctx => {
-  const excluded = new Set(ctx.rules.filter((r) => r.within === within).map((r) => r.feature));
-  return { ...ctx, has: (f) => ctx.has(f) && !excluded.has(f) };
+  const excluded = new Set(
+    ctx.rules.filter((rule) => rule.within === within).map((rule) => rule.feature),
+  );
+  return { ...ctx, has: (feature) => ctx.has(feature) && !excluded.has(feature) };
 };
 
 /** The blocks a quote or div (or, by default, a list item) may hold at `depth`. */
@@ -278,7 +285,7 @@ const listItem = (ctx: Ctx, depth: number): Arbitrary.Arbitrary<ReadonlyArray<Bl
   return Arbitrary.map(
     Arbitrary.all([
       oneOf(leads),
-      Arr.isReadonlyArrayNonEmpty(lists)
+      Array.isReadonlyArrayNonEmpty(lists)
         ? Arbitrary.array(oneOf(lists), { minLength: 0, maxLength: 1 })
         : Arbitrary.Constant<ReadonlyArray<Block>>([]),
     ]),
@@ -293,10 +300,15 @@ const listBlocks = (ctx: Ctx, depth: number): ReadonlyArray<Arbitrary.Arbitrary<
     Arbitrary.array(listItem(inside(ctx, within), depth - 1), { minLength: 1, maxLength: 3 });
   return [
     ...(ctx.has("block.bulletList")
-      ? [Arbitrary.map(items("block.bulletList"), (i): Block => new BulletList({ items: i }))]
+      ? [Arbitrary.map(items("block.bulletList"), (item): Block => new BulletList({ items: item }))]
       : []),
     ...(ctx.has("block.orderedList")
-      ? [Arbitrary.map(items("block.orderedList"), (i): Block => new OrderedList({ items: i }))]
+      ? [
+          Arbitrary.map(
+            items("block.orderedList"),
+            (item): Block => new OrderedList({ items: item }),
+          ),
+        ]
       : []),
   ];
 };
@@ -342,13 +354,13 @@ const block = (ctx: Ctx, depth: number): Arbitrary.Arbitrary<Block> => {
             int(0, 9),
           ]),
           // an id on some headings, where the profile allows one
-          ([level, content, n]): Block =>
+          ([level, content, node]): Block =>
             new Header({
               level,
               content,
               attr:
-                ctx.has("attr.id.header") && n % 2 === 0
-                  ? Option.some(Attributes.make({ id: Option.some(`h${n}`) }))
+                ctx.has("attr.id.header") && node % 2 === 0
+                  ? Option.some(Attributes.make({ id: Option.some(`h${node}`) }))
                   : Option.none(),
             }),
         ),
@@ -403,7 +415,7 @@ const cellOf = (feature: Feature): Option.Option<Arbitrary.Arbitrary<SheetCell>>
       Option.some(
         Arbitrary.map(
           Arbitrary.all([int(-100_000, 100_000), pick([1, 1, 2, 4, 100])]),
-          ([n, d]): SheetCell => new CellNumber({ value: n / d }),
+          ([node, data]): SheetCell => new CellNumber({ value: node / data }),
         ),
       ),
     ),
@@ -420,10 +432,18 @@ const cellOf = (feature: Feature): Option.Option<Arbitrary.Arbitrary<SheetCell>>
       Option.some(
         Arbitrary.map(
           Arbitrary.all([int(0, 99), int(0, 99)]),
-          ([a, b]): SheetCell =>
+          ([first, second]): SheetCell =>
             new CellFormula({
-              formula: `${a}+${b}`,
-              result: Arr.get([a + b, `${a + b}`, a > b, new CellError({ value: "#N/A" })], a % 5),
+              formula: `${first}+${second}`,
+              result: Array.get(
+                [
+                  first + second,
+                  `${first + second}`,
+                  first > second,
+                  new CellError({ value: "#N/A" }),
+                ],
+                first % 5,
+              ),
             }),
         ),
       ),
@@ -537,7 +557,7 @@ const commentOf = (ctx: Ctx) => {
     Arbitrary.flatMap(Arbitrary.array(reply(1), { maxLength: threads ? 2 : 0 }), (replies) => {
       const resolved = threads && found[3] % 16 >= 8;
       return Arbitrary.map(
-        blocks(Arr.isReadonlyArrayNonEmpty(replies) || resolved ? threaded : note, 1, 2),
+        blocks(Array.isReadonlyArrayNonEmpty(replies) || resolved ? threaded : note, 1, 2),
         (content) => build(found, content, replies),
       );
     }),
@@ -560,8 +580,8 @@ const commentsOf = (
           maxLength: 3,
         }),
         (found) =>
-          Arr.sort(
-            Arr.dedupeWith(found, ([r1, c1], [r2, c2]) => r1 === r2 && c1 === c2),
+          Array.sort(
+            Array.dedupeWith(found, ([r1, c1], [r2, c2]) => r1 === r2 && c1 === c2),
             Order.combine(
               Order.mapInput(Order.Number, ([row]: (typeof found)[number]) => row),
               Order.mapInput(Order.Number, ([, col]: (typeof found)[number]) => col),
@@ -573,21 +593,26 @@ const commentsOf = (
 /** A worksheet of a rectangular grid of cells the profile allows. */
 const sheetOf = (name: string, ctx: Ctx): Arbitrary.Arbitrary<Worksheet> => {
   const kinds = CELL_FEATURES.filter(ctx.has);
-  const valued = kinds.filter((f) => f !== "cell.blank");
+  const valued = kinds.filter((kind) => kind !== "cell.blank");
   // a rich cell's runs are inline content the profile allows, as a paragraph's
   // are, a feature a `whole` rule keeps to a cell's whole content only so
-  const whole = ctx.whole.filter((r) => r.within === "cell.richText").map((r) => r.feature);
-  const runs = inlines({ ...ctx, has: (f) => ctx.has(f) && !whole.includes(f) }, 2);
+  const whole = ctx.whole
+    .filter((result) => result.within === "cell.richText")
+    .map((result) => result.feature);
+  const runs = inlines(
+    { ...ctx, has: (feature) => ctx.has(feature) && !whole.includes(feature) },
+    2,
+  );
   const linked = Arbitrary.map(runs, (content): ReadonlyArray<Inline> => [
     new Link({ content, target: { url: "https://example.com/cell" } }),
   ]);
   const rich = Arbitrary.map(
     whole.includes("inline.link") && ctx.has("inline.link") ? oneOf([runs, linked]) : runs,
-    (r): SheetCell => new CellRichText({ runs: r }),
+    (result): SheetCell => new CellRichText({ runs: result }),
   );
-  const arbitraryOf = (f: Feature): Option.Option<Arbitrary.Arbitrary<SheetCell>> =>
-    f === "cell.richText" ? Option.some(rich) : cellOf(f);
-  const cells = Arr.getSomes(kinds.map(arbitraryOf));
+  const arbitraryOf = (feature: Feature): Option.Option<Arbitrary.Arbitrary<SheetCell>> =>
+    feature === "cell.richText" ? Option.some(rich) : cellOf(feature);
+  const cells = Array.getSomes(kinds.map(arbitraryOf));
   const anyCell = oneOf(cells);
   const columnCell = (feature: Feature): Arbitrary.Arbitrary<SheetCell> => {
     const own = Option.toArray(arbitraryOf(feature));
@@ -603,9 +628,9 @@ const sheetOf = (name: string, ctx: Ctx): Arbitrary.Arbitrary<Worksheet> => {
         Arbitrary.flatMap(
           Arbitrary.array(
             Arbitrary.all(
-              Arr.makeBy(cols, (c) =>
+              Array.makeBy(cols, (current) =>
                 ctx.options.columnTyped === true
-                  ? columnCell(Arr.getUnsafe(columnKinds, c))
+                  ? columnCell(Array.getUnsafe(columnKinds, current))
                   : anyCell,
               ),
             ),
@@ -620,7 +645,7 @@ const sheetOf = (name: string, ctx: Ctx): Arbitrary.Arbitrary<Worksheet> => {
                   columns: [],
                   rows: rows.map((cellsOfRow, index) => sheetRow(index, cellsOfRow)),
                   merges: [],
-                  comments: Option.liftPredicate(comments, Arr.isReadonlyArrayNonEmpty),
+                  comments: Option.liftPredicate(comments, Array.isReadonlyArrayNonEmpty),
                 }),
             ),
         ),
@@ -646,7 +671,7 @@ const slideShowOf = (ctx: Ctx): Arbitrary.Arbitrary<Block> => {
           1,
           3,
         ),
-        (c) => new TextBox({ content: c }),
+        (current) => new TextBox({ content: current }),
       ),
     );
   if (has("shape.placeholder")) {
@@ -662,7 +687,7 @@ const slideShowOf = (ctx: Ctx): Arbitrary.Arbitrary<Block> => {
             1,
             3,
           ),
-          (c) => new Placeholder({ placeholderType, content: c }),
+          (current) => new Placeholder({ placeholderType, content: current }),
         ),
       ),
     );
@@ -671,7 +696,7 @@ const slideShowOf = (ctx: Ctx): Arbitrary.Arbitrary<Block> => {
     Arbitrary.array(
       Arbitrary.map(
         Arbitrary.array(oneOf(shapes), { minLength: 1, maxLength: 3 }),
-        (s) => new Slide({ shapes: s }),
+        (state) => new Slide({ shapes: state }),
       ),
       { minLength: 1, maxLength: 3 },
     ),
@@ -698,15 +723,16 @@ export const arbitraryDocument = (
   family: Family,
   options: ShapeOptions = {},
 ): Arbitrary.Arbitrary<Document> => {
-  const confined = profile.onlyWithin.map((r) => r.feature);
-  const has = (f: Feature): boolean => profile.features.has(f) && !confined.includes(f);
+  const confined = profile.onlyWithin.map((onlyWithin) => onlyWithin.feature);
+  const has = (feature: Feature): boolean =>
+    profile.features.has(feature) && !confined.includes(feature);
   const ctx: Ctx = {
     has,
     options,
     rules: profile.notWithin,
     onlyWithin: profile.onlyWithin,
     fieldValues: profile.fieldValues,
-    profile: (f) => profile.features.has(f),
+    profile: (feature) => profile.features.has(feature),
     whole: profile.whole,
   };
   // enough body text to outweigh any generated run of headings or code
@@ -714,7 +740,9 @@ export const arbitraryDocument = (
     options.bodyContext === true
       ? [
           new Para({
-            content: [new Str({ text: Array.from({ length: 60 }, () => text).join(" ") })],
+            content: [
+              new Str({ text: globalThis.Array.from({ length: 60 }, () => text).join(" ") }),
+            ],
           }),
         ]
       : [];
@@ -728,7 +756,7 @@ export const arbitraryDocument = (
     Match.when("sheet", () =>
       Arbitrary.flatMap(int(1, has("sheet.multiple") ? 3 : 1), (count) =>
         Arbitrary.map(
-          Arbitrary.all(Arr.makeBy(count, (i) => sheetOf(`Sheet${i + 1}`, ctx))),
+          Arbitrary.all(Array.makeBy(count, (item) => sheetOf(`Sheet${item + 1}`, ctx))),
           documentOf,
         ),
       ),

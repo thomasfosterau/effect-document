@@ -10,11 +10,15 @@ import {
   ENCODING_SAMPLE_BYTES,
 } from "@thomasfosterau/effect-document/encoding";
 
-const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
-const utf16le = (s: string): Uint8Array =>
-  Uint8Array.from(Array.from(s).flatMap((ch) => [ch.charCodeAt(0) & 0xff, ch.charCodeAt(0) >> 8]));
-const utf16be = (s: string): Uint8Array =>
-  Uint8Array.from(Array.from(s).flatMap((ch) => [ch.charCodeAt(0) >> 8, ch.charCodeAt(0) & 0xff]));
+const utf8 = (state: string): Uint8Array => new TextEncoder().encode(state);
+const utf16le = (state: string): Uint8Array =>
+  Uint8Array.from(
+    Array.from(state).flatMap((ch) => [ch.charCodeAt(0) & 0xff, ch.charCodeAt(0) >> 8]),
+  );
+const utf16be = (state: string): Uint8Array =>
+  Uint8Array.from(
+    Array.from(state).flatMap((ch) => [ch.charCodeAt(0) >> 8, ch.charCodeAt(0) & 0xff]),
+  );
 /** "café,naïve\n" in Windows-1252: é and ï are single bytes no UTF-8 sequence starts with. */
 const CP1252 = Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x2c, 0x6e, 0x61, 0xef, 0x76, 0x65, 0x0a]);
 

@@ -4,7 +4,7 @@
  * measured by its length, as the writer has no fonts.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import { type Block, blocksToText, type Shape, tableGrid } from "../../index.ts";
@@ -40,7 +40,10 @@ export const bodyProperties = (
 ): string => {
   if (textHeight(content, width, fontSize) <= height) return "<a:bodyPr/>";
   const scale = Option.getOrElse(
-    Arr.findFirst(SCALES, (s) => textHeight(content, width, (fontSize * s) / 100) <= height),
+    Array.findFirst(
+      SCALES,
+      (value) => textHeight(content, width, (fontSize * value) / 100) <= height,
+    ),
     () => 25,
   );
   return `<a:bodyPr><a:normAutofit fontScale="${scale * 1000}"/></a:bodyPr>`;
@@ -97,12 +100,12 @@ export const fittedHeights = (
   frame: Frame,
   files: PictureFiles,
 ): ReadonlyArray<Option.Option<number>> => {
-  const needs = Arr.zipWith(shapes, slots, (shape, slot) =>
+  const needs = Array.zipWith(shapes, slots, (shape, slot) =>
     Option.isSome(shape.geometry) || Option.isSome(slot)
       ? Option.none<Need>()
       : Option.some(needOf(shape, frame, files)),
   );
-  const known = Arr.getSomes(needs);
+  const known = Array.getSomes(needs);
   const room = frame.height - frame.top - top - frame.gap * Math.max(0, known.length - 1);
   const total = (of: (need: Need) => number) => known.reduce((sum, need) => sum + of(need), 0);
   if (total(({ usual }) => usual) <= room)

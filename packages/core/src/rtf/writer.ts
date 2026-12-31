@@ -57,11 +57,11 @@ type RtfBlock = BlockOf<RtfFeature>;
 const unicodeEscape = (unit: number): string => `\\u${unit > 32767 ? unit - 65536 : unit}?`;
 
 /** Escape a string for RTF: backslash/braces, and control and non-ASCII characters via \uN. */
-const escapeRtf = (s: string): string => {
+const escapeRtf = (state: string): string => {
   let out = "";
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i]!;
-    const code = s.charCodeAt(i);
+  for (let index = 0; index < state.length; index++) {
+    const ch = state[index]!;
+    const code = state.charCodeAt(index);
     if (ch === "\\" || ch === "{" || ch === "}") out += "\\" + ch;
     else if (code === 0x0a) out += "\\line ";
     else if (code === 0x09) out += "\\tab ";
@@ -73,22 +73,22 @@ const escapeRtf = (s: string): string => {
   return out;
 };
 
-const renderInline = (n: RtfInline): string =>
-  Match.valueTags(n, {
-    Str: (s) => escapeRtf(s.text),
+const renderInline = (rtfInline: RtfInline): string =>
+  Match.valueTags(rtfInline, {
+    Str: (str) => escapeRtf(str.text),
     Space: () => " ",
     SoftBreak: () => " ",
     LineBreak: () => "\\line ",
-    Emph: (m) => `{\\i ${renderInlines(m.content)}}`,
-    Strong: (m) => `{\\b ${renderInlines(m.content)}}`,
-    Underline: (m) => `{\\ul ${renderInlines(m.content)}}`,
-    Strikeout: (m) => `{\\strike ${renderInlines(m.content)}}`,
+    Emph: (emph) => `{\\i ${renderInlines(emph.content)}}`,
+    Strong: (strong) => `{\\b ${renderInlines(strong.content)}}`,
+    Underline: (underline) => `{\\ul ${renderInlines(underline.content)}}`,
+    Strikeout: (strikeout) => `{\\strike ${renderInlines(strikeout.content)}}`,
   });
 
 // a profile-conforming document only contains the profile's node types; any
 // other (in a document handed over with `trustAs`) is dropped
 const renderInlines = (ns: ReadonlyArray<Inline>): string =>
-  ns.map((n) => (isNodeIn(Rtf, n) ? renderInline(n) : "")).join("");
+  ns.map((inline) => (isNodeIn(Rtf, inline) ? renderInline(inline) : "")).join("");
 
 /** A heading's size, in half-points (`\fsN`). */
 const headingSize = (level: number): number => Math.max(20, 36 - (level - 1) * 4);
@@ -99,10 +99,10 @@ const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 const headingStyle = (level: number): string =>
   `\\s${level}\\outlinelevel${level - 1}\\b\\fs${headingSize(level)}`;
 
-const renderBlock = (b: RtfBlock, bodySize: number, eol: string): string => {
-  const para = (p: { readonly content: ReadonlyArray<Inline> }) =>
-    `\\pard ${renderInlines(p.content)}\\par${eol}`;
-  return Match.valueTags(b, {
+const renderBlock = (rtfBlock: RtfBlock, bodySize: number, eol: string): string => {
+  const para = (part: { readonly content: ReadonlyArray<Inline> }) =>
+    `\\pard ${renderInlines(part.content)}\\par${eol}`;
+  return Match.valueTags(rtfBlock, {
     Para: para,
     Plain: para,
     Header: (h) =>
@@ -151,7 +151,7 @@ export const makeRtfWriter = (options: RtfWriterOptions = {}): Writer<RtfFeature
   const write = (doc: Doc<RtfFeature>): Effect.Effect<Content, WriteError> =>
     Effect.sync(() => {
       const body = doc.blocks
-        .map((b) => (isNodeIn(Rtf, b) ? renderBlock(b, bodySize, eol) : ""))
+        .map((block) => (isNodeIn(Rtf, block) ? renderBlock(block, bodySize, eol) : ""))
         .join("");
       return text(`${renderHeader(options, bodySize, eol)}${body}}`);
     });

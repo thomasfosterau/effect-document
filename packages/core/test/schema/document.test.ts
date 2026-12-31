@@ -51,10 +51,10 @@ describe("schema constructors", () => {
   });
 
   test("table takes more rows than a spread's argument limit", () => {
-    const rows = Array.from({ length: 300_000 }, (_, k) => (k === 7 ? [[], [], []] : [[]]));
-    const t = table({ rows });
-    expect(t.body).toHaveLength(300_000);
-    expect(t.colSpecs).toHaveLength(3);
+    const rows = Array.from({ length: 300_000 }, (_, index) => (index === 7 ? [[], [], []] : [[]]));
+    const tableResult = table({ rows });
+    expect(tableResult.body).toHaveLength(300_000);
+    expect(tableResult.colSpecs).toHaveLength(3);
   });
 });
 
@@ -69,11 +69,11 @@ describe("text collapse", () => {
   });
 
   test("blocksToText includes table header rows, not just the body", () => {
-    const t = table({
+    const tableResult = table({
       headers: Option.some(["A", "B"]),
       rows: [[[plainText("1")], [plainText("2")]]],
     });
-    expect(blocksToText([t])).toBe("A\tB\n1\t2");
+    expect(blocksToText([tableResult])).toBe("A\tB\n1\t2");
   });
 });
 

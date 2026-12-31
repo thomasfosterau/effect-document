@@ -23,7 +23,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
@@ -329,7 +329,10 @@ const enumItem: Parser.Parser<Item, string> = Parser.map(
   ),
   ([name, , items]): Item => ({
     _tag: "Enum",
-    enum: { name, values: items.flatMap((i) => (Predicate.isTagged(i, "Field") ? [i.field] : [])) },
+    enum: {
+      name,
+      values: items.flatMap((item) => (Predicate.isTagged(item, "Field") ? [item.field] : [])),
+    },
   }),
 );
 
@@ -414,14 +417,14 @@ const protoFile = Parser.complete(
 );
 
 const itemsOf = <T extends Item["_tag"]>(items: ReadonlyArray<Item>, tag: T) =>
-  items.filter((i): i is Extract<Item, { _tag: T }> => Predicate.isTagged(i, tag));
+  items.filter((item): item is Extract<Item, { _tag: T }> => Predicate.isTagged(item, tag));
 
 function buildMessage(name: string, items: ReadonlyArray<Item>): MessageDecl {
   return {
     name,
-    fields: itemsOf(items, "Field").map((i) => i.field),
-    messages: itemsOf(items, "Message").map((i) => i.message),
-    enums: itemsOf(items, "Enum").map((i) => i.enum),
+    fields: itemsOf(items, "Field").map((field) => field.field),
+    messages: itemsOf(items, "Message").map((message) => message.message),
+    enums: itemsOf(items, "Enum").map((item) => item.enum),
   };
 }
 
@@ -439,14 +442,14 @@ const locate = (source: string, offset: number) => {
 export const parseProto = (file: string, source: string): ProtoFile => {
   const items = Result.getOrThrowWith(
     Parser.parse(protoFile, source),
-    (e) => new Error(`${file}:${locate(source, e.offset)}: unrecognised proto construct`),
+    (error) => new Error(`${file}:${locate(source, error.offset)}: unrecognised proto construct`),
   );
   const packages = itemsOf(items, "Package");
   if (packages.length !== 1) throw new Error(`${file}: expected one package statement`);
   return {
     package: packages[0]?.name ?? "",
-    messages: itemsOf(items, "Message").map((i) => i.message),
-    enums: itemsOf(items, "Enum").map((i) => i.enum),
+    messages: itemsOf(items, "Message").map((message) => message.message),
+    enums: itemsOf(items, "Enum").map((item) => item.enum),
   };
 };
 
@@ -462,7 +465,7 @@ const addId = (ids: Map<string, Array<number>>, name: string, id: number) => {
 /** The Keynote registry: a JSON object of type id to message name. */
 const parseKeynoteRegistry = (text: string): Map<string, Array<number>> => {
   const parsed: unknown = JSON.parse(text);
-  if (!Predicate.isObject(parsed) || Array.isArray(parsed)) {
+  if (!Predicate.isObject(parsed) || globalThis.Array.isArray(parsed)) {
     throw new Error(`${KEYNOTE_REGISTRY}: expected an object`);
   }
   const ids = new Map<string, Array<number>>();
@@ -487,8 +490,8 @@ const parseDict = (
   name: string,
 ): ReadonlyArray<readonly [id: number, name: string]> => {
   const lines = text.split("\n");
-  const start = lines.findIndex((l) => l.startsWith(`${name} = {`));
-  const end = lines.findIndex((l, i) => i > start && l.startsWith("}"));
+  const start = lines.findIndex((line) => line.startsWith(`${name} = {`));
+  const end = lines.findIndex((line, index) => index > start && line.startsWith("}"));
   if (start < 0 || end < 0) throw new Error(`${file}: no ${name} literal`);
   return lines.slice(start + 1, end).flatMap((line, offset) => {
     if (line.trim() === "") return [];
@@ -538,17 +541,18 @@ const collect = (
   }
   messages.set(full, { source, decl: message });
   for (const nested of message.messages) collect(source, full, nested, messages, enums);
-  for (const e of message.enums) enums.set(`${full}.${e.name}`, { source, decl: e });
+  for (const enumDecl of message.enums)
+    enums.set(`${full}.${enumDecl.name}`, { source, decl: enumDecl });
 };
 
-const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const byCodeUnit = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 const keyOrder = Order.mapInput(
   Order.make(byCodeUnit),
   (entry: readonly [string, unknown]) => entry[0],
 );
 
 const sorted = <T>(entries: Iterable<readonly [string, T]>): Array<readonly [string, T]> =>
-  Arr.sort(Array.from(entries), keyOrder);
+  Array.sort(globalThis.Array.from(entries), keyOrder);
 
 const member = (name: string, value: string) => `${name}: ${value}`;
 const indent = (text: string) =>
@@ -557,7 +561,7 @@ const indent = (text: string) =>
     .map((line) => `  ${line}`)
     .join("\n");
 const object = (entries: ReadonlyArray<string>): string =>
-  entries.length === 0 ? "{}" : `{\n${entries.map((e) => `${indent(e)},\n`).join("")}}`;
+  entries.length === 0 ? "{}" : `{\n${entries.map((entry) => `${indent(entry)},\n`).join("")}}`;
 
 /** A key, quoted when it is not an identifier (what `vp fmt` leaves of a mixed object). */
 const quoted = (name: string) => JSON.stringify(name);
@@ -597,7 +601,8 @@ export const generateIworkSchema = (files: Readonly<Record<string, string>>): st
     for (const message of proto.messages) {
       collect(path.dirname(file), proto.package, message, messages, enums);
     }
-    for (const e of proto.enums) enums.set(`${proto.package}.${e.name}`, { source: file, decl: e });
+    for (const enumDecl of proto.enums)
+      enums.set(`${proto.package}.${enumDecl.name}`, { source: file, decl: enumDecl });
   }
   const registries = new Map<string, Map<string, Array<number>>>([
     [path.dirname(KEYNOTE_REGISTRY), parseKeynoteRegistry(files[KEYNOTE_REGISTRY] ?? "")],
@@ -612,24 +617,26 @@ export const generateIworkSchema = (files: Readonly<Record<string, string>>): st
   const typeIds = WANTED_TYPE_IDS.map((name) => {
     const ids = registries.get(message(name).source)?.get(name);
     if (ids === undefined) throw new Error(`no registry lists a type id for ${name}`);
-    return [name, `[${Arr.sort(ids, Order.Number).join(", ")}]`] as const;
+    return [name, `[${Array.sort(ids, Order.Number).join(", ")}]`] as const;
   });
   const fields = WANTED_FIELDS.map(
     (name) =>
       [
         name,
         object(
-          sorted(message(name).decl.fields.map((f) => [f.name, String(f.number)] as const)).map(
-            ([n, v]) => member(n, v),
-          ),
+          sorted(
+            message(name).decl.fields.map((field) => [field.name, String(field.number)] as const),
+          ).map(([text, value]) => member(text, value)),
         ),
       ] as const,
   );
   const enumValues = WANTED_ENUMS.map((name) => {
     const found = enums.get(name);
     if (found === undefined) throw new Error(`the snapshot does not define enum ${name}`);
-    const values = sorted(found.decl.values.map((v) => [v.name, String(v.number)] as const));
-    return [name, object(values.map(([n, v]) => member(n, v)))] as const;
+    const values = sorted(
+      found.decl.values.map((value) => [value.name, String(value.number)] as const),
+    );
+    return [name, object(values.map(([text, value]) => member(text, value)))] as const;
   });
 
   const functions = `\n/** The name of each function a formula calls, by number. */\nexport const FUNCTIONS = ${object(
@@ -662,8 +669,11 @@ const readSnapshot = (): Record<string, string> =>
   Object.fromEntries(
     fs
       .readdirSync(vendorDir, { recursive: true, encoding: "utf8" })
-      .filter((p) => /\.(proto|json|py)$/.test(p))
-      .map((p) => [p.split(path.sep).join("/"), fs.readFileSync(path.join(vendorDir, p), "utf8")]),
+      .filter((part) => /\.(proto|json|py)$/.test(part))
+      .map((part) => [
+        part.split(path.sep).join("/"),
+        fs.readFileSync(path.join(vendorDir, part), "utf8"),
+      ]),
   );
 
 /** Read the snapshot and write the generated module. */

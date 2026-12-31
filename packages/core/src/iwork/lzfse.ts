@@ -41,12 +41,12 @@ export const isLzfseContainer = (data: Uint8Array): boolean =>
 /** Concatenate byte arrays into one. */
 export const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   let total = 0;
-  for (const p of parts) total += p.length;
+  for (const part of parts) total += part.length;
   const out = new Uint8Array(total);
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
   }
   return out;
 };
@@ -82,11 +82,11 @@ interface Instruction {
   readonly opcLen: number;
 }
 
-const op = (L: number, M: number, D: number, opcLen: number): Instruction => ({
+const op = (limit: number, rows: number, denominator: number, opcLen: number): Instruction => ({
   kind: "op",
-  L,
-  M,
-  D,
+  L: limit,
+  M: rows,
+  D: denominator,
   opcLen,
 });
 
@@ -100,8 +100,8 @@ const readLiteralOrMatchOnly = (
   // lrg_l 11100000 LLLLLLLL / sml_l 1110LLLL / lrg_m 11110000 MMMMMMMM / sml_m 1111MMMM
   if (opc === 0xe0 || opc === 0xf0) {
     if (pos + 2 > payload.length) throw lzvnTruncated("opcode", pos);
-    const v = payload[pos + 1]!;
-    return opc === 0xe0 ? op(v + 16, 0, dPrev, 2) : op(0, v + 16, dPrev, 2);
+    const payloadEntry = payload[pos + 1]!;
+    return opc === 0xe0 ? op(payloadEntry + 16, 0, dPrev, 2) : op(0, payloadEntry + 16, dPrev, 2);
   }
   return opc < 0xf0 ? op(opc & 0x0f, 0, dPrev, 1) : op(0, opc & 0x0f, dPrev, 1);
 };
@@ -140,24 +140,24 @@ const readDistanceOp = (
     return { kind: "eos", L: 0, M: 0, D: 0, opcLen: 8 };
   }
   if (opc === 0x0e || opc === 0x16) return { kind: "nop", L: 0, M: 0, D: 0, opcLen: 1 };
-  const L = (opc >> 6) & 0x03;
-  const M = ((opc >> 3) & 0x07) + 3;
+  const masked = (opc >> 6) & 0x03;
+  const sum = ((opc >> 3) & 0x07) + 3;
   const low3 = opc & 0x07;
   if (low3 === 0x07) {
     // lrg_d: LLMMM111 DDDDDDDD DDDDDDDD, a 16-bit distance
     if (pos + 3 > payload.length) throw lzvnTruncated("opcode", pos);
-    return op(L, M, payload[pos + 1]! | (payload[pos + 2]! << 8), 3);
+    return op(masked, sum, payload[pos + 1]! | (payload[pos + 2]! << 8), 3);
   }
   if (low3 === 0x06) {
     if (opc < 0x40) {
       throw codecError("Malformed", `lzvn: undefined opcode 0x${opc.toString(16)}`, pos);
     }
     // pre_d: LLMMM110, reusing the previous distance
-    return op(L, M, dPrev, 1);
+    return op(masked, sum, dPrev, 1);
   }
   // sml_d: LLMMMDDD DDDDDDDD, an 11-bit distance
   if (pos + 2 > payload.length) throw lzvnTruncated("opcode", pos);
-  return op(L, M, ((opc & 0x07) << 8) | payload[pos + 1]!, 2);
+  return op(masked, sum, ((opc & 0x07) << 8) | payload[pos + 1]!, 2);
 };
 
 /**
@@ -168,24 +168,24 @@ const readDistanceOp = (
  * end with an end-of-stream opcode after producing exactly `rawLength` bytes.
  * Offsets are relative to `payload`.
  */
-/** Copy `len` literal bytes from `pos` into `out` at `o`; returns the new position. */
+/** Copy `len` literal bytes from `pos` into `out` at `offset`; returns the new position. */
 const copyLiteral = (
   payload: Uint8Array,
   out: Uint8Array,
   pos: number,
-  o: number,
+  offset: number,
   len: number,
   at: number,
 ): number => {
   if (pos + len > payload.length) throw lzvnTruncated(`literal of ${len} bytes`, at);
-  if (len > out.length - o) {
+  if (len > out.length - offset) {
     throw codecError(
       "Malformed",
       `lzvn: literal of ${len} bytes overruns the declared ${out.length}-byte output`,
       at,
     );
   }
-  out.set(payload.subarray(pos, pos + len), o);
+  out.set(payload.subarray(pos, pos + len), offset);
   return pos + len;
 };
 
@@ -194,28 +194,39 @@ const copyLiteral = (
  * output offset. Overlapping matches are run-length expansion, copied byte
  * by byte.
  */
-const copyMatch = (out: Uint8Array, o: number, len: number, dist: number, at: number): number => {
-  if (dist === 0 || dist > o) {
+const copyMatch = (
+  out: Uint8Array,
+  offset: number,
+  len: number,
+  dist: number,
+  at: number,
+): number => {
+  if (dist === 0 || dist > offset) {
     throw codecError(
       "Malformed",
-      `lzvn: match distance ${dist} is outside the ${o} bytes written`,
+      `lzvn: match distance ${dist} is outside the ${offset} bytes written`,
       at,
     );
   }
-  if (len > out.length - o) {
+  if (len > out.length - offset) {
     throw codecError(
       "Malformed",
       `lzvn: match of ${len} bytes overruns the declared ${out.length}-byte output`,
       at,
     );
   }
-  let s = o - dist;
-  for (let i = 0; i < len; i++) out[o++] = out[s++]!;
-  return o;
+  let difference = offset - dist;
+  for (let index = 0; index < len; index++) out[offset++] = out[difference++]!;
+  return offset;
 };
 
 /** Check the stream ended cleanly: eos seen, payload consumed, output complete. */
-const checkLzvnEnd = (payload: Uint8Array, pos: number, o: number, rawLength: number): void => {
+const checkLzvnEnd = (
+  payload: Uint8Array,
+  pos: number,
+  offset: number,
+  rawLength: number,
+): void => {
   if (pos !== payload.length) {
     throw codecError(
       "Malformed",
@@ -223,10 +234,10 @@ const checkLzvnEnd = (payload: Uint8Array, pos: number, o: number, rawLength: nu
       pos,
     );
   }
-  if (o !== rawLength) {
+  if (offset !== rawLength) {
     throw codecError(
       "Malformed",
-      `lzvn: block produced ${o} bytes, the header declared ${rawLength}`,
+      `lzvn: block produced ${offset} bytes, the header declared ${rawLength}`,
       payload.length,
     );
   }
@@ -235,7 +246,7 @@ const checkLzvnEnd = (payload: Uint8Array, pos: number, o: number, rawLength: nu
 export const decompressLzvn = (payload: Uint8Array, rawLength: number): Uint8Array => {
   const out = new Uint8Array(rawLength);
   let pos = 0;
-  let o = 0;
+  let offset = 0;
   let dPrev = 0;
   let ended = false;
 
@@ -254,10 +265,10 @@ export const decompressLzvn = (payload: Uint8Array, rawLength: number): Uint8Arr
     dPrev = ins.D;
     pos += ins.opcLen;
     if (ins.L > 0) {
-      pos = copyLiteral(payload, out, pos, o, ins.L, at);
-      o += ins.L;
+      pos = copyLiteral(payload, out, pos, offset, ins.L, at);
+      offset += ins.L;
     }
-    if (ins.M > 0) o = copyMatch(out, o, ins.M, ins.D, at);
+    if (ins.M > 0) offset = copyMatch(out, offset, ins.M, ins.D, at);
   }
 
   if (!ended) {
@@ -267,7 +278,7 @@ export const decompressLzvn = (payload: Uint8Array, rawLength: number): Uint8Arr
       payload.length,
     );
   }
-  checkLzvnEnd(payload, pos, o, rawLength);
+  checkLzvnEnd(payload, pos, offset, rawLength);
   return out;
 };
 
@@ -307,7 +318,7 @@ const readBlock = (data: Uint8Array, pos: number, budget: number): Block => {
     const payloadAt = pos + 12;
     const out = rethrowing(
       () => decompressLzvn(data.subarray(payloadAt, payloadAt + nPayload), nRaw),
-      (e) => shiftOffset(toIworkError(e), payloadAt),
+      (entry) => shiftOffset(toIworkError(entry), payloadAt),
     );
     return { out, next: payloadAt + nPayload };
   }

@@ -17,7 +17,7 @@
  */
 
 import * as Option from "effect/Option";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Order from "effect/Order";
@@ -142,14 +142,14 @@ const unzip = (
           return want(name, originalSize);
         },
       }),
-    (e) => {
-      if (isIworkError(e)) return e;
+    (entry) => {
+      if (isIworkError(entry)) return entry;
       // fflate's error 13 is "invalid zip data": no end-of-central-directory record
-      const notZip = Predicate.hasProperty(e, "code") && e.code === 13;
+      const notZip = Predicate.hasProperty(entry, "code") && entry.code === 13;
       return new IworkError({
         reason: notZip ? "NotZip" : "Malformed",
-        detail: notZip ? "not a zip archive" : `bad zip entry: ${describeCause(e)}`,
-        cause: e,
+        detail: notZip ? "not a zip archive" : `bad zip entry: ${describeCause(entry)}`,
+        cause: entry,
       });
     },
   );
@@ -216,7 +216,7 @@ export const openBundle = (
         if (isIndexZip(name)) innerComponents(data, budget, components);
         else components[name] = data;
       }
-      if (Arr.isReadonlyArrayEmpty(Object.keys(components))) throw noComponents(names);
+      if (Array.isReadonlyArrayEmpty(Object.keys(components))) throw noComponents(names);
       const readEntry = (path: string): Effect.Effect<Uint8Array, IworkError> =>
         Effect.try({
           try: () => {
@@ -274,7 +274,7 @@ export const openBundleDirectory = (
     // recursive listings use the platform separator
     const names = (yield* fs
       .readDirectory(root, { recursive: true })
-      .pipe(Effect.mapError(io))).map((n) => n.replaceAll("\\", "/"));
+      .pipe(Effect.mapError(io))).map((name) => name.replaceAll("\\", "/"));
     if (names.length > limits.maxEntries) {
       return yield* codecError("LimitExceeded", `more than ${limits.maxEntries} zip entries`);
     }
@@ -295,12 +295,13 @@ export const openBundleDirectory = (
               if (isIndexZip(name)) innerComponents(data, budget, components);
               else components[name] = data;
             },
-            catch: (e) => withLocation(toIworkError(e), { component: Option.some(name) }),
+            catch: (entry) => withLocation(toIworkError(entry), { component: Option.some(name) }),
           }),
         ),
       { concurrency: 1, discard: true },
     );
-    if (Arr.isReadonlyArrayEmpty(Object.keys(components))) return yield* noComponents(names);
+    if (Array.isReadonlyArrayEmpty(Object.keys(components))) return yield* noComponents(names);
+
     const readEntry = (entry: string) => readChecked(entry, { limits, total: 0 });
     return { components, entries: names, readEntry };
   });
@@ -311,16 +312,19 @@ const EXTENSION = /\.[^./]*$/;
  * Compare paths with their digit runs as numbers, so `Slide-8060.iwa` sorts
  * before `Slide-10000.iwa` and `Slide-8060.iwa` before `Slide-8060-2.iwa`.
  */
-export const compareComponentPaths = (a: string, b: string): Ordering => {
+export const compareComponentPaths = (left: string, right: string): Ordering => {
   // compare the stems, so a path that ends (".iwa") sorts before one that goes on ("-2.iwa")
-  const as = a.replace(EXTENSION, "").split(/(\d+)/);
-  const bs = b.replace(EXTENSION, "").split(/(\d+)/);
-  for (let i = 0; i < Math.min(as.length, bs.length); i++) {
+  const as = left.replace(EXTENSION, "").split(/(\d+)/);
+  const bs = right.replace(EXTENSION, "").split(/(\d+)/);
+  for (let index = 0; index < Math.min(as.length, bs.length); index++) {
     // split() puts the digit runs at odd indexes
-    const order = i % 2 === 1 ? DigitRunOrder(as[i]!, bs[i]!) : Order.String(as[i]!, bs[i]!);
+    const order =
+      index % 2 === 1
+        ? DigitRunOrder(as[index]!, bs[index]!)
+        : Order.String(as[index]!, bs[index]!);
     if (order !== 0) return order;
   }
-  return as.length !== bs.length ? Order.Number(as.length, bs.length) : Order.String(a, b);
+  return as.length !== bs.length ? Order.Number(as.length, bs.length) : Order.String(left, right);
 };
 
 /** Digit runs by value: without leading zeros, the shorter run is the smaller number. */
@@ -341,7 +345,7 @@ export const ComponentPathOrder: Order.Order<string> = Order.make(compareCompone
  * that comes from the document's object graph.
  */
 export const componentPaths = (bundle: IworkBundle, match: (name: string) => boolean): string[] =>
-  Arr.sort(Object.keys(bundle.components).filter(match), ComponentPathOrder);
+  Array.sort(Object.keys(bundle.components).filter(match), ComponentPathOrder);
 
 /**
  * Decode a single component's archived objects (none if it is absent). A
@@ -354,8 +358,8 @@ export const decodeComponent = (
 ): Result.Result<IworkObject[], IworkError> => {
   const data = bundle.components[name];
   if (data === undefined) return Result.succeed([]);
-  return Result.mapError(decodeIwa(data, options), (e) =>
-    withLocation(e, { component: Option.some(name) }),
+  return Result.mapError(decodeIwa(data, options), (error) =>
+    withLocation(error, { component: Option.some(name) }),
   );
 };
 

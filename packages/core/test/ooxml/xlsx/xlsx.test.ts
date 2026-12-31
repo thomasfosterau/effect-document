@@ -1,9 +1,9 @@
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -35,7 +35,7 @@ import { Spreadsheet } from "@thomasfosterau/effect-document/profiles";
 type SpreadsheetF = XlsxFeature;
 
 const worksheets = (doc: { blocks: ReadonlyArray<Block> }): Worksheet[] =>
-  doc.blocks.filter((b) => Predicate.isTagged(b, "Worksheet"));
+  doc.blocks.filter((block) => Predicate.isTagged(block, "Worksheet"));
 
 /** A worksheet's dense grid, for positional assertions. */
 const grid = (ws: Worksheet) => {
@@ -68,7 +68,10 @@ const packageWith = (
     "xl/workbook.xml": strToU8(
       `<workbook xmlns="${NS_MAIN}" xmlns:r="${REL}"><sheets>` +
         list
-          .map((s, i) => `<sheet name="${s.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+          .map(
+            (state, index) =>
+              `<sheet name="${state.name}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
+          )
           .join("") +
         `</sheets></workbook>`,
     ),
@@ -76,8 +79,8 @@ const packageWith = (
       `<Relationships xmlns="${NS_PKG}">` +
         list
           .map(
-            (s, i) =>
-              `<Relationship Id="rId${i + 1}" Type="${s.type?.includes("://") ? s.type : `${REL}/${s.type ?? "worksheet"}`}" Target="worksheets/sheet${i + 1}.xml"/>`,
+            (state, index) =>
+              `<Relationship Id="rId${index + 1}" Type="${state.type?.includes("://") ? state.type : `${REL}/${state.type ?? "worksheet"}`}" Target="worksheets/sheet${index + 1}.xml"/>`,
           )
           .join("") +
         (sharedStrings === undefined
@@ -85,7 +88,9 @@ const packageWith = (
           : `<Relationship Id="rIdS" Type="${REL}/sharedStrings" Target="sharedStrings.xml"/>`) +
         `</Relationships>`,
     ),
-    ...Object.fromEntries(list.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, strToU8(s.xml)])),
+    ...Object.fromEntries(
+      list.map((state, index) => [`xl/worksheets/sheet${index + 1}.xml`, strToU8(state.xml)]),
+    ),
   };
   return bytes(
     zipSync(
@@ -104,7 +109,7 @@ const kindOf = (ws: Worksheet) =>
   Option.getOrUndefined(
     Option.flatMap(
       Option.flatMap(ws.attr, (attr) => attr.data),
-      (data) => Rec.get(data, "kind"),
+      (data) => Record.get(data, "kind"),
     ),
   );
 
@@ -138,7 +143,7 @@ describe("XLSX round-trip", () => {
       );
       const xlsx = yield* makeXlsxWriter().write(doc);
       const back = yield* makeXlsxReader().read(xlsx);
-      expect(worksheets(back).map((w) => w.name)).toEqual(["A", "B"]);
+      expect(worksheets(back).map((writer) => writer.name)).toEqual(["A", "B"]);
     }),
   );
 
@@ -198,11 +203,11 @@ const extent = (ws: Worksheet) => {
   return [rows, columns];
 };
 /** How many cells a worksheet holds. */
-const held = (ws: Worksheet) => ws.rows.reduce((n, r) => n + rowEntries(r).length, 0);
+const held = (ws: Worksheet) => ws.rows.reduce((total, row) => total + rowEntries(row).length, 0);
 
 /** Each row's index and the columns of the cells it holds. */
 const columnsOf = (ws: Worksheet) =>
-  rowsOf(ws).map((r) => [r.index, rowEntries(r).map(([col]) => col)]);
+  rowsOf(ws).map((sheetRow) => [sheetRow.index, rowEntries(sheetRow).map(([col]) => col)]);
 
 describe("XLSX reader sparse worksheets", () => {
   it.effect("empty rows and style-only cells are not kept", () =>
@@ -323,7 +328,8 @@ const readSheets = (xlsx: ReturnType<typeof packageWith>) =>
     return worksheets(yield* makeXlsxReader().read(xlsx));
   });
 /** A worksheet's dense grid, as text. */
-const cellTexts = (ws: Worksheet) => grid(ws).map((r) => r.map((c) => cellToText(c)));
+const cellTexts = (ws: Worksheet) =>
+  grid(ws).map((sheetCells) => sheetCells.map((sheetCell) => cellToText(sheetCell)));
 
 describe("XLSX reader fixes", () => {
   it.effect("chartsheets, dialogsheets and macrosheets read as empty tagged sheets", () =>
@@ -339,8 +345,8 @@ describe("XLSX reader fixes", () => {
         },
       ]);
       const sheets = yield* readSheets(xlsx);
-      expect(sheets.map((s) => s.name)).toEqual(["Data", "Chart", "Dialog", "Macro"]);
-      expect(sheets.map((s) => kindOf(s))).toEqual([
+      expect(sheets.map((sheet) => sheet.name)).toEqual(["Data", "Chart", "Dialog", "Macro"]);
+      expect(sheets.map((sheet) => kindOf(sheet))).toEqual([
         undefined,
         "chartsheet",
         "dialogsheet",
@@ -373,7 +379,7 @@ describe("XLSX reader fixes", () => {
           }),
         );
         const sheets = yield* readSheets(xlsx);
-        expect(sheets.map((s) => [s.name, kindOf(s), s.rows.length])).toEqual([
+        expect(sheets.map((sheet) => [sheet.name, kindOf(sheet), sheet.rows.length])).toEqual([
           ["Data", undefined, 1],
           ["Module", "unlinked", 0],
         ]);
@@ -452,9 +458,9 @@ describe("XLSX reader fixes", () => {
       const xlsx = packageWith(
         sheetXml(`<row r="1"><c r="A1" t="d"><v>2024-03-05T00:00:00Z</v></c></row>`),
       );
-      const c = grid((yield* readSheets(xlsx))[0]!)[0]![0]!;
-      expect(c._tag).toBe("CellDate");
-      expect(Predicate.isTagged(c, "CellDate") && c.value.toISOString()).toBe(
+      const sheetCell = grid((yield* readSheets(xlsx))[0]!)[0]![0]!;
+      expect(sheetCell._tag).toBe("CellDate");
+      expect(Predicate.isTagged(sheetCell, "CellDate") && sheetCell.value.toISOString()).toBe(
         "2024-03-05T00:00:00.000Z",
       );
     }),
@@ -468,6 +474,7 @@ const sheetDoc = (...sheets: Array<[string, SheetCell[][]]>) =>
 const parts = (doc: Doc<SpreadsheetF>) =>
   Effect.gen(function* () {
     const out = yield* makeXlsxWriter().write(doc);
+
     assert(Predicate.isTagged(out, "Bytes"), "expected bytes");
     const files = unzipSync(out.bytes);
     return (path: string) => (files[path] === undefined ? undefined : strFromU8(files[path]));
@@ -483,7 +490,7 @@ describe("XLSX writer validity", () => {
       const part = yield* parts(doc);
       expect(part("xl/worksheets/sheet1.xml")).not.toContain("NaN");
       const back = worksheets(yield* makeXlsxReader().read(yield* makeXlsxWriter().write(doc)));
-      expect(grid(back[0]!)[0]!.map((c) => c._tag)).toEqual([
+      expect(grid(back[0]!)[0]!.map((sheetCell) => sheetCell._tag)).toEqual([
         "CellError",
         "CellError",
         "CellNumber",
@@ -543,7 +550,7 @@ describe("XLSX writer validity", () => {
           ),
         ),
       );
-      expect(back.map((w) => w.name)).toEqual(["A_B", "a_b (2)"]);
+      expect(back.map((writer) => writer.name)).toEqual(["A_B", "a_b (2)"]);
     }),
   );
 
@@ -592,11 +599,11 @@ describe("XLSX writer validity", () => {
       const pick = <A>(xs: ReadonlyArray<A>): A => xs[Math.floor(rand() * xs.length)]!;
       const texts = ["", "plain", "_x0041_", "\u0000\u0007", "\uDC00", "<&>\"'", "東京", " lead"];
       yield* Effect.forEach(
-        Arr.range(0, 24),
+        Array.range(0, 24),
         () =>
           Effect.gen(function* () {
-            const rows = Array.from({ length: 1 + Math.floor(rand() * 5) }, () =>
-              Array.from({ length: 1 + Math.floor(rand() * 5) }, () =>
+            const rows = globalThis.Array.from({ length: 1 + Math.floor(rand() * 5) }, () =>
+              globalThis.Array.from({ length: 1 + Math.floor(rand() * 5) }, () =>
                 pick([
                   () => cell.text(pick(texts)),
                   () => cell.number(pick([0, -1.5, 1e300, 42])),
@@ -609,26 +616,30 @@ describe("XLSX writer validity", () => {
             const back = worksheets(
               yield* makeXlsxReader().read(yield* makeXlsxWriter().write(doc)),
             )[0]!;
-            const width = Math.max(...rows.map((r) => r.length));
-            const expected = rows.map((r) =>
-              Array.from({ length: width }, (_, c) => (r[c] === undefined ? "" : cellToText(r[c]))),
+            const width = Math.max(...rows.map((row) => row.length));
+            const expected = rows.map((row) =>
+              globalThis.Array.from({ length: width }, (_, index) =>
+                row[index] === undefined ? "" : cellToText(row[index]),
+              ),
             );
             // Blank cells are not written, so the sheet reads back as the valued cells alone.
             expect(
-              back.rows.every((r) =>
-                rowEntries(r).every(([, c]) => !Predicate.isTagged(c, "CellBlank")),
+              back.rows.every((row) =>
+                rowEntries(row).every(
+                  ([, sheetCell]) => !Predicate.isTagged(sheetCell, "CellBlank"),
+                ),
               ),
             ).toBe(true);
             const backGrid = grid(back);
-            const actual = expected.map((r, ri) =>
-              r.map((_, ci) => {
-                const c = backGrid[ri]?.[ci];
-                return c === undefined ? "" : cellToText(c);
+            const actual = expected.map((result, ri) =>
+              result.map((_, ci) => {
+                const sheetCell = backGrid[ri]?.[ci];
+                return sheetCell === undefined ? "" : cellToText(sheetCell);
               }),
             );
             expect(actual).toEqual(expected);
-            const { rows: h, columns: w } = sheetExtent(back);
-            expect(h <= rows.length && w <= width).toBe(true);
+            const { rows: step, columns } = sheetExtent(back);
+            expect(step <= rows.length && columns <= width).toBe(true);
           }),
         { concurrency: 1, discard: true },
       );

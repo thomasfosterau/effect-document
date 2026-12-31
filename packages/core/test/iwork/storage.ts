@@ -97,8 +97,8 @@ export const listStyle = (
 ) =>
   object(id, "TSWP.ListStyleArchive", [
     ...base(parent === undefined ? {} : { parent }),
-    ...labels.flatMap((n) => varintField(FIELDS["TSWP.ListStyleArchive"].label_types, n)),
-    ...numbers.flatMap((n) => varintField(FIELDS["TSWP.ListStyleArchive"].number_types, n)),
+    ...labels.flatMap((label) => varintField(FIELDS["TSWP.ListStyleArchive"].label_types, label)),
+    ...numbers.flatMap((count) => varintField(FIELDS["TSWP.ListStyleArchive"].number_types, count)),
   ]);
 
 export const hyperlink = (id: number, url: string) =>

@@ -4,6 +4,7 @@
  * text, and falls back to the layout when it doesn't.
  */
 
+import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
@@ -42,18 +43,22 @@ const read = (data: Uint8Array) => makePdfReader().read(bytes(data));
 
 const roundTrip = (blocks: ReadonlyArray<Block>) =>
   Effect.gen(function* () {
-    const c = yield* makePdfWriter().write(trustAs<PdfFeature>(document(blocks)));
-    assert(Predicate.isTagged(c, "Bytes"));
-    return (yield* read(c.bytes)).blocks;
+    const content = yield* makePdfWriter().write(trustAs<PdfFeature>(document(blocks)));
+
+    assert(Predicate.isTagged(content, "Bytes"));
+    return (yield* read(content.bytes)).blocks;
   });
 
-const tags = (blocks: ReadonlyArray<Block>): ReadonlyArray<string> => blocks.map((b) => b._tag);
+const tags = (blocks: ReadonlyArray<Block>): ReadonlyArray<string> =>
+  blocks.map((block) => block._tag);
 
 describe("reading a tagged PDF's structure", () => {
   it.effect("headings keep their levels, with no body text to compare their sizes with", () =>
     Effect.gen(function* () {
       const back = yield* roundTrip([header(2, [str("Two")]), header(4, [str("Four")])]);
-      expect(back.map((b) => (Predicate.isTagged(b, "Header") ? b.level : 0))).toEqual([2, 4]);
+      expect(back.map((block) => (Predicate.isTagged(block, "Header") ? block.level : 0))).toEqual([
+        2, 4,
+      ]);
     }),
   );
 
@@ -87,7 +92,7 @@ describe("reading a tagged PDF's structure", () => {
       expect(tags(back)).toEqual(["BulletList", "BulletList", "OrderedList", "BlockQuote"]);
       const ordered = back[2];
       assert(ordered instanceof OrderedList);
-      expect(ordered.items[0]?.map((b) => b._tag)).toEqual(["Plain", "Para"]);
+      expect(ordered.items[0]?.map((block) => block._tag)).toEqual(["Plain", "Para"]);
     }),
   );
 
@@ -140,9 +145,7 @@ const tagged = (
     pdfDict({
       Type: pdfName("StructTreeRoot"),
       K: pdfArray(tree(pdf, page, root)),
-      RoleMap: pdfDict(
-        Object.fromEntries(Object.entries(roleMap).map(([k, v]) => [k, pdfName(v)])),
-      ),
+      RoleMap: pdfDict(Record.map(roleMap, (role) => pdfName(role))),
     }),
   );
   const catalog = pdf.add(
@@ -157,11 +160,11 @@ const tagged = (
 };
 
 /** A line of text at `y`, in marked content `mcid` tagged `tag`. */
-const line = (tag: string, mcid: number, y: number, text: string, size = 11): string =>
-  `/${tag} <</MCID ${mcid}>> BDC BT /F ${size} Tf 72 ${y} Td (${text}) Tj ET EMC`;
+const line = (tag: string, mcid: number, yValue: number, text: string, size = 11): string =>
+  `/${tag} <</MCID ${mcid}>> BDC BT /F ${size} Tf 72 ${yValue} Td (${text}) Tj ET EMC`;
 
-const elem = (pdf: PdfBuilder, type: string, page: PdfObject, parent: PdfObject, k: PdfObject) =>
-  pdf.add(pdfDict({ Type: pdfName("StructElem"), S: pdfName(type), P: parent, Pg: page, K: k }));
+const elem = (pdf: PdfBuilder, type: string, page: PdfObject, parent: PdfObject, key: PdfObject) =>
+  pdf.add(pdfDict({ Type: pdfName("StructElem"), S: pdfName(type), P: parent, Pg: page, K: key }));
 
 describe("reading other generators' tags", () => {
   it.effect("custom types go through the role map", () =>
@@ -198,18 +201,18 @@ describe("reading other generators' tags", () => {
   it.effect("a structure tree with a cycle is ignored for the layout", () =>
     Effect.gen(function* () {
       const data = tagged(line("P", 0, 700, "Text"), (pdf, page, parent) => {
-        const a = pdf.alloc();
+        const pdfRef = pdf.alloc();
         pdf.set(
-          a,
+          pdfRef,
           pdfDict({
             Type: pdfName("StructElem"),
             S: pdfName("Div"),
             P: parent,
             Pg: page,
-            K: pdfArray([0, a]),
+            K: pdfArray([0, pdfRef]),
           }),
         );
-        return [a];
+        return [pdfRef];
       });
       expect(tags((yield* read(data)).blocks)).toEqual(["Para"]);
     }),
@@ -225,9 +228,9 @@ describe("reading other generators' tags", () => {
       );
       const back = (yield* read(data)).blocks;
       expect(back).toHaveLength(1);
-      const p = back[0];
-      assert(Predicate.isTagged(p, "Para"));
-      expect(p.content).toEqual([str("Text")]);
+      const backEntry = back[0];
+      assert(Predicate.isTagged(backEntry, "Para"));
+      expect(backEntry.content).toEqual([str("Text")]);
     }),
   );
 
@@ -243,7 +246,7 @@ describe("reading other generators' tags", () => {
             line("P", 3, 680, "y"),
           ].join("\n"),
           (pdf, page, parent) => {
-            const l = pdf.alloc();
+            const pdfRef = pdf.alloc();
             const item = (lbl: number, body: number): PdfObject => {
               const li = pdf.alloc();
               const bodyRef = pdf.alloc();
@@ -262,7 +265,7 @@ describe("reading other generators' tags", () => {
                 pdfDict({
                   Type: pdfName("StructElem"),
                   S: pdfName("LI"),
-                  P: l,
+                  P: pdfRef,
                   Pg: page,
                   K: pdfArray([elem(pdf, "Lbl", page, li, lbl), bodyRef]),
                 }),
@@ -270,7 +273,7 @@ describe("reading other generators' tags", () => {
               return li;
             };
             pdf.set(
-              l,
+              pdfRef,
               pdfDict({
                 Type: pdfName("StructElem"),
                 S: pdfName("L"),
@@ -279,7 +282,7 @@ describe("reading other generators' tags", () => {
                 K: pdfArray([item(0, 1), item(2, 3)]),
               }),
             );
-            return [l];
+            return [pdfRef];
           },
         );
         const back = (yield* read(data)).blocks;
@@ -295,15 +298,16 @@ describe("reading other generators' tags", () => {
 /** The writer's output read from the layout alone, ignoring its tags. */
 const layoutOnly = (blocks: ReadonlyArray<Block>) =>
   Effect.gen(function* () {
-    const c = yield* makePdfWriter().write(trustAs<PdfFeature>(document(blocks)));
-    assert(Predicate.isTagged(c, "Bytes"));
-    return layoutBlocks(readPages(PdfFile.open(c.bytes)));
+    const content = yield* makePdfWriter().write(trustAs<PdfFeature>(document(blocks)));
+
+    assert(Predicate.isTagged(content, "Bytes"));
+    return layoutBlocks(readPages(PdfFile.open(content.bytes)));
   });
 
 describe("the layout reader still reads untagged output", () => {
   it.effect("a paragraph that runs over a page break is one paragraph", () =>
     Effect.gen(function* () {
-      const words = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ");
+      const words = Array.from({ length: 900 }, (_, index) => `word${index}`).join(" ");
       const back = yield* layoutOnly([para([str(words)])]);
       expect(tags(back)).toEqual(["Para"]);
     }),

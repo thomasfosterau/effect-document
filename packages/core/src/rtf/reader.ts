@@ -16,11 +16,11 @@
  * 950) combine lead and trail bytes.
  */
 
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { Ascii, Compiler, Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -85,12 +85,12 @@ const headingLevel = (outlineLevel: number): Option.Option<number> =>
 
 const plainFmt: Fmt = { bold: false, italic: false, underline: false, strike: false };
 
-const cloneState = (s: State): State => ({ ...s });
-const fmtEq = (a: Fmt, b: Fmt): boolean =>
-  a.bold === b.bold &&
-  a.italic === b.italic &&
-  a.underline === b.underline &&
-  a.strike === b.strike;
+const cloneState = (state: State): State => ({ ...state });
+const fmtEq = (left: Fmt, right: Fmt): boolean =>
+  left.bold === right.bold &&
+  left.italic === right.italic &&
+  left.underline === right.underline &&
+  left.strike === right.strike;
 
 const wrapRun = (text: string, fmt: Fmt): Inline => {
   // a lone surrogate from an unpaired `\uN` becomes U+FFFD
@@ -187,7 +187,7 @@ const SKIPPED_CONTENT = HashMap.make(
 
 /** Control words that stand for a single character. */
 const SPECIAL_CHARACTERS = HashMap.fromIterable<string, string>(
-  Rec.toEntries({
+  Record.toEntries({
     lquote: "\u2018",
     rquote: "\u2019",
     ldblquote: "\u201c",
@@ -287,7 +287,7 @@ const CP1252_C1 =
  * packages support Node 22.
  */
 const decodeCp1252: Decode = (bytes) =>
-  Array.from(bytes, (byte) =>
+  globalThis.Array.from(bytes, (byte) =>
     byte >= 0x80 && byte <= 0x9f ? CP1252_C1.charAt(byte - 0x80) : String.fromCharCode(byte),
   ).join("");
 
@@ -331,8 +331,8 @@ const isLeadByte = (cp: number, byte: number): boolean => {
 /** Bytes as a string of the same char codes: RTF is 7-bit ASCII, so bytes are not UTF-8. */
 const latin1 = (bytes: Uint8Array): string => {
   let out = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    out += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
   }
   return out;
 };
@@ -459,17 +459,17 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
-  const isShown = (s: State): boolean => !s.skip && !s.hidden && !s.deleted;
+  const isShown = (state: State): boolean => !state.skip && !state.hidden && !state.deleted;
   const visible = (): boolean => isShown(top());
 
   // paragraph properties, kept until \pard: the style (\sN) and outline level
   const styles = new Map<number, Style>();
   let paraStyle = 0;
   let paraOutline = Option.none<number>();
-  const styleOf = (n: number): Style => {
-    let style = styles.get(n);
+  const styleOf = (count: number): Style => {
+    let style = styles.get(count);
     if (style === undefined)
-      styles.set(n, (style = { name: "", outlineLevel: Option.none(), bold: false }));
+      styles.set(count, (style = { name: "", outlineLevel: Option.none(), bold: false }));
     return style;
   };
   /** The heading level of the current paragraph: its own outline level, else its style's. */
@@ -498,7 +498,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     flushBytes();
     flushText();
     pendingCells = 0;
-    if (Arr.isReadonlyArrayNonEmpty(para)) {
+    if (Array.isReadonlyArrayNonEmpty(para)) {
       const content = para;
       blocks.push(
         Option.match(paraHeading(), {
@@ -509,7 +509,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       para = [];
     }
   };
-  const append = (s: string): void => {
+  const append = (text: string): void => {
     // a heading style's own bold (repeated inline for readers that ignore styles) isn't Strong
     const styleBold = Option.isSome(paraHeading()) && styles.get(paraStyle)?.bold === true;
     const state = top();
@@ -521,7 +521,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     };
     if (pendingText !== "" && !fmtEq(fmt, pendingFmt)) flushText();
     if (pendingText === "") pendingFmt = fmt;
-    pendingText += s;
+    pendingText += text;
   };
   /** Write the tabs for cells that ended before this content. */
   const emitCells = (): void => {
@@ -530,20 +530,20 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       pendingCells = 0;
     }
   };
-  const emit = (s: string): void => {
-    if (!visible() || s === "") return;
+  const emit = (text: string): void => {
+    if (!visible() || text === "") return;
     emitCells();
-    append(s);
+    append(text);
   };
   const flushBytes = (): void => {
-    if (Arr.isReadonlyArrayEmpty(bytes)) return;
+    if (Array.isReadonlyArrayEmpty(bytes)) return;
     const decoded = decoderFor(codePage())(Uint8Array.from(bytes));
     bytes = [];
     emit(decoded);
   };
-  const pushText = (s: string): void => {
+  const pushText = (text: string): void => {
     flushBytes();
-    emit(s);
+    emit(text);
   };
   const pushByte = (byte: number): void => {
     if (visible()) bytes.push(byte);
@@ -551,46 +551,46 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   /** Whether the buffered bytes end with a lead byte that still needs its trail byte. */
   const awaitingTrailByte = (): boolean => {
     const cp = codePage();
-    let i = 0;
-    while (i < bytes.length) i += isLeadByte(cp, bytes[i]!) ? 2 : 1;
-    return i > bytes.length;
+    let index = 0;
+    while (index < bytes.length) index += isLeadByte(cp, bytes[index]!) ? 2 : 1;
+    return index > bytes.length;
   };
 
   /** A control word inside the stylesheet: style numbers, outline levels and bold. */
-  const styleSheetWord = (state: State, word: string, on: boolean, n?: number) => {
+  const styleSheetWord = (state: State, word: string, on: boolean, count?: number) => {
     if (word === "stylesheet") {
       state.skip = true;
       state.styleDef = Option.some(0);
-    } else if (word === "s") state.styleDef = Option.some(n ?? 0);
+    } else if (word === "s") state.styleDef = Option.some(count ?? 0);
     // character, table and section styles are not paragraph styles
     else if (word === "cs" || word === "ts" || word === "ds") state.styleDef = Option.some(-1);
     else if (Option.isNone(state.styleDef)) return;
     else if (word === "outlinelevel")
-      styleOf(state.styleDef.value).outlineLevel = Option.some(n ?? 0);
+      styleOf(state.styleDef.value).outlineLevel = Option.some(count ?? 0);
     else if (word === "b") styleOf(state.styleDef.value).bold = on;
   };
 
   /** A control word inside the font table: each font's number and code page. */
-  const fontTableWord = (word: string, n?: number) => {
-    if (word === "f") fontDef = Option.fromUndefinedOr(n);
-    if ((word !== "fcharset" && word !== "cpg") || Option.isNone(fontDef) || n === undefined)
+  const fontTableWord = (word: string, count?: number) => {
+    if (word === "f") fontDef = Option.fromUndefinedOr(count);
+    if ((word !== "fcharset" && word !== "cpg") || Option.isNone(fontDef) || count === undefined)
       return;
     const entry = fontCodePages.get(fontDef.value) ?? {};
-    if (word === "cpg") entry.cpg = n;
+    if (word === "cpg") entry.cpg = count;
     else {
-      const charset = HashMap.get(CHARSET_CODE_PAGES, n);
+      const charset = HashMap.get(CHARSET_CODE_PAGES, count);
       if (Option.isSome(charset)) entry.charset = charset.value;
     }
     fontCodePages.set(fontDef.value, entry);
   };
 
   /** `\uN`: a signed 16-bit UTF-16 code unit; returns the fallback characters to skip. */
-  const unicodeWord = (state: State, param: string, n?: number): number => {
+  const unicodeWord = (state: State, param: string, count?: number): number => {
     // negative values are N + 65536; surrogate pairs (two `\u`s) combine in the string itself
-    if (n === undefined) return 0;
-    if (!Number.isInteger(n) || n < -32768 || n > 65535)
+    if (count === undefined) return 0;
+    if (!Number.isInteger(count) || count < -32768 || count > 65535)
       fail(`\\u parameter out of range: ${param}`);
-    if (n !== 0) pushText(String.fromCharCode(n < 0 ? n + 65536 : n));
+    if (count !== 0) pushText(String.fromCharCode(count < 0 ? count + 65536 : count));
     return state.uc;
   };
 
@@ -612,7 +612,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     };
   /** The body's control words; any other is ignored, or skipped as a destination. */
   const BODY_WORDS = HashMap.fromIterable<string, WordHandler>(
-    Rec.toEntries<string, WordHandler>({
+    Record.toEntries<string, WordHandler>({
       par: breakPara,
       // no sections or pages in the profile: a paragraph break at least
       sect: breakPara,
@@ -628,11 +628,11 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       },
       // no section properties are modelled
       sectd: () => {},
-      s: (_, __, n) => {
-        paraStyle = n ?? 0;
+      s: (_, __, count) => {
+        paraStyle = count ?? 0;
       },
-      outlinelevel: (_, __, n) => {
-        paraOutline = Option.some(n ?? 0);
+      outlinelevel: (_, __, count) => {
+        paraOutline = Option.some(count ?? 0);
       },
       plain: (state) => {
         Object.assign(state, plainFmt, { hidden: false, deleted: false, font: Option.none() });
@@ -666,21 +666,21 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       deleted: (state, on) => {
         state.deleted = on;
       },
-      f: (state, _, n) => {
-        state.font = Option.fromUndefinedOr(n);
+      f: (state, _, count) => {
+        state.font = Option.fromUndefinedOr(count);
       },
-      deff: (_, __, n) => {
-        defaultFont = Option.fromUndefinedOr(n);
+      deff: (_, __, count) => {
+        defaultFont = Option.fromUndefinedOr(count);
       },
       ansi: codePageWord(1252),
       mac: codePageWord(10000),
       pc: codePageWord(437),
       pca: codePageWord(850),
-      ansicpg: (_, __, n) => {
-        if (n !== undefined) documentCodePage = n;
+      ansicpg: (_, __, count) => {
+        if (count !== undefined) documentCodePage = count;
       },
-      uc: (state, _, n) => {
-        if (n !== undefined && n >= 0) state.uc = n;
+      uc: (state, _, count) => {
+        if (count !== undefined && count >= 0) state.uc = count;
       },
       fonttbl: (state) => {
         state.skip = true;
@@ -699,14 +699,14 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   /** Handle a control word. Returns the number of fallback characters to skip. */
   const handleControlWord = (word: string, param: string): number => {
     const on = param !== "0";
-    const n = param === "" ? undefined : Number(param);
+    const currentUndefined = param === "" ? undefined : Number(param);
     const state = top();
     if (Option.isSome(state.styleDef) || word === "stylesheet") {
-      styleSheetWord(state, word, on, n);
+      styleSheetWord(state, word, on, currentUndefined);
       return 0;
     }
     if (state.fontTable) {
-      fontTableWord(word, n);
+      fontTableWord(word, currentUndefined);
       return 0;
     }
     const special = HashMap.get(SPECIAL_CHARACTERS, word);
@@ -714,10 +714,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       pushText(special.value);
       return 0;
     }
-    if (word === "u") return unicodeWord(state, param, n);
+    if (word === "u") return unicodeWord(state, param, currentUndefined);
     noteSkipped(word);
     const handler = HashMap.get(BODY_WORDS, word);
-    if (Option.isSome(handler)) handler.value(state, on, n);
+    if (Option.isSome(handler)) handler.value(state, on, currentUndefined);
     else if (DESTINATIONS.has(word)) state.skip = true;
     return 0;
   };
@@ -742,7 +742,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     }
     for (const run of text.match(/[\x80-\xff]+|[^\x80-\xff]+/g) ?? []) {
       if (run.charCodeAt(0) >= 0x80)
-        for (let i = 0; i < run.length; i++) pushByte(run.charCodeAt(i));
+        for (let index = 0; index < run.length; index++) pushByte(run.charCodeAt(index));
       else pushText(run);
     }
   };
@@ -755,9 +755,9 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
 
   /** Skip what remains of a `\uN` fallback at the start of a text run. */
   const skipFallback = (text: string): string => {
-    const n = Math.min(fallback, text.length);
-    fallback -= n;
-    return text.slice(n);
+    const smallest = Math.min(fallback, text.length);
+    fallback -= smallest;
+    return text.slice(smallest);
   };
 
   const symbol = (sym: string): void => {

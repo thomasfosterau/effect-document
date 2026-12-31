@@ -1,12 +1,16 @@
 /** Font files for the tests, made from scratch: no font has to be on the machine, or in the repository. */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 
-const u8 = (n: number): ReadonlyArray<number> => [n & 0xff];
-const u16 = (n: number): ReadonlyArray<number> => [(n >> 8) & 0xff, n & 0xff];
-const u32 = (n: number): ReadonlyArray<number> => [...u16(n >>> 16), ...u16(n & 0xffff)];
-const ascii = (s: string): ReadonlyArray<number> => Array.from(s, (c) => c.charCodeAt(0));
-const zeros = (n: number): ReadonlyArray<number> => Arr.replicate(0, n);
+const u8 = (count: number): ReadonlyArray<number> => [count & 0xff];
+const u16 = (count: number): ReadonlyArray<number> => [(count >> 8) & 0xff, count & 0xff];
+const u32 = (count: number): ReadonlyArray<number> => [
+  ...u16(count >>> 16),
+  ...u16(count & 0xffff),
+];
+const ascii = (text: string): ReadonlyArray<number> =>
+  globalThis.Array.from(text, (character) => character.charCodeAt(0));
+const zeros = (count: number): ReadonlyArray<number> => Array.replicate(0, count);
 
 export interface TestGlyph {
   /** The characters it is the glyph of. */
@@ -32,7 +36,7 @@ const SQUARE = [
   ...[0, 0, 500, 500].flatMap(u16),
   ...u16(3),
   ...u16(0),
-  ...Arr.replicate(1, 4),
+  ...Array.replicate(1, 4),
   ...[0, 0, 500, 0].flatMap(u16),
   ...[0, 500, 0, 0xfe0c].flatMap(u16),
 ];
@@ -41,17 +45,22 @@ const composite = (components: ReadonlyArray<number>): ReadonlyArray<number> => 
   ...u16(0xffff),
   ...[0, 0, 500, 500].flatMap(u16),
   // the arguments are bytes; MORE_COMPONENTS on all but the last
-  ...components.flatMap((c, i) => [...u16(i < components.length - 1 ? 0x22 : 2), ...u16(c), 0, 0]),
+  ...components.flatMap((component, position) => [
+    ...u16(position < components.length - 1 ? 0x22 : 2),
+    ...u16(component),
+    0,
+    0,
+  ]),
 ];
 
 /** A CFF INDEX with two-byte offsets. */
 const index = (items: ReadonlyArray<ReadonlyArray<number>>): ReadonlyArray<number> => {
-  const offsets = Arr.scan(items, 1, (at, item) => at + item.length);
+  const offsets = Array.scan(items, 1, (at, item) => at + item.length);
   return [...u16(items.length), ...u8(2), ...offsets.flatMap(u16), ...items.flat()];
 };
 
 /** A DICT operand in the five-byte form, so that a DICT's length doesn't depend on its offsets. */
-const operand = (n: number): ReadonlyArray<number> => [29, ...u32(n)];
+const operand = (count: number): ReadonlyArray<number> => [29, ...u32(count)];
 
 /** The operator that makes a font CID-keyed. */
 const ROS = [12, 30];
@@ -78,7 +87,7 @@ const cff = (cids: ReadonlyArray<number>): ReadonlyArray<number> => {
     ...start,
     ...top(charset, charset + charsetData.length),
     ...charsetData,
-    ...index(cids.map((_, i) => [...Arr.replicate(0x8b, i + 1), 0x0e])),
+    ...index(cids.map((_, position) => [...Array.replicate(0x8b, position + 1), 0x0e])),
   ];
 };
 
@@ -103,15 +112,17 @@ const segmentMap =
   (encoding: number, base: number) =>
   (mappings: ReadonlyArray<Mapping>): ReadonlyArray<number> => {
     const codes = [...mappings.map(([cp]) => cp + base), 0xffff];
-    const n = codes.length;
+    const count = codes.length;
     const words = [
-      n * 2,
+      count * 2,
       ...zeros(3),
       ...codes,
       0,
       ...codes,
-      ...codes.map((code, i) => (i % 2 === 1 ? 0 : (mappings[i]?.[1] ?? 0) - code)),
-      ...codes.map((_, i) => (i % 2 === 1 && i < n - 1 ? n * 2 : 0)),
+      ...codes.map((code, position) =>
+        position % 2 === 1 ? 0 : (mappings[position]?.[1] ?? 0) - code,
+      ),
+      ...codes.map((_, position) => (position % 2 === 1 && position < count - 1 ? count * 2 : 0)),
       ...mappings.map(([, glyph]) => glyph),
     ];
     return [
@@ -136,12 +147,12 @@ export const testFont = (
   const outlines = all.map(({ components }) =>
     components === undefined ? [...SQUARE] : composite(components),
   );
-  const offsets = Arr.scan(outlines, 0, (at, o) => at + o.length);
+  const offsets = Array.scan(outlines, 0, (at, outline) => at + outline.length);
   const groups = all
     .flatMap(({ chars }, glyph) =>
-      Array.from(chars, (c) => [c.codePointAt(0) ?? 0, glyph] as const),
+      globalThis.Array.from(chars, (character) => [character.codePointAt(0) ?? 0, glyph] as const),
     )
-    .toSorted(([a], [b]) => a - b);
+    .toSorted(([first], [second]) => first - second);
   const tables: ReadonlyArray<readonly [string, ReadonlyArray<number>]> = [
     cids === undefined ? ["glyf", outlines.flat()] : ["CFF ", cff(cids)],
     ["OS/2", [...u16(4), ...zeros(6), ...u16(fsType), ...zeros(78), ...u16(700), ...zeros(6)]],
@@ -165,12 +176,12 @@ export const testFont = (
     ["name", [...[0, 1, 18, 3, 1, 0x409, 6, name.length, 0].flatMap(u16), ...ascii(name)]],
     ["post", [...u32(0x30000), ...zeros(28)]],
   ];
-  const starts = Arr.scan(tables, 12 + tables.length * 16, (at, [, data]) => at + data.length);
+  const starts = Array.scan(tables, 12 + tables.length * 16, (at, [, data]) => at + data.length);
   return Uint8Array.from([
     ...u32(cids === undefined ? 0x10000 : 0x4f54544f),
     ...u16(tables.length),
     ...zeros(6),
-    ...Arr.zip(tables, starts).flatMap(([[tag, data], at]) =>
+    ...Array.zip(tables, starts).flatMap(([[tag, data], at]) =>
       ascii(tag).concat(u32(0), u32(at), u32(data.length)),
     ),
     ...tables.flatMap(([, data]) => data),
@@ -187,8 +198,8 @@ export const outlineLengths = (font: Uint8Array): ReadonlyArray<number> => {
     return [0, 0];
   };
   const [loca, size] = tableAt("loca");
-  return Array.from(
+  return globalThis.Array.from(
     { length: size / 4 - 1 },
-    (_, i) => view.getUint32(loca + i * 4 + 4) - view.getUint32(loca + i * 4),
+    (_, position) => view.getUint32(loca + position * 4 + 4) - view.getUint32(loca + position * 4),
   );
 };

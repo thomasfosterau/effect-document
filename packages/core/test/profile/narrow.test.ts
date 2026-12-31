@@ -70,16 +70,18 @@ describe("narrow: spreadsheet -> csv (the Excel -> CSV case)", () => {
     const { document: csv, loss } = narrow(excel, Profiles.Csv);
 
     // only the first worksheet survives
-    const worksheets = csv.blocks.filter((b) => Predicate.isTagged(b, "Worksheet"));
+    const worksheets = csv.blocks.filter((block) => Predicate.isTagged(block, "Worksheet"));
     expect(worksheets).toHaveLength(1);
 
     // the date became text, the formula became its cached result
     const [firstRow, secondRow] = worksheets[0]!.rows;
-    expect(Option.map(cellAt(firstRow!, 1), (c) => c._tag)).toEqual(Option.some("CellText"));
+    expect(Option.map(cellAt(firstRow!, 1), (sheetCell) => sheetCell._tag)).toEqual(
+      Option.some("CellText"),
+    );
     expect(cellAt(secondRow!, 0)).toEqual(Option.some(cell.text("cached")));
 
     // the loss report names exactly what changed
-    const features = loss.entries.map((e) => e.feature);
+    const features = loss.entries.map((entry) => entry.feature);
     expect(features).toEqual(
       expect.arrayContaining(["sheet.multiple", "cell.date", "cell.formula"]),
     );
@@ -97,7 +99,7 @@ describe("narrow: spreadsheet -> csv (the Excel -> CSV case)", () => {
     const [sheet] = csv.blocks;
     assert(Predicate.isTagged(sheet, "Worksheet"));
     expect(rowsOf(sheet)[0]?.cells).toEqual([cell.number(2), cell.text("#DIV/0!")]);
-    expect(loss.entries.map((e) => e.feature)).toEqual([
+    expect(loss.entries.map((entry) => entry.feature)).toEqual([
       "cell.formula",
       "cell.formula",
       "cell.error",
@@ -144,12 +146,12 @@ describe("narrow: attributes", () => {
       new Header({ level: 1, attr: Option.some(attr), content: [str("Title")] }),
     ]);
     const { document: md, loss } = narrow(doc, Profiles.Markdown);
-    const h = md.blocks[0];
-    assert(Predicate.isTagged(h, "Header"));
-    expect(h.attr).toEqual(
+    const block = md.blocks[0];
+    assert(Predicate.isTagged(block, "Header"));
+    expect(block.attr).toEqual(
       Option.some(Attributes.make({ id: Option.some("intro"), classes: Option.some(["lead"]) })),
     );
-    expect(loss.entries.map((e) => [e.feature, e.action])).toEqual([
+    expect(loss.entries.map((entry) => [entry.feature, entry.action])).toEqual([
       ["attr.style", "dropped"],
       ["attr.keyValue", "dropped"],
     ]);
@@ -164,9 +166,9 @@ describe("narrow: attributes", () => {
       }),
     ]);
     const { document: md } = narrow(doc, Profiles.Markdown);
-    const h = md.blocks[0];
-    assert(Predicate.isTagged(h, "Header"));
-    expect(h.attr).toEqual(Option.none());
+    const block = md.blocks[0];
+    assert(Predicate.isTagged(block, "Header"));
+    expect(block.attr).toEqual(Option.none());
   });
 });
 
@@ -197,7 +199,7 @@ describe("narrow: column-level styling", () => {
     ]);
     const { document: out, loss } = narrow(doc, Columns);
     expect(Columns.is(out)).toBe(true); // must actually conform
-    expect(loss.entries.some((e) => e.feature === "cell.style")).toBe(true);
+    expect(loss.entries.some((entry) => entry.feature === "cell.style")).toBe(true);
   });
 });
 
@@ -233,18 +235,16 @@ describe("narrow: hidden rows, columns and worksheets", () => {
     const ws = out.blocks[1];
     assert(Predicate.isTagged(ws, "Worksheet"));
     expect(ws.visibility).toEqual(Option.none());
-    expect(ws.columns.map((c) => [c.width, c.hidden])).toEqual([
+    expect(ws.columns.map((column) => [column.width, column.hidden])).toEqual([
       [Option.some(10), Option.none()],
       [Option.none(), Option.none()],
     ]);
     const [row] = ws.rows;
     assert(row !== undefined && !isPlainRow(row));
     expect([row.hidden, row.height]).toEqual([Option.none(), Option.some(30)]);
-    expect(loss.entries.filter((e) => e.feature === "sheet.hidden").map((e) => e.detail)).toEqual([
-      'hidden worksheet "H" shown',
-      "hidden columns shown",
-      "hidden rows shown",
-    ]);
+    expect(
+      loss.entries.filter((entry) => entry.feature === "sheet.hidden").map((entry) => entry.detail),
+    ).toEqual(['hidden worksheet "H" shown', "hidden columns shown", "hidden rows shown"]);
   });
 
   test("a profile with sheet.hidden keeps all three, losslessly", () => {
@@ -274,13 +274,13 @@ describe("narrow: spreadsheet -> prose", () => {
     const doc = document([worksheet("S", [[cell.text("a"), cell.number(1)]])]);
     const { document: prose, loss } = narrow(doc, Profiles.Markdown);
     expect(prose.blocks[0]!._tag).toBe("Table");
-    expect(loss.entries.some((e) => e.feature === "sheet.worksheet")).toBe(true);
+    expect(loss.entries.some((entry) => entry.feature === "sheet.worksheet")).toBe(true);
   });
 });
 
-const cellOf = (t: string, rowSpan?: number, colSpan?: number) =>
+const cellOf = (text: string, rowSpan?: number, colSpan?: number) =>
   new TableCell({
-    content: [para([str(t)])],
+    content: [para([str(text)])],
     rowSpan: Option.fromUndefinedOr(rowSpan),
     colSpan: Option.fromUndefinedOr(colSpan),
   });
@@ -303,14 +303,14 @@ describe("narrow: prose tables", () => {
     const { document: out, loss } = narrow(merged, Profiles.Spreadsheet);
     const [sheet] = out.blocks;
     assert(sheet !== undefined && Predicate.isTagged(sheet, "Worksheet"));
-    expect(sheet.merges.map((m) => [m.fromRow, m.fromCol, m.toRow, m.toCol])).toEqual([
-      [0, 0, 1, 1],
-    ]);
-    expect(rowsOf(sheet).map((row) => [0, 1, 2].map((c) => cellAt(row, c)))).toEqual([
+    expect(
+      sheet.merges.map((merge) => [merge.fromRow, merge.fromCol, merge.toRow, merge.toCol]),
+    ).toEqual([[0, 0, 1, 1]]);
+    expect(rowsOf(sheet).map((row) => [0, 1, 2].map((code) => cellAt(row, code)))).toEqual([
       [Option.some(cell.text("a")), Option.none(), Option.some(cell.text("b"))],
       [Option.none(), Option.none(), Option.some(cell.text("c"))],
     ]);
-    expect(loss.entries.filter((e) => e.action === "dropped")).toMatchObject([
+    expect(loss.entries.filter((entry) => entry.action === "dropped")).toMatchObject([
       { feature: "block.table", path: [0, "caption"] },
     ]);
   });
@@ -318,7 +318,7 @@ describe("narrow: prose tables", () => {
   test("paragraphs start with the caption, and leave covered positions empty", () => {
     const Text = defineProfile("text", ["block.para", "inline.str"]);
     const { document: out } = narrow(merged, Text);
-    expect(out.blocks.map((b) => blocksToText([b]))).toEqual(["Sales", "a\t\tb", "\t\tc"]);
+    expect(out.blocks.map((block) => blocksToText([block]))).toEqual(["Sales", "a\t\tb", "\t\tc"]);
   });
 });
 
@@ -360,7 +360,7 @@ describe("narrow: a worksheet's look in a prose table", () => {
       ),
       content: [{ content: [strong([str("a")])] }],
     });
-    expect(loss.entries.filter((e) => e.action === "dropped")).toMatchObject([
+    expect(loss.entries.filter((entry) => entry.action === "dropped")).toMatchObject([
       { feature: "cell.text", path: [0, "A2"] },
     ]);
   });
@@ -371,7 +371,7 @@ describe("narrow: a worksheet's look in a prose table", () => {
     assert(back !== undefined && Predicate.isTagged(back, "Worksheet"));
     const [row] = rowsOf(back);
     assert(row !== undefined);
-    expect(Option.flatMap(cellAt(row, 0), (c) => c.style)).toEqual(
+    expect(Option.flatMap(cellAt(row, 0), (sheetCell) => sheetCell.style)).toEqual(
       Option.some(Style.make({ background: look.background, align: look.align })),
     );
   });
@@ -428,7 +428,7 @@ describe("narrow: structural rules (notWithin)", () => {
 
 /** A deck of one slide holding a placeholder for each of `shapes`. */
 const deck = (...shapes: ConstructorParameters<typeof Placeholder>[0][]) =>
-  document([slideShow([slide(shapes.map((s) => new Placeholder(s)))])]);
+  document([slideShow([slide(shapes.map((shape) => new Placeholder(shape)))])]);
 /** A title placeholder's fields, holding `content`. */
 const title = (content: ConstructorParameters<typeof Placeholder>[0]["content"]) => ({
   placeholderType: "title",
@@ -551,10 +551,10 @@ describe("per-node id facets", () => {
   test("narrow keeps an id only on the nodes the profile allows it on", () => {
     const { document: out, loss } = narrow(doc, HeadingIds);
     expect(HeadingIds.is(out)).toBe(true);
-    const [h, p] = out.blocks;
-    assert(Predicate.isTagged(h, "Header") && Predicate.isTagged(p, "Para"));
-    expect(Option.flatMap(h.attr, (a) => a.id)).toEqual(Option.some("top"));
-    const link = p.content[0];
+    const [firstBlock, secondBlock] = out.blocks;
+    assert(Predicate.isTagged(firstBlock, "Header") && Predicate.isTagged(secondBlock, "Para"));
+    expect(Option.flatMap(firstBlock.attr, (value) => value.id)).toEqual(Option.some("top"));
+    const link = secondBlock.content[0];
     assert(Predicate.isTagged(link, "Link"));
     expect(link.attr).toEqual(Option.none());
     expect(loss.entries).toEqual([

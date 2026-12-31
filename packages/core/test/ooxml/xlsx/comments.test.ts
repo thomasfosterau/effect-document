@@ -3,7 +3,7 @@ import { it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
@@ -37,9 +37,9 @@ import {
 } from "../../../src/ooxml/xlsx/index.ts";
 
 /** The bytes of written content. */
-const bytesOf = (c: Content): Uint8Array => {
-  assert(Predicate.isTagged(c, "Bytes"), "the XLSX writer writes bytes");
-  return c.bytes;
+const bytesOf = (content: Content): Uint8Array => {
+  assert(Predicate.isTagged(content, "Bytes"), "the XLSX writer writes bytes");
+  return content.bytes;
 };
 
 /** A part of a workbook, as text ("" when absent). */
@@ -63,7 +63,7 @@ const note = (row: number, col: number, body: ReadonlyArray<Para>, author?: stri
 /** A sheet's comments, empty when it has none. */
 const commentsOf = (ws?: Worksheet): ReadonlyArray<CellComment> =>
   Option.getOrElse(
-    Option.flatMap(Option.fromUndefinedOr(ws), (w) => w.comments),
+    Option.flatMap(Option.fromUndefinedOr(ws), (writer) => writer.comments),
     () => [],
   );
 
@@ -78,7 +78,7 @@ const read = (data: Uint8Array) =>
   Effect.map(
     collectDiagnostics(makeXlsxReader().read(bytes(data))),
     ([doc, found]): readonly [ReadonlyArray<Worksheet>, ReadonlyArray<Diagnostic>] => [
-      doc.blocks.filter((b): b is Worksheet => Predicate.isTagged(b, "Worksheet")),
+      doc.blocks.filter((block): block is Worksheet => Predicate.isTagged(block, "Worksheet")),
       found,
     ],
   );
@@ -156,7 +156,7 @@ describe("XLSX legacy comments", () => {
     Effect.gen(function* () {
       const [content] = yield* write([worksheet("S", [["a"]])]);
       const data = bytesOf(content);
-      expect(partNames(data).filter((n) => /comments|vml/.test(n))).toEqual([]);
+      expect(partNames(data).filter((partName) => /comments|vml/.test(partName))).toEqual([]);
       expect(partOf(data, "[Content_Types].xml")).not.toContain("vml");
       expect(partOf(data, "xl/worksheets/sheet1.xml")).not.toContain("legacyDrawing");
     }),
@@ -189,7 +189,7 @@ describe("XLSX legacy comments", () => {
         expect(partOf(data, "xl/drawings/vmlDrawing2.vml")).toContain('data="2"');
         expect(partOf(data, "xl/drawings/vmlDrawing2.vml")).toContain("_x0000_s2049");
         const [sheets] = yield* read(data);
-        expect(sheets.map((s) => Option.map(s.comments, (cs) => cs.length))).toEqual([
+        expect(sheets.map((state) => Option.map(state.comments, (cs) => cs.length))).toEqual([
           Option.none(),
           Option.some(1),
           Option.some(1),
@@ -286,7 +286,7 @@ const workbook = (
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row></sheetData></worksheet>`,
     ),
     "xl/worksheets/_rels/sheet1.xml.rels": strToU8(rels(sheetRels)),
-    ...Rec.map(parts, (v) => strToU8(v)),
+    ...Record.map(parts, (part) => strToU8(part)),
   });
 
 describe("XLSX threaded comments", () => {
@@ -309,7 +309,7 @@ describe("XLSX threaded comments", () => {
       expect(found).toEqual([]);
       const comments = commentsOf(back);
       // the placeholder at B2 is not a second comment; the ordinary note at A1 is read
-      expect(comments.map((c) => [c.row, c.col])).toEqual([
+      expect(comments.map((comment) => [comment.row, comment.col])).toEqual([
         [0, 0],
         [1, 1],
       ]);
@@ -327,7 +327,10 @@ describe("XLSX threaded comments", () => {
       );
       expect(thread.comment.content).toHaveLength(2);
       expect(
-        thread.comment.replies.map((r) => [r.author, Option.map(r.date, (d) => d.toISOString())]),
+        thread.comment.replies.map((reply) => [
+          reply.author,
+          Option.map(reply.date, (date) => date.toISOString()),
+        ]),
       ).toEqual([
         [Option.some("Bo Reviewer"), Option.some("2026-02-03T11:00:00.000Z")],
         [Option.some("Bo Reviewer"), Option.some("2026-02-03T12:30:00.000Z")],
@@ -346,7 +349,7 @@ describe("XLSX threaded comments", () => {
         ["rId1", `${REL}/comments`, "../comments1.xml"],
       ]);
       const [[back]] = yield* read(data);
-      expect(commentsOf(back).map((c) => [c.row, c.col])).toEqual([
+      expect(commentsOf(back).map((cellComment) => [cellComment.row, cellComment.col])).toEqual([
         [0, 0],
         [1, 1],
       ]);
@@ -364,7 +367,7 @@ describe("XLSX threaded comments", () => {
         const [[back], found] = yield* read(data);
         expect(commentsOf(back)[0]?.comment.author).toEqual(Option.none());
         expect(commentsOf(back)[0]?.comment.replies).toHaveLength(2);
-        expect(found.map((d) => [d.code, d.severity, d.path])).toEqual([
+        expect(found.map((value) => [value.code, value.severity, value.path])).toEqual([
           ["xlsx.commentDropped", "dropped-content", ["S"]],
         ]);
         expect(found[0]?.detail).toContain("xl/comments1.xml is missing");
@@ -380,7 +383,9 @@ describe("XLSX threaded comments", () => {
         [["rId1", `${REL}/comments`, "../comments1.xml"]],
       );
       const [[back], found] = yield* read(data);
-      expect(commentsOf(back).map((c) => [c.row, c.col])).toEqual([[2, 2]]);
+      expect(commentsOf(back).map((cellComment) => [cellComment.row, cellComment.col])).toEqual([
+        [2, 2],
+      ]);
       expect(found[0]?.detail).toContain('"nope"');
     }),
   );
@@ -392,8 +397,8 @@ describe("XLSX threaded comments", () => {
       ]);
       const error = yield* Effect.flip(makeXlsxReader().read(bytes(data)));
       expect(error.code).toEqual(Option.some("MalformedXml"));
-      expect(Option.flatMap(error.position, (p) => p.sheet)).toEqual(Option.some("S"));
-      expect(Option.flatMap(error.position, (p) => p.part)).toEqual(
+      expect(Option.flatMap(error.position, (part) => part.sheet)).toEqual(Option.some("S"));
+      expect(Option.flatMap(error.position, (part) => part.part)).toEqual(
         Option.some("xl/comments1.xml"),
       );
     }),
@@ -412,7 +417,7 @@ describe("XLSX threaded comments", () => {
       );
       const ws = doc.blocks[0];
       assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"));
-      expect(commentsOf(ws).map((c) => c.row)).toEqual([0]);
+      expect(commentsOf(ws).map((cellComment) => cellComment.row)).toEqual([0]);
     }),
   );
 });
@@ -436,7 +441,7 @@ const said = (
 
 /** A line as the words and spaces the reader finds in it. */
 const words = (line: string) =>
-  line.split(" ").flatMap((word, i) => (i === 0 ? [str(word)] : [space(), str(word)]));
+  line.split(" ").flatMap((word, index) => (index === 0 ? [str(word)] : [space(), str(word)]));
 
 const blocksText = (content: Comment["content"]): string => blocksToText(content);
 
@@ -521,7 +526,13 @@ describe("XLSX threaded comments, written", () => {
   it.effect("the reader takes the thread and ignores the placeholder beside it", () =>
     Effect.gen(function* () {
       const [[back]] = yield* read(bytesOf((yield* write([original]))[0]));
-      expect(commentsOf(back).map((c) => [c.row, c.col, c.comment.replies.length])).toEqual([
+      expect(
+        commentsOf(back).map((cellComment) => [
+          cellComment.row,
+          cellComment.col,
+          cellComment.comment.replies.length,
+        ]),
+      ).toEqual([
         [0, 0, 2],
         [1, 1, 0],
         [3, 2, 0],
@@ -600,7 +611,7 @@ describe("XLSX threaded comments, written", () => {
       const doc = document([sheet("S", [at(0, 0, root), note(1, 0, [para(emph([str("kept")]))])])]);
       expect(Xlsx.is(doc)).toBe(false);
       const { document: narrowed, loss } = narrow(doc, Xlsx);
-      expect(loss.entries.map((e) => [e.feature, e.action, e.path[1]])).toEqual([
+      expect(loss.entries.map((entry) => [entry.feature, entry.action, entry.path[1]])).toEqual([
         ["inline.emph", "converted", "A1"],
         ["inline.strong", "converted", "A1"],
         ["inline.softBreak", "converted", "A1"],
@@ -633,17 +644,15 @@ describe("XLSX threaded comments, written", () => {
           ],
         });
         const [content, notes] = yield* write([sheet("S", [at(0, 0, nested)])]);
-        expect(notes.map((d) => [d.code, d.severity, d.path])).toEqual([
+        expect(notes.map((data) => [data.code, data.severity, data.path])).toEqual([
           ["xlsx.commentMetadataDropped", "dropped-content", ["S"]],
           ["xlsx.threadReshaped", "converted", ["S"]],
         ]);
         const [[back]] = yield* read(bytesOf(content));
         // flat, in time order
-        expect(commentsOf(back)[0]?.comment.replies.map((r) => blocksText(r.content))).toEqual([
-          "early",
-          "late",
-          "deep",
-        ]);
+        expect(
+          commentsOf(back)[0]?.comment.replies.map((reply) => blocksText(reply.content)),
+        ).toEqual(["early", "late", "deep"]);
       }),
   );
 
@@ -651,7 +660,7 @@ describe("XLSX threaded comments, written", () => {
     Effect.gen(function* () {
       const [content] = yield* write([sheet("S", [note(0, 0, [para(str("a"))], "Ann")])]);
       const data = bytesOf(content);
-      expect(partNames(data).filter((n) => /thread|person/i.test(n))).toEqual([]);
+      expect(partNames(data).filter((partName) => /thread|person/i.test(partName))).toEqual([]);
       expect(partOf(data, "[Content_Types].xml")).not.toMatch(/thread|person/i);
       expect(partOf(data, "xl/_rels/workbook.xml.rels")).not.toContain("person");
       expect(partOf(data, "xl/worksheets/_rels/sheet1.xml.rels")).not.toContain("threadedComment");

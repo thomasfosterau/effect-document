@@ -169,7 +169,7 @@ describe("ParseError codes", () => {
       );
       const error = yield* failure(makeXlsxReader({ maxCells: Option.some(1) }), xlsx);
       expect(error.code).toEqual(Option.some("LimitExceeded"));
-      expect(Option.flatMap(error.position, (p) => p.sheet)).toEqual(Option.some("Big"));
+      expect(Option.flatMap(error.position, (part) => part.sheet)).toEqual(Option.some("Big"));
     }),
   );
 
@@ -178,7 +178,7 @@ describe("ParseError codes", () => {
       const error = yield* failure(Csv.makeCsvReader(), text('a,b\n1,"2'));
       expect(error.code).toEqual(Option.some("MalformedText"));
       // CSV rows count from 0: the quote opens on the second row
-      expect(Option.flatMap(error.position, (p) => p.row)).toEqual(Option.some(1));
+      expect(Option.flatMap(error.position, (part) => part.row)).toEqual(Option.some(1));
     }),
   );
 });

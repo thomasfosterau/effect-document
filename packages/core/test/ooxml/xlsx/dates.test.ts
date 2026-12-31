@@ -100,7 +100,7 @@ describe("XLSX dates", () => {
       const xml = strFromU8(
         unzipSync(contentToBytes(content))["xl/worksheets/sheet1.xml"] ?? new Uint8Array(),
       );
-      expect(Array.from(xml.matchAll(/<v>(.*?)<\/v>/g), (m) => m[1])).toEqual([
+      expect(Array.from(xml.matchAll(/<v>(.*?)<\/v>/g), (match) => match[1])).toEqual([
         "1",
         "61",
         "45000.5",
@@ -133,7 +133,9 @@ describe("XLSX dates", () => {
     Effect.gen(function* () {
       const [content, found] = yield* collectDiagnostics(written(day("1899-12-31"), "x"));
       expect(yield* cellsOf(content)).toEqual(["1899-12-31T00:00:00.000Z", "x"]);
-      expect(found.map((d) => [d.code, d.path])).toEqual([["xlsx.dateOutOfRange", ["S", "A1"]]]);
+      expect(found.map((data) => [data.code, data.path])).toEqual([
+        ["xlsx.dateOutOfRange", ["S", "A1"]],
+      ]);
     }),
   );
 
@@ -144,7 +146,7 @@ describe("XLSX dates", () => {
         patched(yield* written(day("2023-03-15")), "xl/worksheets/sheet1.xml", (xml) =>
           xml.replace(
             /<row.*<\/row>/,
-            `<row r="1">${[0, 1, 2, 3].map((s) => `<c s="${s}"><v>45000</v></c>`).join("")}` +
+            `<row r="1">${[0, 1, 2, 3].map((start) => `<c s="${start}"><v>45000</v></c>`).join("")}` +
               // Excel's 29 February 1900, a time alone and a formula's result
               `<c s="1"><v>60</v></c><c s="1"><v>0.5</v></c><c s="1"><f>A1</f><v>45000</v></c></row>`,
           ),

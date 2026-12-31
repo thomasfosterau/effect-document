@@ -5,7 +5,7 @@
  * a caller pays only for the formats it passes, as with `convert`.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -93,12 +93,12 @@ const runSniffer = (
       ),
     ),
     Effect.catchDefect(() => Effect.succeed(Option.none<Sniff>())),
-    Effect.map(Option.filter((s) => Number.isFinite(s.confidence) && s.confidence > 0)),
+    Effect.map(Option.filter((state) => Number.isFinite(state.confidence) && state.confidence > 0)),
   );
 
 const byConfidence = Order.mapInput(
   Order.flip(Order.Number),
-  (c: { readonly confidence: number }) => c.confidence,
+  (current: { readonly confidence: number }) => current.confidence,
 );
 
 /**
@@ -125,22 +125,24 @@ export const detect = <F extends Detectable>(
     : { _tag: "Bytes", bytes: contentToBytes(content) };
   const hints = settingOr<DetectHints>(options.hints, {});
   const ext = Option.flatMap(optionOf(hints.fileName), extensionOf);
-  const mime = Option.map(optionOf(hints.mimeType), (m) => m.toLowerCase());
-  const candidate = (format: F, s: Sniff): Candidate<F> => {
-    const notes = Arr.getSomes([
+  const mime = Option.map(optionOf(hints.mimeType), (message) => message.toLowerCase());
+  const candidate = (format: F, sniff: Sniff): Candidate<F> => {
+    const notes = Array.getSomes([
       Option.map(
-        Option.filter(ext, (e) => format.extensions.includes(e)),
-        (e) => `extension .${e}`,
+        Option.filter(ext, (entry) => format.extensions.includes(entry)),
+        (entry) => `extension .${entry}`,
       ),
       Option.map(
-        Option.filter(mime, (m) => format.mimeTypes.includes(m)),
-        (m) => `MIME type ${m}`,
+        Option.filter(mime, (message) => format.mimeTypes.includes(message)),
+        (message) => `MIME type ${message}`,
       ),
     ]);
     return {
       format,
-      confidence: Math.min(1, s.confidence + HINT_WEIGHT * notes.length),
-      evidence: Arr.isReadonlyArrayEmpty(notes) ? s.evidence : `${s.evidence}; ${notes.join(", ")}`,
+      confidence: Math.min(1, sniff.confidence + HINT_WEIGHT * notes.length),
+      evidence: Array.isReadonlyArrayEmpty(notes)
+        ? sniff.evidence
+        : `${sniff.evidence}; ${notes.join(", ")}`,
     };
   };
   return Effect.forEach(
@@ -151,9 +153,9 @@ export const detect = <F extends Detectable>(
         onSome: (sniff) =>
           Effect.map(
             runSniffer(format.id, sniff, input),
-            Option.map((s) => candidate(format, s)),
+            Option.map((state) => candidate(format, state)),
           ),
       }),
     { concurrency: 1 },
-  ).pipe(Effect.map((verdicts) => Arr.sort(Arr.getSomes(verdicts), byConfidence)));
+  ).pipe(Effect.map((verdicts) => Array.sort(Array.getSomes(verdicts), byConfidence)));
 };

@@ -4,13 +4,13 @@
  * counterpart; what the schema has no place for is reported.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
@@ -139,16 +139,17 @@ const CITATION_MODE = {
 } as const;
 
 /** `n`, unless it is the 1 that Pandoc writes for an unset start or span. */
-const unlessOne = (n: number): Option.Option<number> => (n === 1 ? Option.none() : Option.some(n));
+const unlessOne = (count: number): Option.Option<number> =>
+  count === 1 ? Option.none() : Option.some(count);
 
 const targetOf = ([url, title]: PandocTarget) => ({ url, title: nonEmpty(title) });
 
 const isEmptyAttr = ([id, classes, pairs]: PandocAttr): boolean =>
-  id === "" && Arr.isReadonlyArrayEmpty(classes) && Arr.isReadonlyArrayEmpty(pairs);
+  id === "" && Array.isReadonlyArrayEmpty(classes) && Array.isReadonlyArrayEmpty(pairs);
 
 /** Whether inlines are words and spaces only, so that their text says all they do. */
 const isText = (inlines: PandocInlines): boolean =>
-  inlines.every((i) => i.t === "Str" || i.t === "Space" || i.t === "SoftBreak");
+  inlines.every((inline) => inline.t === "Str" || inline.t === "Space" || inline.t === "SoftBreak");
 
 /** Metadata as plain data: text, booleans, and lists and records of them. */
 type MetaData = string | boolean | ReadonlyArray<MetaData> | { readonly [key: string]: MetaData };
@@ -158,13 +159,13 @@ const makeConverter = (notes: Notes) => {
   const attrOf = (attr: PandocAttr): Option.Option<Attributes> => {
     if (isEmptyAttr(attr)) return Option.none();
     const [id, classes, pairs] = attr;
-    const data = Rec.fromEntries(pairs);
-    if (Rec.size(data) < pairs.length) notes.add("duplicateAttribute");
+    const data = Record.fromEntries(pairs);
+    if (Record.size(data) < pairs.length) notes.add("duplicateAttribute");
     return Option.some(
       Attributes.make({
         id: nonEmpty(id),
-        classes: Option.filter(Option.some(classes), Arr.isReadonlyArrayNonEmpty),
-        data: Option.filter(Option.some(data), (d) => !Rec.isEmptyRecord(d)),
+        classes: Option.filter(Option.some(classes), Array.isReadonlyArrayNonEmpty),
+        data: Option.filter(Option.some(data), (value) => !Record.isEmptyRecord(value)),
       }),
     );
   };
@@ -175,14 +176,14 @@ const makeConverter = (notes: Notes) => {
   const inline: (node: PandocInline) => Inline = Match.type<PandocInline>().pipe(
     Match.withReturnType<Inline>(),
     Match.discriminatorsExhaustive("t")({
-      Str: ({ c }) => str(c),
-      Emph: ({ c }) => new Emph({ content: inlines(c) }),
-      Underline: ({ c }) => new Underline({ content: inlines(c) }),
-      Strong: ({ c }) => new Strong({ content: inlines(c) }),
-      Strikeout: ({ c }) => new Strikeout({ content: inlines(c) }),
-      Superscript: ({ c }) => new Superscript({ content: inlines(c) }),
-      Subscript: ({ c }) => new Subscript({ content: inlines(c) }),
-      SmallCaps: ({ c }) => new SmallCaps({ content: inlines(c) }),
+      Str: ({ c: character }) => str(character),
+      Emph: ({ c: pandocInlines }) => new Emph({ content: inlines(pandocInlines) }),
+      Underline: ({ c: pandocInlines }) => new Underline({ content: inlines(pandocInlines) }),
+      Strong: ({ c: pandocInlines }) => new Strong({ content: inlines(pandocInlines) }),
+      Strikeout: ({ c: pandocInlines }) => new Strikeout({ content: inlines(pandocInlines) }),
+      Superscript: ({ c: pandocInlines }) => new Superscript({ content: inlines(pandocInlines) }),
+      Subscript: ({ c: pandocInlines }) => new Subscript({ content: inlines(pandocInlines) }),
+      SmallCaps: ({ c: pandocInlines }) => new SmallCaps({ content: inlines(pandocInlines) }),
       Quoted: ({ c: [type, content] }) =>
         new Quoted({
           quoteType: type.t === "SingleQuote" ? "single" : "double",
@@ -191,12 +192,12 @@ const makeConverter = (notes: Notes) => {
       Cite: ({ c: [citations, content] }) =>
         new Cite({
           citations: citations.map(
-            (c) =>
+            (citation) =>
               new Citation({
-                id: c.citationId,
-                mode: CITATION_MODE[c.citationMode.t],
-                prefix: inlines(c.citationPrefix),
-                suffix: inlines(c.citationSuffix),
+                id: citation.citationId,
+                mode: CITATION_MODE[citation.citationMode.t],
+                prefix: inlines(citation.citationPrefix),
+                suffix: inlines(citation.citationSuffix),
               }),
           ),
           content: inlines(content),
@@ -212,7 +213,7 @@ const makeConverter = (notes: Notes) => {
         new Link({ attr: attrOf(attr), content: inlines(content), target: targetOf(target) }),
       Image: ({ c: [attr, alt, target] }) =>
         new Image({ attr: attrOf(attr), alt: inlines(alt), target: targetOf(target) }),
-      Note: ({ c }) => new Note({ content: blocks(c) }),
+      Note: ({ c: pandocBlocks }) => new Note({ content: blocks(pandocBlocks) }),
       Span: ({ c: [attr, content] }) => new Span({ attr: attrOf(attr), content: inlines(content) }),
     }),
   );
@@ -227,7 +228,7 @@ const makeConverter = (notes: Notes) => {
   const tableCaption = (caption: PandocCaption): Option.Option<ReadonlyArray<Inline>> => {
     const [first, ...rest] = captionOf(caption);
     if (first === undefined) return Option.none();
-    if (Arr.isReadonlyArrayEmpty(rest) && (first.t === "Plain" || first.t === "Para"))
+    if (Array.isReadonlyArrayEmpty(rest) && (first.t === "Plain" || first.t === "Para"))
       return Option.some(inlines(first.c));
     notes.add("captionText");
     return Option.some([str(blocksToText(blocks([first, ...rest])))]);
@@ -257,7 +258,7 @@ const makeConverter = (notes: Notes) => {
       bodies.length <= 1 &&
       bodies.every(
         ([bodyAttr, headColumns, own]) =>
-          isEmptyAttr(bodyAttr) && headColumns === 0 && Arr.isReadonlyArrayEmpty(own),
+          isEmptyAttr(bodyAttr) && headColumns === 0 && Array.isReadonlyArrayEmpty(own),
       ) &&
       isEmptyAttr(head[0]) &&
       isEmptyAttr(foot[0]) &&
@@ -284,7 +285,7 @@ const makeConverter = (notes: Notes) => {
     new CodeBlock({
       attr: attrOf([id, classes.slice(1), pairs]),
       text,
-      language: Arr.head(classes),
+      language: Array.head(classes),
     });
 
   const heading = (level: number, attr: PandocAttr, content: PandocInlines): Header => {
@@ -296,12 +297,14 @@ const makeConverter = (notes: Notes) => {
   const block: (node: PandocBlock) => ReadonlyArray<Block> = Match.type<PandocBlock>().pipe(
     Match.withReturnType<ReadonlyArray<Block>>(),
     Match.discriminatorsExhaustive("t")({
-      Plain: ({ c }) => [new Plain({ content: inlines(c) })],
-      Para: ({ c }) => [new Para({ content: inlines(c) })],
-      LineBlock: ({ c }) => [new LineBlock({ lines: c.map(inlines) })],
+      Plain: ({ c: pandocInlines }) => [new Plain({ content: inlines(pandocInlines) })],
+      Para: ({ c: pandocInlines }) => [new Para({ content: inlines(pandocInlines) })],
+      LineBlock: ({ c: pandocInlineses }) => [
+        new LineBlock({ lines: pandocInlineses.map(inlines) }),
+      ],
       CodeBlock: ({ c: [attr, text] }) => [codeBlock(attr, text)],
       RawBlock: ({ c: [format, text] }) => [new RawBlock({ format, text })],
-      BlockQuote: ({ c }) => [new BlockQuote({ content: blocks(c) })],
+      BlockQuote: ({ c: pandocBlocks }) => [new BlockQuote({ content: blocks(pandocBlocks) })],
       OrderedList: ({ c: [[start, style, delim], items] }) => [
         new OrderedList({
           start: unlessOne(start),
@@ -310,10 +313,12 @@ const makeConverter = (notes: Notes) => {
           items: items.map(blocks),
         }),
       ],
-      BulletList: ({ c }) => [new BulletList({ items: c.map(blocks) })],
-      DefinitionList: ({ c }) => [
+      BulletList: ({ c: pandocBlockses }) => [
+        new BulletList({ items: pandocBlockses.map(blocks) }),
+      ],
+      DefinitionList: ({ c: coefficients }) => [
         new DefinitionList({
-          items: c.map(
+          items: coefficients.map(
             ([term, definitions]) =>
               new DefinitionItem({ term: inlines(term), definitions: definitions.map(blocks) }),
           ),
@@ -322,7 +327,7 @@ const makeConverter = (notes: Notes) => {
       Header: ({ c: [level, attr, content] }) => [heading(level, attr, content)],
       HorizontalRule: () => [new HorizontalRule()],
       Null: () => [],
-      Table: ({ c }) => [table(c)],
+      Table: ({ c: pandocTable }) => [table(pandocTable)],
       Figure: ({ c: [attr, caption, content] }) => [
         new Figure({
           attr: attrOf(attr),
@@ -338,21 +343,23 @@ const makeConverter = (notes: Notes) => {
   const metaValue: (value: PandocMetaValue) => MetaData = Match.type<PandocMetaValue>().pipe(
     Match.withReturnType<MetaData>(),
     Match.discriminatorsExhaustive("t")({
-      MetaMap: ({ c }) => Rec.map(c, metaValue),
-      MetaList: ({ c }) => c.map(metaValue),
-      MetaBool: ({ c }) => c,
-      MetaString: ({ c }) => c,
-      MetaInlines: ({ c }) => {
-        if (!isText(c)) notes.add("metadataText");
-        return inlinesToText(inlines(c));
+      MetaMap: ({ c: current }) => Record.map(current, metaValue),
+      MetaList: ({ c: pandocMetaValues }) => pandocMetaValues.map(metaValue),
+      MetaBool: ({ c: flag }) => flag,
+      MetaString: ({ c: character }) => character,
+      MetaInlines: ({ c: pandocInlines }) => {
+        if (!isText(pandocInlines)) notes.add("metadataText");
+        return inlinesToText(inlines(pandocInlines));
       },
-      MetaBlocks: ({ c }) => {
-        const [only] = c;
+      MetaBlocks: ({ c: pandocBlocks }) => {
+        const [only] = pandocBlocks;
         const text =
           only === undefined ||
-          (c.length === 1 && (only.t === "Para" || only.t === "Plain") && isText(only.c));
+          (pandocBlocks.length === 1 &&
+            (only.t === "Para" || only.t === "Plain") &&
+            isText(only.c));
         if (!text) notes.add("metadataText");
-        return blocksToText(blocks(c));
+        return blocksToText(blocks(pandocBlocks));
       },
     }),
   );
@@ -399,9 +406,9 @@ export const isPandocJson = (
   json: unknown,
 ): json is { readonly "pandoc-api-version": ReadonlyArray<unknown> } =>
   Predicate.isObject(json) &&
-  Array.isArray(json["pandoc-api-version"]) &&
+  globalThis.Array.isArray(json["pandoc-api-version"]) &&
   Predicate.isObject(json["meta"]) &&
-  Array.isArray(json["blocks"]);
+  globalThis.Array.isArray(json["blocks"]);
 
 /** Whether the reader takes `version` (see {@link ReadableApiVersions}). */
 export const isReadableVersion = (version: ReadonlyArray<unknown>): boolean =>
@@ -423,7 +430,7 @@ const checkedJson = (content: Content, maxDepth: number): Result.Result<unknown,
         return Result.fail(
           failure(
             "Unsupported",
-            `Pandoc API version ${version.join(".")} is not supported (${ReadableApiVersions.map((v) => v.join(".")).join(", ")} are)`,
+            `Pandoc API version ${version.join(".")} is not supported (${ReadableApiVersions.map((values) => values.join(".")).join(", ")} are)`,
           ),
         );
       // two more for the leaf nodes (an alignment, a quote type) of the deepest block
@@ -462,15 +469,16 @@ const readPandoc = (content: Content, maxDepth: number) =>
     const notes = makeNotes("read");
     const doc = yield* withinStack(() => {
       const { block, metaValue } = makeConverter(notes);
-      const meta = Rec.map(pandoc.meta, metaValue);
-      const blocks = pandoc.blocks.flatMap((b, i) => {
-        notes.at(i);
-        return block(b);
+      const meta = Record.map(pandoc.meta, metaValue);
+      const blocks = pandoc.blocks.flatMap((pandocBlock, index) => {
+        notes.at(index);
+        return block(pandocBlock);
       });
       return trustAs<PandocFeature>(document(blocks, meta));
     });
     yield* limitNestingDepth(FORMAT, doc, maxDepth);
     yield* notes.log;
+
     return doc;
   });
 

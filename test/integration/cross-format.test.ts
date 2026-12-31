@@ -68,7 +68,7 @@ describe("DOCX -> RTF (narrowing)", () => {
         to: Rtf.format,
         input: yield* docxBytes(),
       });
-      const features = loss.entries.map((e) => e.feature);
+      const features = loss.entries.map((entry) => entry.feature);
       expect(features).toEqual(
         expect.arrayContaining([
           "inline.link",
@@ -123,7 +123,7 @@ describe("PPTX -> DOCX (narrowing: slides -> prose)", () => {
         to: Docx.format,
         input: yield* pptxBytes(),
       });
-      expect(loss.entries.some((e) => e.feature === "deck.slideShow")).toBe(true);
+      expect(loss.entries.some((entry) => entry.feature === "deck.slideShow")).toBe(true);
       const back = yield* Docx.makeDocxReader().read(content);
       expect(Docx.Docx.is(back)).toBe(true);
       const text = blocksToText(back.blocks);

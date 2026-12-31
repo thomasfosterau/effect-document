@@ -21,7 +21,7 @@ export const drawingXml = (
   image: Image,
   source: PictureSource,
   rel: string,
-  n: number,
+  count: number,
   textWidth: number,
 ): string => {
   const [cx, cy] = drawnSize(image.attr, source, textWidth).map((emu) =>
@@ -30,7 +30,7 @@ export const drawingXml = (
   const extent = `cx="${cx}" cy="${cy}"`;
   const alt = inlinesToText(image.alt);
   const named =
-    `id="${n}" name="Picture ${n}"` +
+    `id="${count}" name="Picture ${count}"` +
     (alt === "" ? "" : ` descr="${escapeAttr(alt)}"`) +
     Option.match(image.target.title, {
       onNone: () => "",
@@ -40,7 +40,7 @@ export const drawingXml = (
     `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent ${extent}/><wp:docPr ${named}/>` +
     `<a:graphic><a:graphicData uri="${NS_PIC}"><pic:pic>` +
-    `<pic:nvPicPr><pic:cNvPr id="${n}" name="Picture ${n}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:nvPicPr><pic:cNvPr id="${count}" name="Picture ${count}"/><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill>${blipXml(source, rel)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
     `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${extent}/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +

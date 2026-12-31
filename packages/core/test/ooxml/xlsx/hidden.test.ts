@@ -23,9 +23,9 @@ import {
 import { makeXlsxReader, makeXlsxWriter, type XlsxFeature } from "../../../src/ooxml/xlsx/index.ts";
 
 /** The bytes of written content. */
-const bytesOf = (c: Content): Uint8Array => {
-  assert(Predicate.isTagged(c, "Bytes"), "the XLSX writer writes bytes");
-  return c.bytes;
+const bytesOf = (content: Content): Uint8Array => {
+  assert(Predicate.isTagged(content, "Bytes"), "the XLSX writer writes bytes");
+  return content.bytes;
 };
 
 /** A part of a written workbook, as text. */
@@ -41,7 +41,7 @@ const editSheet = (data: Uint8Array, edit: (xml: string) => string): Uint8Array 
 /** The worksheets a read gives. */
 const sheetsOf = (data: Uint8Array) =>
   Effect.map(makeXlsxReader().read(bytes(data)), (doc): ReadonlyArray<Worksheet> =>
-    doc.blocks.filter((b): b is Worksheet => Predicate.isTagged(b, "Worksheet")),
+    doc.blocks.filter((block): block is Worksheet => Predicate.isTagged(block, "Worksheet")),
   );
 
 /** `blocks` written as a workbook. */
@@ -50,7 +50,7 @@ const write = (blocks: ReadonlyArray<Worksheet>) =>
 
 /** Each row's index and whether it is hidden. */
 const hiddenRows = (ws: Worksheet) =>
-  rowsOf(ws).map((r) => [r.index, Option.contains(r.hidden, true)]);
+  rowsOf(ws).map((sheetRow) => [sheetRow.index, Option.contains(sheetRow.hidden, true)]);
 
 /** A sheet with a hidden row holding a cell, a hidden row with none, and two hidden columns. */
 const HIDDEN = withSheetLayout(

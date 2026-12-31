@@ -44,12 +44,13 @@ const readBack = (slides: Slide[]) =>
   });
 
 const firstSlideShow = (blocks: ReadonlyArray<Block>) =>
-  blocks.find((b) => Predicate.isTagged(b, "SlideShow"));
+  blocks.find((block) => Predicate.isTagged(block, "SlideShow"));
 
 /** The blocks of the first shape on the first slide of a deck read back from `blocks`. */
 const shapeBack = (blocks: Parameters<typeof textBox>[0]) =>
   Effect.gen(function* () {
     const ss = firstSlideShow((yield* readBack([slide([textBox(blocks)])])).blocks);
+
     const shape = ss?.slides[0]?.shapes[0];
     assert(shape !== undefined && Predicate.isTagged(shape, "TextBox"), "expected a text box");
     return shape.content;
@@ -117,7 +118,7 @@ describe("PPTX round-trip", () => {
       // the writer's one layout is named, which only the read profile keeps
       const { document: narrowed, loss } = narrow(back, Pptx);
       expect(Pptx.is(narrowed)).toBe(true);
-      expect(loss.entries.map((e) => e.feature)).toEqual(["deck.layout"]);
+      expect(loss.entries.map((entry) => entry.feature)).toEqual(["deck.layout"]);
     }),
   );
 
@@ -172,6 +173,7 @@ describe("PPTX round-trip", () => {
 const deckWith = (tree: string, edit?: (files: Record<string, Uint8Array>) => void) =>
   Effect.gen(function* () {
     const out = yield* makePptxWriter().write(deckOf(slide([])));
+
     assert(Predicate.isTagged(out, "Bytes"), "expected bytes");
     const files = unzipSync(out.bytes);
     files["ppt/slides/slide1.xml"] = strToU8(
@@ -202,8 +204,8 @@ describe("PPTX reader fixes", () => {
         `<p:grpSp><p:nvGrpSpPr/><p:grpSpPr/>${sp(para1("three"))}</p:grpSp></p:grpSp>` +
         sp(para1("four"));
       expect(
-        (yield* shapesOf(yield* deckWith(tree))).map((s) =>
-          blocksToText(Predicate.isTagged(s, "TextBox") ? s.content : []),
+        (yield* shapesOf(yield* deckWith(tree))).map((shape) =>
+          blocksToText(Predicate.isTagged(shape, "TextBox") ? shape.content : []),
         ),
       ).toEqual(["one", "two", "three", "four"]);
     }),
@@ -372,8 +374,10 @@ describe("PPTX speaker notes and links", () => {
         ]),
       ];
       const back = firstSlideShow((yield* readBack(slides)).blocks);
-      expect(back?.slides.map((s) => s.notes)).toEqual(slides.map((s) => s.notes));
-      expect(back?.slides.map((s) => s.shapes.map(unplaced))).toEqual(slides.map((s) => s.shapes));
+      expect(back?.slides.map((state) => state.notes)).toEqual(slides.map((state) => state.notes));
+      expect(back?.slides.map((state) => state.shapes.map(unplaced))).toEqual(
+        slides.map((state) => state.shapes),
+      );
     }),
   );
 
@@ -425,9 +429,9 @@ describe("PPTX speaker notes and links", () => {
         ]),
         textBox([para([str("next"), str("gone"), str("none")])]),
       ]);
-      expect(found.flatMap((d) => (d.code === "pptx.contentSkipped" ? [d.detail] : []))).toEqual([
-        "links that are actions or lead nowhere are not read: 2 left out",
-      ]);
+      expect(
+        found.flatMap((data) => (data.code === "pptx.contentSkipped" ? [data.detail] : [])),
+      ).toEqual(["links that are actions or lead nowhere are not read: 2 left out"]);
     }),
   );
 });

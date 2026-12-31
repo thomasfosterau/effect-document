@@ -10,7 +10,7 @@
  */
 import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -19,7 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Path from "effect/Path";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -66,7 +66,7 @@ const SCHEMAS = {
 } satisfies Record<string, string>;
 
 type Namespace = keyof typeof SCHEMAS;
-const NAMESPACES: ReadonlyArray<string> = Rec.keys(SCHEMAS);
+const NAMESPACES: ReadonlyArray<string> = Record.keys(SCHEMAS);
 const isNamespace = (ns: string): ns is Namespace => NAMESPACES.includes(ns);
 
 /**
@@ -108,14 +108,17 @@ const environment = Effect.fn("environment")(function* () {
   const manifest = yield* Schema.decodeEffect(Schema.fromJsonString(Manifest))(
     yield* fs.readFileString(path.join(root, "corpora.json")),
   );
-  const pin = Arr.findFirst(manifest.corpora, (c) => c.id === "ecma-376-schemas");
-  const dir = Option.map(pin, (c) => path.join(root, ".corpora", c.id, c.commit, "ref", "xsd"));
+  const pin = Array.findFirst(manifest.corpora, (current) => current.id === "ecma-376-schemas");
+  const dir = Option.map(pin, (current) =>
+    path.join(root, ".corpora", current.id, current.commit, "ref", "xsd"),
+  );
   const fetched = Option.isSome(dir) && (yield* fs.exists(path.join(dir.value, "wml.xsd")));
   const xmllint = yield* spawner.exitCode(ChildProcess.make("xmllint", ["--version"])).pipe(
     Effect.map((code) => code === 0),
     Effect.orElseSucceed(() => false),
   );
   const ci = Option.isSome(yield* Config.option(Config.String("CI")));
+
   const missing = [
     ...(fetched ? [] : ["the ECMA-376 schemas (run `vp run corpora:fetch`)"]),
     ...(xmllint ? [] : ["xmllint (libxml2-utils)"]),
@@ -246,7 +249,7 @@ interface Part {
 
 /** The XML parts (`.xml`, `.rels`) of one written package, named `<feature>/<part path>`. */
 const xmlParts = (feature: string, bytes: Uint8Array): ReadonlyArray<Part> =>
-  Arr.filterMap(Rec.toEntries(unzipSync(bytes)), ([path, data]) =>
+  Array.filterMap(Record.toEntries(unzipSync(bytes)), ([path, data]) =>
     /\.(xml|rels)$/.test(path)
       ? Result.succeed({ name: `${feature}/${path}`, xml: new TextDecoder().decode(data) })
       : Result.failVoid,
@@ -260,7 +263,7 @@ const partsOf = ({ writer, family }: (typeof WRITERS)[number]) =>
   Effect.gen(function* () {
     const samples = yield* writeSamples(writer, family);
     // the first sample again with every metadata key, so docProps/core.xml and app.xml are validated populated
-    const first = Arr.head(samples);
+    const first = Array.head(samples);
     const withMeta = Option.isNone(first)
       ? []
       : yield* Effect.map(
@@ -280,19 +283,20 @@ const partsOf = ({ writer, family }: (typeof WRITERS)[number]) =>
                 : [],
           )
         : [];
+
     const parts = [
       ...merged,
       ...samples.flatMap(({ feature, bytes }) => xmlParts(feature, bytes)),
       ...withMeta,
     ];
-    const unknown = Arr.filterMap(parts, (part) => {
+    const unknown = Array.filterMap(parts, (part) => {
       const ns = rootNamespace(part.xml);
       return Option.isSome(ns) && (isNamespace(ns.value) || EXTENSION_NAMESPACES.includes(ns.value))
         ? Result.failVoid
         : Result.succeed(`${part.name} (${Option.getOrElse(ns, () => "no namespace")})`);
     });
-    const byNamespace = Arr.groupBy(
-      Arr.filter(parts, (part) => Option.exists(rootNamespace(part.xml), isNamespace)),
+    const byNamespace = Array.groupBy(
+      Array.filter(parts, (part) => Option.exists(rootNamespace(part.xml), isNamespace)),
       (part) => Option.getOrElse(rootNamespace(part.xml), () => ""),
     );
     return { byNamespace, unknown };
@@ -313,8 +317,8 @@ const validate = (schemas: string, ns: Namespace, parts: ReadonlyArray<Part>) =>
       yield* fs.writeFileString(schema, driver(schemas, ns, tmp));
       const files = yield* Effect.forEach(
         parts,
-        (part, i) => {
-          const file = path.join(tmp, `${i}.xml`);
+        (part, item) => {
+          const file = path.join(tmp, `${item}.xml`);
           return Effect.as(fs.writeFileString(file, part.xml), [file, part.name] as const);
         },
         { concurrency: 8 },
@@ -325,10 +329,11 @@ const validate = (schemas: string, ns: Namespace, parts: ReadonlyArray<Part>) =>
           "--noout",
           "--schema",
           schema,
-          ...files.map(([f]) => f),
+          ...files.map(([field]) => field),
         ]),
         { includeStderr: true },
       );
+
       // name the parts, not the scratch files, in what is reported
       const named = files.reduce((text, [file, name]) => text.replaceAll(file, name), output);
       return (
@@ -337,7 +342,7 @@ const validate = (schemas: string, ns: Namespace, parts: ReadonlyArray<Part>) =>
           // the per-file "fails to validate" verdicts follow from these lines, so a
           // part whose only errors are known divergences is not failed
           .filter((line) => /Schemas (validity|parser) error|failed to compile/.test(line))
-          .filter((line) => !KNOWN_DIVERGENCES.some((d) => d.pattern.test(line)))
+          .filter((line) => !KNOWN_DIVERGENCES.some((data) => data.pattern.test(line)))
       );
     }),
   );
@@ -347,7 +352,7 @@ layer(Environment.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
     it.effect("the validators are available", (ctx) =>
       Effect.gen(function* () {
         const { missing, ci } = yield* Environment;
-        ctx.skip(!ci && !Arr.isReadonlyArrayEmpty(missing));
+        ctx.skip(!ci && !Array.isReadonlyArrayEmpty(missing));
         expect(missing).toEqual([]);
       }),
     );
@@ -355,14 +360,14 @@ layer(Environment.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
     it.effect.each(WRITERS)("$id: every part of every feature sample", (entry, ctx) =>
       Effect.gen(function* () {
         const { schemas, missing, ci } = yield* Environment;
-        ctx.skip(!ci && !Arr.isReadonlyArrayEmpty(missing));
+        ctx.skip(!ci && !Array.isReadonlyArrayEmpty(missing));
         const { byNamespace, unknown } = yield* partsOf(entry);
         const invalid = yield* Effect.forEach(
-          Rec.toEntries(byNamespace),
+          Record.toEntries(byNamespace),
           ([ns, parts]) => (isNamespace(ns) ? validate(schemas, ns, parts) : Effect.succeed([])),
           { concurrency: 1 },
         );
-        const errors = [...unknown.map((u) => `no schema for ${u}`), ...invalid.flat()];
+        const errors = [...unknown.map((input) => `no schema for ${input}`), ...invalid.flat()];
         expect(errors).toEqual([]);
       }),
     );

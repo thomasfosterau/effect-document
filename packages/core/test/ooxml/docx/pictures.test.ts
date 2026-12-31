@@ -34,8 +34,8 @@ import { Docx, makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/in
 /** The header of a PNG of a size in pixels, all of it that is read. */
 const png = (width: number, height: number): Uint8Array => {
   const data = new DataView(new ArrayBuffer(33));
-  [0x89504e47, 0x0d0a1a0a, 13, 0x49484452, width, height].forEach((n, i) =>
-    data.setUint32(i * 4, n),
+  [0x89504e47, 0x0d0a1a0a, 13, 0x49484452, width, height].forEach((count, index) =>
+    data.setUint32(index * 4, count),
   );
   return new Uint8Array(data.buffer);
 };
@@ -87,10 +87,10 @@ const readBody = (body: string) =>
       ),
     ),
   );
-const p = (inner: string, style = "") =>
+const predicate = (inner: string, style = "") =>
   `<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr>${inner}</w:p>`;
-const r = (inner: string) => `<w:r>${inner}</w:r>`;
-const t = (text: string) => r(`<w:t>${text}</w:t>`);
+const resolve = (inner: string) => `<w:r>${inner}</w:r>`;
+const thunk = (text: string) => resolve(`<w:t>${text}</w:t>`);
 const pic = (blip: string, rest = "") =>
   `<pic:pic>${rest}<pic:blipFill><a:blip ${blip}/></pic:blipFill></pic:pic>`;
 const inline = (graphic: string, docPr = `id="1"`) =>
@@ -102,29 +102,29 @@ const sized = (cx: number) =>
   `<pic:pic><a:blip ${FILE}/><pic:spPr><a:xfrm><a:ext cx="${cx}" cy="914400"/></a:xfrm></pic:spPr></pic:pic>`;
 /** A caption in no style, numbered by a field, its instruction in two runs. */
 const numbered = (label: string, props = "", extra = "") =>
-  `<w:p><w:pPr>${props}</w:pPr>${t(label)}<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
+  `<w:p><w:pPr>${props}</w:pPr>${thunk(label)}<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
   `<w:r><w:instrText> SEQ </w:instrText></w:r><w:r><w:instrText>${label} \\* ARABIC</w:instrText></w:r>` +
-  `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${t("1")}<w:r><w:fldChar w:fldCharType="end"/></w:r>${extra}</w:p>`;
-const caption = (text: string) => p(t(text), "Caption");
+  `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${thunk("1")}<w:r><w:fldChar w:fldCharType="end"/></w:r>${extra}</w:p>`;
+const caption = (text: string) => predicate(thunk(text), "Caption");
 const alternate = (choice: string, fallback: string) =>
   `<mc:AlternateContent><mc:Choice>${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
 
 const imagesOf = (doc: Document): ReadonlyArray<Image> => {
-  const within = (n: Inline): ReadonlyArray<Image> =>
-    Predicate.isTagged(n, "Image")
-      ? [n]
-      : Predicate.isTagged(n, "Link")
-        ? n.content.flatMap(within)
+  const within = (node: Inline): ReadonlyArray<Image> =>
+    Predicate.isTagged(node, "Image")
+      ? [node]
+      : Predicate.isTagged(node, "Link")
+        ? node.content.flatMap(within)
         : [];
-  return doc.blocks.flatMap((b) =>
-    Predicate.isTagged(b, "Para") ? b.content.flatMap(within) : [],
+  return doc.blocks.flatMap((block) =>
+    Predicate.isTagged(block, "Para") ? block.content.flatMap(within) : [],
   );
 };
-const sizeOf = (n: Image) => Option.getOrNull(Option.flatMap(n.attr, (a) => a.data));
-const tags = (doc: Document) => doc.blocks.map((b) => b._tag);
+const sizeOf = (node: Image) => Option.getOrNull(Option.flatMap(node.attr, (value) => value.data));
+const tags = (doc: Document) => doc.blocks.map((block) => block._tag);
 /** The width and height a picture is written at, in inches. */
-const written = (n: Image, bag?: Resources) =>
-  Effect.map(write([para([n])], bag), ([content]) => {
+const written = (node: Image, bag?: Resources) =>
+  Effect.map(write([para([node])], bag), ([content]) => {
     const xml = new TextDecoder().decode(partsOf(content)["word/document.xml"]);
     const [, cx, cy] = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(xml) ?? [];
     return [Number(cx) / 914_400, Number(cy) / 914_400];
@@ -136,7 +136,9 @@ describe("reading DOCX pictures", () => {
   it.effect("reads a picture's file, text and size, and shares a file used twice", () =>
     Effect.gen(function* () {
       const one = inline(pic(FILE), `id="1" descr="a &amp; b" title="T"`);
-      const [doc, diagnostics] = yield* readBody(p(r(one) + t("x") + r(inline(pic(FILE)))));
+      const [doc, diagnostics] = yield* readBody(
+        predicate(resolve(one) + thunk("x") + resolve(inline(pic(FILE)))),
+      );
       const [first, second] = imagesOf(doc);
       assert(first !== undefined && second !== undefined);
       expect(first.alt).toEqual([str("a & b")]);
@@ -156,7 +158,7 @@ describe("reading DOCX pictures", () => {
       const under = inline(
         pic(FILE, `<pic:nvPicPr><pic:cNvPr><a:hlinkClick r:id="rIdL"/></pic:cNvPr></pic:nvPicPr>`),
       );
-      const [doc] = yield* readBody(p(r(linked)) + p(r(under)));
+      const [doc] = yield* readBody(predicate(resolve(linked)) + predicate(resolve(under)));
       expect(imagesOf(doc)[0]?.target.url).toBe("https://x.test/b.png");
       const [, second] = doc.blocks;
       assert(second !== undefined && Predicate.isTagged(second, "Para"));
@@ -168,7 +170,7 @@ describe("reading DOCX pictures", () => {
   it.effect("gives each picture of a group its own size", () =>
     Effect.gen(function* () {
       const [doc] = yield* readBody(
-        p(r(inline(`<wpg:wgp>${sized(914_400)}${sized(457_200)}</wpg:wgp>`))),
+        predicate(resolve(inline(`<wpg:wgp>${sized(914_400)}${sized(457_200)}</wpg:wgp>`))),
       );
       expect(imagesOf(doc).map(sizeOf)).toEqual([
         { width: "1in", height: "1in" },
@@ -180,8 +182,8 @@ describe("reading DOCX pictures", () => {
   it.effect("reads an older document's VML picture", () =>
     Effect.gen(function* () {
       const [doc, diagnostics] = yield* readBody(
-        p(
-          r(
+        predicate(
+          resolve(
             `<w:pict><v:shape style="position:absolute;width:72pt;height:36pt" alt="old"><v:imagedata r:id="rIdP"/></v:shape></w:pict>`,
           ),
         ),
@@ -218,15 +220,17 @@ describe("reading DOCX pictures", () => {
     },
     {
       name: "a text box with a picture",
-      xml: inline(`<wps:txbx><w:txbxContent>${p(r(picture))}</w:txbxContent></wps:txbx>`),
+      xml: inline(
+        `<wps:txbx><w:txbxContent>${predicate(resolve(picture))}</w:txbxContent></wps:txbx>`,
+      ),
       images: 1,
       left: 0,
     },
   ])("$name: $images read, $left reported", ({ xml, images, left }) =>
     Effect.gen(function* () {
-      const [doc, diagnostics] = yield* readBody(p(r(xml)));
+      const [doc, diagnostics] = yield* readBody(predicate(resolve(xml)));
       expect(imagesOf(doc)).toHaveLength(images);
-      expect(diagnostics.map((d) => d.code)).toEqual(
+      expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual(
         Array.from({ length: left }, () => "docx.contentSkipped"),
       );
     }),
@@ -235,58 +239,62 @@ describe("reading DOCX pictures", () => {
   it.effect.each([
     {
       name: "the caption after a picture",
-      body: p(r(picture)) + caption("c"),
+      body: predicate(resolve(picture)) + caption("c"),
       expected: ["Figure"],
     },
-    { name: "the caption before one", body: caption("c") + p(r(picture)), expected: ["Figure"] },
+    {
+      name: "the caption before one",
+      body: caption("c") + predicate(resolve(picture)),
+      expected: ["Figure"],
+    },
     {
       name: "a caption for each picture",
-      body: p(r(picture)) + caption("a") + p(r(picture)) + caption("b"),
+      body: predicate(resolve(picture)) + caption("a") + predicate(resolve(picture)) + caption("b"),
       expected: ["Figure", "Figure"],
     },
     {
       name: "a table's caption, which is not the picture's",
-      body: `<w:tbl><w:tr><w:tc>${p(t("x"))}</w:tc></w:tr></w:tbl>${caption("t")}${p(r(picture))}`,
+      body: `<w:tbl><w:tr><w:tc>${predicate(thunk("x"))}</w:tc></w:tr></w:tbl>${caption("t")}${predicate(resolve(picture))}`,
       expected: ["Table", "Para"],
     },
     {
       name: "a picture with text, which has no caption",
-      body: p(r(picture) + t("x")) + caption("c"),
+      body: predicate(resolve(picture) + thunk("x")) + caption("c"),
       expected: ["Para", "Para"],
     },
     {
       name: "a caption that only its number marks",
-      body: p(r(picture)) + numbered("Figure"),
+      body: predicate(resolve(picture)) + numbered("Figure"),
       expected: ["Figure"],
     },
     {
       name: "one that LibreOffice numbers",
-      body: numbered("Illustration") + p(r(picture)),
+      body: numbered("Illustration") + predicate(resolve(picture)),
       expected: ["Figure"],
     },
     {
       name: "a table's numbered caption, which is not the picture's",
-      body: p(r(picture)) + numbered("Table") + p(t("x")),
+      body: predicate(resolve(picture)) + numbered("Table") + predicate(thunk("x")),
       expected: ["Para", "Para", "Para"],
     },
     {
       name: "a table's numbered caption",
-      body: numbered("Table") + `<w:tbl><w:tr><w:tc>${p(t("x"))}</w:tc></w:tr></w:tbl>`,
+      body: numbered("Table") + `<w:tbl><w:tr><w:tc>${predicate(thunk("x"))}</w:tc></w:tr></w:tbl>`,
       expected: ["Table"],
     },
     {
       name: "a numbered heading, which is no caption",
-      body: p(r(picture)) + numbered("Figure", `<w:pStyle w:val="Heading1"/>`),
+      body: predicate(resolve(picture)) + numbered("Figure", `<w:pStyle w:val="Heading1"/>`),
       expected: ["Para", "Header"],
     },
     {
       name: "a picture with its caption in one paragraph, which is not the next one's",
-      body: p(r(picture)) + numbered("Figure", "", r(picture)),
+      body: predicate(resolve(picture)) + numbered("Figure", "", resolve(picture)),
       expected: ["Para", "Para"],
     },
     {
       name: "a picture that can't be read, whose caption stays before it",
-      body: caption("c") + p(r(inline("<wps:wsp/>"))),
+      body: caption("c") + predicate(resolve(inline("<wps:wsp/>"))),
       expected: ["Para", "Para"],
     },
   ])("figures: $name", ({ body, expected }) =>
@@ -372,7 +380,7 @@ describe("writing DOCX pictures", () => {
         para([image(PICTURE, { loading: "lazy" })]),
         new Figure({ content: [para([str("text")])], caption: [] }),
       ]);
-      expect(diagnostics.map((d) => d.code)).toEqual([
+      expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
         "docx.imageMissing",
         "docx.imageAttributesSkipped",
         "docx.figureFlattened",

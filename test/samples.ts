@@ -81,60 +81,60 @@ import {
   type WriteError,
 } from "@thomasfosterau/effect-document";
 
-const s = (text: string) => new Str({ text });
+const callback = (text: string) => new Str({ text });
 
 /** An inline sample for each inline feature. */
 const INLINE: Partial<Record<Feature, Inline>> = {
-  "inline.str": s("x"),
+  "inline.str": callback("x"),
   "inline.space": new Space(),
   "inline.softBreak": new SoftBreak(),
   "inline.lineBreak": new LineBreak(),
-  "inline.emph": emph([s("x")]),
-  "inline.strong": strong([s("x")]),
-  "inline.underline": new Underline({ content: [s("x")] }),
-  "inline.strikeout": new Strikeout({ content: [s("x")] }),
-  "inline.superscript": new Superscript({ content: [s("x")] }),
-  "inline.subscript": new Subscript({ content: [s("x")] }),
-  "inline.smallCaps": new SmallCaps({ content: [s("x")] }),
-  "inline.quoted": new Quoted({ quoteType: "double", content: [s("x")] }),
+  "inline.emph": emph([callback("x")]),
+  "inline.strong": strong([callback("x")]),
+  "inline.underline": new Underline({ content: [callback("x")] }),
+  "inline.strikeout": new Strikeout({ content: [callback("x")] }),
+  "inline.superscript": new Superscript({ content: [callback("x")] }),
+  "inline.subscript": new Subscript({ content: [callback("x")] }),
+  "inline.smallCaps": new SmallCaps({ content: [callback("x")] }),
+  "inline.quoted": new Quoted({ quoteType: "double", content: [callback("x")] }),
   "inline.cite": new Cite({
     citations: [new Citation({ id: "c", prefix: [], suffix: [], mode: "normal" })],
-    content: [s("x")],
+    content: [callback("x")],
   }),
   "inline.code": new Code({ text: "x" }),
   "inline.math": new Math({ mathType: "inline", text: "x" }),
   "inline.rawInline": new RawInline({ format: "html", text: "x" }),
-  "inline.link": new Link({ content: [s("x")], target: { url: "https://example.com/" } }),
-  "inline.image": new Image({ alt: [s("x")], target: { url: "x.png" } }),
-  "inline.note": new Note({ content: [para([s("x")])] }),
+  "inline.link": new Link({ content: [callback("x")], target: { url: "https://example.com/" } }),
+  "inline.image": new Image({ alt: [callback("x")], target: { url: "x.png" } }),
+  "inline.note": new Note({ content: [para([callback("x")])] }),
   // a span says something through its id
   "inline.span": new Span({
     attr: Option.some(Attributes.make({ id: Option.some("x") })),
-    content: [s("x")],
+    content: [callback("x")],
   }),
 };
 
 /** A block sample for each block feature. */
 const BLOCK: Partial<Record<Feature, Block>> = {
-  "block.plain": new Plain({ content: [s("x")] }),
-  "block.para": para([s("x")]),
-  "block.lineBlock": new LineBlock({ lines: [[s("a")], [s("b")]] }),
+  "block.plain": new Plain({ content: [callback("x")] }),
+  "block.para": para([callback("x")]),
+  "block.lineBlock": new LineBlock({ lines: [[callback("a")], [callback("b")]] }),
   "block.codeBlock": new CodeBlock({ text: "x = 1" }),
   "block.rawBlock": new RawBlock({ format: "html", text: "<p>x</p>" }),
-  "block.blockQuote": new BlockQuote({ content: [para([s("x")])] }),
-  "block.orderedList": orderedList([[para([s("a")])], [para([s("b")])]]),
-  "block.bulletList": bulletList([[para([s("a")])], [para([s("b")])]]),
+  "block.blockQuote": new BlockQuote({ content: [para([callback("x")])] }),
+  "block.orderedList": orderedList([[para([callback("a")])], [para([callback("b")])]]),
+  "block.bulletList": bulletList([[para([callback("a")])], [para([callback("b")])]]),
   "block.definitionList": new DefinitionList({
-    items: [new DefinitionItem({ term: [s("t")], definitions: [[para([s("d")])]] })],
+    items: [new DefinitionItem({ term: [callback("t")], definitions: [[para([callback("d")])]] })],
   }),
-  "block.header": header(1, [s("x")]),
+  "block.header": header(1, [callback("x")]),
   "block.horizontalRule": new HorizontalRule(),
   "block.figure": new Figure({
-    caption: [para([s("c")])],
-    content: [para([new Image({ alt: [s("x")], target: { url: "x.png" } })])],
+    caption: [para([callback("c")])],
+    content: [para([new Image({ alt: [callback("x")], target: { url: "x.png" } })])],
   }),
-  "block.div": new Div({ content: [para([s("x")])] }),
-  "block.table": table({ rows: [[[para([s("a")])], [para([s("b")])]]] }),
+  "block.div": new Div({ content: [para([callback("x")])] }),
+  "block.table": table({ rows: [[[para([callback("a")])], [para([callback("b")])]]] }),
 };
 
 /** A sheet-level sample for each spreadsheet feature. */
@@ -144,7 +144,7 @@ const BLOCK: Partial<Record<Feature, Block>> = {
  * header, so a sample's typed cells sit in the data rows.
  */
 const sheet = (name: string, rows: ReadonlyArray<ReadonlyArray<SheetCell>>) =>
-  worksheet(name, [(rows[0] ?? []).map((_, c) => cell.text(`h${c + 1}`)), ...rows]);
+  worksheet(name, [(rows[0] ?? []).map((_, index) => cell.text(`h${index + 1}`)), ...rows]);
 
 const SHEET: Partial<Record<Feature, Block[]>> = {
   "sheet.worksheet": [sheet("S", [[cell.text("x")]])],
@@ -195,7 +195,7 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
   "cell.error": [sheet("S", [[cell.error("#DIV/0!")]])],
   "cell.blank": [sheet("S", [[cell.text("x"), cell.blank(), cell.text("y")]])],
   "cell.formula": [sheet("S", [[cell.formula("1+1", "2")]])],
-  "cell.richText": [sheet("S", [[new CellRichText({ runs: [strong([s("x")])] })]])],
+  "cell.richText": [sheet("S", [[new CellRichText({ runs: [strong([callback("x")])] })]])],
   "cell.style": [
     sheet("S", [
       [
@@ -215,14 +215,14 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
         col: 0,
         comment: new Comment({
           author: Option.some("Ann"),
-          content: [para([strong([s("Ann:")])]), para([s("first line")])],
+          content: [para([strong([callback("Ann:")])]), para([callback("first line")])],
           replies: [],
         }),
       }),
       new CellComment({
         row: 1,
         col: 1,
-        comment: new Comment({ content: [para([s("no author")])], replies: [] }),
+        comment: new Comment({ content: [para([callback("no author")])], replies: [] }),
       }),
     ]),
   ],
@@ -235,12 +235,12 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
           author: Option.some("Ann"),
           date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe("2024-01-02T03:04:05.678Z"))),
           resolved: Option.some(true),
-          content: [para([s("Is this right?")]), para([s("Check the total.")])],
+          content: [para([callback("Is this right?")]), para([callback("Check the total.")])],
           replies: [
             new Comment({
               author: Option.some("Bo"),
               date: Option.some(DateTime.toDateUtc(DateTime.makeUnsafe("2024-01-02T04:00:00Z"))),
-              content: [para([s("Yes.")])],
+              content: [para([callback("Yes.")])],
               replies: [],
             }),
           ],
@@ -254,13 +254,13 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
         new CellRichText({
           runs: [
             new Link({
-              content: [s("site")],
+              content: [callback("site")],
               target: { url: "https://example.com/a?b=1&c=2", title: Option.some("tip") },
             }),
           ],
         }),
         new CellRichText({
-          runs: [new Link({ content: [s("cell")], target: { url: "#S!A1" } })],
+          runs: [new Link({ content: [callback("cell")], target: { url: "#S!A1" } })],
         }),
       ],
     ]),
@@ -269,36 +269,40 @@ const SHEET: Partial<Record<Feature, Block[]>> = {
 
 /** A deck-level sample for each presentation feature. */
 const DECK: Partial<Record<Feature, Block[]>> = {
-  "deck.slideShow": [slideShow([slide([textBox([para([s("x")])])])])],
-  "deck.notes": [slideShow([slide([textBox([para([s("x")])])], [para([s("n")])])])],
+  "deck.slideShow": [slideShow([slide([textBox([para([callback("x")])])])])],
+  "deck.notes": [slideShow([slide([textBox([para([callback("x")])])], [para([callback("n")])])])],
   "deck.layout": [
     slideShow([
-      new Slide({ layout: Option.some("Title Slide"), shapes: [textBox([para([s("x")])])] }),
+      new Slide({ layout: Option.some("Title Slide"), shapes: [textBox([para([callback("x")])])] }),
     ]),
   ],
   "deck.hidden": [
     slideShow([
-      slide([textBox([para([s("x")])])]),
-      new Slide({ hidden: Option.some(true), shapes: [textBox([para([s("x")])])] }),
+      slide([textBox([para([callback("x")])])]),
+      new Slide({ hidden: Option.some(true), shapes: [textBox([para([callback("x")])])] }),
     ]),
   ],
   "deck.section": [
-    slideShow([new Slide({ section: Option.some("Part"), shapes: [textBox([para([s("x")])])] })]),
+    slideShow([
+      new Slide({ section: Option.some("Part"), shapes: [textBox([para([callback("x")])])] }),
+    ]),
   ],
-  "shape.textBox": [slideShow([slide([textBox([para([s("x")])])])])],
+  "shape.textBox": [slideShow([slide([textBox([para([callback("x")])])])])],
   "shape.picture": [slideShow([slide([new Picture({ src: "x.png", alt: Option.some("x") })])])],
   "shape.table": [
-    slideShow([slide([new TableShape({ table: table({ rows: [[[para([s("x")])]]] }) })])]),
+    slideShow([slide([new TableShape({ table: table({ rows: [[[para([callback("x")])]]] }) })])]),
   ],
   "shape.placeholder": [
-    slideShow([slide([new Placeholder({ placeholderType: "body", content: [para([s("x")])] })])]),
+    slideShow([
+      slide([new Placeholder({ placeholderType: "body", content: [para([callback("x")])] })]),
+    ]),
   ],
   "shape.geometry": [
     slideShow([
       slide([
         new TextBox({
           geometry: Option.some(new ShapeGeometry({ x: 72, y: 36, width: 288, height: 72 })),
-          content: [para([s("x")])],
+          content: [para([callback("x")])],
         }),
       ]),
     ]),
@@ -306,7 +310,7 @@ const DECK: Partial<Record<Feature, Block[]>> = {
   // a deck's heading is a slide's title, in a title placeholder
   "block.header": [
     slideShow([
-      slide([new Placeholder({ placeholderType: "title", content: [header(1, [s("x")])] })]),
+      slide([new Placeholder({ placeholderType: "title", content: [header(1, [callback("x")])] })]),
     ]),
   ],
 };
@@ -317,9 +321,9 @@ export type Family = "prose" | "sheet" | "deck";
 /** The prose blocks sampling an inline or block feature, if it is one. */
 const proseSample = (feature: Feature): Option.Option<Block[]> => {
   const inline = INLINE[feature];
-  if (inline !== undefined) return Option.some([para([s("a "), inline, s(" b")])]);
+  if (inline !== undefined) return Option.some([para([callback("a "), inline, callback(" b")])]);
   const block = BLOCK[feature];
-  return Option.map(Option.fromUndefinedOr(block), (b) => [b]);
+  return Option.map(Option.fromUndefinedOr(block), (other) => [other]);
 };
 
 /**
@@ -327,7 +331,7 @@ const proseSample = (feature: Feature): Option.Option<Block[]> => {
  * give layout-inferring readers (PDF) context; a deck holds them in a text box.
  */
 const wrapProse = (blocks: Block[], family: Family): Document => {
-  const around = [para([s("Intro text.")]), ...blocks, para([s("Outro text.")])];
+  const around = [para([callback("Intro text.")]), ...blocks, para([callback("Outro text.")])];
   return family === "deck" ? document([slideShow([slide([textBox(around)])])]) : document(around);
 };
 

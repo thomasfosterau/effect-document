@@ -11,14 +11,14 @@
  * through the same layout pass as text from a real text layer.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { PdfFile } from "./cos/file.ts";
@@ -145,12 +145,12 @@ const componentsOf = (file: PdfFile, space?: PdfObject): Option.Option<Component
     );
   }
   if (!isArray(space)) return Option.none();
-  const [family, arg] = space.items.map((x) => file.resolve(x));
+  const [family, arg] = space.items.map((item) => file.resolve(item));
   if (!isName(family)) return Option.none();
   if (family.name !== "ICCBased" || !isStream(arg)) return componentsOf(file, family);
-  const n = file.lookupNumber(arg.dict, "N");
+  const option = file.lookupNumber(arg.dict, "N");
   return Option.filter(
-    n,
+    option,
     (count): count is Components => count === 1 || count === 3 || count === 4,
   );
 };
@@ -167,9 +167,12 @@ const entry = (
   );
 
 const parametersOf = (parms: Option.Option<PdfDict>) =>
-  Rec.fromEntries(
-    Arr.filter(
-      Option.match(parms, { onNone: () => [], onSome: (d) => Arr.fromIterable(d.entries) }),
+  Record.fromEntries(
+    Array.filter(
+      Option.match(parms, {
+        onNone: () => [],
+        onSome: (pdfDict) => Array.fromIterable(pdfDict.entries),
+      }),
       (pair): pair is [string, number | boolean] =>
         Predicate.isNumber(pair[1]) || Predicate.isBoolean(pair[1]),
     ),
@@ -177,7 +180,7 @@ const parametersOf = (parms: Option.Option<PdfDict>) =>
 
 /** The decoded `/JBIG2Globals` stream named in a JBIG2 image's parameters. */
 const globalsOf = (file: PdfFile, parms: Option.Option<PdfDict>): Option.Option<Uint8Array> => {
-  const globals = Option.map(parms, (d) => file.lookup(d, "JBIG2Globals"));
+  const globals = Option.map(parms, (pdfDict) => file.lookup(pdfDict, "JBIG2Globals"));
   return Option.flatMap(Option.filter(globals, isStream), (stream) =>
     Result.getSuccess(Result.try(() => file.decodeImage(stream).data)),
   );
@@ -199,16 +202,16 @@ const sampled = (
   const components = mask
     ? Option.some<Components>(1)
     : Option.flatMap(entry(file, dict, "ColorSpace", "CS"), (cs) => componentsOf(file, cs));
-  return Option.flatMap(components, (n) =>
+  return Option.flatMap(components, (count) =>
     // a truncated image would leave an engine reading past the end
     SAMPLE_BITS.has(bitsPerComponent) &&
-    data.length >= Math.ceil((width * n * bitsPerComponent) / 8) * height
+    data.length >= Math.ceil((width * count * bitsPerComponent) / 8) * height
       ? Option.some<OcrSampledImage>({
           _tag: "Samples",
           data,
           width,
           height,
-          components: n,
+          components: count,
           bitsPerComponent,
           mask,
         })
@@ -223,7 +226,10 @@ const dimension = (
   key: string,
   short: string,
 ): Option.Option<number> =>
-  Option.filter(entry(file, dict, key, short), (v): v is number => Predicate.isNumber(v) && v >= 1);
+  Option.filter(
+    entry(file, dict, key, short),
+    (value): value is number => Predicate.isNumber(value) && value >= 1,
+  );
 
 /**
  * A page image as an {@link OcrImage}, or none when it can't be given to an
@@ -238,6 +244,7 @@ export const toOcrImage = (file: PdfFile, stream: PdfStream): Option.Option<OcrI
     const decoded = yield* Result.getSuccess(Result.try(() => file.decodeImage(stream)));
     const codec = Option.flatMap(decoded.imageFilter, codecOf);
     if (Option.isNone(codec)) return yield* sampled(file, dict, decoded.data, width, height);
+
     const image: OcrEncodedImage = {
       _tag: "Encoded",
       codec: codec.value,
@@ -275,9 +282,9 @@ const continues = (line: OcrLine, word: OcrWord): boolean => {
  * zero-height words are dropped.
  */
 const linesOf = (words: ReadonlyArray<OcrWord>): OcrLine[] =>
-  Arr.reduce(
-    Arr.filter(words, (w) => w.text.trim() !== "" && w.bottom > w.top),
-    Arr.empty<OcrLine>(),
+  Array.reduce(
+    Array.filter(words, (word) => word.text.trim() !== "" && word.bottom > word.top),
+    Array.empty<OcrLine>(),
     (lines, word) => {
       const line = lines.at(-1);
       if (line === undefined || !continues(line, word)) {
@@ -306,32 +313,38 @@ export const ocrGlyphs = (
   width: number,
   height: number,
 ): TextGlyph[] => {
-  const [a, b, c, d, e, f] = matrix;
+  const [first, second, third, delta, end, value] = matrix;
   // image pixels (origin top-left) to the page
   const place = (px: number, py: number): readonly [number, number] => {
-    const u = px / width;
-    const v = 1 - py / height;
-    return [a * u + c * v + e, b * u + d * v + f];
+    const quotient = px / width;
+    const difference = 1 - py / height;
+    return [
+      first * quotient + third * difference + end,
+      second * quotient + delta * difference + value,
+    ];
   };
   return linesOf(words).map((line) => {
-    const left = line.words.reduce((m, w) => Math.min(m, w.left), Number.POSITIVE_INFINITY);
-    const heights = Arr.sort(
-      line.words.map((w) => w.bottom - w.top),
+    const left = line.words.reduce(
+      (total, word) => Math.min(total, word.left),
+      Number.POSITIVE_INFINITY,
+    );
+    const heights = Array.sort(
+      line.words.map((word) => word.bottom - word.top),
       byNumber,
     );
-    const [x, y] = place(left, line.bottom);
+    const [xValue, yValue] = place(left, line.bottom);
     const [ex, ey] = place(line.right, line.bottom);
     const [tx, ty] = place(left, line.bottom - (heights[Math.floor(heights.length / 2)] ?? 0));
     return {
-      text: line.words.map((w) => w.text.trim()).join(" "),
-      x,
-      y,
-      width: Math.hypot(ex - x, ey - y),
-      size: Math.hypot(tx - x, ty - y),
+      text: line.words.map((word) => word.text.trim()).join(" "),
+      x: xValue,
+      y: yValue,
+      width: Math.hypot(ex - xValue, ey - yValue),
+      size: Math.hypot(tx - xValue, ty - yValue),
       bold: false,
       italic: false,
       monospace: false,
-      upright: Math.abs(ey - y) <= Math.abs(ex - x) * 0.05 + 1e-6 && ex >= x,
+      upright: Math.abs(ey - yValue) <= Math.abs(ex - xValue) * 0.05 + 1e-6 && ex >= xValue,
       mcid: Option.none(),
       artifact: false,
     };

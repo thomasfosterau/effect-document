@@ -151,8 +151,8 @@ export const textInlines = (text: string): ReadonlyArray<Inline> =>
   );
 
 /** Whether an inline is a whitespace node (`Space` or `SoftBreak`). */
-const isSpacing = (i: Inline): boolean =>
-  Predicate.isTagged(i, "Space") || Predicate.isTagged(i, "SoftBreak");
+const isSpacing = (inline: Inline): boolean =>
+  Predicate.isTagged(inline, "Space") || Predicate.isTagged(inline, "SoftBreak");
 
 /**
  * `inlines` normalised, as readers should emit them: adjacent `Str`s
@@ -161,17 +161,17 @@ const isSpacing = (i: Inline): boolean =>
  * containers (`Emph`, `Link`, …) is left as it is.
  */
 export const normalizeInlines = (inlines: ReadonlyArray<Inline>): ReadonlyArray<Inline> =>
-  inlines.reduce<Array<Inline>>((out, i) => {
-    if (Predicate.isTagged(i, "Str") && i.text === "") return out;
+  inlines.reduce<Array<Inline>>((out, inline) => {
+    if (Predicate.isTagged(inline, "Str") && inline.text === "") return out;
     const last = out.at(-1);
     if (last === undefined) {
-      out.push(i);
-    } else if (Predicate.isTagged(last, "Str") && Predicate.isTagged(i, "Str")) {
-      out[out.length - 1] = str(last.text + i.text);
-    } else if (isSpacing(last) && isSpacing(i)) {
-      if (Predicate.isTagged(i, "SoftBreak")) out[out.length - 1] = i;
+      out.push(inline);
+    } else if (Predicate.isTagged(last, "Str") && Predicate.isTagged(inline, "Str")) {
+      out[out.length - 1] = str(last.text + inline.text);
+    } else if (isSpacing(last) && isSpacing(inline)) {
+      if (Predicate.isTagged(inline, "SoftBreak")) out[out.length - 1] = inline;
     } else {
-      out.push(i);
+      out.push(inline);
     }
     return out;
   }, []);

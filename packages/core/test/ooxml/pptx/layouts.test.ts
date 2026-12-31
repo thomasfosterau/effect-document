@@ -47,6 +47,7 @@ const laidOut = (...shapes: ReadonlyArray<Shape>) =>
     assert(Predicate.isTagged(content, "Bytes"));
     const xml = strFromU8(unzipSync(content.bytes)["ppt/slides/slide1.xml"] ?? new Uint8Array());
     const { blocks } = yield* makePptxReader().read(content);
+
     const [show] = blocks;
     assert(show !== undefined && Predicate.isTagged(show, "SlideShow"));
     const [first] = show.slides;
@@ -76,10 +77,17 @@ describe("PPTX layouts", () => {
       const written = yield* laidOut(...shapes);
       expect(written).toMatchObject({ layout, stated });
       expect(written.places).toHaveLength(shapes.length);
-      const ordered = written.places.toSorted((a, b) => a.y - b.y);
-      expect(ordered.every(({ y, height }) => y >= 0 && y + height <= 540)).toBe(true);
+      const ordered = written.places.toSorted((place, right) => place.y - right.y);
+      expect(ordered.every(({ y: yValue, height }) => yValue >= 0 && yValue + height <= 540)).toBe(
+        true,
+      );
       expect(
-        ordered.slice(1).every(({ y }, i) => y >= (ordered[i]?.y ?? 0) + (ordered[i]?.height ?? 0)),
+        ordered
+          .slice(1)
+          .every(
+            ({ y: yValue }, index) =>
+              yValue >= (ordered[index]?.y ?? 0) + (ordered[index]?.height ?? 0),
+          ),
       ).toBe(true);
     }),
   );
@@ -96,9 +104,9 @@ describe("PPTX layouts", () => {
       const parts = unzipSync(content.bytes);
       for (const path of ["ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml"]) {
         const xml = strFromU8(parts[path] ?? new Uint8Array());
-        expect([...new Set([...xml.matchAll(/ lang="([^"]*)"/g)].map((m) => m[1]))]).toEqual(
-          expected,
-        );
+        expect([
+          ...new Set([...xml.matchAll(/ lang="([^"]*)"/g)].map((match) => match[1])),
+        ]).toEqual(expected);
       }
     }),
   );

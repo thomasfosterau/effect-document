@@ -5,7 +5,7 @@
  * written as the word of its kind nearest its width.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import { Border, type BorderLine, Borders } from "../../index.ts";
@@ -109,6 +109,6 @@ export const NO_BORDER = borderXml(Borders.make({}));
 
 /** The colours `borders` names. */
 export const borderColors = (borders: Borders): ReadonlyArray<string> =>
-  Arr.dedupe(
-    SIDES.flatMap((name) => Option.toArray(Option.flatMap(borders[name], (b) => b.color))),
+  Array.dedupe(
+    SIDES.flatMap((name) => Option.toArray(Option.flatMap(borders[name], (other) => other.color))),
   );

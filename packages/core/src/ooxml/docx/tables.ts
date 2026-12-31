@@ -5,7 +5,7 @@
  * caption paragraph is its own.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { ColSpec } from "../../index.ts";
 import { type CellAlign, commonAlign } from "../shared/aligns.ts";
@@ -113,7 +113,7 @@ const ALIGNS = new Map<string, "left" | "right" | "center">([
 
 /** The alignment every paragraph of a cell gives itself. */
 export const alignOf = (tc: XmlElement): CellAlign => {
-  const [first, ...rest] = findChildren(tc, "p").map((p) => propAttr(p, "pPr", "jc"));
+  const [first, ...rest] = findChildren(tc, "p").map((child) => propAttr(child, "pPr", "jc"));
   return first !== undefined && rest.every((jc) => Option.getOrNull(jc) === Option.getOrNull(first))
     ? Option.flatMap(first, (jc) => Option.fromUndefinedOr(ALIGNS.get(jc)))
     : Option.none();
@@ -144,21 +144,21 @@ export const columnsOf = (
   const aligns = new Map<number, Array<CellAlign>>();
   [...head, ...body].flat().forEach(({ tc, column, colSpan }) => {
     if (fixed || Option.exists(tc, isSized))
-      for (let c = column; c < column + colSpan; c++) sized.add(c);
+      for (let code = column; code < column + colSpan; code++) sized.add(code);
   });
-  (Arr.isReadonlyArrayEmpty(body) ? head : body).flat().forEach(({ tc, column, colSpan }) => {
+  (Array.isReadonlyArrayEmpty(body) ? head : body).flat().forEach(({ tc, column, colSpan }) => {
     if (colSpan > 1 || Option.isNone(tc)) return;
     const seen = aligns.get(column) ?? [];
     seen.push(alignOf(tc.value));
     aligns.set(column, seen);
   });
-  const specs = widths.map((col, c) => {
+  const specs = widths.map((col, index) => {
     const width = Number.parseFloat(getAttr(col, "w") ?? "");
     return new ColSpec({
-      align: commonAlign(aligns.get(c) ?? []),
+      align: commonAlign(aligns.get(index) ?? []),
       // a thousandth is finer than Word shows, and coarser than a twentieth of a point
       width:
-        sized.has(c) && width > 0
+        sized.has(index) && width > 0
           ? Option.some(Math.round((width / textWidth) * 1000) / 1000)
           : Option.none(),
     });
@@ -208,18 +208,20 @@ export const tableCaptions = (
   isCaption: (p: XmlElement) => boolean,
 ): ReadonlyMap<XmlElement, XmlElement> => {
   const content = siblings.filter((el) => CONTENT.includes(el.name));
-  const captionAt = (i: number) =>
-    Option.filter(Option.fromUndefinedOr(content[i]), (el) => el.name === "p" && isCaption(el));
+  const captionAt = (index: number) =>
+    Option.filter(Option.fromUndefinedOr(content[index]), (el) => el.name === "p" && isCaption(el));
   return new Map(
-    content.flatMap((el, i) => {
+    content.flatMap((el, index) => {
       if (el.name !== "tbl") return [];
-      const pictured = content[i - 2];
+      const pictured = content[index - 2];
       const before = Option.filter(
-        captionAt(i - 1),
+        captionAt(index - 1),
         () => pictured === undefined || pictured.name !== "p" || !hasPicture(pictured),
       );
-      const after = Option.filter(captionAt(i + 1), () => content[i + 2]?.name !== "tbl");
-      return Option.toArray(Option.orElse(before, () => after)).map((p) => [el, p] as const);
+      const after = Option.filter(captionAt(index + 1), () => content[index + 2]?.name !== "tbl");
+      return Option.toArray(Option.orElse(before, () => after)).map(
+        (xmlElement) => [el, xmlElement] as const,
+      );
     }),
   );
 };

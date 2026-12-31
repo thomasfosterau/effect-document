@@ -21,8 +21,8 @@ import { arbitraryDocument, type Family } from "../arbitrary.ts";
 const toJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 /** A result as text: its JSON (so key order counts), or its failure. */
-const json = <A, E>(r: Result.Result<A, E>): string =>
-  Result.match(r, { onSuccess: toJson, onFailure: (e) => `failed: ${String(e)}` });
+const json = <A, E>(result: Result.Result<A, E>): string =>
+  Result.match(result, { onSuccess: toJson, onFailure: (entry) => `failed: ${String(entry)}` });
 
 const agrees = (doc: Document): boolean => {
   const ours = encodeDocumentResult(doc);

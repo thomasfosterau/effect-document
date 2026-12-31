@@ -11,8 +11,8 @@ const forbidden = [/["'`]effect\/(?:unstable|httpapi)(?:\/[^"'`]*)?["'`]/];
 const failures = [];
 for (const name of packages) {
   const dist = join("packages", name, "dist");
-  const files = readdirSync(dist, { recursive: true, encoding: "utf8" }).filter((f) =>
-    /\.(?:js|mjs|cjs|d\.ts|d\.mts|d\.cts)$/.test(f),
+  const files = readdirSync(dist, { recursive: true, encoding: "utf8" }).filter((field) =>
+    /\.(?:js|mjs|cjs|d\.ts|d\.mts|d\.cts)$/.test(field),
   );
   if (files.length === 0) failures.push(`${dist}: no built files (run vp run -r build first)`);
   for (const file of files) {

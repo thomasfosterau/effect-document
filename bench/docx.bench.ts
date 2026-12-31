@@ -36,13 +36,13 @@ const groups = (name: string, sections: number): Array<Group> => {
       sections: [
         {
           children: paragraphs.map(
-            (p, i) =>
+            (paragraph, index) =>
               new DocxLib.Paragraph(
-                i % 4 === 0
-                  ? { text: p, heading: DocxLib.HeadingLevel.HEADING_2 }
+                index % 4 === 0
+                  ? { text: paragraph, heading: DocxLib.HeadingLevel.HEADING_2 }
                   : {
                       children: [
-                        new DocxLib.TextRun(p),
+                        new DocxLib.TextRun(paragraph),
                         new DocxLib.TextRun({ text: " bold", bold: true }),
                       ],
                     },

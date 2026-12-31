@@ -76,7 +76,7 @@ const styledBook = (styles: string, count: number, theme: string) =>
       zipSync({
         ...partsOf(content),
         "xl/worksheets/sheet1.xml": strToU8(
-          `<worksheet xmlns="x"><sheetData><row r="1">${Array.from({ length: count }, (_, s) => `<c s="${s}"><v>1</v></c>`).join("")}</row></sheetData></worksheet>`,
+          `<worksheet xmlns="x"><sheetData><row r="1">${Array.from({ length: count }, (_, index) => `<c s="${index}"><v>1</v></c>`).join("")}</row></sheetData></worksheet>`,
         ),
         "xl/styles.xml": strToU8(`<styleSheet xmlns="x">${styles}</styleSheet>`),
         "xl/theme/theme1.xml": strToU8(theme),
@@ -121,8 +121,8 @@ describe("XLSX cell styles", () => {
         numberFormat: Option.some('0.00" <kg>"'),
       });
       const cells = [
-        ...["text", 1.5, true, cell.error("#N/A"), cell.formula("A1", 2)].map((c) =>
-          styledCell(c, all),
+        ...["text", 1.5, true, cell.error("#N/A"), cell.formula("A1", 2)].map((current) =>
+          styledCell(current, all),
         ),
         styledCell(cell.richText([str("a"), strong([str("b")])]), all),
         styledCell(DAY, format("d mmmm yyyy")),
@@ -147,8 +147,8 @@ describe("XLSX cell styles", () => {
         "xl/styles.xml",
       );
       expect(
-        Array.from(xml.matchAll(/numFmtId="(\d+)" fontId="(\d+)" \S+ \S+ xfId/g), (m) =>
-          m.slice(1),
+        Array.from(xml.matchAll(/numFmtId="(\d+)" fontId="(\d+)" \S+ \S+ xfId/g), (match) =>
+          match.slice(1),
         ),
       ).toEqual([
         ["0", "0"],
@@ -337,7 +337,7 @@ describe("XLSX cell styles", () => {
           styledCell(DAY, format("0.00")),
         ]),
       );
-      expect(found.map((d) => [d.code, d.path])).toEqual([
+      expect(found.map((data) => [data.code, data.path])).toEqual([
         ["xlsx.dateFormatMismatch", ["S", "D1"]],
         ["xlsx.dateFormatMismatch", ["S", "E1"]],
         ["xlsx.styleDropped", []],

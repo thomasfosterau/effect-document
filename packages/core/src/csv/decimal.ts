@@ -15,7 +15,7 @@
 export const exactDigits = 15;
 
 /** Powers of ten that a double holds exactly: 10^0 to 10^22. */
-const EXACT_POWERS_OF_TEN = Array.from({ length: 23 }, (_, k) => 10 ** k);
+const EXACT_POWERS_OF_TEN = Array.from({ length: 23 }, (_, index) => 10 ** index);
 
 /**
  * Their reciprocals, rounded: {@link longDecimal} multiplies by one where a
@@ -23,7 +23,7 @@ const EXACT_POWERS_OF_TEN = Array.from({ length: 23 }, (_, k) => 10 ** k);
  * decimal's reading). Its estimate need not be correctly rounded, as the
  * exact residual that follows decides whether it is.
  */
-const INVERSE_POWERS_OF_TEN = EXACT_POWERS_OF_TEN.map((p) => 1 / p);
+const INVERSE_POWERS_OF_TEN = EXACT_POWERS_OF_TEN.map((point) => 1 / point);
 
 /** Veltkamp's splitter for doubles: 2^27 + 1. */
 const SPLITTER = 134_217_729;
@@ -38,16 +38,16 @@ const scratch = {
  * `a * b` rounded, with `scratch.error` set to its rounding error, so the two
  * sum to the exact product (Dekker's product, with Veltkamp's split).
  */
-const twoProduct = (a: number, b: number): number => {
-  const p = a * b;
-  const ca = SPLITTER * a;
-  const ah = ca - (ca - a);
-  const al = a - ah;
-  const cb = SPLITTER * b;
-  const bh = cb - (cb - b);
-  const bl = b - bh;
-  scratch.error = ah * bh - p + ah * bl + al * bh + al * bl;
-  return p;
+const twoProduct = (left: number, right: number): number => {
+  const product = left * right;
+  const ca = SPLITTER * left;
+  const ah = ca - (ca - left);
+  const al = left - ah;
+  const cb = SPLITTER * right;
+  const bh = cb - (cb - right);
+  const bl = right - bh;
+  scratch.error = ah * bh - product + ah * bl + al * bh + al * bl;
+  return product;
 };
 
 /** 2^-53: half the gap between 1 and the next double up. */
@@ -58,14 +58,14 @@ const HALF_EPSILON = 2 ** -53;
  * the gap to the next one down; 0 otherwise (a power of two, whose gap below
  * is half the one above), for the caller to leave to `Number`.
  *
- * `c * 2^-53` is exact and lies in [ulp/2, ulp), at ulp/2 only when `c` is
- * a power of two: so `c` plus it rounds up to the next double, a gap of one
- * ulp, except for a power of two, where the tie rounds to `c` (its last bit
+ * `c * 2^-53` is exact and lies in [ulp/2, ulp), at ulp/2 only when `code` is
+ * a power of two: so `code` plus it rounds up to the next double, a gap of one
+ * ulp, except for a power of two, where the tie rounds to `code` (its last bit
  * is even) and the gap is 0. Arithmetic, where reading and writing the
  * double's bits through a typed array cost a tenth of a long decimal's
  * reading (bench/csv.bench.ts's floats table).
  */
-const ulpOf = (c: number): number => c + c * HALF_EPSILON - c;
+const ulpOf = (code: number): number => code + code * HALF_EPSILON - code;
 
 /**
  * The double a long plain decimal reads as, when a double holds its digits
@@ -108,25 +108,25 @@ const longDecimal = (
   const inverse = INVERSE_POWERS_OF_TEN[scale] ?? 1;
   const highPart = twoProduct(high, EXACT_POWERS_OF_TEN[total - 9] ?? 1);
   const highError = scratch.error;
-  let c = (highPart + low) * inverse;
-  let r = twoProduct(c, power) - highPart - low + (scratch.error - highError);
-  let halfUlp = (ulpOf(c) * power) / 2;
-  if (!(Math.abs(r) < halfUlp * (1 - 1e-9))) {
-    c -= r * inverse;
-    r = twoProduct(c, power) - highPart - low + (scratch.error - highError);
-    halfUlp = (ulpOf(c) * power) / 2;
+  let product = (highPart + low) * inverse;
+  let sum = twoProduct(product, power) - highPart - low + (scratch.error - highError);
+  let halfUlp = (ulpOf(product) * power) / 2;
+  if (!(Math.abs(sum) < halfUlp * (1 - 1e-9))) {
+    product -= sum * inverse;
+    sum = twoProduct(product, power) - highPart - low + (scratch.error - highError);
+    halfUlp = (ulpOf(product) * power) / 2;
   }
   // `c` is the correctly rounded value: `Number`'s, which is all a lossy read asks
-  if (!(Math.abs(r) < halfUlp * (1 - 1e-9))) return Number.NaN;
-  if (!exact) return negative ? -c : c;
+  if (!(Math.abs(sum) < halfUlp * (1 - 1e-9))) return Number.NaN;
+  if (!exact) return negative ? -product : product;
   // and the decimal the nearest of its length to it
-  if (!(Math.abs(r) < 0.5 - 1e-9)) return Number.NaN;
+  if (!(Math.abs(sum) < 0.5 - 1e-9)) return Number.NaN;
   // the decimals one digit shorter either side are whole tens of units from
   // the digits, at `r + last` below the double and `10 - last - r` above it:
   // one of them reads back as the double when within half its ulp
   const margin = halfUlp * (1 + 1e-9);
-  if (r + last < margin || 10 - last - r < margin) return Number.NaN;
-  return negative ? -c : c;
+  if (sum + last < margin || 10 - last - sum < margin) return Number.NaN;
+  return negative ? -product : product;
 };
 
 /** {@link scanDecimal}'s reading of a decimal's digits. */
@@ -150,23 +150,23 @@ const scanDecimal = (raw: string, from: number, end: number): boolean => {
   let low = 0;
   let total = 0;
   let point = -1;
-  let j = from;
+  let currentFrom = from;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, once per value of a number column: the measured hot path (bench/csv.bench.ts)
-  for (; j < end && total < 9; j++) {
-    const d = raw.charCodeAt(j) - 48;
-    if (d >= 0 && d <= 9) {
-      high = high * 10 + d;
+  for (; currentFrom < end && total < 9; currentFrom++) {
+    const difference = raw.charCodeAt(currentFrom) - 48;
+    if (difference >= 0 && difference <= 9) {
+      high = high * 10 + difference;
       total++;
-    } else if (d === -2 && point === -1) point = j;
+    } else if (difference === -2 && point === -1) point = currentFrom;
     else return false;
   }
   // oxlint-disable-next-line effect/imperative-loops -- the digits after the first nine, as above
-  for (; j < end; j++) {
-    const d = raw.charCodeAt(j) - 48;
-    if (d >= 0 && d <= 9) {
-      low = low * 10 + d;
+  for (; currentFrom < end; currentFrom++) {
+    const difference = raw.charCodeAt(currentFrom) - 48;
+    if (difference >= 0 && difference <= 9) {
+      low = low * 10 + difference;
       total++;
-    } else if (d === -2 && point === -1) point = j;
+    } else if (difference === -2 && point === -1) point = currentFrom;
     else return false;
   }
   scan.high = high;
@@ -266,19 +266,19 @@ const inText = { high: 0, low: 0, total: 0 };
  */
 const digitsInText = (text: string, from: number, end: number): number => {
   let { high, low, total } = inText;
-  let j = from;
+  let currentFrom = from;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, once per value of a number column read in place: the measured hot path (bench/csv.bench.ts)
-  for (; j < end; j++) {
-    const d = text.charCodeAt(j) - 48;
-    if (d < 0 || d > 9) break;
-    if (total < 9) high = high * 10 + d;
-    else low = low * 10 + d;
+  for (; currentFrom < end; currentFrom++) {
+    const difference = text.charCodeAt(currentFrom) - 48;
+    if (difference < 0 || difference > 9) break;
+    if (total < 9) high = high * 10 + difference;
+    else low = low * 10 + difference;
     total++;
   }
   inText.high = high;
   inText.low = low;
   inText.total = total;
-  return j;
+  return currentFrom;
 };
 
 /**

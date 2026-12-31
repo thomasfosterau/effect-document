@@ -175,8 +175,8 @@ export type PandocMetaValue =
 
 const constant = <const T extends ReadonlyArray<string>>(...tags: T) =>
   Schema.Struct({ t: Schema.Literals(tags) });
-const node = <const T extends string, C extends Schema.Top>(tag: T, c: C) =>
-  Schema.Struct({ t: Schema.Literal(tag), c });
+const node = <const T extends string, C extends Schema.Top>(tag: T, value: C) =>
+  Schema.Struct({ t: Schema.Literal(tag), c: value });
 
 const Inlines = Schema.Array(Schema.suspend((): Schema.Codec<PandocInline> => PandocInline));
 const Blocks = Schema.Array(Schema.suspend((): Schema.Codec<PandocBlock> => PandocBlock));

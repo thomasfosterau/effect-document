@@ -19,9 +19,9 @@ import {
 
 /** The failure of parsing `xml`, which must fail. */
 const failure = (xml: string) => {
-  const r = parseXmlResult(xml);
-  assert(Result.isFailure(r), "expected a parse failure");
-  return r.failure;
+  const xmlResult = parseXmlResult(xml);
+  assert(Result.isFailure(xmlResult), "expected a parse failure");
+  return xmlResult.failure;
 };
 
 describe("escaping", () => {
@@ -121,9 +121,9 @@ describe("parseXml", () => {
   });
 
   test("reports mismatched closing tags at the element", () => {
-    const e = failure("<a>\n  <b></a>");
-    expect(e.position).toEqual({ line: 2, column: 4 }); // the element name
-    expect(e.message).toContain("closing tag </a> does not match <b>");
+    const error = failure("<a>\n  <b></a>");
+    expect(error.position).toEqual({ line: 2, column: 4 }); // the element name
+    expect(error.message).toContain("closing tag </a> does not match <b>");
   });
 
   test("reports unterminated elements, attributes and comments with positions", () => {

@@ -15,7 +15,7 @@ const HEADER = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
 
 /** Whether `bytes` holds the PDF header at `at`. */
 const headerAt = (bytes: Uint8Array, at: number): boolean =>
-  HEADER.every((b, i) => bytes[at + i] === b);
+  HEADER.every((bound, index) => bytes[at + index] === bound);
 
 /**
  * The PDF sniffer: certain when the `%PDF-` header opens the first kilobyte;
@@ -25,8 +25,8 @@ const headerAt = (bytes: Uint8Array, at: number): boolean =>
 export const sniffPdf: Sniffer = (content) => {
   const bytes = contentToBytes(content);
   const limit = Math.min(HEADER_WINDOW, bytes.length - HEADER.length + 1);
-  const at = Array.from({ length: Math.max(0, limit) }, (_, i) => i).find((i) =>
-    headerAt(bytes, i),
+  const at = Array.from({ length: Math.max(0, limit) }, (_, index) => index).find((index) =>
+    headerAt(bytes, index),
   );
   if (at !== undefined)
     return Option.some({

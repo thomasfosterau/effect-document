@@ -16,7 +16,7 @@
  * required namespaces are understood, otherwise the `mc:Fallback`.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { Compiler, ParseError, Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -26,12 +26,12 @@ import * as Result from "effect/Result";
 // ============================================================================
 
 /** Escape text content for XML */
-export const escapeXml = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const escapeXml = (state: string): string =>
+  state.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Escape an attribute value for XML */
-export const escapeAttr = (s: string): string =>
-  escapeXml(s)
+export const escapeAttr = (state: string): string =>
+  escapeXml(state)
     .replace(/"/g, "&quot;")
     .replace(/\t/g, "&#9;")
     .replace(/\n/g, "&#10;")
@@ -44,9 +44,9 @@ const charRef = (code: number): string =>
     : "�";
 
 /** Unescape XML text content and attribute values */
-export const unescapeXml = (s: string): string =>
-  s.includes("&")
-    ? s.replace(/&(#x[0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g, (whole, ref: string) => {
+export const unescapeXml = (state: string): string =>
+  state.includes("&")
+    ? state.replace(/&(#x[0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g, (whole, ref: string) => {
         if (ref === "lt") {
           return "<";
         } else if (ref === "gt") {
@@ -65,7 +65,7 @@ export const unescapeXml = (s: string): string =>
           );
         }
       })
-    : s;
+    : state;
 
 // ============================================================================
 // Parsing
@@ -112,15 +112,25 @@ const space = " \t\r\n";
 const ws = Token.takeWhile(space);
 const ws1 = Token.takeWhile(space, { min: 1 });
 
-const isNameStartCode = (c: number): boolean =>
-  (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c === 95 || c === 58 || c >= 0xc0;
+const isNameStartCode = (code: number): boolean =>
+  (code >= 97 && code <= 122) ||
+  (code >= 65 && code <= 90) ||
+  code === 95 ||
+  code === 58 ||
+  code >= 0xc0;
 const isNameStart = (ch: string): boolean => isNameStartCode(ch.charCodeAt(0));
 const isNameChar = (ch: string): boolean => {
-  const c = ch.charCodeAt(0);
-  return isNameStartCode(c) || (c >= 48 && c <= 57) || c === 45 || c === 46 || c === 0xb7;
+  const code = ch.charCodeAt(0);
+  return (
+    isNameStartCode(code) ||
+    (code >= 48 && code <= 57) ||
+    code === 45 ||
+    code === 46 ||
+    code === 0xb7
+  );
 };
 const xmlName = Token.takeWhile(isNameChar, { min: 1 }).pipe(
-  Parser.filter((n) => isNameStart(n[0]!)),
+  Parser.filter((name) => isNameStart(name[0]!)),
   Parser.expected("name"),
 );
 
@@ -239,12 +249,12 @@ const closeTag: Parser.Parser<XmlToken> = Parser.map(
 
 const textToken: Parser.Parser<XmlToken> = Parser.map(
   Parser.seq(Parser.location, text),
-  ([at, t]): XmlToken => ({ k: "text", text: t, at }),
+  ([at, target]): XmlToken => ({ k: "text", text: target, at }),
 );
 
 const cdataToken: Parser.Parser<XmlToken> = Parser.map(
   Parser.seq(Parser.location, cdata),
-  ([at, t]): XmlToken => ({ k: "text", text: t, at }),
+  ([at, target]): XmlToken => ({ k: "text", text: target, at }),
 );
 
 const xmlToken: Parser.Parser<XmlToken, string> = Parser.alt<
@@ -321,8 +331,8 @@ const alternateContent = (
     if (branch.name === "Fallback") return branch.children;
     if (branch.name === "Choice") {
       const scope = scopes.get(branch) ?? BASE_SCOPE;
-      const requires = (branch.attrs["Requires"] ?? "").split(/\s+/).filter((p) => p !== "");
-      if (requires.every((p) => UNDERSTOOD_NAMESPACES.has(scope.get(p) ?? "")))
+      const requires = (branch.attrs["Requires"] ?? "").split(/\s+/).filter((part) => part !== "");
+      if (requires.every((require) => UNDERSTOOD_NAMESPACES.has(scope.get(require) ?? "")))
         return branch.children;
     }
   }
@@ -354,12 +364,12 @@ const failAt = (
  * costs the collector (bench/xlsx.bench.ts).
  */
 const needsScope = (attrs: Record<string, string>): boolean => {
-  let n = 0;
+  let count = 0;
   let prefixed = false;
   for (const key in attrs) {
-    n++;
+    count++;
     if (!prefixed && key.includes(":")) prefixed = true;
-    if (n > 1 && prefixed) return true;
+    if (count > 1 && prefixed) return true;
   }
   return false;
 };
@@ -527,20 +537,21 @@ export const parseXmlResult = (
 // ---- the fast content scanner -----------------------------------------------
 
 /** Whether a character may be in a name the fast scanner reads: ASCII letters and digits. */
-const isFastNameCode = (c: number): boolean =>
-  (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57);
+const isFastNameCode = (code: number): boolean =>
+  (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57);
 
-/** The end of the name at `p` the fast scanner reads (a letter, then letters and digits), or -1. */
-const fastNameEnd = (xml: string, p: number): number => {
-  const c = xml.charCodeAt(p);
-  if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90))) return -1;
-  let j = p + 1;
+/** The end of the name at `point` the fast scanner reads (a letter, then letters and digits), or -1. */
+const fastNameEnd = (xml: string, point: number): number => {
+  const code = xml.charCodeAt(point);
+  if (!((code >= 97 && code <= 122) || (code >= 65 && code <= 90))) return -1;
+  let sum = point + 1;
   // oxlint-disable-next-line effect/imperative-loops -- a character scan, once per tag of a large part (bench/xlsx.bench.ts)
-  while (isFastNameCode(xml.charCodeAt(j))) j++;
-  return j;
+  while (isFastNameCode(xml.charCodeAt(sum))) sum++;
+  return sum;
 };
 
-const isSpaceCode = (c: number): boolean => c === 32 || c === 9 || c === 10 || c === 13;
+const isSpaceCode = (code: number): boolean =>
+  code === 32 || code === 9 || code === 10 || code === 13;
 
 /** A start tag the fast scanner read: its attributes, the index past it, and whether it is empty. */
 interface FastTag {
@@ -550,39 +561,39 @@ interface FastTag {
 }
 
 /**
- * The attributes of the start tag whose name ends at `p`, as the parser reads
+ * The attributes of the start tag whose name ends at `point`, as the parser reads
  * them, or none for anything it must judge: a name with a prefix or other
  * characters, `xmlns`, spaces around `=`, a name given twice.
  */
-const fastStartTag = (xml: string, p: number): Option.Option<FastTag> => {
+const fastStartTag = (xml: string, point: number): Option.Option<FastTag> => {
   const attrs: Record<string, string> = {};
-  let j = p;
+  let innerIndex = point;
   // oxlint-disable-next-line effect/imperative-loops -- once per attribute of a tag of a large part
   for (;;) {
-    const spaced = j;
+    const spaced = innerIndex;
     // oxlint-disable-next-line effect/imperative-loops -- a character scan over whitespace
-    while (isSpaceCode(xml.charCodeAt(j))) j++;
-    const c = xml.charCodeAt(j);
-    if (c === 62) return Option.some({ attrs, end: j + 1, empty: false });
-    if (c === 47)
-      return xml.charCodeAt(j + 1) === 62
-        ? Option.some({ attrs, end: j + 2, empty: true })
+    while (isSpaceCode(xml.charCodeAt(innerIndex))) innerIndex++;
+    const code = xml.charCodeAt(innerIndex);
+    if (code === 62) return Option.some({ attrs, end: innerIndex + 1, empty: false });
+    if (code === 47)
+      return xml.charCodeAt(innerIndex + 1) === 62
+        ? Option.some({ attrs, end: innerIndex + 2, empty: true })
         : Option.none();
-    j = j === spaced ? -1 : fastAttribute(xml, j, attrs);
-    if (j === -1) return Option.none();
+    innerIndex = innerIndex === spaced ? -1 : fastAttribute(xml, innerIndex, attrs);
+    if (innerIndex === -1) return Option.none();
   }
 };
 
 /**
- * Read the attribute `name="value"` at `j` into `attrs`: the index past it,
+ * Read the attribute `name="value"` at `innerIndex` into `attrs`: the index past it,
  * or -1 for anything {@link fastStartTag} leaves to the parser.
  */
-const fastAttribute = (xml: string, j: number, attrs: Record<string, string>): number => {
-  const nameEnd = fastNameEnd(xml, j);
+const fastAttribute = (xml: string, innerIndex: number, attrs: Record<string, string>): number => {
+  const nameEnd = fastNameEnd(xml, innerIndex);
   const quote = xml.charCodeAt(nameEnd + 1);
   if (nameEnd === -1 || xml.charCodeAt(nameEnd) !== 61 || (quote !== 34 && quote !== 39)) return -1;
   const close = xml.indexOf(quote === 34 ? '"' : "'", nameEnd + 2);
-  const name = xml.slice(j, nameEnd);
+  const name = xml.slice(innerIndex, nameEnd);
   if (close === -1 || name === "xmlns" || Object.hasOwn(attrs, name)) return -1;
   attrs[name] = unescapeXml(xml.slice(nameEnd + 2, close));
   return close + 1;
@@ -637,7 +648,7 @@ const fastTag = (xml: string, lt: number, scan: FastScan, ns: string): boolean =
 const fastContent = (xml: string, from: number, outer: MutableElement): Option.Option<number> => {
   const scan: FastScan = { stack: [outer], p: from };
   // oxlint-disable-next-line effect/imperative-loops -- once per tag of a large part (bench/xlsx.bench.ts)
-  while (Arr.isReadonlyArrayNonEmpty(scan.stack)) {
+  while (Array.isReadonlyArrayNonEmpty(scan.stack)) {
     const lt = xml.indexOf("<", scan.p);
     const top = scan.stack.at(-1);
     if (lt === -1 || top === undefined) return Option.none();
@@ -726,7 +737,7 @@ const cutAndParse = <A>(
   const target = found.value;
   // the cut element must be the one scanned: in the namespace the scan gave
   // its children, and still empty
-  if (target.ns === NS_MCE || Arr.isReadonlyArrayNonEmpty(target.children) || target.text !== "")
+  if (target.ns === NS_MCE || Array.isReadonlyArrayNonEmpty(target.children) || target.text !== "")
     return Option.none();
   const finished = tree.success.finish(xml);
   if (Result.isFailure(finished)) return Option.none();
@@ -750,7 +761,7 @@ const firstNamed = (root: MutableElement, name: string): Option.Option<MutableEl
   for (let el = todo.pop(); el !== undefined; el = todo.pop()) {
     if (el.name === name) return Option.some(el);
     // children pushed last first, so the walk is in document order
-    todo.push(...Arr.reverse(el.children));
+    todo.push(...Array.reverse(el.children));
   }
   return Option.none();
 };
@@ -771,20 +782,20 @@ export const parseXml = (xml: string): XmlElement => {
 
 /** Find the first direct child with the given local name */
 export const findChild = (element: XmlElement, name: string): XmlElement | undefined =>
-  element.children.find((c) => c.name === name);
+  element.children.find((child) => child.name === name);
 
 /** Find all direct children with the given local name */
 export const findChildren = (element: XmlElement, name: string): ReadonlyArray<XmlElement> =>
-  element.children.filter((c) => c.name === name);
+  element.children.filter((child) => child.name === name);
 
 /** Find all descendants with the given local name (depth-first, document order) */
 export const findAll = (element: XmlElement, name: string): ReadonlyArray<XmlElement> => {
   const results: XmlElement[] = [];
   const stack: XmlElement[] = element.children.toReversed();
-  while (Arr.isReadonlyArrayNonEmpty(stack)) {
+  while (Array.isReadonlyArrayNonEmpty(stack)) {
     const el = stack.pop()!;
     if (el.name === name) results.push(el);
-    for (let n = el.children.length - 1; n >= 0; n--) stack.push(el.children[n]!);
+    for (let count = el.children.length - 1; count >= 0; count--) stack.push(el.children[count]!);
   }
   return results;
 };
@@ -805,5 +816,5 @@ export const getAttr = (element: XmlElement, name: string): string | undefined =
     const own = matches.find((key) => scope?.get(prefixOf(key)) === element.ns);
     if (own !== undefined) return element.attrs[own];
   }
-  return Arr.isReadonlyArrayNonEmpty(matches) ? element.attrs[matches[0]] : undefined;
+  return Array.isReadonlyArrayNonEmpty(matches) ? element.attrs[matches[0]] : undefined;
 };

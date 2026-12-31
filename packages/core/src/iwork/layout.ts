@@ -5,7 +5,7 @@
  * its UUID.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { SheetColumn } from "../index.ts";
 import { embedded, embeddedAll, type Objects, payloadOf, referenced } from "./objects.ts";
@@ -70,14 +70,16 @@ const hiddenIn = (
   const hidden = extents
     .flatMap((extent) => embeddedAll(extent, EXTENT.base_hidden_states))
     .filter((state) =>
-      [STATE.user_hidden, STATE.filtered, STATE.pivot_hidden].some((n) => isVarint(state, n, 1)),
+      [STATE.user_hidden, STATE.filtered, STATE.pivot_hidden].some((count) =>
+        isVarint(state, count, 1),
+      ),
     )
     .flatMap((state) => Option.toArray(uuidOf(embedded(state, STATE.row_or_column_uid))));
-  if (Arr.isReadonlyArrayEmpty(hidden)) return new Set();
+  if (Array.isReadonlyArrayEmpty(hidden)) return new Set();
   const positions = getPacked(uids, indexes, "varint");
   const indexOf = new Map(
-    embeddedAll(uids, sorted).flatMap((uuid, i) =>
-      Option.toArray(uuidOf(uuid)).map((key) => [key, positions[i]] as const),
+    embeddedAll(uids, sorted).flatMap((uuid, index) =>
+      Option.toArray(uuidOf(uuid)).map((key) => [key, positions[index]] as const),
     ),
   );
   return new Set(
@@ -119,7 +121,7 @@ export const tableLayout = (
     embedded(model, MODEL.hidden_states_owner),
     FIELDS["TST.HiddenStatesOwnerArchive"].hidden_states,
   );
-  const extents = (n: number) => states.map((state) => embedded(state, n));
+  const extents = (count: number) => states.map((state) => embedded(state, count));
   const columnCount = Math.min(varintOr0(model, MODEL.number_of_columns), MAX_COLUMNS);
   const columns = linesOf(
     [referenced(objects, store, STORE.columnHeaders, BUCKET)],
@@ -135,12 +137,14 @@ export const tableLayout = (
     embedded(store, STORE.rowHeaders),
     FIELDS["TST.HeaderStorage"].buckets,
   ).flatMap((id) =>
-    Option.toArray(Option.map(payloadOf(objects, Option.some(id), BUCKET), (p) => parseMessage(p))),
+    Option.toArray(
+      Option.map(payloadOf(objects, Option.some(id), BUCKET), (bytes) => parseMessage(bytes)),
+    ),
   );
   const defaultWidth = Option.filter(getDouble(model, MODEL.default_column_width), isSize);
   return {
-    columns: Array.from({ length: columnCount }, (_, i) => {
-      const line = columns.get(i);
+    columns: globalThis.Array.from({ length: columnCount }, (_, index) => {
+      const line = columns.get(index);
       return new SheetColumn({
         width: Option.map(
           Option.orElse(line?.size ?? Option.none(), () => defaultWidth),

@@ -16,11 +16,11 @@ const sniffed = (input: string) => sniffDialect(input);
 
 /** A table of `rows` data rows under a header, in `dialect`, its last field quoted when it holds the separator. */
 const table = (dialect: CsvDialect, rows: number): string => {
-  const { separator: s, linebreak: nl } = dialect;
-  const data = Array.from({ length: rows }, (_, i) =>
-    [`item ${i}`, String(i * 3), `"a${s}b"`].join(s),
+  const { separator, linebreak: nl } = dialect;
+  const data = Array.from({ length: rows }, (_, index) =>
+    [`item ${index}`, String(index * 3), `"a${separator}b"`].join(separator),
   );
-  return [["name", "qty", "note"].join(s), ...data].join(nl) + nl;
+  return [["name", "qty", "note"].join(separator), ...data].join(nl) + nl;
 };
 
 const COMMA: CsvDialect = { separator: ",", linebreak: "\n", wrapper: '"', doubleWrapper: '""' };
@@ -36,7 +36,7 @@ const DIALECTS: ReadonlyArray<readonly [string, CsvDialect]> = [
 
 /** A sniffer's confidence, or 0 when it says no. */
 const confidenceOf = (sniff: ReturnType<typeof sniffCsv>): number =>
-  Option.match(sniff, { onNone: () => 0, onSome: (s) => s.confidence });
+  Option.match(sniff, { onNone: () => 0, onSome: (state) => state.confidence });
 
 describe("sniffDialect", () => {
   it.effect.each(DIALECTS)("finds the %s dialect and the header", ([, dialect]) =>

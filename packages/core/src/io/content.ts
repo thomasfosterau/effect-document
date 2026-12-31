@@ -30,13 +30,13 @@ export const bytes = (data: Uint8Array): Bytes => ({ _tag: "Bytes", bytes: data 
 /** View any content as a string (bytes are decoded as UTF-8). */
 export const contentToText = (content: Content): string =>
   Match.valueTags(content, {
-    Text: (t) => t.text,
-    Bytes: (b) => new TextDecoder().decode(b.bytes),
+    Text: (target) => target.text,
+    Bytes: (other) => new TextDecoder().decode(other.bytes),
   });
 
 /** View any content as bytes (text is encoded as UTF-8). */
 export const contentToBytes = (content: Content): Uint8Array =>
   Match.valueTags(content, {
-    Bytes: (b) => b.bytes,
-    Text: (t) => new TextEncoder().encode(t.text),
+    Bytes: (other) => other.bytes,
+    Text: (target) => new TextEncoder().encode(target.text),
   });

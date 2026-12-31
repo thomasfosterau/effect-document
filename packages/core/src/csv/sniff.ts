@@ -4,7 +4,7 @@
  * the separator. Separators inside quotes are not counted.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
@@ -55,13 +55,13 @@ const delimited =
     const sample = sampleText(content);
     if (Option.isNone(sample)) return Option.none();
     const counts = fieldCounts(sample.value, separator);
-    if (Arr.isReadonlyArrayEmpty(counts)) return Option.none();
+    if (Array.isReadonlyArrayEmpty(counts)) return Option.none();
     const widest = Math.max(...counts);
     if (widest < 2) {
       // one column: still a table, but the weakest guess
       return Option.some<Sniff>({ confidence: 0.1, evidence: `text with no ${name}` });
     }
-    const consistent = counts.filter((c) => c === counts[0]).length / counts.length;
+    const consistent = counts.filter((count) => count === counts[0]).length / counts.length;
     const lines = counts.length;
     // the more lines agree, the surer; a single line is a weak guess
     const confidence = lines === 1 ? 0.4 : consistent === 1 ? 0.85 : consistent >= 0.8 ? 0.6 : 0.3;
@@ -119,10 +119,10 @@ const modeOf = (
   counts: ReadonlyArray<number>,
 ): { readonly value: number; readonly lines: number } =>
   counts.reduce(
-    (best, c) => {
-      const lines = counts.filter((x) => x === c).length;
-      return lines > best.lines || (lines === best.lines && c > best.value)
-        ? { value: c, lines }
+    (best, count) => {
+      const lines = counts.filter((xValue) => xValue === count).length;
+      return lines > best.lines || (lines === best.lines && count > best.value)
+        ? { value: count, lines }
         : best;
     },
     { value: 1, lines: 0 },
@@ -150,19 +150,20 @@ export const sniffDialect = (input: string): Effect.Effect<Option.Option<Sniffed
       const counts = fieldCounts(sample, separator);
       const mode = modeOf(counts);
       // a preamble: the leading lines before the first one with the table's width
-      const first = counts.findIndex((c) => c === mode.value);
+      const first = counts.findIndex((count) => count === mode.value);
       const skipRows = first > 0 && first <= MAX_PREAMBLE ? first : 0;
       const table = counts.slice(skipRows);
-      const consistency = Arr.isReadonlyArrayEmpty(table)
+      const consistency = Array.isReadonlyArrayEmpty(table)
         ? 0
-        : table.filter((c) => c === mode.value).length / table.length;
+        : table.filter((code) => code === mode.value).length / table.length;
       return { separator, width: mode.value, skipRows, consistency, lines: table.length };
-    }).filter((s) => s.width >= 2);
-    if (!Arr.isArrayNonEmpty(scored)) return Option.none();
-    const best = scored.reduce((b, s) =>
-      s.consistency > b.consistency || (s.consistency === b.consistency && s.width > b.width)
-        ? s
-        : b,
+    }).filter((state) => state.width >= 2);
+    if (!Array.isArrayNonEmpty(scored)) return Option.none();
+    const best = scored.reduce((accumulated, state) =>
+      state.consistency > accumulated.consistency ||
+      (state.consistency === accumulated.consistency && state.width > accumulated.width)
+        ? state
+        : accumulated,
     );
     const dialect: CsvDialect = {
       separator: best.separator,
@@ -174,7 +175,8 @@ export const sniffDialect = (input: string): Effect.Effect<Option.Option<Sniffed
     const rows = yield* Effect.option(
       readCsvRows(sample, { dialect: Option.some(dialect), skipRows: Option.some(best.skipRows) }),
     );
-    const treatFirstRowAsHeader = Option.exists(rows, (r) => Option.isSome(r.headers));
+
+    const treatFirstRowAsHeader = Option.exists(rows, (csvRows) => Option.isSome(csvRows.headers));
     const name = best.separator === "\t" ? "tab" : `"${best.separator}"`;
     return Option.some({
       options: {

@@ -36,8 +36,8 @@ const pdfjsText = async (file: Uint8Array): Promise<number> => {
   const task = pdfjs.getDocument({ data: file.slice(), verbosity: 0 });
   const pdf = await task.promise;
   let items = 0;
-  for (let n = 1; n <= pdf.numPages; n++) {
-    const page = await pdf.getPage(n);
+  for (let count = 1; count <= pdf.numPages; count++) {
+    const page = await pdf.getPage(count);
     items += (await page.getTextContent()).items.length;
   }
   await task.destroy();

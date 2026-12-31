@@ -7,7 +7,7 @@
  * They run on states whose `compiledRun` is set, so that the many that fail
  * build no diagnostics.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Ascii from "@thomasfosterau/effect-parse/Ascii";
 import { Fail, State } from "@thomasfosterau/effect-parse/Input";
@@ -145,11 +145,11 @@ const bareDestination = /*#__PURE__*/ Parser.make<string>((state) => {
   let depth = 0;
   let pos = start;
   for (; pos < end; pos++) {
-    const c = input.charCodeAt(pos);
-    if (c <= 0x20 || c === 0x7f) break;
-    if (c === 0x5c && pos + 1 < end && C.isAsciiPunctuation(input.charCodeAt(pos + 1))) pos++;
-    else if (c === 0x28 && ++depth > maxParentheses) return state.backtrack("Verify");
-    else if (c === 0x29 && --depth < 0) break;
+    const code = input.charCodeAt(pos);
+    if (code <= 0x20 || code === 0x7f) break;
+    if (code === 0x5c && pos + 1 < end && C.isAsciiPunctuation(input.charCodeAt(pos + 1))) pos++;
+    else if (code === 0x28 && ++depth > maxParentheses) return state.backtrack("Verify");
+    else if (code === 0x29 && --depth < 0) break;
   }
   if (depth > 0 || (pos === start && input.charCodeAt(pos) !== 0x29))
     return state.backtrack("Verify");
@@ -242,6 +242,7 @@ export const definition: Parser.Parser<Definition> = /*#__PURE__*/ Parser.gen(fu
   if (Option.isSome(titled))
     return { label: name, url, title: Option.some(titled.value.title), end: titled.value.end };
   yield* lineEnd;
+
   return { label: name, url, title: Option.none(), end: plain };
 });
 
@@ -436,7 +437,7 @@ export const blockTag: Parser.Parser<{ readonly closing: boolean; readonly name:
     ),
   );
 
-export const isRawTag = (name: string): boolean => Arr.contains(rawTags, name);
+export const isRawTag = (name: string): boolean => Array.contains(rawTags, name);
 
 /** The tags that start an HTML block which ends at a blank line, even in the middle of a paragraph. */
 export const isBlockTag = (name: string): boolean =>

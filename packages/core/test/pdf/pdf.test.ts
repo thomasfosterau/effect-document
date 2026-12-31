@@ -1,6 +1,6 @@
 import * as Option from "effect/Option";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, test } from "vite-plus/test";
@@ -60,9 +60,10 @@ const doc = (blocks: ReadonlyArray<Block>, meta: Meta = {}) =>
   trustAs<PdfFeature>(document(blocks, meta));
 const write = (blocks: ReadonlyArray<Block>, meta?: Meta, options?: PdfWriterOptions) =>
   Effect.gen(function* () {
-    const c = yield* makePdfWriter(options).write(doc(blocks, meta));
-    assert(Predicate.isTagged(c, "Bytes"), "expected bytes");
-    return c.bytes;
+    const content = yield* makePdfWriter(options).write(doc(blocks, meta));
+
+    assert(Predicate.isTagged(content, "Bytes"), "expected bytes");
+    return content.bytes;
   });
 const read = (data: Uint8Array) => makePdfReader().read(bytes(data));
 const roundTrip = (blocks: ReadonlyArray<Block>, meta?: Meta) =>
@@ -88,7 +89,7 @@ const onePage = (
   const pdf = new PdfBuilder();
   const pages = pdf.alloc();
   const contents = pdf.add(pdfStream(pdfDict(), latin1ToBytes(content)));
-  const p = pdf.add(
+  const pdfRef = pdf.add(
     pdfDict({
       Type: pdfName("Page"),
       Parent: pages,
@@ -98,7 +99,7 @@ const onePage = (
       ...page,
     }),
   );
-  pdf.set(pages, pdfDict({ Type: pdfName("Pages"), Kids: pdfArray([p]), Count: 1 }));
+  pdf.set(pages, pdfDict({ Type: pdfName("Pages"), Kids: pdfArray([pdfRef]), Count: 1 }));
   return pdf.build({ root: pdf.add(pdfDict({ Type: pdfName("Catalog"), Pages: pages })) });
 };
 
@@ -159,8 +160,8 @@ layer(NodeServices.layer)((it) => {
 
     it.effect("long documents flow onto more pages", () =>
       Effect.gen(function* () {
-        const blocks = Array.from({ length: 80 }, (_, i) =>
-          para([str(`Paragraph ${i} `.repeat(12) + "ends.")]),
+        const blocks = globalThis.Array.from({ length: 80 }, (_, index) =>
+          para([str(`Paragraph ${index} `.repeat(12) + "ends.")]),
         );
         const data = yield* write(blocks);
         expect(PdfFile.open(data).pages().length).toBeGreaterThan(3);
@@ -217,21 +218,28 @@ layer(NodeServices.layer)((it) => {
           header(2, [str("Details")]),
           para([str("Call "), new Code({ text: "run()" }), str(" first.")]),
         ]);
-        expect(back.blocks.map((b) => b._tag)).toEqual(["Header", "Para", "Header", "Para"]);
-        const [h1, p, h2, p2] = back.blocks;
+        expect(back.blocks.map((other) => other._tag)).toEqual([
+          "Header",
+          "Para",
+          "Header",
+          "Para",
+        ]);
+        const [h1, block, h2, p2] = back.blocks;
         expect(Predicate.isTagged(h1, "Header") && h1.level).toBe(1);
         expect(Predicate.isTagged(h2, "Header") && h2.level).toBe(2);
         expect(Predicate.isTagged(h1, "Header") && h1.content).toEqual([str("Annual Report")]);
-        const tags = Predicate.isTagged(p, "Para") ? p.content.map((i: Inline) => i._tag) : [];
+        const tags = Predicate.isTagged(block, "Para")
+          ? block.content.map((inline: Inline) => inline._tag)
+          : [];
         expect(tags).toEqual(["Str", "Strong", "Str", "Emph", "Str", "Link", "Str"]);
-        assert(Predicate.isTagged(p, "Para"));
-        const l = p.content[5]!;
-        expect(Predicate.isTagged(l, "Link") && l.target.url).toBe("https://example.com");
-        expect(Predicate.isTagged(p2, "Para") && p2.content.map((i: Inline) => i._tag)).toEqual([
-          "Str",
-          "Code",
-          "Str",
-        ]);
+        assert(Predicate.isTagged(block, "Para"));
+        const contentEntry = block.content[5]!;
+        expect(Predicate.isTagged(contentEntry, "Link") && contentEntry.target.url).toBe(
+          "https://example.com",
+        );
+        expect(
+          Predicate.isTagged(p2, "Para") && p2.content.map((inline: Inline) => inline._tag),
+        ).toEqual(["Str", "Code", "Str"]);
         expect(Pdf.is(back)).toBe(true);
       }),
     );
@@ -243,7 +251,9 @@ layer(NodeServices.layer)((it) => {
         expect(back.blocks.length).toBe(2);
         expect(
           Predicate.isTagged(back.blocks[0], "Para") &&
-            back.blocks[0].content.some((i: Inline) => Predicate.isTagged(i, "SoftBreak")),
+            back.blocks[0].content.some((inline: Inline) =>
+              Predicate.isTagged(inline, "SoftBreak"),
+            ),
         ).toBe(true);
         expect(blocksToText([back.blocks[0]!])).toBe(long);
       }),
@@ -259,11 +269,11 @@ layer(NodeServices.layer)((it) => {
           ]),
           orderedList([[plainText("one")], [plainText("two")]]),
         ]);
-        expect(back.blocks.map((b) => b._tag)).toEqual(["BulletList", "OrderedList"]);
+        expect(back.blocks.map((block) => block._tag)).toEqual(["BulletList", "OrderedList"]);
         const ul = back.blocks[0]!;
         assert(Predicate.isTagged(ul, "BulletList"));
         expect(ul.items.length).toBe(3);
-        expect(ul.items[1]!.map((b) => b._tag)).toEqual(["Plain", "BulletList"]);
+        expect(ul.items[1]!.map((block) => block._tag)).toEqual(["Plain", "BulletList"]);
         const ol = back.blocks[1]!;
         expect(Predicate.isTagged(ol, "OrderedList") && ol.start).toEqual(Option.some(1));
         expect(blocksToText(back.blocks)).toContain("inner");
@@ -278,7 +288,7 @@ layer(NodeServices.layer)((it) => {
           codeBlock(code),
           para([str("After")]),
         ]);
-        expect(back.blocks.map((b) => b._tag)).toEqual(["Para", "CodeBlock", "Para"]);
+        expect(back.blocks.map((block) => block._tag)).toEqual(["Para", "CodeBlock", "Para"]);
         const cb = back.blocks[1]!;
         expect(Predicate.isTagged(cb, "CodeBlock") && cb.text).toBe(code);
       }),
@@ -299,9 +309,9 @@ layer(NodeServices.layer)((it) => {
     it.effect("a tagged line ending in a plain hyphen keeps the space after it", () =>
       Effect.gen(function* () {
         // every line ends in "a-", and the writer wraps only at spaces
-        const text = Arr.makeBy(80, () => "a-").join(" ");
+        const text = Array.makeBy(80, () => "a-").join(" ");
         const back = yield* roundTrip([para([str(text)])]);
-        expect(back.blocks.map((b) => b._tag)).toEqual(["Para"]);
+        expect(back.blocks.map((block) => block._tag)).toEqual(["Para"]);
         expect(blocksToText(back.blocks).replace(/\s+/g, " ").trim()).toBe(text);
       }),
     );
@@ -366,7 +376,7 @@ layer(NodeServices.layer)((it) => {
       });
       const file = PdfFile.open(data);
       const glyphs = extractPageText(file, file.pages()[0]!).glyphs;
-      expect(glyphs.map((g) => g.text).join("")).toBe("Habcfiαβ");
+      expect(glyphs.map((glyph) => glyph.text).join("")).toBe("Habcfiαβ");
       expect(glyphs[0]!.bold).toBe(true);
       expect(glyphs[0]!.width).toBeCloseTo(8.4); // 700/1000 * 12
     });
@@ -440,7 +450,7 @@ layer(NodeServices.layer)((it) => {
     it.effect("LibreOffice: embedded subset fonts, ToUnicode, links, non-Latin scripts", () =>
       Effect.gen(function* () {
         const back = yield* read(yield* fixture("libreoffice.pdf"));
-        expect(back.blocks.map((b) => b._tag)).toEqual([
+        expect(back.blocks.map((other) => other._tag)).toEqual([
           "Header",
           "Para",
           "Header",
@@ -452,16 +462,10 @@ layer(NodeServices.layer)((it) => {
         expect(text).toContain("LibreOffice Heading");
         expect(text).toContain("Ünïcödé text: Ελληνικά, Русский, 中文.");
         expect(text).toContain("line joining logic is exercised properly");
-        const p = back.blocks[1]!;
-        expect(Predicate.isTagged(p, "Para") && p.content.map((i: Inline) => i._tag)).toEqual([
-          "Str",
-          "Strong",
-          "Str",
-          "Emph",
-          "Str",
-          "Link",
-          "Str",
-        ]);
+        const block = back.blocks[1]!;
+        expect(
+          Predicate.isTagged(block, "Para") && block.content.map((inline: Inline) => inline._tag),
+        ).toEqual(["Str", "Strong", "Str", "Emph", "Str", "Link", "Str"]);
         expect(back.meta.producer).toContain("LibreOffice");
       }),
     );
@@ -470,7 +474,7 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         const back = yield* read(yield* fixture("reportlab.pdf"));
         expect(back.meta.title).toBe("ReportLab Test");
-        expect(back.blocks.map((b) => b._tag)).toEqual([
+        expect(back.blocks.map((block) => block._tag)).toEqual([
           "Header",
           "Header",
           "Para",
@@ -528,8 +532,8 @@ layer(NodeServices.layer)((it) => {
           ["Intro text.", "x", "Outro text."],
         ],
         (texts) =>
-          Effect.map(roundTrip(texts.map((t) => para([str(t)]))), (back) => {
-            expect(back.blocks.map((b) => b._tag)).toEqual(texts.map(() => "Para"));
+          Effect.map(roundTrip(texts.map((text) => para([str(text)]))), (back) => {
+            expect(back.blocks.map((block) => block._tag)).toEqual(texts.map(() => "Para"));
             expect(blocksToText(back.blocks)).toBe(texts.join("\n"));
           }),
         { concurrency: 1, discard: true },
@@ -544,7 +548,7 @@ layer(NodeServices.layer)((it) => {
           "Also short.",
           "Another ".repeat(30) + "end.",
         ];
-        const back = yield* roundTrip(texts.map((t) => para([str(t)])));
+        const back = yield* roundTrip(texts.map((text) => para([str(text)])));
         expect(back.blocks).toHaveLength(4);
       }),
     );

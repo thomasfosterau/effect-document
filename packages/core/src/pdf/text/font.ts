@@ -13,7 +13,7 @@
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import type { PdfFile } from "../cos/file.ts";
 import { attemptRepairable } from "../cos/limits.ts";
 import {
@@ -68,10 +68,12 @@ const BOLD_NAME = /bold|black|heavy|semibold|demi|extrabold|ultrabold|,bd/i;
 const ITALIC_NAME = /italic|oblique|slanted|,it\b|-it$|-ital/i;
 const MONO_NAME = /courier|mono|consol|menlo|inconsolata|lucidaconsole|code/i;
 
-const numbers = (file: PdfFile, o?: PdfObject): number[] => {
-  const a = file.resolve(o);
-  return isArray(a)
-    ? a.items.map((x) => file.resolve(x)).map((x) => (Predicate.isNumber(x) ? x : 0))
+const numbers = (file: PdfFile, options?: PdfObject): number[] => {
+  const resolveResult = file.resolve(options);
+  return isArray(resolveResult)
+    ? resolveResult.items
+        .map((item) => file.resolve(item))
+        .map((item) => (Predicate.isNumber(item) ? item : 0))
     : [];
 };
 
@@ -83,7 +85,7 @@ const numberOr = (
   fallback: number,
 ): number =>
   Option.getOrElse(
-    Option.flatMap(dict, (d) => file.lookupNumber(d, key)),
+    Option.flatMap(dict, (pdfDict) => file.lookupNumber(pdfDict, key)),
     () => fallback,
   );
 
@@ -142,15 +144,15 @@ const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont 
     base = encoding.name;
     explicit = true;
   } else if (Predicate.isTagged(encoding, "Dict")) {
-    const b = file.lookupName(encoding, "BaseEncoding");
-    if (Option.isSome(b) && isBaseEncodingName(b.value)) base = b.value;
+    const option = file.lookupName(encoding, "BaseEncoding");
+    if (Option.isSome(option) && isBaseEncodingName(option.value)) base = option.value;
     explicit = true;
     let code = 0;
     const differences = file.lookupArray(encoding, "Differences");
     for (const item of Option.isSome(differences) ? differences.value.items : []) {
-      const x = file.resolve(item);
-      if (Predicate.isNumber(x)) code = x;
-      else if (isName(x)) names[code++] = x.name;
+      const resolveResult = file.resolve(item);
+      if (Predicate.isNumber(resolveResult)) code = resolveResult;
+      else if (isName(resolveResult)) names[code++] = resolveResult.name;
     }
   }
   const baseNames = baseEncoding(base);
@@ -178,31 +180,31 @@ const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont 
   const widths = numbers(file, dict.entries.get("Widths"));
   const missing = numberOr(file, descriptor, "MissingWidth", 0);
   const matrix = numbers(file, dict.entries.get("FontMatrix"));
-  const scale = subtype === "Type3" && Arr.isReadonlyArrayNonEmpty(matrix) ? matrix[0] : 0.001;
+  const scale = subtype === "Type3" && Array.isReadonlyArrayNonEmpty(matrix) ? matrix[0] : 0.001;
   const stdWidth = standard === undefined ? undefined : standardWidths(standard);
   const width = (code: number): number => {
-    const w = widths[code - firstChar];
-    if (w !== undefined && w > 0) return w * scale;
+    const weight = widths[code - firstChar];
+    if (weight !== undefined && weight > 0) return weight * scale;
     const sw = stdWidth?.(glyphName(code) ?? "");
     if (sw !== undefined) return sw * 0.001;
     if (missing > 0) return missing * scale;
-    return w !== undefined ? 0 : 0.5;
+    return weight !== undefined ? 0 : 0.5;
   };
 
   const cache = new Map<number, Glyph>();
   const glyph = (code: number): Glyph => {
-    let g = cache.get(code);
-    if (g === undefined) {
-      g = { code, text: unicode(code), width: width(code), wordSpace: code === 32 };
-      cache.set(code, g);
+    let group = cache.get(code);
+    if (group === undefined) {
+      group = { code, text: unicode(code), width: width(code), wordSpace: code === 32 };
+      cache.set(code, group);
     }
-    return g;
+    return group;
   };
   return {
     name: baseFont,
     ...style(file, baseFont, descriptor),
     vertical: false,
-    decode: (bytes) => Array.from(bytes, glyph),
+    decode: (bytes) => globalThis.Array.from(bytes, glyph),
   };
 };
 
@@ -211,9 +213,9 @@ const loadSimpleFont = (file: PdfFile, dict: PdfDict, subtype: string): PdfFont 
 // ============================================================================
 
 const identity = (): CMap => {
-  const c = new CMap();
-  c.addCodespace(Uint8Array.of(0, 0), Uint8Array.of(0xff, 0xff));
-  return c;
+  const cMap = new CMap();
+  cMap.addCodespace(Uint8Array.of(0, 0), Uint8Array.of(0xff, 0xff));
+  return cMap;
 };
 
 const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
@@ -222,7 +224,7 @@ const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
     Option.map(file.lookupArray(dict, "DescendantFonts"), (fonts) => file.resolve(fonts.items[0])),
     isDict,
   );
-  const descriptor = Option.flatMap(cid, (d) => file.lookupDict(d, "FontDescriptor"));
+  const descriptor = Option.flatMap(cid, (pdfDict) => file.lookupDict(pdfDict, "FontDescriptor"));
 
   // the encoding CMap: codes -> CIDs
   const encoding = file.lookup(dict, "Encoding");
@@ -236,7 +238,7 @@ const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
     // keep Identity-H
     attemptRepairable(() => {
       const parsed = parseCMap(file.decode(encoding).data);
-      if (Arr.isReadonlyArrayEmpty(parsed.codespaces)) {
+      if (Array.isReadonlyArrayEmpty(parsed.codespaces)) {
         for (const space of identity().codespaces) parsed.codespaces.push(space);
       }
       cmap = parsed;
@@ -256,26 +258,28 @@ const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
   // widths: /DW and /W
   const defaultWidth = numberOr(file, cid, "DW", 1000) * 0.001;
   const widths = new Map<number, number>();
-  const w = Option.match(
-    Option.flatMap(cid, (d) => file.lookupArray(d, "W")),
-    { onNone: () => [], onSome: (a) => a.items.map((x) => file.resolve(x)) },
+  const match = Option.match(
+    Option.flatMap(cid, (pdfDict) => file.lookupArray(pdfDict, "W")),
+    { onNone: () => [], onSome: (pdfArray) => pdfArray.items.map((item) => file.resolve(item)) },
   );
-  for (let i = 0; i < w.length;) {
-    const first = w[i];
-    const next = w[i + 1];
+  for (let index = 0; index < match.length;) {
+    const first = match[index];
+    const next = match[index + 1];
     if (!Predicate.isNumber(first)) break;
     if (isArray(next)) {
-      next.items.forEach((x, j) => {
-        const v = file.resolve(x);
-        if (Predicate.isNumber(v)) widths.set(first + j, v * 0.001);
+      next.items.forEach((item, innerIndex) => {
+        const resolveResult = file.resolve(item);
+        if (Predicate.isNumber(resolveResult))
+          widths.set(first + innerIndex, resolveResult * 0.001);
       });
-      i += 2;
+      index += 2;
     } else {
       const last = next;
-      const v = w[i + 2];
-      if (!Predicate.isNumber(last) || !Predicate.isNumber(v)) break;
-      for (let c = first; c <= last && c - first < 65536; c++) widths.set(c, v * 0.001);
-      i += 3;
+      const value = match[index + 2];
+      if (!Predicate.isNumber(last) || !Predicate.isNumber(value)) break;
+      for (let code = first; code <= last && code - first < 65536; code++)
+        widths.set(code, value * 0.001);
+      index += 3;
     }
   }
 
@@ -302,7 +306,7 @@ const FALLBACK_FONT: PdfFont = {
   monospace: false,
   vertical: false,
   decode: (bytes) =>
-    Array.from(bytes, (code) => ({
+    globalThis.Array.from(bytes, (code) => ({
       code,
       text: code >= 0x20 ? String.fromCharCode(code) : "",
       width: 0.5,

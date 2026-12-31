@@ -11,7 +11,7 @@
  * the page paints, so the reader can find scanned pages and OCR them.
  */
 
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
 import * as Result from "effect/Result";
@@ -118,41 +118,53 @@ const mul = (m1: Matrix, m2: Matrix): Matrix => [
   m1[4] * m2[1] + m1[5] * m2[3] + m2[5],
 ];
 
-const apply = (m: Matrix, x: number, y: number): [number, number] => [
-  m[0] * x + m[2] * y + m[4],
-  m[1] * x + m[3] * y + m[5],
+const apply = (matrix: Matrix, xValue: number, yValue: number): [number, number] => [
+  matrix[0] * xValue + matrix[2] * yValue + matrix[4],
+  matrix[1] * xValue + matrix[3] * yValue + matrix[5],
 ];
 
 const toMatrix = (operands: ReadonlyArray<PdfObject>): Option.Option<Matrix> => {
-  const [a, b, c, d, e, f] = operands;
-  return Predicate.isNumber(a) &&
-    Predicate.isNumber(b) &&
-    Predicate.isNumber(c) &&
-    Predicate.isNumber(d) &&
-    Predicate.isNumber(e) &&
-    Predicate.isNumber(f)
-    ? Option.some([a, b, c, d, e, f])
+  const [first, second, third, fourth, entry, field] = operands;
+  return Predicate.isNumber(first) &&
+    Predicate.isNumber(second) &&
+    Predicate.isNumber(third) &&
+    Predicate.isNumber(fourth) &&
+    Predicate.isNumber(entry) &&
+    Predicate.isNumber(field)
+    ? Option.some([first, second, third, fourth, entry, field])
     : Option.none();
 };
 
 /** The matrix taking user space to an upright page with its origin at the bottom-left. */
 const pageMatrix = (page: PdfPage): { matrix: Matrix; width: number; height: number } => {
   const [x0, y0, x1, y1] = page.mediaBox;
-  const w = x1 - x0;
-  const h = y1 - y0;
+  const difference = x1 - x0;
+  const secondDifference = y1 - y0;
   const origin: Matrix = [1, 0, 0, 1, -x0, -y0];
   return Match.value(page.rotate).pipe(
     Match.when(90, () => {
-      return { matrix: mul(origin, [0, -1, 1, 0, 0, w]), width: h, height: w };
+      return {
+        matrix: mul(origin, [0, -1, 1, 0, 0, difference]),
+        width: secondDifference,
+        height: difference,
+      };
     }),
     Match.when(180, () => {
-      return { matrix: mul(origin, [-1, 0, 0, -1, w, h]), width: w, height: h };
+      return {
+        matrix: mul(origin, [-1, 0, 0, -1, difference, secondDifference]),
+        width: difference,
+        height: secondDifference,
+      };
     }),
     Match.when(270, () => {
-      return { matrix: mul(origin, [0, 1, -1, 0, h, 0]), width: h, height: w };
+      return {
+        matrix: mul(origin, [0, 1, -1, 0, secondDifference, 0]),
+        width: secondDifference,
+        height: difference,
+      };
     }),
     Match.orElse(() => {
-      return { matrix: origin, width: w, height: h };
+      return { matrix: origin, width: difference, height: secondDifference };
     }),
   );
 };
@@ -239,7 +251,7 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
       // the marked content cannot change within one text-showing operator
       const mark = marking();
       /* oxlint-disable oxc/erasing-op -- `0 * x` is not 0 for NaN, ±Infinity or -0; the terms are kept so the results stay `mul`'s and `apply`'s exactly */
-      for (const g of font.decode(bytes)) {
+      for (const glyph of font.decode(bytes)) {
         const p0 = m0 * c0 + m1 * c2;
         const p1 = m0 * c1 + m1 * c3;
         const p2 = m2 * c0 + m3 * c2;
@@ -252,23 +264,24 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
         const t3 = 0 * p1 + s3 * p3;
         const t4 = 0 * p0 + rise * p2 + p4;
         const t5 = 0 * p1 + rise * p3 + p5;
-        const x = t0 * 0 + t2 * 0 + t4;
-        const y = t1 * 0 + t3 * 0 + t5;
-        const ex = t0 * g.width + t2 * 0 + t4;
-        const ey = t1 * g.width + t3 * 0 + t5;
+        const sum = t0 * 0 + t2 * 0 + t4;
+        const yValue = t1 * 0 + t3 * 0 + t5;
+        const ex = t0 * glyph.width + t2 * 0 + t4;
+        const ey = t1 * glyph.width + t3 * 0 + t5;
         glyphs.push({
-          text: g.text,
-          x,
-          y,
-          width: Math.hypot(ex - x, ey - y),
+          text: glyph.text,
+          x: sum,
+          y: yValue,
+          width: Math.hypot(ex - sum, ey - yValue),
           size: Math.hypot(t2, t3),
           bold: font.bold,
           italic: font.italic,
           monospace: font.monospace,
-          upright: Math.abs(ey - y) <= Math.abs(ex - x) * 0.05 + 1e-6 && ex >= x,
+          upright: Math.abs(ey - yValue) <= Math.abs(ex - sum) * 0.05 + 1e-6 && ex >= sum,
           ...mark,
         });
-        const tx = (g.width * ts.size + ts.charSpace + (g.wordSpace ? ts.wordSpace : 0)) * ts.scale;
+        const tx =
+          (glyph.width * ts.size + ts.charSpace + (glyph.wordSpace ? ts.wordSpace : 0)) * ts.scale;
         // every right-hand side reads the old matrix, so `m4` / `m5` first
         m4 = tx * m0 + 0 * m2 + m4;
         m5 = tx * m1 + 0 * m3 + m5;
@@ -290,7 +303,7 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
 
     /** One handler per content-stream operator; unknown operators are ignored. */
     const operators = HashMap.fromIterable<string, OperatorHandler>(
-      Rec.toEntries({
+      Record.toEntries({
         q: () => {
           stack.push({ ctm: gs.ctm, text: { ...gs.text } });
         },
@@ -298,70 +311,70 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           gs = stack.pop() ?? gs;
         },
         cm: (operands) => {
-          const m = toMatrix(operands);
-          if (Option.isSome(m)) gs = { ...gs, ctm: mul(m.value, gs.ctm) };
+          const matrix = toMatrix(operands);
+          if (Option.isSome(matrix)) gs = { ...gs, ctm: mul(matrix.value, gs.ctm) };
         },
         BT: () => {
           tm = IDENTITY;
           tlm = IDENTITY;
         },
-        Tc: (operands, n) => {
-          gs.text.charSpace = n(0);
+        Tc: (operands, callback) => {
+          gs.text.charSpace = callback(0);
         },
-        Tw: (operands, n) => {
-          gs.text.wordSpace = n(0);
+        Tw: (operands, callback) => {
+          gs.text.wordSpace = callback(0);
         },
-        Tz: (operands, n) => {
-          gs.text.scale = n(0) / 100;
+        Tz: (operands, callback) => {
+          gs.text.scale = callback(0) / 100;
         },
-        TL: (operands, n) => {
-          gs.text.leading = n(0);
+        TL: (operands, callback) => {
+          gs.text.leading = callback(0);
         },
-        Ts: (operands, n) => {
-          gs.text.rise = n(0);
+        Ts: (operands, callback) => {
+          gs.text.rise = callback(0);
         },
-        Tf: (operands, n) => {
+        Tf: (operands, callback) => {
           const name = operands[0];
           if (isName(name)) gs.text.font = fontFor(resources, name.name);
-          gs.text.size = n(1);
+          gs.text.size = callback(1);
         },
-        Td: (operands, n) => {
-          nextLine(n(0), n(1));
+        Td: (operands, callback) => {
+          nextLine(callback(0), callback(1));
         },
-        TD: (operands, n) => {
-          gs.text.leading = -n(1);
-          nextLine(n(0), n(1));
+        TD: (operands, callback) => {
+          gs.text.leading = -callback(1);
+          nextLine(callback(0), callback(1));
         },
         Tm: (operands) => {
-          const m = toMatrix(operands);
-          if (Option.isSome(m)) {
-            tm = m.value;
-            tlm = m.value;
+          const matrix = toMatrix(operands);
+          if (Option.isSome(matrix)) {
+            tm = matrix.value;
+            tlm = matrix.value;
           }
         },
         "T*": () => {
           nextLine(0, -gs.text.leading);
         },
         Tj: (operands) => {
-          const s = operands[0];
-          if (isString(s)) show(s.bytes);
+          const operand = operands[0];
+          if (isString(operand)) show(operand.bytes);
         },
         "'": (operands) => {
           nextLine(0, -gs.text.leading);
-          const s = operands[0];
-          if (isString(s)) show(s.bytes);
+          const operand = operands[0];
+          if (isString(operand)) show(operand.bytes);
         },
-        '"': (operands, n) => {
-          gs.text.wordSpace = n(0);
-          gs.text.charSpace = n(1);
+        '"': (operands, callback) => {
+          gs.text.wordSpace = callback(0);
+          gs.text.charSpace = callback(1);
           nextLine(0, -gs.text.leading);
-          const s = operands[2];
-          if (isString(s)) show(s.bytes);
+          const operand = operands[2];
+          if (isString(operand)) show(operand.bytes);
         },
         TJ: (operands) => {
-          const a = operands[0];
-          if (!isArray(a)) return;
-          for (const item of a.items) {
+          const operand = operands[0];
+          if (!isArray(operand)) return;
+          for (const item of operand.items) {
             if (isString(item)) show(item.bytes);
             else if (Predicate.isNumber(item)) {
               const tx = (-item / 1000) * gs.text.size * gs.text.scale;
@@ -387,7 +400,9 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           const name = operands[0];
           if (!isName(name) || depth >= MAX_FORM_DEPTH) return;
           const found = Option.filter(
-            Option.map(file.lookupDict(resources, "XObject"), (d) => file.lookup(d, name.name)),
+            Option.map(file.lookupDict(resources, "XObject"), (pdfDict) =>
+              file.lookup(pdfDict, name.name),
+            ),
             isStream,
           );
           if (Option.isNone(found)) return;
@@ -398,15 +413,17 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           const parsed = attemptRepairable(() => formContent(file, xobj));
           if (Result.isFailure(parsed)) return;
           const contents = parsed.success;
-          const m = file.lookupArray(xobj.dict, "Matrix").pipe(
-            Option.flatMap((a) => toMatrix(a.items.map((x) => file.resolve(x)))),
+          const matrix = file.lookupArray(xobj.dict, "Matrix").pipe(
+            Option.flatMap((pdfArray) =>
+              toMatrix(pdfArray.items.map((item) => file.resolve(item))),
+            ),
             Option.getOrElse(() => IDENTITY),
           );
           forms.add(xobj);
           run(
             contents,
             Option.getOrElse(file.lookupDict(xobj.dict, "Resources"), () => resources),
-            mul(m, gs.ctm),
+            mul(matrix, gs.ctm),
             depth + 1,
             forms,
             marking(),
@@ -427,45 +444,58 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
         BDC: (operands) => {
           const [tag, named] = operands;
           const props = isName(named)
-            ? Option.flatMap(file.lookupDict(resources, "Properties"), (d) =>
-                file.lookupDict(d, named.name),
+            ? Option.flatMap(file.lookupDict(resources, "Properties"), (pdfDict) =>
+                file.lookupDict(pdfDict, named.name),
               )
             : dictOf(named);
-          const actual = Option.map(props, (d) => file.lookup(d, "ActualText"));
+          const actual = Option.map(props, (pdfDict) => file.lookup(pdfDict, "ActualText"));
           marked.push({
             start: glyphs.length,
-            actual: Option.map(Option.filter(actual, isString), (s) => decodeTextString(s.bytes)),
+            actual: Option.map(Option.filter(actual, isString), (pdfString) =>
+              decodeTextString(pdfString.bytes),
+            ),
             marking: enter(
               marking(),
               tag ?? null,
-              Option.flatMap(props, (d) => file.lookupNumber(d, "MCID")),
+              Option.flatMap(props, (pdfDict) => file.lookupNumber(pdfDict, "MCID")),
             ),
           });
         },
         EMC: () => {
-          const m = marked.pop();
-          if (m === undefined || Option.isNone(m.actual) || m.start >= glyphs.length) return;
+          const popResult = marked.pop();
+          if (
+            popResult === undefined ||
+            Option.isNone(popResult.actual) ||
+            popResult.start >= glyphs.length
+          )
+            return;
           // the replacement text goes on the first glyph; the rest are silenced
           // (which then reaches as far as they do along its line, so no gap shows after it)
-          const first = glyphs[m.start]!;
+          const first = glyphs[popResult.start]!;
           let end = first.x + first.width;
-          for (let i = m.start + 1; i < glyphs.length; i++) {
-            const g = glyphs[i]!;
-            if (Math.abs(g.y - first.y) < first.size * 0.5) end = Math.max(end, g.x + g.width);
+          for (let index = popResult.start + 1; index < glyphs.length; index++) {
+            const glyph = glyphs[index]!;
+            if (Math.abs(glyph.y - first.y) < first.size * 0.5)
+              end = Math.max(end, glyph.x + glyph.width);
           }
-          glyphs[m.start] = { ...first, text: m.actual.value, width: end - first.x };
-          for (let i = m.start + 1; i < glyphs.length; i++) glyphs[i] = { ...glyphs[i]!, text: "" };
+          glyphs[popResult.start] = {
+            ...first,
+            text: popResult.actual.value,
+            width: end - first.x,
+          };
+          for (let index = popResult.start + 1; index < glyphs.length; index++)
+            glyphs[index] = { ...glyphs[index]!, text: "" };
         },
       }),
     );
 
     for (const { op, operands } of ops) {
-      const n = (i: number): number => {
-        const v = operands[i];
-        return Predicate.isNumber(v) ? v : 0;
+      const callback = (index: number): number => {
+        const operand = operands[index];
+        return Predicate.isNumber(operand) ? operand : 0;
       };
       const handler = HashMap.get(operators, op);
-      if (Option.isSome(handler)) handler.value(operands, n);
+      if (Option.isSome(handler)) handler.value(operands, callback);
     }
   };
 
@@ -486,33 +516,34 @@ const formContent = (file: PdfFile, form: PdfStream): ReadonlyArray<Operation> =
 /** A page's content operations (its `/Contents` streams, concatenated). */
 const contentOf = (file: PdfFile, page: PdfPage): Operation[] => {
   const contents = file.lookup(page.dict, "Contents");
-  const streams = isArray(contents) ? contents.items.map((c) => file.resolve(c)) : [contents];
+  const streams = isArray(contents) ? contents.items.map((item) => file.resolve(item)) : [contents];
   const parts: Uint8Array[] = [];
-  for (const s of streams) {
-    if (!isStream(s)) continue;
+  for (const stream of streams) {
+    if (!isStream(stream)) continue;
     // skip an undecodable content stream
     attemptRepairable(() => {
-      parts.push(file.decode(s).data, Uint8Array.of(0x0a));
+      parts.push(file.decode(stream).data, Uint8Array.of(0x0a));
     });
   }
   let length = 0;
-  for (const p of parts) length += p.length;
+  for (const part of parts) length += part.length;
   const all = new Uint8Array(length);
   let pos = 0;
-  for (const p of parts) {
-    all.set(p, pos);
-    pos += p.length;
+  for (const part of parts) {
+    all.set(part, pos);
+    pos += part.length;
   }
   return parseContentStream(all);
 };
 
 /** An annotation's `/Rect` on the page, its corners in order; none when it isn't four numbers. */
 const rectOf = (file: PdfFile, annot: PdfDict, base: Matrix): Option.Option<PageLink["rect"]> =>
-  Option.flatMap(file.lookupArray(annot, "Rect"), (a) => {
-    const r = a.items.map((x) => file.resolve(x));
-    if (!r.every((x) => Predicate.isNumber(x)) || r.length < 4) return Option.none();
+  Option.flatMap(file.lookupArray(annot, "Rect"), (pdfArray) => {
+    const pdfObjects = pdfArray.items.map((item) => file.resolve(item));
+    if (!pdfObjects.every((item) => Predicate.isNumber(item)) || pdfObjects.length < 4)
+      return Option.none();
     // at least four numbers, checked above
-    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = r;
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = pdfObjects;
     const [ax, ay] = apply(base, x0, y0);
     const [bx, by] = apply(base, x1, y1);
     return Option.some([
@@ -538,9 +569,9 @@ const linksOf = (file: PdfFile, page: PdfPage, base: Matrix): PageLink[] =>
   Option.match(file.lookupArray(page.dict, "Annots"), {
     onNone: () => [],
     onSome: (annots) =>
-      annots.items.flatMap((a) =>
+      annots.items.flatMap((item) =>
         Option.toArray(
-          Option.flatMap(dictOf(file.resolve(a)), (annot) =>
+          Option.flatMap(dictOf(file.resolve(item)), (annot) =>
             Option.all({ rect: rectOf(file, annot, base), url: urlOf(file, annot) }),
           ),
         ),

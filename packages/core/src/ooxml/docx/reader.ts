@@ -15,7 +15,7 @@
  */
 
 import { sniffOpc } from "../shared/sniff.ts";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
@@ -121,16 +121,16 @@ interface Fmt {
   caps: boolean;
 }
 
-const wrap = (node: Inline, f: Fmt): Inline => {
-  let x = node;
-  if (f.caps) x = new SmallCaps({ content: [x] });
-  if (f.vert === "superscript") x = new Superscript({ content: [x] });
-  if (f.vert === "subscript") x = new Subscript({ content: [x] });
-  if (f.i) x = new Emph({ content: [x] });
-  if (f.b) x = new Strong({ content: [x] });
-  if (f.u) x = new Underline({ content: [x] });
-  if (f.strike) x = new Strikeout({ content: [x] });
-  return x;
+const wrap = (node: Inline, fmt: Fmt): Inline => {
+  let currentNode = node;
+  if (fmt.caps) currentNode = new SmallCaps({ content: [currentNode] });
+  if (fmt.vert === "superscript") currentNode = new Superscript({ content: [currentNode] });
+  if (fmt.vert === "subscript") currentNode = new Subscript({ content: [currentNode] });
+  if (fmt.i) currentNode = new Emph({ content: [currentNode] });
+  if (fmt.b) currentNode = new Strong({ content: [currentNode] });
+  if (fmt.u) currentNode = new Underline({ content: [currentNode] });
+  if (fmt.strike) currentNode = new Strikeout({ content: [currentNode] });
+  return currentNode;
 };
 
 /** ST_OnOff's explicit "off" values; a toggle with no `w:val` is on. */
@@ -139,8 +139,8 @@ const OFF = new Set(["0", "false", "off"]);
 /** Whether an optional ST_OnOff attribute is there and on. */
 const isOn = (value?: string): boolean => value !== undefined && !OFF.has(value);
 
-const readFmt = (r: XmlElement): Fmt => {
-  const rPr = findChild(r, "rPr");
+const readFmt = (xmlElement: XmlElement): Fmt => {
+  const rPr = findChild(xmlElement, "rPr");
   const has = (name: string): boolean => {
     if (rPr === undefined) return false;
     const el = findChild(rPr, name);
@@ -183,13 +183,13 @@ interface Field {
 
 /** `HYPERLINK "url"` or `HYPERLINK \l "anchor"` as a link target, if it is one. */
 const hyperlinkField = (instr: string): Option.Option<string> => {
-  const m = instr.trim().match(/^HYPERLINK\b(.*)$/i);
-  if (m === null) return Option.none();
-  const args = m[1]!;
+  const match = instr.trim().match(/^HYPERLINK\b(.*)$/i);
+  if (match === null) return Option.none();
+  const args = match[1]!;
   const anchor = args.match(/\\l\s+"([^"]*)"/);
   if (anchor !== null) return Option.some(`#${anchor[1]}`);
   const url = args.match(/^\s*"([^"]*)"/) ?? args.match(/^\s*(\S+)/);
-  return Option.map(Option.fromNullOr(url), (u) => u[1]!);
+  return Option.map(Option.fromNullOr(url), (input) => input[1]!);
 };
 
 /** Which bookmarks (by name) become spans carrying their name as an id. */
@@ -250,15 +250,15 @@ class InlineCollector {
 
   private emitField(field: Field): void {
     const url = hyperlinkField(field.instr);
-    const inlines = field.result.filter((x): x is Inline => x !== PAGE_BREAK);
+    const inlines = field.result.filter((piece): piece is Inline => piece !== PAGE_BREAK);
     if (Option.isSome(url)) this.push(new Link({ content: inlines, target: { url: url.value } }));
-    else for (const x of field.result) this.push(x);
+    else for (const piece of field.result) this.push(piece);
   }
 
   /** Close any field left open at the end of the paragraph, and any bookmark (it ends in a later one). */
   finish(): Piece[] {
-    while (Arr.isReadonlyArrayNonEmpty(this.fields)) this.emitField(this.fields.pop()!);
-    this.bookmarks.toReversed().forEach((b) => this.closeBookmark(b.wid));
+    while (Array.isReadonlyArrayNonEmpty(this.fields)) this.emitField(this.fields.pop()!);
+    this.bookmarks.toReversed().forEach((bookmark) => this.closeBookmark(bookmark.wid));
     return this.out;
   }
 
@@ -266,7 +266,7 @@ class InlineCollector {
   private bookmarkStart(el: XmlElement): void {
     const name = getAttr(el, "name") ?? "";
     const wid = getAttr(el, "id");
-    if (wid === undefined || !this.keep(name) || Arr.isReadonlyArrayNonEmpty(this.fields)) return;
+    if (wid === undefined || !this.keep(name) || Array.isReadonlyArrayNonEmpty(this.fields)) return;
     this.bookmarks.push({ wid, name, at: this.out.length });
   }
 
@@ -276,36 +276,36 @@ class InlineCollector {
    * overlaps it, so it is dropped; content with a page break isn't wrapped.
    */
   private closeBookmark(wid?: string): void {
-    const k = this.bookmarks.findLastIndex((b) => b.wid === wid);
-    const bookmark = this.bookmarks[k];
+    const lastIndex = this.bookmarks.findLastIndex((other) => other.wid === wid);
+    const bookmark = this.bookmarks[lastIndex];
     if (bookmark === undefined) return;
-    this.bookmarks.splice(k);
+    this.bookmarks.splice(lastIndex);
     const content = this.out.slice(bookmark.at);
-    if (content.some((x) => x === PAGE_BREAK)) return;
+    if (content.some((piece) => piece === PAGE_BREAK)) return;
     this.out.splice(
       bookmark.at,
       content.length,
       new Span({
         attr: Option.some(Attributes.make({ id: Option.some(bookmark.name) })),
-        content: content.filter((x): x is Inline => x !== PAGE_BREAK),
+        content: content.filter((piece): piece is Inline => piece !== PAGE_BREAK),
       }),
     );
   }
 
-  run(r: XmlElement): void {
-    const f = readFmt(r);
-    for (const child of r.children) {
-      this.runChild(child, f);
+  run(xmlElement: XmlElement): void {
+    const fmt = readFmt(xmlElement);
+    for (const child of xmlElement.children) {
+      this.runChild(child, fmt);
       // the rest of the run is the reference's own mark, in place of a number
       if (NOTE_REFERENCES.has(child.name) && isOn(getAttr(child, "customMarkFollows"))) return;
     }
   }
 
   /** A run's text, without the space between a note's number and its text. */
-  private text(text: string, f: Fmt): void {
+  private text(text: string, fmt: Fmt): void {
     const own = this.afterMark ? text.replace(/^[ \t]/, "") : text;
     this.afterMark = false;
-    if (own !== "" || text === "") this.push(wrap(str(own), f));
+    if (own !== "" || text === "") this.push(wrap(str(own), fmt));
   }
 
   private noteReference(el: XmlElement, kind: NoteKind): void {
@@ -313,10 +313,10 @@ class InlineCollector {
     if (Option.isSome(note)) this.push(note.value);
   }
 
-  private runChild(child: XmlElement, f: Fmt): void {
+  private runChild(child: XmlElement, fmt: Fmt): void {
     const text = child.name === "t" ? Option.some(child.text) : HashMap.get(RUN_TEXT, child.name);
     const note = NOTE_REFERENCES.get(child.name);
-    if (Option.isSome(text)) this.text(text.value, f);
+    if (Option.isSome(text)) this.text(text.value, fmt);
     else if (note !== undefined) this.noteReference(child, note);
     else if (isNoteMark(child)) this.afterMark = true;
     else if (DRAWING_ELEMENTS.includes(child.name)) this.drawing(child);
@@ -380,7 +380,7 @@ class InlineCollector {
     const anchor = getAttr(el, "anchor");
     const url =
       id !== undefined ? (this.refs.rels.get(id) ?? "") : anchor !== undefined ? `#${anchor}` : "";
-    const content = this.inner(el).filter((x): x is Inline => x !== PAGE_BREAK);
+    const content = this.inner(el).filter((piece): piece is Inline => piece !== PAGE_BREAK);
     this.push(new Link({ content, target: { url } }));
   }
 
@@ -388,29 +388,36 @@ class InlineCollector {
     const result = this.inner(el);
     const url = hyperlinkField(getAttr(el, "instr") ?? "");
     if (Option.isNone(url)) {
-      for (const x of result) this.push(x);
+      for (const piece of result) this.push(piece);
       return;
     }
-    const content = result.filter((x): x is Inline => x !== PAGE_BREAK);
+    const content = result.filter((piece): piece is Inline => piece !== PAGE_BREAK);
     this.push(new Link({ content, target: { url: url.value } }));
   }
 }
 
 /** A paragraph's inlines, split into segments at page breaks. */
-const paragraphSegments = (p: XmlElement, refs: References, keep: BookmarkFilter): Inline[][] => {
+const paragraphSegments = (
+  xmlElement: XmlElement,
+  refs: References,
+  keep: BookmarkFilter,
+): Inline[][] => {
   const collector = new InlineCollector(refs, keep);
-  collector.content(p);
+  collector.content(xmlElement);
   const segments: Inline[][] = [[]];
   for (const piece of collector.finish()) {
     if (piece === PAGE_BREAK) segments.push([]);
     else segments[segments.length - 1]!.push(piece);
   }
-  const nonEmpty = segments.filter((s) => Arr.isReadonlyArrayNonEmpty(s));
-  return Arr.isReadonlyArrayNonEmpty(nonEmpty) ? nonEmpty : [[]];
+  const nonEmpty = segments.filter((segment) => Array.isReadonlyArrayNonEmpty(segment));
+  return Array.isReadonlyArrayNonEmpty(nonEmpty) ? nonEmpty : [[]];
 };
 
-const paragraphInlines = (p: XmlElement, refs: References, keep: BookmarkFilter): Inline[] =>
-  paragraphSegments(p, refs, keep).flat();
+const paragraphInlines = (
+  xmlElement: XmlElement,
+  refs: References,
+  keep: BookmarkFilter,
+): Inline[] => paragraphSegments(xmlElement, refs, keep).flat();
 
 // ============================================================================
 // Numbering
@@ -429,7 +436,9 @@ const intAttr = (el: XmlElement, name: string): Option.Option<number> =>
 
 /** An integer attribute of an element's child `child`. */
 const childInt = (el: XmlElement, child: string, name: string): Option.Option<number> =>
-  Option.flatMap(Option.fromUndefinedOr(findChild(el, child)), (c) => intAttr(c, name));
+  Option.flatMap(Option.fromUndefinedOr(findChild(el, child)), (xmlElement) =>
+    intAttr(xmlElement, name),
+  );
 
 /** The left indent `el`'s `w:pPr` sets (`w:left`, or `w:start` as Strict and newer Word write it). */
 const leftIndent = (el: XmlElement): Option.Option<number> => {
@@ -467,11 +476,11 @@ const parseNumbering = (part: Option.Option<XmlElement>): Numbering => {
     for (const num of findChildren(root, "num")) {
       const abs = findChild(num, "abstractNumId");
       const starts = new Map<number, number>();
-      for (const o of findChildren(num, "lvlOverride")) {
-        const start = childInt(o, "startOverride", "val");
+      for (const child of findChildren(num, "lvlOverride")) {
+        const start = childInt(child, "startOverride", "val");
         if (Option.isSome(start))
           starts.set(
-            Option.getOrElse(intAttr(o, "ilvl"), () => 0),
+            Option.getOrElse(intAttr(child, "ilvl"), () => 0),
             start.value,
           );
       }
@@ -547,7 +556,7 @@ const captionStyles = (
 /** Every element under `root` in document order, root first, leaving out what is in those named `except` (an explicit stack: bodies nest tables). */
 const elementsOf = (root: XmlElement, except = ""): ReadonlyArray<XmlElement> => {
   const stack: Array<XmlElement> = [root];
-  return Arr.unfold(undefined, () => {
+  return Array.unfold(undefined, () => {
     const el = stack.pop();
     if (el === undefined) return Option.none();
     if (el.name !== except) stack.push(...el.children.toReversed());
@@ -556,9 +565,9 @@ const elementsOf = (root: XmlElement, except = ""): ReadonlyArray<XmlElement> =>
 };
 
 /** The instructions of a paragraph's fields, not of those in its text boxes; one may be split across runs. */
-const fieldsOf = (p: XmlElement): ReadonlyArray<string> => {
+const fieldsOf = (xmlElement: XmlElement): ReadonlyArray<string> => {
   const fields: Array<string> = [];
-  for (const el of elementsOf(p, "txbxContent")) {
+  for (const el of elementsOf(xmlElement, "txbxContent")) {
     if (el.name === "fldSimple") fields.push(getAttr(el, "instr") ?? "");
     else if (el.name === "fldChar" && getAttr(el, "fldCharType") === "begin") fields.push("");
     else if (el.name === "instrText") fields.push((fields.pop() ?? "") + el.text);
@@ -573,7 +582,10 @@ const linkAnchors = (body: XmlElement): HashSet.HashSet<string> =>
       const anchor = el.name === "hyperlink" ? getAttr(el, "anchor") : undefined;
       if (anchor !== undefined) return [anchor];
       const instr = el.name === "p" ? fieldsOf(el).join("\n") : "";
-      return Array.from(instr.matchAll(/HYPERLINK\b[^"]*?\\l\s+"([^"]*)"/gi), (m) => m[1] ?? "");
+      return globalThis.Array.from(
+        instr.matchAll(/HYPERLINK\b[^"]*?\\l\s+"([^"]*)"/gi),
+        (match) => match[1] ?? "",
+      );
     }),
   );
 
@@ -585,18 +597,18 @@ const linkAnchors = (body: XmlElement): HashSet.HashSet<string> =>
 /** Whether a paragraph child is content (a run, link, field…) rather than a marker. */
 const isParagraphContent = (el: XmlElement): boolean => PARAGRAPH_CONTENT.includes(el.name);
 
-const bookmarkId = (p: XmlElement, ctx: Ctx): Option.Option<string> => {
-  const kids = p.children;
+const bookmarkId = (xmlElement: XmlElement, ctx: Ctx): Option.Option<string> => {
+  const kids = xmlElement.children;
   const first = kids.findIndex(isParagraphContent);
   const last = kids.findLastIndex(isParagraphContent);
   // a heading's id bookmark encloses the whole paragraph: it starts before the
   // first content and ends after the last (or in a later paragraph); one that
   // covers only part of the heading is a span in it
-  return Arr.findFirst(
-    kids.flatMap((el, i): ReadonlyArray<string> => {
-      if (el.name !== "bookmarkStart" || (first >= 0 && i > first)) return [];
+  return Array.findFirst(
+    kids.flatMap((el, index): ReadonlyArray<string> => {
+      if (el.name !== "bookmarkStart" || (first >= 0 && index > first)) return [];
       const wid = getAttr(el, "id");
-      const end = kids.findIndex((e) => e.name === "bookmarkEnd" && getAttr(e, "id") === wid);
+      const end = kids.findIndex((kid) => kid.name === "bookmarkEnd" && getAttr(kid, "id") === wid);
       return end >= 0 && end < last ? [] : [getAttr(el, "name") ?? ""];
     }),
     keptBookmark(ctx),
@@ -633,8 +645,12 @@ interface ParagraphBookmarks {
  * A paragraph's id (a heading's first kept bookmark) and the bookmarks in it
  * that become spans: the other kept ones.
  */
-const paragraphBookmarks = (p: XmlElement, ctx: Ctx, heading: boolean): ParagraphBookmarks => {
-  const id = heading ? bookmarkId(p, ctx) : Option.none();
+const paragraphBookmarks = (
+  xmlElement: XmlElement,
+  ctx: Ctx,
+  heading: boolean,
+): ParagraphBookmarks => {
+  const id = heading ? bookmarkId(xmlElement, ctx) : Option.none();
   const kept = keptBookmark(ctx);
   return {
     attr: Option.map(id, (name) => Attributes.make({ id: Option.some(name) })),
@@ -643,19 +659,19 @@ const paragraphBookmarks = (p: XmlElement, ctx: Ctx, heading: boolean): Paragrap
 };
 
 /** A paragraph's style id, empty when it names none. */
-const paragraphStyle = (p: XmlElement): string => {
-  const pPr = findChild(p, "pPr");
+const paragraphStyle = (xmlElement: XmlElement): string => {
+  const pPr = findChild(xmlElement, "pPr");
   const pStyle = pPr === undefined ? undefined : findChild(pPr, "pStyle");
   return pStyle === undefined ? "" : (getAttr(pStyle, "val") ?? "");
 };
 
 /** The level of a heading style (`Heading1` to `Heading6`). */
 const headingLevel = (style: string): Option.Option<number> =>
-  Option.map(Option.fromNullOr(style.match(/^Heading([1-6])$/)), (m) => Number(m[1]));
+  Option.map(Option.fromNullOr(style.match(/^Heading([1-6])$/)), (match) => Number(match[1]));
 
 /** A paragraph's list membership; `numId="0"` explicitly means "not a list". */
-const listInfo = (p: XmlElement): Option.Option<{ numId: string; ilvl: number }> => {
-  const pPr = findChild(p, "pPr");
+const listInfo = (xmlElement: XmlElement): Option.Option<{ numId: string; ilvl: number }> => {
+  const pPr = findChild(xmlElement, "pPr");
   if (pPr === undefined) return Option.none();
   const numPr = findChild(pPr, "numPr");
   if (numPr === undefined) return Option.none();
@@ -670,29 +686,37 @@ const listInfo = (p: XmlElement): Option.Option<{ numId: string; ilvl: number }>
   });
 };
 
-const paragraphToBlocks = (p: XmlElement, ctx: Ctx): Block[] => {
-  const style = paragraphStyle(p);
+const paragraphToBlocks = (xmlElement: XmlElement, ctx: Ctx): Block[] => {
+  const style = paragraphStyle(xmlElement);
   if (style === "Code") {
     return [
       new CodeBlock({
-        text: inlinesToText(paragraphInlines(p, { ...ctx, note: ctx.noNote }, NO_BOOKMARKS)),
+        text: inlinesToText(
+          paragraphInlines(xmlElement, { ...ctx, note: ctx.noNote }, NO_BOOKMARKS),
+        ),
       }),
     ];
   }
   const heading = headingLevel(style);
-  const { attr, spans } = paragraphBookmarks(p, ctx, Option.isSome(heading));
-  const segments = paragraphSegments(p, ctx, spans);
-  return segments.map((inlines, n) =>
-    Option.isSome(heading) && n === 0
+  const { attr, spans } = paragraphBookmarks(xmlElement, ctx, Option.isSome(heading));
+  const segments = paragraphSegments(xmlElement, ctx, spans);
+  return segments.map((inlines, index) =>
+    Option.isSome(heading) && index === 0
       ? new Header({ level: heading.value, attr, content: inlines })
       : new Para({ content: inlines }),
   );
 };
 
 /** A picture's paragraph and its caption's as a figure; none when no picture could be read. */
-const figureOf = (p: XmlElement, caption: XmlElement, ctx: Ctx): Option.Option<Block[]> => {
-  const content = paragraphInlines(p, ctx, keptBookmark(ctx));
-  return content.some((n) => Predicate.isTagged(n, "Image") || Predicate.isTagged(n, "Link"))
+const figureOf = (
+  xmlElement: XmlElement,
+  caption: XmlElement,
+  ctx: Ctx,
+): Option.Option<Block[]> => {
+  const content = paragraphInlines(xmlElement, ctx, keptBookmark(ctx));
+  return content.some(
+    (inline) => Predicate.isTagged(inline, "Image") || Predicate.isTagged(inline, "Link"),
+  )
     ? Option.some([
         new Figure({
           content: [new Para({ content })],
@@ -703,10 +727,10 @@ const figureOf = (p: XmlElement, caption: XmlElement, ctx: Ctx): Option.Option<B
 };
 
 /** A list paragraph as its item's lead block: a `Header` in a heading style, else a `Plain`. */
-const listItemBlock = (p: XmlElement, ctx: Ctx): Block => {
-  const heading = headingLevel(paragraphStyle(p));
-  const { attr, spans } = paragraphBookmarks(p, ctx, Option.isSome(heading));
-  const content = paragraphInlines(p, ctx, spans);
+const listItemBlock = (xmlElement: XmlElement, ctx: Ctx): Block => {
+  const heading = headingLevel(paragraphStyle(xmlElement));
+  const { attr, spans } = paragraphBookmarks(xmlElement, ctx, Option.isSome(heading));
+  const content = paragraphInlines(xmlElement, ctx, spans);
   return Option.isSome(heading)
     ? new Header({ level: heading.value, attr, content })
     : new Plain({ content });
@@ -740,14 +764,22 @@ interface Depth {
 
 /** A table's rows, including those wrapped in row-level content controls. */
 const tableRows = (tbl: XmlElement): XmlElement[] =>
-  tbl.children.flatMap((c) =>
-    c.name === "tr" ? [c] : c.name === "sdt" ? tableRows(findChild(c, "sdtContent") ?? c) : [],
+  tbl.children.flatMap((child) =>
+    child.name === "tr"
+      ? [child]
+      : child.name === "sdt"
+        ? tableRows(findChild(child, "sdtContent") ?? child)
+        : [],
   );
 
 /** A row's cells, including those wrapped in cell-level content controls. */
 const rowCells = (tr: XmlElement): XmlElement[] =>
-  tr.children.flatMap((c) =>
-    c.name === "tc" ? [c] : c.name === "sdt" ? rowCells(findChild(c, "sdtContent") ?? c) : [],
+  tr.children.flatMap((child) =>
+    child.name === "tc"
+      ? [child]
+      : child.name === "sdt"
+        ? rowCells(findChild(child, "sdtContent") ?? child)
+        : [],
   );
 
 /** A span as a cell has it: none for 1. */
@@ -761,7 +793,7 @@ const captionOf = (
   ctx: Ctx,
 ): Table["caption"] =>
   Option.orElse(
-    Option.map(paragraph, (p) => paragraphInlines(p, ctx, keptBookmark(ctx))),
+    Option.map(paragraph, (xmlElement) => paragraphInlines(xmlElement, ctx, keptBookmark(ctx))),
     () =>
       propAttr(tbl, "tblPr", "tblCaption").pipe(
         Option.filter((title) => title.trim() !== ""),
@@ -782,7 +814,8 @@ const tableToBlock = (
   const headed = headRows(markup);
   const colSpecs = columnsOf(tbl, grid.slice(0, headed), grid.slice(headed), ctx.textWidth);
   const columns = grid.reduce(
-    (most, row) => Math.max(most, ...row.slice(-1).map((c) => c.column + c.colSpan)),
+    (most, row) =>
+      Math.max(most, ...row.slice(-1).map((gridCell) => gridCell.column + gridCell.colSpan)),
     0,
   );
   const lookAt = tableLooks(tbl, ctx.tableStyles.of(tbl), grid.length, columns);
@@ -836,9 +869,13 @@ const isBlank = (el: XmlElement): boolean =>
   Option.isNone(listInfo(el));
 
 /** Whether a paragraph is the one that keeps two tables apart, which Word would join: the first, where there are only blank ones between them. */
-const isSeparator = (p: XmlElement, i: number, siblings: ReadonlyArray<XmlElement>): boolean => {
-  if (siblings[i - 1]?.name !== "tbl" || !isBlank(p)) return false;
-  return siblings.find((el, at) => at > i && !isBlank(el))?.name === "tbl";
+const isSeparator = (
+  xmlElement: XmlElement,
+  index: number,
+  siblings: ReadonlyArray<XmlElement>,
+): boolean => {
+  if (siblings[index - 1]?.name !== "tbl" || !isBlank(xmlElement)) return false;
+  return siblings.find((el, at) => at > index && !isBlank(el))?.name === "tbl";
 };
 
 /** The first paragraph of a note that holds the note's number and nothing else, before other content. */
@@ -867,20 +904,20 @@ const CAPTION_FIELDS = {
 };
 
 /** Whether a paragraph is numbered as a caption of a `kind`, and is no heading or list item, nor holds a picture. */
-const isNumberedCaption = (p: XmlElement, kind: keyof typeof CAPTION_FIELDS): boolean =>
-  fieldsOf(p).some((instr) => CAPTION_FIELDS[kind].test(instr)) &&
-  Option.isNone(headingLevel(paragraphStyle(p))) &&
-  Option.isNone(listInfo(p)) &&
-  !elementsOf(p).some((el) => DRAWING_ELEMENTS.includes(el.name));
+const isNumberedCaption = (xmlElement: XmlElement, kind: keyof typeof CAPTION_FIELDS): boolean =>
+  fieldsOf(xmlElement).some((instr) => CAPTION_FIELDS[kind].test(instr)) &&
+  Option.isNone(headingLevel(paragraphStyle(xmlElement))) &&
+  Option.isNone(listInfo(xmlElement)) &&
+  !elementsOf(xmlElement).some((el) => DRAWING_ELEMENTS.includes(el.name));
 
 /** Whether a paragraph is in a caption's style, or numbered as one, and says something. */
 const isCaption = (
-  p: XmlElement,
+  xmlElement: XmlElement,
   styles: HashSet.HashSet<string>,
   kind: keyof typeof CAPTION_FIELDS,
 ): boolean =>
-  (HashSet.has(styles, paragraphStyle(p)) || isNumberedCaption(p, kind)) &&
-  elementsOf(p).some((el) => el.name === "t" && el.text.trim() !== "");
+  (HashSet.has(styles, paragraphStyle(xmlElement)) || isNumberedCaption(xmlElement, kind)) &&
+  elementsOf(xmlElement).some((el) => el.name === "t" && el.text.trim() !== "");
 
 /**
  * Convert an element's `w:p`/`w:tbl` children (and those of block-level
@@ -892,18 +929,19 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
   const ctx: Ctx = { ...outer, anchored };
   const lists = new ListStack();
   const structural = [markParagraph(parent), closingParagraph(parent)].flatMap(Option.toArray);
-  const isLeftOut = (p: XmlElement, i: number, siblings: ReadonlyArray<XmlElement>) =>
-    structural.includes(p) || isSeparator(p, i, siblings);
+  const isLeftOut = (xmlElement: XmlElement, index: number, siblings: ReadonlyArray<XmlElement>) =>
+    structural.includes(xmlElement) || isSeparator(xmlElement, index, siblings);
 
   /** `blocks`, then those of the text boxes and diagrams met reading them; a paragraph that says nothing but holds one is dropped. */
   const withAnchored = (blocks: Block[]): Block[] => {
     if (anchored.size === 0) return blocks;
-    const met = Array.from(anchored);
+    const met = globalThis.Array.from(anchored);
     anchored.clear();
     const inner: Depth = { level: depth.level + 1, max: depth.max };
     return [
       ...blocks.filter(
-        (b) => !Predicate.isTagged(b, "Para") || Arr.isReadonlyArrayNonEmpty(b.content),
+        (block) =>
+          !Predicate.isTagged(block, "Para") || Array.isReadonlyArrayNonEmpty(block.content),
       ),
       ...met.flatMap((el) => {
         const diagram = ctx.drawings.diagrams.get(el);
@@ -913,7 +951,7 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
   };
 
   /** A numbered paragraph: a new item, in a new list when its `numId` or kind changes at its level. */
-  const listParagraph = (p: XmlElement, li: { numId: string; ilvl: number }): void => {
+  const listParagraph = (xmlElement: XmlElement, li: { numId: string; ilvl: number }): void => {
     // a paragraph or table indented to the level continues the item
     const indent = Option.some(ctx.numbering.indent(li.numId, li.ilvl));
     lists.item(
@@ -925,30 +963,34 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
         start: ctx.numbering.start(li.numId, li.ilvl),
         indent,
       },
-      listItemBlock(p, ctx),
+      listItemBlock(xmlElement, ctx),
     );
     if (anchored.size > 0) lists.place(indent, () => withAnchored([]));
   };
 
-  const paragraph = (p: XmlElement): void => {
-    const li = listInfo(p);
+  const paragraph = (xmlElement: XmlElement): void => {
+    const li = listInfo(xmlElement);
     if (Option.isNone(li))
-      lists.place(leftIndent(p), () => withAnchored(paragraphToBlocks(p, ctx)));
-    else listParagraph(p, li.value);
+      lists.place(leftIndent(xmlElement), () => withAnchored(paragraphToBlocks(xmlElement, ctx)));
+    else listParagraph(xmlElement, li.value);
   };
 
   const visit = (el: XmlElement): void => {
-    const captions = tableCaptions(el.children, (p) => isCaption(p, ctx.captions, "table"));
+    const captions = tableCaptions(el.children, (xmlElement) =>
+      isCaption(xmlElement, ctx.captions, "table"),
+    );
     const figures = figureCaptions(
       el.children,
       new Set(captions.values()),
       // an item's or a heading's picture stays in it
-      (p) => Option.isNone(listInfo(p)) && Option.isNone(headingLevel(paragraphStyle(p))),
-      (p) => isCaption(p, ctx.figureCaptions, "image"),
+      (xmlElement) =>
+        Option.isNone(listInfo(xmlElement)) &&
+        Option.isNone(headingLevel(paragraphStyle(xmlElement))),
+      (xmlElement) => isCaption(xmlElement, ctx.figureCaptions, "image"),
     );
     const taken = new Set([...captions.values(), ...figures.values()]);
-    for (const [i, child] of el.children.entries()) {
-      if (taken.has(child) || isLeftOut(child, i, el.children)) continue;
+    for (const [index, child] of el.children.entries()) {
+      if (taken.has(child) || isLeftOut(child, index, el.children)) continue;
       const caption = figures.get(child);
       if (caption !== undefined)
         lists.place(leftIndent(child), () =>
@@ -958,8 +1000,8 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
               // met again below, each with its own paragraph
               anchored.clear();
               return el.children
-                .filter((p) => p === child || p === caption)
-                .flatMap((p) => withAnchored(paragraphToBlocks(p, ctx)));
+                .filter((xmlElement) => xmlElement === child || xmlElement === caption)
+                .flatMap((xmlElement) => withAnchored(paragraphToBlocks(xmlElement, ctx)));
             },
           }),
         );
@@ -1008,7 +1050,7 @@ const skippedKinds = (body: XmlElement, drawings: DocumentDrawings): ReadonlyArr
     // an embedded object is left out though its picture is read
     if (kind !== undefined && (!drawings.read.has(el) || el.name === "object")) out.push(kind);
     const inside = kind === undefined ? el.children : (drawings.anchored.get(el) ?? []);
-    for (let i = inside.length - 1; i >= 0; i--) stack.push(inside[i]!);
+    for (let index = inside.length - 1; index >= 0; index--) stack.push(inside[index]!);
   }
   return out;
 };
@@ -1027,8 +1069,8 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         const notes = new DocumentNotes(pkg, docRels);
         const numbering = parseNumbering(
           Option.flatMap(
-            Arr.findLast(docRels, (r) => r.type.endsWith("/numbering")),
-            (r) => pkg.xml(r.target),
+            Array.findLast(docRels, (docRel) => docRel.type.endsWith("/numbering")),
+            (relationship) => pkg.xml(relationship.target),
           ),
         );
 
@@ -1042,8 +1084,8 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         };
         const drawings = new DocumentDrawings(pkg);
         const styles = Option.flatMap(
-          Arr.findLast(docRels, (r) => r.type.endsWith("/styles")),
-          (r) => pkg.xml(r.target),
+          Array.findLast(docRels, (docRel) => docRel.type.endsWith("/styles")),
+          (relationship) => pkg.xml(relationship.target),
         );
         const ctx: Ctx = {
           rels: targetsOf(docRels),
@@ -1074,7 +1116,7 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
           ...[...Option.toArray(Option.fromUndefinedOr(body)), ...notes.read].flatMap((el) =>
             skippedKinds(el, drawings),
           ),
-          ...Array.from(drawings.diagrams.values()).flatMap(({ missing }) => missing),
+          ...globalThis.Array.from(drawings.diagrams.values()).flatMap(({ missing }) => missing),
         ]);
         return {
           doc: trustAs<DocxFeature>(document(blocks, meta, drawings.resources)),

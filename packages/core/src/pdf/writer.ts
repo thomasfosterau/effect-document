@@ -19,7 +19,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describeCause } from "./describe.ts";
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
@@ -125,7 +125,7 @@ type Pieces = Array<Piece | typeof HARD_BREAK>;
 /** Flatten inlines into styled text pieces. */
 const flatten = (inlines: ReadonlyArray<Inline>, style: Style, out: Pieces = []): Pieces => {
   // inlines outside the PDF profile (narrowing removes them first) are dropped
-  for (const n of inlines) if (isNodeIn(Pdf, n)) flattenInline(n, style, out);
+  for (const inline of inlines) if (isNodeIn(Pdf, inline)) flattenInline(inline, style, out);
   return out;
 };
 
@@ -134,18 +134,19 @@ const flatten = (inlines: ReadonlyArray<Inline>, style: Style, out: Pieces = [])
  * profile's inlines, so a feature added to it without a rendering here is a
  * compile error.
  */
-const flattenInline = (n: InlineOf<PdfFeature>, style: Style, out: Pieces): void =>
-  Match.valueTags(n, {
-    Str: (s) => void out.push({ text: s.text, style }),
+const flattenInline = (inlineOf: InlineOf<PdfFeature>, style: Style, out: Pieces): void =>
+  Match.valueTags(inlineOf, {
+    Str: (str) => void out.push({ text: str.text, style }),
     Space: () => void out.push({ text: " ", style }),
     SoftBreak: () => void out.push({ text: " ", style }),
     LineBreak: () => void out.push(HARD_BREAK),
-    Emph: (m) => void flatten(m.content, { ...style, italic: true }, out),
-    Strong: (m) => void flatten(m.content, { ...style, bold: true }, out),
-    Underline: (m) => void flatten(m.content, { ...style, underline: true }, out),
-    Strikeout: (m) => void flatten(m.content, { ...style, strike: true }, out),
-    Code: (c) => void out.push({ text: c.text, style: { ...style, mono: true } }),
-    Link: (l) => void flatten(l.content, { ...style, url: Option.some(l.target.url) }, out),
+    Emph: (emph) => void flatten(emph.content, { ...style, italic: true }, out),
+    Strong: (strong) => void flatten(strong.content, { ...style, bold: true }, out),
+    Underline: (underline) => void flatten(underline.content, { ...style, underline: true }, out),
+    Strikeout: (strikeout) => void flatten(strikeout.content, { ...style, strike: true }, out),
+    Code: (code) => void out.push({ text: code.text, style: { ...style, mono: true } }),
+    Link: (link) =>
+      void flatten(link.content, { ...style, url: Option.some(link.target.url) }, out),
   });
 
 /** A positioned run of text on a line. */
@@ -190,27 +191,27 @@ const breakable = (word: string): ReadonlyArray<string> => {
 const tokenize = (pieces: Readonly<Pieces>): ReadonlyArray<Token | typeof HARD_BREAK> => {
   const tokens: Array<Token | typeof HARD_BREAK> = [];
   let before = "";
-  for (const p of pieces) {
-    if (p === HARD_BREAK) {
+  for (const piece of pieces) {
+    if (piece === HARD_BREAK) {
       tokens.push(HARD_BREAK);
       before = "";
       continue;
     }
-    for (const part of p.text.replace(/[\r\n\t]+/g, " ").split(/( +)/)) {
+    for (const part of piece.text.replace(/[\r\n\t]+/g, " ").split(/( +)/)) {
       if (part === "") continue;
       if (part.startsWith(" ")) {
-        tokens.push({ text: part, style: p.style, space: true, breakBefore: false });
+        tokens.push({ text: part, style: piece.style, space: true, breakBefore: false });
         before = "";
         continue;
       }
       if (before === "" && !hasCjk(part)) {
-        tokens.push({ text: part, style: p.style, space: false, breakBefore: false });
+        tokens.push({ text: part, style: piece.style, space: false, breakBefore: false });
         before = part;
         continue;
       }
-      breakable(part).forEach((text, i) => {
-        const breakBefore = i > 0 || (before !== "" && mayBreakBetween(before, text));
-        tokens.push({ text, style: p.style, space: false, breakBefore });
+      breakable(part).forEach((text, index) => {
+        const breakBefore = index > 0 || (before !== "" && mayBreakBetween(before, text));
+        tokens.push({ text, style: piece.style, space: false, breakBefore });
       });
       before = part;
     }
@@ -251,80 +252,83 @@ const breakLines = (
 
   const lines: LaidLine[] = [];
   let segs: Segment[] = [];
-  let x = 0;
+  let xValue = 0;
   const push = (text: string, style: Style): void => {
     const width = measure(text, style);
     const last = segs[segs.length - 1];
     if (last !== undefined && last.style === style)
       segs[segs.length - 1] = { ...last, text: last.text + text, width: last.width + width };
-    else segs.push({ text, style, x, width });
-    x += width;
+    else segs.push({ text, style, x: xValue, width });
+    xValue += width;
   };
   const flush = (): void => {
     // trailing spaces don't count
-    while (Arr.isReadonlyArrayNonEmpty(segs) && segs[segs.length - 1]!.text.trim() === "")
-      x -= segs.pop()!.width;
+    while (Array.isReadonlyArrayNonEmpty(segs) && segs[segs.length - 1]!.text.trim() === "")
+      xValue -= segs.pop()!.width;
     const last = segs[segs.length - 1];
     if (last !== undefined && /\s$/.test(last.text)) {
       const text = last.text.replace(/\s+$/, "");
       const width = measure(text, last.style);
-      x -= last.width - width;
+      xValue -= last.width - width;
       segs[segs.length - 1] = { ...last, text, width };
     }
-    lines.push({ segments: segs, width: x });
+    lines.push({ segments: segs, width: xValue });
     segs = [];
-    x = 0;
+    xValue = 0;
   };
 
-  for (let i = 0; i < toks.length; i++) {
-    const t = toks[i];
-    if (t === undefined) continue;
-    if (t === HARD_BREAK) {
+  for (let index = 0; index < toks.length; index++) {
+    const tok = toks[index];
+    if (tok === undefined) continue;
+    if (tok === HARD_BREAK) {
       flush();
       continue;
     }
-    if (t.space) {
-      if (Arr.isReadonlyArrayNonEmpty(segs)) push(" ", t.style);
+    if (tok.space) {
+      if (Array.isReadonlyArrayNonEmpty(segs)) push(" ", tok.style);
       continue;
     }
     // a word together with any directly attached words in other styles
     let wordWidth = 0;
-    let j = i;
+    let innerIndex = index;
     const word: Token[] = [];
     for (
-      let next = toks[j];
-      next !== undefined && next !== HARD_BREAK && !next.space && (j === i || !next.breakBefore);
+      let next = toks[innerIndex];
+      next !== undefined &&
+      next !== HARD_BREAK &&
+      !next.space &&
+      (innerIndex === index || !next.breakBefore);
     ) {
       word.push(next);
       wordWidth += measure(next.text, next.style);
-      next = toks[++j];
+      next = toks[++innerIndex];
     }
-    if (x + wordWidth > maxWidth && segs.some((s) => s.text.trim() !== "")) flush();
-    const fitsWhole = x + wordWidth <= maxWidth;
-    for (const w of word) {
+    if (xValue + wordWidth > maxWidth && segs.some((seg) => seg.text.trim() !== "")) flush();
+    const fitsWhole = xValue + wordWidth <= maxWidth;
+    for (const token of word) {
       if (fitsWhole) {
-        push(w.text, w.style);
+        push(token.text, token.style);
         continue;
       }
       // a word longer than the line is broken by characters
-      let rest = w.text;
+      let rest = token.text;
       for (;;) {
-        const [end, fits] = fitting(fonts, rest, w.style, size, maxWidth - x);
+        const [end, fits] = fitting(fonts, rest, token.style, size, maxWidth - xValue);
         // not even one character is left room for on a line that has some
-        if (!fits && x > 0) {
+        if (!fits && xValue > 0) {
           flush();
           continue;
         }
         if (end === rest.length) break;
-        push(rest.slice(0, end), w.style);
+        push(rest.slice(0, end), token.style);
         flush();
         rest = rest.slice(end);
       }
-      push(rest, w.style);
+      push(rest, token.style);
     }
-    i = j - 1;
+    index = innerIndex - 1;
   }
-  if (Arr.isReadonlyArrayNonEmpty(segs) || Arr.isReadonlyArrayEmpty(lines)) flush();
+  if (Array.isReadonlyArrayNonEmpty(segs) || Array.isReadonlyArrayEmpty(lines)) flush();
   return lines;
 };
 
@@ -508,11 +512,11 @@ class Typesetter {
   ): Anchor {
     const ascent = size * 0.75;
     let anchor: Anchor = { page: this.page.index, top: this.y };
-    lines.forEach((line, i) => {
+    lines.forEach((line, index) => {
       this.need(lineHeight);
-      if (i === 0) anchor = { page: this.page.index, top: this.y };
+      if (index === 0) anchor = { page: this.page.index, top: this.y };
       const baseline = this.y - ascent - (lineHeight - size) / 2;
-      if (i === 0 && marker !== undefined) {
+      if (index === 0 && marker !== undefined) {
         this.begin("Lbl");
         this.text(marker.text, PLAIN, size, this.margin + marker.x, baseline);
         this.end();
@@ -533,8 +537,8 @@ class Typesetter {
     text: string,
     style: Style,
     size: number,
-    x: number,
-    y: number,
+    xValue: number,
+    yValue: number,
     width?: number,
   ): void {
     if (text === "") return;
@@ -542,21 +546,21 @@ class Typesetter {
     const ops = this.page.ops;
     const colour = Option.as(style.url, LINK_COLOUR);
     if (Option.isSome(colour)) ops.push(`${colour.value} rg`);
-    ops.push(...this.fonts.show(text, style, size, x, y, colour));
+    ops.push(...this.fonts.show(text, style, size, xValue, yValue, colour));
     if (Option.isSome(colour)) ops.push("0 g");
-    const w = width ?? (this.fonts.widthOf(text, style) * size) / 1000;
+    const currentWidth = width ?? (this.fonts.widthOf(text, style) * size) / 1000;
     if (Option.isSome(style.url)) {
       const owner = this.current;
       owner.kids.push({ _tag: "Annot", page: this.page.index, link: this.page.links.length });
       this.page.links.push({
-        rect: [x, y - size * 0.22, x + w, y + size * 0.8],
+        rect: [xValue, yValue - size * 0.22, xValue + currentWidth, yValue + size * 0.8],
         url: style.url.value,
         owner,
       });
     }
     const rule = (dy: number): void => {
       this.artifact(
-        `${num(size / 18)} w ${num(x)} ${num(y + dy)} m ${num(x + w)} ${num(y + dy)} l S`,
+        `${num(size / 18)} w ${num(xValue)} ${num(yValue + dy)} m ${num(xValue + currentWidth)} ${num(yValue + dy)} l S`,
       );
     };
     if (style.underline) rule(-size * 0.12);
@@ -566,16 +570,16 @@ class Typesetter {
   /** A horizontal rule across the text width. */
   rule(left: number): void {
     this.need(this.body);
-    const y = this.y - this.body / 2;
+    const difference = this.y - this.body / 2;
     this.artifact(
-      `0.5 w ${num(this.margin + left)} ${num(y)} m ${num(this.width - this.margin)} ${num(y)} l S`,
+      `0.5 w ${num(this.margin + left)} ${num(difference)} m ${num(this.width - this.margin)} ${num(difference)} l S`,
     );
     this.y -= this.body;
   }
 
   /** A vertical bar beside a block quote, from `fromY` to the current position. */
-  bar(x: number, fromY: number, toY: number): void {
-    this.artifact(`0.6 g ${num(this.margin + x)} ${num(toY)} 2 ${num(fromY - toY)} re f 0 g`);
+  bar(xValue: number, fromY: number, toY: number): void {
+    this.artifact(`0.6 g ${num(this.margin + xValue)} ${num(toY)} 2 ${num(fromY - toY)} re f 0 g`);
   }
 
   get position(): Position {
@@ -584,7 +588,12 @@ class Typesetter {
 }
 
 /** A code block: monospaced, hard-wrapped at the column limit, line breaks and indentation kept. */
-const layoutCodeBlock = (ts: Typesetter, b: CodeBlock, left: number, textWidth: number): void => {
+const layoutCodeBlock = (
+  ts: Typesetter,
+  codeBlock: CodeBlock,
+  left: number,
+  textWidth: number,
+): void => {
   const body = ts.body;
   const size = body * 0.85;
   const style: Style = { ...PLAIN, mono: true };
@@ -603,7 +612,7 @@ const layoutCodeBlock = (ts: Typesetter, b: CodeBlock, left: number, textWidth: 
       width: points(width),
     });
   };
-  for (const raw of b.text.replace(/\t/g, "    ").split(/\r?\n/)) {
+  for (const raw of codeBlock.text.replace(/\t/g, "    ").split(/\r?\n/)) {
     let chunk = "";
     let width = 0;
     for (const ch of raw) {
@@ -628,24 +637,24 @@ const layoutCodeBlock = (ts: Typesetter, b: CodeBlock, left: number, textWidth: 
 /** A bullet or ordered list: each item's first paragraph beside its marker, the rest indented. */
 const layoutList = (
   ts: Typesetter,
-  b: BulletList | OrderedList,
+  list: BulletList | OrderedList,
   left: number,
   textWidth: number,
   tight: boolean,
 ): void => {
   const body = ts.body;
   const indent = 18;
-  const ordered = Predicate.isTagged(b, "OrderedList");
+  const ordered = Predicate.isTagged(list, "OrderedList");
   // `L` > `LI` > `Lbl` (the marker) and `LBody` (the item's blocks)
   ts.begin(
     "L",
     pdfDict({ O: pdfName("List"), ListNumbering: pdfName(ordered ? "Decimal" : "Disc") }),
   );
-  b.items.forEach((item, k) => {
-    const marker = ordered ? `${Option.getOrElse(b.start, () => 1) + k}.` : "•";
+  list.items.forEach((item, index) => {
+    const marker = ordered ? `${Option.getOrElse(list.start, () => 1) + index}.` : "•";
     ts.begin("LI");
-    item.forEach((child, c) => {
-      if (c === 0 && (Predicate.isTagged(child, "Plain") || Predicate.isTagged(child, "Para"))) {
+    item.forEach((child, code) => {
+      if (code === 0 && (Predicate.isTagged(child, "Plain") || Predicate.isTagged(child, "Para"))) {
         const lines = breakLines(ts.fonts, flatten(child.content, PLAIN), body, textWidth - indent);
         ts.lines(lines, left + indent, body, body * 1.35, {
           text: marker,
@@ -655,7 +664,7 @@ const layoutList = (
         ts.end(); // P
         ts.space(body * 0.15);
       } else {
-        if (c === 0)
+        if (code === 0)
           ts.lines([{ segments: [], width: 0 }], left + indent, body, body * 1.35, {
             text: marker,
             x: left + 4,
@@ -664,7 +673,7 @@ const layoutList = (
         layoutBlocks(ts, [child], left + indent, true);
       }
     });
-    if (Arr.isReadonlyArrayNonEmpty(item)) ts.end(); // LBody
+    if (Array.isReadonlyArrayNonEmpty(item)) ts.end(); // LBody
     ts.end(); // LI
   });
   ts.end(); // L
@@ -678,8 +687,8 @@ const layoutBlocks = (
   left: number,
   tight = false,
 ): void => {
-  blocks.forEach((b, i) => {
-    if (isNodeIn(Pdf, b)) layoutBlock(ts, b, left, tight, i === blocks.length - 1);
+  blocks.forEach((block, index) => {
+    if (isNodeIn(Pdf, block)) layoutBlock(ts, block, left, tight, index === blocks.length - 1);
   });
 };
 
@@ -689,23 +698,23 @@ const layoutBlocks = (
  */
 const layoutBlock = (
   ts: Typesetter,
-  b: BlockOf<PdfFeature>,
+  blockOf: BlockOf<PdfFeature>,
   left: number,
   tight: boolean,
   last: boolean,
 ): void => {
   const body = ts.body;
   const textWidth = ts.width - 2 * ts.margin - left;
-  const paragraph = (p: { readonly content: ReadonlyArray<Inline> }, isPara: boolean): void => {
-    const lines = breakLines(ts.fonts, flatten(p.content, PLAIN), body, textWidth);
+  const paragraph = (part: { readonly content: ReadonlyArray<Inline> }, isPara: boolean): void => {
+    const lines = breakLines(ts.fonts, flatten(part.content, PLAIN), body, textWidth);
     ts.begin("P");
     ts.lines(lines, left, body, body * 1.35);
     ts.end();
     if (!tight || !last) ts.space(isPara ? body * 0.8 : tight ? body * 0.3 : body * 0.8);
   };
-  Match.valueTags(b, {
-    Para: (p) => paragraph(p, true),
-    Plain: (p) => paragraph(p, false),
+  Match.valueTags(blockOf, {
+    Para: (para) => paragraph(para, true),
+    Plain: (plain) => paragraph(plain, false),
     Header: (h) => {
       const size = HEADING_SIZES[h.level - 1] ?? body;
       ts.space(size * 0.6);
@@ -722,13 +731,13 @@ const layoutBlock = (
       if (title !== "") ts.headings.push({ level: h.level, title, at });
       ts.space(size * 0.4);
     },
-    CodeBlock: (c) => layoutCodeBlock(ts, c, left, textWidth),
-    BulletList: (l) => layoutList(ts, l, left, textWidth, tight),
-    OrderedList: (l) => layoutList(ts, l, left, textWidth, tight),
-    BlockQuote: (q) => {
+    CodeBlock: (codeBlock) => layoutCodeBlock(ts, codeBlock, left, textWidth),
+    BulletList: (bulletList) => layoutList(ts, bulletList, left, textWidth, tight),
+    OrderedList: (orderedList) => layoutList(ts, orderedList, left, textWidth, tight),
+    BlockQuote: (blockQuote) => {
       const start = ts.position;
       ts.begin("BlockQuote");
-      layoutBlocks(ts, q.content, left + 24);
+      layoutBlocks(ts, blockQuote.content, left + 24);
       ts.end();
       const end = ts.position;
       if (start.page === end.page) ts.bar(left + 8, start.y, end.y + body * 0.8);
@@ -746,7 +755,9 @@ const layoutBlock = (
 
 /** The first of `keys` the metadata has text for. */
 const metaString = (meta: Meta, ...keys: ReadonlyArray<string>): PdfDictEntries[string] => {
-  const text = keys.map((key) => meta[key]).find((v) => Predicate.isString(v) && v !== "");
+  const text = keys
+    .map((key) => meta[key])
+    .find((value) => Predicate.isString(value) && value !== "");
   return Predicate.isString(text) ? pdfTextString(text) : undefined;
 };
 
@@ -769,7 +780,9 @@ const writeStructure = (
 ): void => {
   // (recursive, as the layout is: the structure nests as deep as the document)
   const write = (node: StructNode, parent: PdfRef): void => {
-    const ownPage = node.kids.flatMap((k) => (Predicate.isTagged(k, "Content") ? [k.page] : []))[0];
+    const ownPage = node.kids.flatMap((kid) =>
+      Predicate.isTagged(kid, "Content") ? [kid.page] : [],
+    )[0];
     const kids = node.kids.map((kid): PdfObject =>
       Match.valueTags(kid, {
         Node: ({ node: child }) => structRef(child),
@@ -809,7 +822,7 @@ const outlineTree = (headings: ReadonlyArray<OutlineEntry>): OutlineNode[] => {
   const open: OutlineNode[] = [];
   headings.forEach((entry) => {
     const node: OutlineNode = { entry, children: [] };
-    const parentAt = open.findLastIndex((o) => o.entry.level < entry.level);
+    const parentAt = open.findLastIndex((outlineNode) => outlineNode.entry.level < entry.level);
     open.splice(parentAt + 1);
     const parent = open[open.length - 1];
     if (parent === undefined) roots.push(node);
@@ -821,7 +834,7 @@ const outlineTree = (headings: ReadonlyArray<OutlineEntry>): OutlineNode[] => {
 
 /** The number of items under a node, all open. */
 const descendants = (node: OutlineNode): number =>
-  node.children.reduce((n, child) => n + 1 + descendants(child), 0);
+  node.children.reduce((total, child) => total + 1 + descendants(child), 0);
 
 /**
  * Write the document outline (bookmarks) from the headings: one item
@@ -834,13 +847,13 @@ const writeOutline = (
   pages: ReadonlyArray<PdfRef>,
 ): Option.Option<PdfRef> => {
   const roots = outlineTree(headings);
-  if (Arr.isReadonlyArrayEmpty(roots)) return Option.none();
+  if (Array.isReadonlyArrayEmpty(roots)) return Option.none();
   const root = pdf.alloc();
   const items = (nodes: ReadonlyArray<OutlineNode>, parent: PdfRef): readonly [PdfRef, PdfRef] => {
     const refs = nodes.map(() => pdf.alloc());
-    nodes.forEach((node, i) => {
-      const ref = refs[i] ?? parent;
-      const [first, last] = Arr.isReadonlyArrayNonEmpty(node.children)
+    nodes.forEach((node, index) => {
+      const ref = refs[index] ?? parent;
+      const [first, last] = Array.isReadonlyArrayNonEmpty(node.children)
         ? items(node.children, ref)
         : [undefined, undefined];
       const page = pages[node.entry.at.page];
@@ -849,11 +862,11 @@ const writeOutline = (
         pdfDict({
           Title: pdfTextString(node.entry.title),
           Parent: parent,
-          Prev: refs[i - 1],
-          Next: refs[i + 1],
+          Prev: refs[index - 1],
+          Next: refs[index + 1],
           First: first,
           Last: last,
-          Count: Arr.isReadonlyArrayNonEmpty(node.children) ? descendants(node) : undefined,
+          Count: Array.isReadonlyArrayNonEmpty(node.children) ? descendants(node) : undefined,
           Dest:
             page === undefined
               ? undefined
@@ -876,7 +889,7 @@ const writeOutline = (
       Type: pdfName("Outlines"),
       First: first,
       Last: last,
-      Count: roots.reduce((n, node) => n + 1 + descendants(node), 0),
+      Count: roots.reduce((total, node) => total + 1 + descendants(node), 0),
     }),
   );
   return Option.some(root);
@@ -914,11 +927,11 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   const treeRef = pdf.alloc();
   // page i's marked content is ParentTree key i; the link annotations follow
   const kids: PdfRef[] = ts.pages.map(() => pdf.alloc());
-  const structRefs = Array.from({ length: ts.elements }, () => pdf.alloc());
+  const structRefs = globalThis.Array.from({ length: ts.elements }, () => pdf.alloc());
   const structRef = (node: StructNode): PdfRef => structRefs[node.id] ?? treeRef;
   const annotRefs: PdfRef[][] = [];
   const linkParents: PdfObject[] = [];
-  Arr.zip(ts.pages, kids).forEach(([page, pageRef], i) => {
+  Array.zip(ts.pages, kids).forEach(([page, pageRef], index) => {
     const content = latin1ToBytes(page.ops.join("\n"));
     const contentRef = pdf.add(compress ? flateStream(content) : pdfStream(pdfDict(), content));
     const annots = page.links.map(({ rect, url, owner }) => {
@@ -927,7 +940,7 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
         pdfDict({
           Type: pdfName("Annot"),
           Subtype: pdfName("Link"),
-          Rect: pdfArray(rect.map((n) => Math.round(n * 100) / 100)),
+          Rect: pdfArray(rect.map((count) => Math.round(count * 100) / 100)),
           Border: pdfArray([0, 0, 0]),
           A: pdfDict({ Type: pdfName("Action"), S: pdfName("URI"), URI: pdfTextString(url) }),
           StructParent: ts.pages.length + (linkParents.length / 2 - 1),
@@ -943,8 +956,8 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
         MediaBox: pdfArray([0, 0, width, height]),
         Resources: resources,
         Contents: contentRef,
-        Annots: Arr.isReadonlyArrayNonEmpty(annots) ? pdfArray(annots) : undefined,
-        StructParents: i,
+        Annots: Array.isReadonlyArrayNonEmpty(annots) ? pdfArray(annots) : undefined,
+        StructParents: index,
         // the tab order follows the structure
         Tabs: pdfName("S"),
       }),
@@ -955,7 +968,7 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   writeStructure(pdf, ts.root, treeRef, structRef, kids, annotRefs);
   const parentTree = pdfDict({
     Nums: pdfArray([
-      ...ts.pages.flatMap((page, i) => [i, pdfArray(page.mcids.map(structRef))]),
+      ...ts.pages.flatMap((page, index) => [index, pdfArray(page.mcids.map(structRef))]),
       ...linkParents,
     ]),
   });
@@ -991,7 +1004,7 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
     }),
   );
   const seed = latin1ToBytes(
-    Schema.encodeSync(MetaJson)(meta) + ts.pages.map((p) => p.ops.join("")).join(""),
+    Schema.encodeSync(MetaJson)(meta) + ts.pages.map((page) => page.ops.join("")).join(""),
   );
   const data = pdf.build({
     root: catalogRef,
@@ -1007,12 +1020,12 @@ export const renderPdf = (doc: Doc<PdfFeature>, options: PdfWriterOptions = {}):
 
 /** How many characters there are, and the first few. */
 const described = (characters: ReadonlyMap<string, number>): readonly [number, string] => {
-  const shown = Array.from(characters.keys())
+  const shown = globalThis.Array.from(characters.keys())
     .slice(0, 10)
     .map((ch) => (ch < " " ? `U+${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : ch))
     .join(" ");
   return [
-    Array.from(characters.values()).reduce((n, c) => n + c, 0),
+    globalThis.Array.from(characters.values()).reduce((total, code) => total + code, 0),
     `${shown}${characters.size > 10 ? " …" : ""}`,
   ];
 };

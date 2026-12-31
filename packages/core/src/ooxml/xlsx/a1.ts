@@ -6,7 +6,7 @@
  */
 
 import { Ascii, Compiler, Parser, Token } from "@thomasfosterau/effect-parse";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
@@ -16,7 +16,8 @@ export const indexToCol = (index: number): string =>
 
 /** Convert column letters to a 0-indexed column number: "A" -> 0, "AA" -> 26 */
 export const colToIndex = (col: string): number =>
-  Arr.reduce(Arr.fromIterable(col), 0, (result, ch) => result * 26 + (ch.charCodeAt(0) - 64)) - 1;
+  Array.reduce(Array.fromIterable(col), 0, (result, ch) => result * 26 + (ch.charCodeAt(0) - 64)) -
+  1;
 
 /** A cell position, 0-indexed (`A1` is `{ col: 0, row: 0 }`). */
 export interface CellRef {

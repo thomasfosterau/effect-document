@@ -5,7 +5,7 @@
  * of width 0, and one left out has the grid's.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import {
@@ -92,13 +92,15 @@ const isGridLine = ({ line, width, color }: Border): boolean =>
 
 /** A cell's borders: those it sets itself, and those its table gives it that a plain grid doesn't. */
 const bordersOf = (own: Option.Option<XmlElement>, look: CellLook): Option.Option<Borders> => {
-  const [top, right, bottom, left] = SIDES.map((names, i) =>
+  const [top, right, bottom, left] = SIDES.map((names, index) =>
     Option.match(
-      Option.flatMapNullishOr(own, (el) => el.children.find((c) => names.includes(c.name))),
+      Option.flatMapNullishOr(own, (el) =>
+        el.children.find((xmlElement) => names.includes(xmlElement.name)),
+      ),
       {
         onSome: (el) => Option.some(borderOf(el)),
         onNone: () => {
-          const given = Option.match(look.sides[i] ?? Option.none(), {
+          const given = Option.match(look.sides[index] ?? Option.none(), {
             onNone: () => NO_LINE,
             onSome: borderOf,
           });
@@ -119,7 +121,7 @@ const bordersOf = (own: Option.Option<XmlElement>, look: CellLook): Option.Optio
 /** The style of a cell with the properties `own`, in a table that gives it `look`. */
 const resolve = (own: Option.Option<XmlElement>, look: CellLook): Option.Option<Style> => {
   const props = [...Option.toArray(own), ...look.cell];
-  const prop = (name: string) => Arr.head(props.flatMap((el) => Option.toArray(child(el, name))));
+  const prop = (name: string) => Array.head(props.flatMap((el) => Option.toArray(child(el, name))));
   const vertical = Option.map(prop("vAlign"), (el) => getAttr(el, "val"));
   const style = {
     // a solid pattern hides the fill behind it
@@ -155,7 +157,11 @@ export class CellStyles {
   /** The attributes of a cell, its style, if it has a look other than a plain grid's. */
   of(tc: XmlElement, look: CellLook): Option.Option<Attributes> {
     const props = child(tc, "tcPr");
-    if (Option.exists(props, (el) => el.children.some((c) => LOOKS.includes(c.name))))
+    if (
+      Option.exists(props, (el) =>
+        el.children.some((xmlElement) => LOOKS.includes(xmlElement.name)),
+      )
+    )
       return Option.map(resolve(props, look), attributesOf);
     const known = this.given.get(look);
     if (known !== undefined) return known;
@@ -188,11 +194,11 @@ export const cellStyleXml = (cell: TableCell): string =>
     onSome: ({ background, borders, verticalAlign, wrap }) => {
       const sides = Option.match(borders, {
         onNone: () => "",
-        onSome: (b) =>
-          sideXml("top", b.top) +
-          sideXml("left", b.left) +
-          sideXml("bottom", b.bottom) +
-          sideXml("right", b.right),
+        onSome: (other) =>
+          sideXml("top", other.top) +
+          sideXml("left", other.left) +
+          sideXml("bottom", other.bottom) +
+          sideXml("right", other.right),
       });
       return (
         (sides === "" ? "" : `<w:tcBorders>${sides}</w:tcBorders>`) +

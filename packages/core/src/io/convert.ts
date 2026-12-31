@@ -10,7 +10,7 @@
  * The writer therefore always receives a document it can represent.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { Document } from "../schema/document.ts";
@@ -66,8 +66,8 @@ const describe = (loss: LossReport): string =>
   [
     ...loss.summary.map((item) => `${item.feature} (${item.action} ×${item.count})`),
     ...loss.diagnostics
-      .filter((d) => !losesNothing(d.severity))
-      .map((d) => `${d.code} (${d.severity}: ${d.detail})`),
+      .filter((diagnostic) => !losesNothing(diagnostic.severity))
+      .map((diagnostic) => `${diagnostic.code} (${diagnostic.severity}: ${diagnostic.detail})`),
   ].join(", ");
 
 /**
@@ -151,11 +151,12 @@ export const convert = <A extends Feature, B extends Feature>({
     const [content, writeNotes] = yield* collectDiagnostics(
       writer.write(document, { trusted: Option.some(true) }),
     );
-    if (Arr.isReadonlyArrayEmpty(writeNotes)) return { content, loss: beforeWrite };
+    if (Array.isReadonlyArrayEmpty(writeNotes)) return { content, loss: beforeWrite };
     const loss = lossReport(narrowed.loss.entries, [...readNotes, ...writeNotes]);
     // the writer's diagnostics are known only once it has run, and were logged
     // as it ran: only "fail" has more to do, and it still returns no content
     if (onLoss === "fail" && !lossReport([], writeNotes).isLossless)
       yield* checkLoss(loss, from.id, to.id, "fail");
+
     return { content, loss };
   });

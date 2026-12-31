@@ -5,7 +5,7 @@
  * content is found for the reader to convert, and a diagram read as a list.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { Image, type Inline, Link, Para, type Resources, str, type Target } from "../../index.ts";
 import { type Diagram, readDiagram, relsOf } from "../shared/diagrams.ts";
@@ -38,7 +38,7 @@ interface Found {
 }
 
 const childOf = (el: Option.Option<XmlElement>, name: string): Option.Option<XmlElement> =>
-  Option.flatMapNullishOr(el, (e) => findChild(e, name));
+  Option.flatMapNullishOr(el, (xmlElement) => findChild(xmlElement, name));
 
 /**
  * Every element of a drawing, in order. What is in a text box's content is
@@ -47,7 +47,7 @@ const childOf = (el: Option.Option<XmlElement>, name: string): Option.Option<Xml
  */
 const partsOf = (drawing: XmlElement): ReadonlyArray<XmlElement> => {
   const stack: Array<XmlElement> = [drawing];
-  return Arr.unfold(undefined, () => {
+  return Array.unfold(undefined, () => {
     const el = stack.pop();
     if (el === undefined) return Option.none();
     if (el.name !== "txbxContent")
@@ -62,12 +62,16 @@ const partsNamed = (el: XmlElement, name: string): ReadonlyArray<XmlElement> =>
   partsOf(el).filter((part) => part.name === name);
 
 const descendant = (el: XmlElement, name: string): Option.Option<XmlElement> =>
-  Arr.head(findAll(el, name));
+  Array.head(findAll(el, name));
 
 /** A size from an element's `cx` and `cy`. */
 const extentOf = (el: Option.Option<XmlElement>): Option.Option<readonly [number, number]> =>
   Option.filter(
-    Option.map(el, (e) => [Number(getAttr(e, "cx")), Number(getAttr(e, "cy"))] as const),
+    Option.map(
+      el,
+      (xmlElement) =>
+        [Number(getAttr(xmlElement, "cx")), Number(getAttr(xmlElement, "cy"))] as const,
+    ),
     ([width, height]) => width > 0 && height > 0,
   );
 
@@ -135,7 +139,7 @@ const picturesIn = (drawing: XmlElement): ReadonlyArray<Found> =>
 /** The content of each text box of a drawing that says something, in order. */
 const textBoxesIn = (drawing: XmlElement): ReadonlyArray<XmlElement> =>
   partsNamed(drawing, "txbxContent").filter((box) =>
-    Arr.isReadonlyArrayNonEmpty(findAll(box, "r")),
+    Array.isReadonlyArrayNonEmpty(findAll(box, "r")),
   );
 
 /** What a run's child holds that can be read. */
@@ -192,7 +196,7 @@ export class DocumentDrawings {
           );
         return readDiagram(this.pkg, part, own, (text) =>
           findChildren(text, "p").map(
-            (p) => new Para({ content: paragraphInlines(p, NO_MARKS, linkOf) }),
+            (child) => new Para({ content: paragraphInlines(child, NO_MARKS, linkOf) }),
           ),
         );
       }),
@@ -205,8 +209,8 @@ export class DocumentDrawings {
   private contentsOf(el: XmlElement, rels: ReadonlyMap<string, string>): Option.Option<Contents> {
     const forms =
       el.name === "AlternateContent" ? el.children.map((form) => form.children) : [[el]];
-    return Arr.findFirst(
-      forms.map((drawings, i) => ({
+    return Array.findFirst(
+      forms.map((drawings, index) => ({
         pictures: drawings.flatMap(picturesIn),
         anchored: [
           ...drawings.flatMap(textBoxesIn),
@@ -214,10 +218,10 @@ export class DocumentDrawings {
             .flatMap((drawing) => partsNamed(drawing, "relIds"))
             .filter((ids) => this.readDiagram(ids, rels)),
         ],
-        newest: i === 0,
+        newest: index === 0,
       })),
       ({ pictures, anchored }) =>
-        Arr.isReadonlyArrayNonEmpty(pictures) || Arr.isReadonlyArrayNonEmpty(anchored),
+        Array.isReadonlyArrayNonEmpty(pictures) || Array.isReadonlyArrayNonEmpty(anchored),
     );
   }
 
@@ -252,8 +256,8 @@ export class DocumentDrawings {
 }
 
 /** Whether a paragraph holds a picture and no text. */
-const isPictureParagraph = (p: XmlElement): boolean => {
-  const stack = [p];
+const isPictureParagraph = (xmlElement: XmlElement): boolean => {
+  const stack = [xmlElement];
   let pictured = false;
   for (let el = stack.pop(); el !== undefined; el = stack.pop()) {
     if (el.name === "t" && el.text.trim() !== "") return false;
@@ -276,10 +280,10 @@ export const figureCaptions = (
   const captions = new Map<XmlElement, XmlElement>();
   const used = new Set(taken);
   const content = siblings.filter((el) => CONTENT.includes(el.name));
-  content.forEach((el, i) => {
+  content.forEach((el, index) => {
     if (el.name !== "p" || !isPictureParagraph(el) || !mayHold(el)) return;
-    const caption = [content[i - 1], content[i + 1]].find(
-      (p) => p?.name === "p" && !used.has(p) && isCaption(p),
+    const caption = [content[index - 1], content[index + 1]].find(
+      (xmlElement) => xmlElement?.name === "p" && !used.has(xmlElement) && isCaption(xmlElement),
     );
     if (caption === undefined) return;
     used.add(caption);

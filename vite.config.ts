@@ -79,8 +79,6 @@ export default defineConfig({
             "The `Buffer` global is typed `any` wherever @cloudflare/workers-types is loaded. Use Uint8Array / TextEncoder / DataView.",
         },
       ],
-      // The workspace imports Effect modules under their full names.
-      "effect/prefer-namespace-imports": "off",
       // "Shape" is the presentation-domain noun (a slide's drawing objects).
       "effect/no-shape-in-symbol-names": "off",
       // Name-based; every `make*` here is a plain factory, not a service.
@@ -174,7 +172,7 @@ export default defineConfig({
           "effect/avoid-process-env": "off",
           "effect/imperative-loops": "off",
           "effect/no-length-comparison": "off",
-          "effect/prefer-arr-match": "off",
+          "effect/prefer-array-match": "off",
           "effect/avoid-native-object-helpers": "off",
           "effect/use-console-service": "off",
           "effect/use-filesystem-service": "off",

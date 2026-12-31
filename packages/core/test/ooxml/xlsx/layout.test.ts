@@ -35,9 +35,9 @@ const SHEET = worksheet("S", [
 ]);
 
 /** The bytes of written content. */
-const bytesOf = (c: Content): Uint8Array => {
-  assert(Predicate.isTagged(c, "Bytes"), "the XLSX writer writes bytes");
-  return c.bytes;
+const bytesOf = (content: Content): Uint8Array => {
+  assert(Predicate.isTagged(content, "Bytes"), "the XLSX writer writes bytes");
+  return content.bytes;
 };
 
 /** A workbook's first worksheet part, as text. */
@@ -54,6 +54,7 @@ const editSheet = (data: Uint8Array, edit: (xml: string) => string): Uint8Array 
 const firstSheet = (data: Uint8Array) =>
   Effect.gen(function* () {
     const doc = yield* makeXlsxReader().read(bytes(data));
+
     const ws = doc.blocks[0];
     assert(ws !== undefined && Predicate.isTagged(ws, "Worksheet"), "a worksheet");
     return ws;
@@ -93,7 +94,7 @@ describe("withSheetLayout", () => {
       () => new Worksheet({ name: "S", columns: [], rows: SHEET.rows, merges: plain }),
     );
     // the same worksheet or the same failure
-    const outcome = (r: typeof viaNew) => Result.mapError(r, (e) => String(e));
+    const outcome = (result: typeof viaNew) => Result.mapError(result, (entry) => String(entry));
     expect(outcome(viaLayout)).toEqual(outcome(viaNew));
   });
 });
@@ -228,10 +229,10 @@ describe("XLSX column widths and merged ranges", () => {
       const bad = [merge(0, 0, -1, 2), merge(1.5, 0, 2, 2), merge(2, 2, 1, 1)];
       yield* Effect.forEach(
         bad,
-        (m) =>
+        (mergeRange) =>
           Effect.gen(function* () {
             const error = yield* Effect.flip(
-              makeXlsxWriter().write(trustAs(document([withSheetLayout(SHEET, [], [m])]))),
+              makeXlsxWriter().write(trustAs(document([withSheetLayout(SHEET, [], [mergeRange])]))),
             );
             expect(error._tag).toBe("WriteError");
           }),
@@ -243,7 +244,7 @@ describe("XLSX column widths and merged ranges", () => {
 
 /** Each row's index, height and cell count, whatever its form. */
 const shape = (ws: Worksheet) =>
-  rowsOf(ws).map((r) => [r.index, r.height, r.cells.length] as const);
+  rowsOf(ws).map((result) => [result.index, result.height, result.cells.length] as const);
 
 describe("XLSX custom row heights", () => {
   const HEIGHTS = worksheetFromRows("S", [
@@ -299,7 +300,7 @@ describe("XLSX custom row heights", () => {
     Effect.gen(function* () {
       const tall = worksheetFromRows(
         "S",
-        Array.from({ length: 5 }, (_, i) => sheetRow(i, [], 20)),
+        Array.from({ length: 5 }, (_, index) => sheetRow(index, [], 20)),
       );
       const written = bytesOf(yield* makeXlsxWriter().write(trustAs(document([tall]))));
       const error = yield* Effect.flip(

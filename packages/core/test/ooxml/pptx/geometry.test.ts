@@ -46,10 +46,10 @@ const read = (content: Content) =>
 type Numbers = readonly [x: number, y: number, width: number, height: number];
 const emu = (points: number): number => points * 12_700;
 /** An `a:xfrm` in points, with a group's own coordinates. */
-const xfrm = ([x, y, width, height]: Numbers, attrs = "", own?: Numbers) => {
+const xfrm = ([xValue, yValue, width, height]: Numbers, attrs = "", own?: Numbers) => {
   const [chX, chY, chWidth, chHeight] = own ?? [0, 0, 0, 0];
   return (
-    `<a:xfrm ${attrs}><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(width)}" cy="${emu(height)}"/>` +
+    `<a:xfrm ${attrs}><a:off x="${emu(xValue)}" y="${emu(yValue)}"/><a:ext cx="${emu(width)}" cy="${emu(height)}"/>` +
     `${own === undefined ? "" : `<a:chOff x="${emu(chX)}" y="${emu(chY)}"/><a:chExt cx="${emu(chWidth)}" cy="${emu(chHeight)}"/>`}</a:xfrm>`
   );
 };
@@ -63,11 +63,12 @@ const placeIn = (shapes: string) =>
     const xml = `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld></p:sld>`;
     const parts = { ...partsOf(yield* write()), [SLIDE]: strToU8(xml) };
     const [shape] = yield* read(bytes(zipSync(parts)));
+
     return Option.map(
       Option.flatMap(Option.fromUndefinedOr(shape), ({ geometry }) => geometry),
-      ({ x, y, width, height, rotation, flip }) => [
-        ...[x, y, width, height, Option.getOrElse(rotation, () => 0)].map(
-          (n) => Math.round(n * 1000) / 1000,
+      ({ x: xValue, y: yValue, width, height, rotation, flip }) => [
+        ...[xValue, yValue, width, height, Option.getOrElse(rotation, () => 0)].map(
+          (count) => Math.round(count * 1000) / 1000,
         ),
         Option.getOrElse(flip, () => "none"),
       ],
@@ -75,10 +76,10 @@ const placeIn = (shapes: string) =>
   });
 
 const geometry = (
-  [x, y, width, height]: Numbers,
+  [xValue, yValue, width, height]: Numbers,
   rotation = Option.none<number>(),
   flip = Option.none<ShapeFlip>(),
-) => Option.some(new ShapeGeometry({ x, y, width, height, rotation, flip }));
+) => Option.some(new ShapeGeometry({ x: xValue, y: yValue, width, height, rotation, flip }));
 
 const DOUBLED = xfrm([100, 100, 200, 100], "", [0, 0, 100, 50]);
 const MIRRORED = xfrm([100, 100, 200, 100], `flipH="1"`, [0, 0, 200, 100]);
@@ -88,7 +89,7 @@ const TURNED = xfrm([100, 100, 200, 100], `rot="5400000"`, [0, 0, 100, 50]);
 const top = (shape?: Shape): Option.Option<number> =>
   Option.map(
     Option.flatMap(Option.fromUndefinedOr(shape), ({ geometry: place }) => place),
-    ({ y }) => y,
+    ({ y: yValue }) => yValue,
   );
 
 describe("PPTX shape geometry", () => {
@@ -153,10 +154,10 @@ describe("PPTX shape geometry", () => {
           content,
         }),
       ];
-      const [first, a, second, b] = yield* read(
+      const [first, firstShape, second, secondShape] = yield* read(
         yield* write(textBox(content), ...placed.slice(0, 1), textBox(content), ...placed.slice(1)),
       );
-      expect([a, b]).toEqual(placed);
+      expect([firstShape, secondShape]).toEqual(placed);
       expect(Option.getOrElse(top(second), () => 0)).toBeGreaterThan(
         Option.getOrElse(top(first), () => Infinity),
       );

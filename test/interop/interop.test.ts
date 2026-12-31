@@ -17,7 +17,7 @@
  */
 import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -25,7 +25,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -66,7 +66,7 @@ type Tool = keyof typeof TOOLS;
 const environment = Effect.fn("environment")(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const found = yield* Effect.forEach(
-    Rec.keys(TOOLS),
+    Record.keys(TOOLS),
     (tool) =>
       spawner.exitCode(ChildProcess.make(tool, TOOLS[tool])).pipe(
         Effect.map((code) => [tool, code === 0] as const),
@@ -75,6 +75,7 @@ const environment = Effect.fn("environment")(function* () {
     { concurrency: "unbounded" },
   );
   const required = Option.contains(yield* Config.option(Config.String("INTEROP")), "1");
+
   const available: ReadonlyArray<Tool> = found.filter(([, ok]) => ok).map(([tool]) => tool);
   return { available, required };
 });
@@ -91,7 +92,7 @@ class Tools extends Context.Service<
 const skip = (...tools: ReadonlyArray<Tool>) =>
   Effect.map(
     Tools,
-    ({ available, required }) => !required && !tools.every((t) => available.includes(t)),
+    ({ available, required }) => !required && !tools.every((tool) => available.includes(tool)),
   );
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -174,22 +175,22 @@ Inside a div, <b>raw</b>.
 
 /** The words of `text`, each once. */
 const wordsIn = (text: string): ReadonlyArray<string> =>
-  Arr.dedupe(text.split(/[^\p{L}\p{N}]+/u).filter((w) => w !== ""));
+  Array.dedupe(text.split(/[^\p{L}\p{N}]+/u).filter((part) => part !== ""));
 
 /** The words of a document's text, for checking another tool recovered it. */
 const wordsOf = (doc: Document): ReadonlyArray<string> => wordsIn(blocksToText(doc.blocks));
 
 /** Whether a worksheet's column `col` is hidden. */
 const isHiddenColumn = (ws: Worksheet, col: number): boolean =>
-  Option.exists(Arr.get(ws.columns, col), (column) => Option.contains(column.hidden, true));
+  Option.exists(Array.get(ws.columns, col), (column) => Option.contains(column.hidden, true));
 
 /** A cell's text as an application shows it: a date without the parts it doesn't have. */
-const shownCellText = (c: SheetCell): string =>
-  Predicate.isTagged(c, "CellDate")
-    ? cellToText(c)
+const shownCellText = (sheetCell: SheetCell): string =>
+  Predicate.isTagged(sheetCell, "CellDate")
+    ? cellToText(sheetCell)
         .replace("T", " ")
         .replace(/( 00:00:00)?\.000Z$/, "")
-    : cellToText(c);
+    : cellToText(sheetCell);
 
 /** The text of a worksheet's shown cells: none for a hidden sheet, nothing from a hidden row or column. */
 const shownSheetText = (ws: Worksheet): string =>
@@ -199,7 +200,7 @@ const shownSheetText = (ws: Worksheet): string =>
         .flatMap((row) =>
           rowEntries(row)
             .filter(([col]) => !isHiddenColumn(ws, col))
-            .map(([, c]) => shownCellText(c)),
+            .map(([, sheetCell]) => shownCellText(sheetCell)),
         )
         .join(" ")
     : "";
@@ -208,7 +209,9 @@ const shownSheetText = (ws: Worksheet): string =>
 const shownSlidesText = ({ slides }: SlideShow): string =>
   blocksToText([
     slideShow(
-      slides.map(({ shapes }) => slide(shapes.filter((s) => !Predicate.isTagged(s, "Picture")))),
+      slides.map(({ shapes }) =>
+        slide(shapes.filter((shape) => !Predicate.isTagged(shape, "Picture"))),
+      ),
     ),
   ]);
 
@@ -220,12 +223,12 @@ const shownSlidesText = ({ slides }: SlideShow): string =>
 const shownWordsOf = (doc: Document): ReadonlyArray<string> =>
   wordsIn(
     doc.blocks
-      .map((b: Block) =>
-        Predicate.isTagged(b, "Worksheet")
-          ? shownSheetText(b)
-          : Predicate.isTagged(b, "SlideShow")
-            ? shownSlidesText(b)
-            : blocksToText([b]),
+      .map((block: Block) =>
+        Predicate.isTagged(block, "Worksheet")
+          ? shownSheetText(block)
+          : Predicate.isTagged(block, "SlideShow")
+            ? shownSlidesText(block)
+            : blocksToText([block]),
       )
       .join(" "),
   );
@@ -287,7 +290,7 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
             const dir = yield* fs.makeTempDirectoryScoped({ prefix: `interop-${extension}-` });
             const samples = yield* writeSamples(writer, family);
             // LibreOffice given no files waits for input instead of exiting
-            if (Arr.isReadonlyArrayEmpty(samples)) return [`${extension}: no samples written`];
+            if (Array.isReadonlyArrayEmpty(samples)) return [`${extension}: no samples written`];
             const files = yield* writeFiles(dir, extension, samples);
             const out = path.join(dir, "pdf");
             // one LibreOffice process for the whole batch; a separate profile
@@ -309,10 +312,12 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
                   const pdf = path.join(out, `${sample.feature}.pdf`);
                   if (!(yield* fs.exists(pdf))) return [`${sample.feature}: no PDF`];
                   const text = yield* run("pdftotext", ["-layout", pdf, "-"]);
+
                   return missingWords(sample, text, shownWordsOf(sample.doc));
                 }),
               { concurrency: 4 },
             );
+
             return perSample.flat();
           });
           expect(problems).toEqual([]);
@@ -331,7 +336,7 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
           const samples = yield* writeSamples(makePdfWriter(), "prose");
           const files = yield* writeFiles(dir, "pdf", samples);
           const perSample = yield* Effect.forEach(
-            Arr.zip(samples, files),
+            Array.zip(samples, files),
             ([sample, file]) =>
               Effect.gen(function* () {
                 const check = yield* run("qpdf", ["--check", file]);
@@ -339,10 +344,12 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
                   ? []
                   : [`${sample.feature}: qpdf --check: ${check.trim()}`];
                 const text = yield* run("pdftotext", [file, "-"]);
+
                 return [...checked, ...missingWords(sample, text)];
               }),
             { concurrency: 4 },
           );
+
           return perSample.flat();
         });
         expect(problems).toEqual([]);
@@ -363,7 +370,7 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
           const samples = yield* writeSamples(writer, "prose");
           const files = yield* writeFiles(dir, extension, samples);
           const perSample = yield* Effect.forEach(
-            Arr.zip(samples, files),
+            Array.zip(samples, files),
             ([sample, file]) =>
               Effect.map(
                 run("pandoc", ["--from", from, "--to", "plain", "--wrap", "none", file]),
@@ -373,6 +380,7 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
               ),
             { concurrency: 4 },
           );
+
           return perSample.flat();
         });
         expect(problems).toEqual([]);

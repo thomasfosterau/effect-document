@@ -4,7 +4,7 @@ import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test, vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { blocksToText, bytes, document, para, str, trustAs } from "@thomasfosterau/effect-document";
 import {
@@ -42,31 +42,33 @@ import {
 } from "../../src/pdf/cos/index.ts";
 
 const enc = latin1ToBytes;
-const parse = (s: string): PdfObject => parseObject(enc(s));
-const text = (o: PdfObject): string =>
-  Predicate.isTagged(o, "String") ? bytesToLatin1(o.bytes) : "?";
+const parse = (state: string): PdfObject => parseObject(enc(state));
+const text = (options: PdfObject): string =>
+  Predicate.isTagged(options, "String") ? bytesToLatin1(options.bytes) : "?";
 
 /** Where the file says object `num` is. */
-const tagOf = (file: PdfFile, num: number) => Option.map(file.entry(num), (e) => e._tag);
+const tagOf = (file: PdfFile, num: number) =>
+  Option.map(file.entry(num), (xrefEntry) => xrefEntry._tag);
 
 const concat = (parts: ReadonlyArray<Uint8Array | string>): Uint8Array => {
-  const bufs = parts.map((p) => (Predicate.isString(p) ? enc(p) : p));
-  const out = new Uint8Array(bufs.reduce((n, b) => n + b.length, 0));
+  const bufs = parts.map((part) => (Predicate.isString(part) ? enc(part) : part));
+  const out = new Uint8Array(bufs.reduce((total, buf) => total + buf.length, 0));
   let pos = 0;
-  for (const b of bufs) {
-    out.set(b, pos);
-    pos += b.length;
+  for (const buf of bufs) {
+    out.set(buf, pos);
+    pos += buf.length;
   }
   return out;
 };
 
 const pdfBytes = (body: string, title?: string) =>
   Effect.gen(function* () {
-    const c = yield* makePdfWriter().write(
+    const content = yield* makePdfWriter().write(
       trustAs<PdfFeature>(document([para([str(body)])], title === undefined ? {} : { title })),
     );
-    assert(Predicate.isTagged(c, "Bytes"), "expected bytes");
-    return c.bytes;
+
+    assert(Predicate.isTagged(content, "Bytes"), "expected bytes");
+    return content.bytes;
   });
 
 describe("object parser", () => {
@@ -78,8 +80,8 @@ describe("object parser", () => {
     expect(parse("null")).toBe(null);
     expect(parse("/A#20B")).toEqual(pdfName("A B"));
     expect(parse("12 0 R")).toEqual(pdfRef(12, 0));
-    const a = parse("[1 0 R 2 /X 3 4]");
-    expect(a).toEqual(pdfArray([pdfRef(1, 0), 2, pdfName("X"), 3, 4]));
+    const value = parse("[1 0 R 2 /X 3 4]");
+    expect(value).toEqual(pdfArray([pdfRef(1, 0), 2, pdfName("X"), 3, 4]));
   });
 
   test("literal strings: escapes, balanced parentheses, octal, line continuations", () => {
@@ -96,11 +98,11 @@ describe("object parser", () => {
   });
 
   test("dictionaries, comments and nesting", () => {
-    const d = parse("<< /Type /Page % a comment\n /Kids [ << /A 1 >> ] /Empty >>");
-    expect(isDict(d)).toBe(true);
-    if (!isDict(d)) return;
-    expect(d.entries.get("Type")).toEqual(pdfName("Page"));
-    expect(d.entries.get("Empty")).toBe(null);
+    const data = parse("<< /Type /Page % a comment\n /Kids [ << /A 1 >> ] /Empty >>");
+    expect(isDict(data)).toBe(true);
+    if (!isDict(data)) return;
+    expect(data.entries.get("Type")).toEqual(pdfName("Page"));
+    expect(data.entries.get("Empty")).toBe(null);
   });
 
   test("streams honour a correct /Length and recover from a wrong one", () => {
@@ -111,16 +113,19 @@ describe("object parser", () => {
   });
 
   test("serializing and re-parsing is the identity", () => {
-    const o = pdfDict({
+    const pdfDictResult = pdfDict({
       Name: pdfName("A B/C"),
       Str: pdfString(enc("p(a)r\\e\n\xff")),
       Hex: pdfString(Uint8Array.of(0, 1, 254), true),
       Arr: pdfArray([1, -2.5, 0.000001, true, null, pdfRef(3, 1)]),
       Text: pdfTextString("Ünïcode ✓"),
     });
-    expect(parseObject(serializeObject(o))).toEqual(o);
-    const s = pdfStream(pdfDict({ Type: pdfName("X") }), Uint8Array.of(0, 255, 10, 13));
-    const back = parseObject(serializeObject(s));
+    expect(parseObject(serializeObject(pdfDictResult))).toEqual(pdfDictResult);
+    const pdfStreamResult = pdfStream(
+      pdfDict({ Type: pdfName("X") }),
+      Uint8Array.of(0, 255, 10, 13),
+    );
+    const back = parseObject(serializeObject(pdfStreamResult));
     assert(isStream(back));
     expect(Array.from(back.data)).toEqual([0, 255, 10, 13]);
   });
@@ -129,7 +134,7 @@ describe("object parser", () => {
 describe("content streams", () => {
   test("operators collect their operands", () => {
     const ops = parseContentStream(enc("BT /F1 12 Tf 72 700 Td [(He) -120 (llo)] TJ ET"));
-    expect(ops.map((o) => o.op)).toEqual(["BT", "Tf", "Td", "TJ", "ET"]);
+    expect(ops.map((operation) => operation.op)).toEqual(["BT", "Tf", "Td", "TJ", "ET"]);
     expect(ops[1]!.operands).toEqual([pdfName("F1"), 12]);
   });
 
@@ -137,7 +142,7 @@ describe("content streams", () => {
     const ops = parseContentStream(
       enc("q BI /W 2 /H 1 /BPC 8 /CS /G ID \x00EI\xff EI Q (after) Tj"),
     );
-    expect(ops.map((o) => o.op)).toEqual(["q", "BI", "Q", "Tj"]);
+    expect(ops.map((operation) => operation.op)).toEqual(["q", "BI", "Q", "Tj"]);
     const img = ops[1]!.operands[0];
     assert(isStream(img));
     expect(img.dict.entries.get("W")).toBe(2);
@@ -172,7 +177,9 @@ describe("filters", () => {
     // PNG "Up" (2): each byte stored as the difference from the byte above
     const predicted = Uint8Array.of(2, 1, 2, 3, 2, 3, 4, 5);
     const flated = flateEncode(predicted);
-    const hex = enc(Array.from(flated, (b) => b.toString(16).padStart(2, "0")).join("") + ">");
+    const hex = enc(
+      Array.from(flated, (index) => index.toString(16).padStart(2, "0")).join("") + ">",
+    );
     const dict = pdfDict({
       Filter: pdfArray([pdfName("ASCIIHexDecode"), pdfName("FlateDecode")]),
       DecodeParms: pdfArray([null, pdfDict({ Predictor: 12, Columns: 3 })]),
@@ -207,9 +214,12 @@ describe("filters", () => {
   });
 
   test("image filters are reported, not decoded", () => {
-    const d = decodeFilters(pdfDict({ Filter: pdfName("DCTDecode") }), Uint8Array.of(0xff, 0xd8));
-    expect(d.imageFilter).toEqual(Option.some("DCTDecode"));
-    expect(Array.from(d.data)).toEqual([0xff, 0xd8]);
+    const filters = decodeFilters(
+      pdfDict({ Filter: pdfName("DCTDecode") }),
+      Uint8Array.of(0xff, 0xd8),
+    );
+    expect(filters.imageFilter).toEqual(Option.some("DCTDecode"));
+    expect(Array.from(filters.data)).toEqual([0xff, 0xd8]);
   });
 });
 
@@ -245,9 +255,9 @@ const xrefStreamPdf = (): Uint8Array => {
   const parts: Array<Uint8Array | string> = ["%PDF-1.5\n"];
   let pos = parts[0]!.length;
   const offsets: Record<number, number> = {};
-  const add = (num: number, s: Uint8Array): void => {
+  const add = (num: number, source: Uint8Array): void => {
     offsets[num] = pos;
-    const chunk = concat([`${num} 0 obj\n`, s, "\nendobj\n"]);
+    const chunk = concat([`${num} 0 obj\n`, source, "\nendobj\n"]);
     parts.push(chunk);
     pos += chunk.length;
   };
@@ -281,8 +291,11 @@ const xrefStreamPdf = (): Uint8Array => {
   row(1, offsets[6]!, 0);
   row(1, offsets[7], 0);
   const predicted: number[] = [];
-  rows.forEach((r, i) =>
-    predicted.push(2, ...r.map((b, j) => (b - (rows[i - 1]?.[j] ?? 0)) & 255)),
+  rows.forEach((result, index) =>
+    predicted.push(
+      2,
+      ...result.map((bound, innerIndex) => (bound - (rows[index - 1]?.[innerIndex] ?? 0)) & 255),
+    ),
   );
   const xref = pdfStream(
     pdfDict({
@@ -326,10 +339,10 @@ describe("PdfFile", () => {
   it.effect("repairs a file whose startxref points nowhere", () =>
     Effect.gen(function* () {
       const data = yield* pdfBytes("Survives damage");
-      const s = bytesToLatin1(data).replace(/startxref\n\d+/, "startxref\n999999");
-      const file = PdfFile.open(enc(s));
+      const replaceText = bytesToLatin1(data).replace(/startxref\n\d+/, "startxref\n999999");
+      const file = PdfFile.open(enc(replaceText));
       expect(file.repaired).toBe(true);
-      expect(blocksToText((yield* makePdfReader().read(bytes(enc(s)))).blocks)).toBe(
+      expect(blocksToText((yield* makePdfReader().read(bytes(enc(replaceText)))).blocks)).toBe(
         "Survives damage",
       );
     }),
@@ -337,11 +350,14 @@ describe("PdfFile", () => {
 
   it.effect("repairs a file with object streams by rescanning their members", () =>
     Effect.gen(function* () {
-      const s = bytesToLatin1(xrefStreamPdf()).replace(/startxref\n\d+/, "startxref\n999999");
-      const file = PdfFile.open(enc(s));
+      const replaceText = bytesToLatin1(xrefStreamPdf()).replace(
+        /startxref\n\d+/,
+        "startxref\n999999",
+      );
+      const file = PdfFile.open(enc(replaceText));
       expect(file.repaired).toBe(true);
       expect(tagOf(file, 3)).toEqual(Option.some("Compressed"));
-      expect(blocksToText((yield* makePdfReader().read(bytes(enc(s)))).blocks)).toBe(
+      expect(blocksToText((yield* makePdfReader().read(bytes(enc(replaceText)))).blocks)).toBe(
         "Packed objects",
       );
     }),
@@ -349,8 +365,8 @@ describe("PdfFile", () => {
 
   it.effect("repairs a file with no xref table or trailer at all", () =>
     Effect.gen(function* () {
-      const s = bytesToLatin1(yield* pdfBytes("No table"));
-      const truncated = s.slice(0, s.indexOf("xref\n"));
+      const bytesToLatin1Text = bytesToLatin1(yield* pdfBytes("No table"));
+      const truncated = bytesToLatin1Text.slice(0, bytesToLatin1Text.indexOf("xref\n"));
       expect(blocksToText((yield* makePdfReader().read(bytes(enc(truncated)))).blocks)).toBe(
         "No table",
       );
@@ -360,8 +376,11 @@ describe("PdfFile", () => {
   it.effect("repairs shifted object offsets", () =>
     Effect.gen(function* () {
       // junk inserted after the header moves every object
-      const s = bytesToLatin1(yield* pdfBytes("Shifted"));
-      const shifted = s.replace("%PDF-1.7\n", "%PDF-1.7\n% padding padding padding\n");
+      const bytesToLatin1Text = bytesToLatin1(yield* pdfBytes("Shifted"));
+      const shifted = bytesToLatin1Text.replace(
+        "%PDF-1.7\n",
+        "%PDF-1.7\n% padding padding padding\n",
+      );
       expect(blocksToText((yield* makePdfReader().read(bytes(enc(shifted)))).blocks)).toBe(
         "Shifted",
       );
@@ -394,15 +413,15 @@ describe("PdfFile", () => {
     Effect.gen(function* () {
       const notPdf = yield* Effect.result(makePdfReader().read(bytes(enc("hello"))));
       expect(notPdf._tag).toBe("Failure");
-      const s = bytesToLatin1(yield* pdfBytes("Secret"));
-      const encrypted = s.replace(
+      const bytesToLatin1Text = bytesToLatin1(yield* pdfBytes("Secret"));
+      const encrypted = bytesToLatin1Text.replace(
         "trailer\n<<",
         "trailer\n<</Encrypt << /Filter /Standard /V 1 /R 2 >> ",
       );
-      const r = yield* Effect.result(makePdfReader().read(bytes(enc(encrypted))));
-      expect(r._tag).toBe("Failure");
-      assert(Predicate.isTagged(r, "Failure"));
-      expect(r.failure.reason).toContain("encrypted");
+      const result = yield* Effect.result(makePdfReader().read(bytes(enc(encrypted))));
+      expect(result._tag).toBe("Failure");
+      assert(Predicate.isTagged(result, "Failure"));
+      expect(result.failure.reason).toContain("encrypted");
     }),
   );
 
@@ -423,7 +442,7 @@ describe("PdfFile", () => {
     const count = 300_000;
     // oxlint-disable-next-line effect/avoid-native-object-helpers -- rewritePdf's `overrides` is a ReadonlyMap (its public API)
     const overrides = new Map<number, PdfObject>(
-      Array.from({ length: count }, (_, k) => [100 + k, k]),
+      Array.from({ length: count }, (_, index) => [100 + index, index]),
     );
     const again = PdfFile.open(rewritePdf(file, overrides));
     expect(again.get(100 + count - 1)).toBe(count - 1);
@@ -441,9 +460,9 @@ describe("PdfFile", () => {
   });
 });
 
-/** `n` levels of `open` … `close` around a `1`. */
-const nested = (open: string, close: string, n: number) =>
-  enc(open.repeat(n) + "1" + close.repeat(n));
+/** `count` levels of `open` … `close` around a `1`. */
+const nested = (open: string, close: string, count: number) =>
+  enc(open.repeat(count) + "1" + close.repeat(count));
 
 describe("nesting limit", () => {
   const limitExceeded = { _tag: "PdfSyntaxError", code: Option.some("LimitExceeded") };
@@ -499,11 +518,13 @@ const onePage = (
   ]);
 
 const refused = (data: Uint8Array, given: PdfLimits) =>
-  Effect.map(Effect.flip(makePdfReader({ limits: Option.some(given) }).read(bytes(data))), (e) =>
-    Option.getOrUndefined(e.code),
+  Effect.map(
+    Effect.flip(makePdfReader({ limits: Option.some(given) }).read(bytes(data))),
+    (error) => Option.getOrUndefined(error.code),
   );
 
-const inflated = (d: Uint8Array, max: number) => applyFilter("FlateDecode", d, undefined, max);
+const inflated = (data: Uint8Array, max: number) =>
+  applyFilter("FlateDecode", data, undefined, max);
 
 describe("decompression limits", () => {
   const MiB = 1024 * 1024;
@@ -540,12 +561,12 @@ describe("decompression limits", () => {
         xrefStream: enc(xrefStream),
       };
       const codes = yield* Effect.all(
-        Rec.map(files, (data) => refused(data, limits)),
+        Record.map(files, (data) => refused(data, limits)),
         {
           concurrency: 1,
         },
       );
-      expect(codes).toEqual(Rec.map(files, () => "LimitExceeded"));
+      expect(codes).toEqual(Record.map(files, () => "LimitExceeded"));
     }),
   );
 
@@ -617,9 +638,9 @@ test("a font and a form shared by the pages are decoded once", () => {
   );
   const decode = vi.spyOn(file, "decode");
   const [page] = file.pages();
-  const texts = [page!, page!].map((p) =>
-    extractPageText(file, p)
-      .glyphs.map((g) => g.text)
+  const texts = [page!, page!].map((pdfPage) =>
+    extractPageText(file, pdfPage)
+      .glyphs.map((glyph) => glyph.text)
       .join(""),
   );
   expect(texts).toEqual(["bbbb", "bbbb"]);

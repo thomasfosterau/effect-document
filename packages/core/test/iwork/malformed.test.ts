@@ -3,7 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { layer } from "@effect/vitest";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as ByteSize from "effect/ByteSize";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Order from "effect/Order";
@@ -46,10 +46,13 @@ import {
 import { fixture, statFixture } from "./fixture.ts";
 
 /** The `IworkError` a codec call throws (anything else, or no failure, fails the test). */
-const failure = (f: () => void): IworkError => {
-  const r = Result.try({ try: f, catch: (e) => e });
-  assert(Result.isFailure(r) && r.failure instanceof IworkError, "expected an IworkError");
-  return r.failure;
+const failure = (transform: () => void): IworkError => {
+  const result = Result.try({ try: transform, catch: (entry) => entry });
+  assert(
+    Result.isFailure(result) && result.failure instanceof IworkError,
+    "expected an IworkError",
+  );
+  return result.failure;
 };
 
 // ----------------------------------------------------------------------------
@@ -58,6 +61,7 @@ const failure = (f: () => void): IworkError => {
 const corrupted = (name: string, data: Uint8Array) =>
   Effect.gen(function* () {
     const files: Record<string, Uint8Array> = unzipSync(yield* fixture("simple-oneslide.key"));
+
     files[name] = data;
     return zipSync(files);
   });
@@ -65,10 +69,10 @@ const corrupted = (name: string, data: Uint8Array) =>
 /** mulberry32: a small, seedable PRNG. */
 const prng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
-  let t = seed;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  let currentSeed = seed;
+  currentSeed = Math.imul(currentSeed ^ (currentSeed >>> 15), currentSeed | 1);
+  currentSeed ^= currentSeed + Math.imul(currentSeed ^ (currentSeed >>> 7), currentSeed | 61);
+  return ((currentSeed ^ (currentSeed >>> 14)) >>> 0) / 4294967296;
 };
 
 const randomBytes = (rand: () => number, max: number): Uint8Array =>
@@ -78,7 +82,7 @@ const randomBytes = (rand: () => number, max: number): Uint8Array =>
 const mutate = (rand: () => number, input: Uint8Array): Uint8Array => {
   let out: Uint8Array = input.slice();
   const edits = 1 + Math.floor(rand() * 4);
-  for (let i = 0; i < edits && out.byteLength > 0; i++) {
+  for (let index = 0; index < edits && out.byteLength > 0; index++) {
     const at = Math.floor(rand() * out.length);
     const edit = Math.floor(rand() * 4);
     if (edit === 0) out[at] = out[at]! ^ (1 << Math.floor(rand() * 8));
@@ -90,18 +94,20 @@ const mutate = (rand: () => number, input: Uint8Array): Uint8Array => {
   return out;
 };
 
-/** Run `f`, which may succeed or throw only an `IworkError`. */
-const survives = (f: () => void, input: Uint8Array): void => {
-  const r = Result.try({ try: f, catch: (e) => e });
-  if (Result.isFailure(r) && !(r.failure instanceof IworkError))
-    assert.fail(`defect on input [${Array.from(input).join(",")}]: ${String(r.failure)}`);
+/** Run `transform`, which may succeed or throw only an `IworkError`. */
+const survives = (transform: () => void, input: Uint8Array): void => {
+  const result = Result.try({ try: transform, catch: (entry) => entry });
+  if (Result.isFailure(result) && !(result.failure instanceof IworkError))
+    assert.fail(
+      `defect on input [${globalThis.Array.from(input).join(",")}]: ${String(result.failure)}`,
+    );
 };
 
-const le32 = (v: number): number[] => [
-  v & 0xff,
-  (v >> 8) & 0xff,
-  (v >> 16) & 0xff,
-  (v >> 24) & 0xff,
+const le32 = (value: number): number[] => [
+  value & 0xff,
+  (value >> 8) & 0xff,
+  (value >> 16) & 0xff,
+  (value >> 24) & 0xff,
 ];
 
 /** A container of one `bvxn` block holding `payload` and declaring `nRaw` raw bytes. */
@@ -188,8 +194,8 @@ layer(NodeServices.layer)((it) => {
 
     test("dechunk positions a block's error in the .iwa file and caps the stream", () => {
       const iwa = new Uint8Array([0x00, 5, 0, 0, 5, 0x00, 0x61, 0x01, 0]);
-      const e = failure(() => dechunk(iwa));
-      expect(e.offset).toEqual(Option.some(4 + 3));
+      const error = failure(() => dechunk(iwa));
+      expect(error.offset).toEqual(Option.some(4 + 3));
       const big = chunk(new Uint8Array(1000));
       expect(failure(() => dechunk(big, { maxLength: Option.some(999) })).reason).toBe(
         "LimitExceeded",
@@ -229,9 +235,9 @@ layer(NodeServices.layer)((it) => {
     });
 
     test("lzvn: a literal past the end of the payload is truncated", () => {
-      const e = failure(() => decompressLzvn(new Uint8Array([0xe5, 0x61]), 5));
-      expect(e.reason).toBe("Truncated");
-      expect(e.message).toMatch(/literal of 5 bytes/);
+      const error = failure(() => decompressLzvn(new Uint8Array([0xe5, 0x61]), 5));
+      expect(error.reason).toBe("Truncated");
+      expect(error.message).toMatch(/literal of 5 bytes/);
     });
 
     test("lzvn: match distances of 0 or past the output written are rejected", () => {
@@ -240,9 +246,9 @@ layer(NodeServices.layer)((it) => {
         failure(() => decompressLzvn(new Uint8Array([0x46, 0x61, ...eos]), 4)).message,
       ).toMatch(/match distance 0/);
       // sml_d (L=1, M=3, D=2) after writing 1 byte
-      const e = failure(() => decompressLzvn(new Uint8Array([0x40, 0x02, 0x61, ...eos]), 4));
-      expect(e.reason).toBe("Malformed");
-      expect(e.message).toMatch(/match distance 2 is outside the 1 bytes written/);
+      const error = failure(() => decompressLzvn(new Uint8Array([0x40, 0x02, 0x61, ...eos]), 4));
+      expect(error.reason).toBe("Malformed");
+      expect(error.message).toMatch(/match distance 2 is outside the 1 bytes written/);
     });
 
     test("lzvn: overruns of the declared output are rejected", () => {
@@ -295,10 +301,10 @@ layer(NodeServices.layer)((it) => {
         0,
         -2,
       );
-      const e = failure(() => decodeArchiveStream(stream));
-      expect(e.reason).toBe("Truncated");
-      expect(e.objectId).toEqual(Option.some(7n));
-      expect(e.message).toMatch(/object 7, offset \d+: payload needs 5 bytes, only 3 left/);
+      const error = failure(() => decodeArchiveStream(stream));
+      expect(error.reason).toBe("Truncated");
+      expect(error.objectId).toEqual(Option.some(7n));
+      expect(error.message).toMatch(/object 7, offset \d+: payload needs 5 bytes, only 3 left/);
     });
 
     test("a truncated ArchiveInfo fails", () => {
@@ -386,9 +392,9 @@ layer(NodeServices.layer)((it) => {
     });
 
     test("wire errors are IworkErrors with an offset", () => {
-      const e = failure(() => parseMessage(new Uint8Array([0x08, 0x01, 0x12, 0x05, 0x68])));
-      expect(e.reason).toBe("Truncated");
-      expect(e.offset).toEqual(Option.some(4));
+      const error = failure(() => parseMessage(new Uint8Array([0x08, 0x01, 0x12, 0x05, 0x68])));
+      expect(error.reason).toBe("Truncated");
+      expect(error.offset).toEqual(Option.some(4));
       expect(failure(() => readVarint(new Uint8Array([0x80]), 0)).reason).toBe("Truncated");
       expect(failure(() => readVarint(new Uint8Array([1, 2, 0x80]), 2)).offset).toEqual(
         Option.some(3),
@@ -406,8 +412,8 @@ layer(NodeServices.layer)((it) => {
 
   describe("bundle: typed failures and inflation limits", () => {
     test("non-zip input is NotZip", () => {
-      const r = openBundle(new TextEncoder().encode("not a zip at all"));
-      expect(Result.isFailure(r) && r.failure.reason).toBe("NotZip");
+      const bundle = openBundle(new TextEncoder().encode("not a zip at all"));
+      expect(Result.isFailure(bundle) && bundle.failure.reason).toBe("NotZip");
     });
 
     it.effect("only components are inflated; media is read on demand", () =>
@@ -416,9 +422,11 @@ layer(NodeServices.layer)((it) => {
           "Index/Document.iwa": chunk(new Uint8Array(record(1, []))),
           "Data/big.bin": new Uint8Array(100_000),
         });
-        const r = openBundle(zip, { limits: Option.some({ maxEntrySize: Option.some(1000) }) });
-        assert(Result.isSuccess(r), "expected the bundle to open");
-        const bundle = r.success;
+        const result = openBundle(zip, {
+          limits: Option.some({ maxEntrySize: Option.some(1000) }),
+        });
+        assert(Result.isSuccess(result), "expected the bundle to open");
+        const bundle = result.success;
         expect(Object.keys(bundle.components)).toEqual(["Index/Document.iwa"]);
         expect(bundle.entries).toContain("Data/big.bin");
         // the media entry is over the limit, so reading it fails instead of inflating
@@ -435,8 +443,8 @@ layer(NodeServices.layer)((it) => {
         "Index/B.iwa": new Uint8Array(600),
       });
       const reason = (limits: BundleLimits) => {
-        const r = openBundle(zip, { limits: Option.some(limits) });
-        return Result.isFailure(r) ? r.failure.reason : "ok";
+        const result = openBundle(zip, { limits: Option.some(limits) });
+        return Result.isFailure(result) ? result.failure.reason : "ok";
       };
       expect(reason({})).toBe("ok");
       expect(reason({ maxEntries: Option.some(1) })).toBe("LimitExceeded");
@@ -449,8 +457,10 @@ layer(NodeServices.layer)((it) => {
           "Index/B.iwa": new Uint8Array(600),
         }),
       });
-      const r = openBundle(nested, { limits: Option.some({ maxTotalSize: Option.some(1000) }) });
-      expect(Result.isFailure(r) && r.failure.reason).toBe("LimitExceeded");
+      const bundle = openBundle(nested, {
+        limits: Option.some({ maxTotalSize: Option.some(1000) }),
+      });
+      expect(Result.isFailure(bundle) && bundle.failure.reason).toBe("LimitExceeded");
     });
 
     test("limit names, defaults and messages match OOXML's OpcLimits", () => {
@@ -464,8 +474,8 @@ layer(NodeServices.layer)((it) => {
         "Index/B.iwa": new Uint8Array(600),
       });
       const detail = (limits: BundleLimits) => {
-        const r = openBundle(zip, { limits: Option.some(limits) });
-        return Result.isFailure(r) ? r.failure.detail : "ok";
+        const bundle = openBundle(zip, { limits: Option.some(limits) });
+        return Result.isFailure(bundle) ? bundle.failure.detail : "ok";
       };
       expect(detail({ maxEntries: Option.some(1) })).toBe("more than 1 zip entries");
       expect(detail({ maxEntrySize: Option.some(500) })).toBe(
@@ -480,27 +490,27 @@ layer(NodeServices.layer)((it) => {
 
     it.effect("a reader's limit failure is a ParseError with code LimitExceeded", () =>
       Effect.gen(function* () {
-        const r = yield* Effect.result(
+        const result = yield* Effect.result(
           Keynote.makeKeynoteReader({
             limits: Option.some({ maxEntrySize: Option.some(10) }),
           }).read(bytes(yield* fixture("simple-oneslide.key"))),
         );
-        assert(Result.isFailure(r), "expected a failure");
-        expect(r.failure).toMatchObject({
+        assert(Result.isFailure(result), "expected a failure");
+        expect(result.failure).toMatchObject({
           _tag: "ParseError",
           format: "keynote",
           code: Option.some("LimitExceeded"),
         });
-        expect(r.failure.reason).toContain("LimitExceeded");
-        assert(r.failure.cause instanceof IworkError, "expected an IworkError cause");
-        expect(r.failure.cause.reason).toBe("LimitExceeded");
+        expect(result.failure.reason).toContain("LimitExceeded");
+        assert(result.failure.cause instanceof IworkError, "expected an IworkError cause");
+        expect(result.failure.cause.reason).toBe("LimitExceeded");
       }),
     );
 
     it.effect("an unzipped package directory opens through FileSystem", () =>
       Effect.gen(function* () {
         const files: Record<string, Uint8Array> = unzipSync(yield* fixture("simple-oneslide.key"), {
-          filter: (f) => f.name.startsWith("Index/"),
+          filter: (unzipFileInfo) => unzipFileInfo.name.startsWith("Index/"),
         });
         const fixtureInfo = yield* statFixture("simple-oneslide.key");
         const fs = FileSystem.makeNoop({
@@ -516,8 +526,8 @@ layer(NodeServices.layer)((it) => {
         const bundle = yield* openBundleDirectory("/deck.key/").pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
         );
-        expect(Arr.sort(Object.keys(bundle.components), Order.String)).toEqual(
-          Arr.sort(Object.keys(files), Order.String),
+        expect(Array.sort(Object.keys(bundle.components), Order.String)).toEqual(
+          Array.sort(Object.keys(files), Order.String),
         );
         expect(bundle.entries).toContain("Data/x.jpg");
       }),
@@ -528,14 +538,14 @@ layer(NodeServices.layer)((it) => {
     it.effect("name the component and keep the IworkError as the cause", () =>
       Effect.gen(function* () {
         const deck = yield* corrupted("Index/Slide-8060.iwa", new Uint8Array([0x00, 5, 0, 0, 1]));
-        const r = yield* Effect.result(Keynote.makeKeynoteReader().read(bytes(deck)));
-        assert(Result.isFailure(r), "expected a failure");
-        const e: ParseError = r.failure;
-        expect(e.reason).toMatch(
+        const result = yield* Effect.result(Keynote.makeKeynoteReader().read(bytes(deck)));
+        assert(Result.isFailure(result), "expected a failure");
+        const error: ParseError = result.failure;
+        expect(error.reason).toMatch(
           /^Failed to read keynote: Truncated: Index\/Slide-8060\.iwa, offset 4: /,
         );
-        assert(isIworkError(e.cause));
-        expect(e.cause.reason).toBe("Truncated");
+        assert(isIworkError(error.cause));
+        expect(error.cause.reason).toBe("Truncated");
       }),
     );
 
@@ -543,10 +553,10 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         // a TSWP.StorageArchive (type 2001) whose payload has an unsupported wire type
         const slide = chunk(new Uint8Array(record(42, [{ type: 2001, payload: [0x0b] }])));
-        const r = yield* Effect.result(
+        const result = yield* Effect.result(
           Keynote.makeKeynoteReader().read(bytes(yield* corrupted("Index/Slide-8060.iwa", slide))),
         );
-        expect(Result.isFailure(r) && r.failure.reason).toMatch(
+        expect(Result.isFailure(result) && result.failure.reason).toMatch(
           /Index\/Slide-8060\.iwa, object 42, offset 0/,
         );
       }),
@@ -572,6 +582,7 @@ layer(NodeServices.layer)((it) => {
     /** The fixture's chunked bytes, its stream, and a compressed block of it. */
     const inputs = Effect.fn("inputs")(function* () {
       const iwa = yield* fixture("simple-oneslide.iwa");
+
       const stream = dechunk(iwa);
       return { iwa, stream, block: compressBlock(stream.subarray(0, 512)) };
     });
@@ -580,8 +591,8 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         const { block } = yield* inputs();
         const rand = prng(1);
-        for (let i = 0; i < 3000; i++) {
-          const input = i % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, block);
+        for (let index = 0; index < 3000; index++) {
+          const input = index % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, block);
           survives(() => decompressBlock(input), input);
         }
       }),
@@ -591,8 +602,8 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         const { iwa } = yield* inputs();
         const rand = prng(2);
-        for (let i = 0; i < 1000; i++) {
-          const input = i % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, iwa);
+        for (let index = 0; index < 1000; index++) {
+          const input = index % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, iwa);
           survives(() => dechunk(input), input);
         }
       }),
@@ -602,8 +613,8 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         const iwa = yield* fixture("bvxn-operationstorage.iwa");
         const rand = prng(5);
-        for (let i = 0; i < 1000; i++) {
-          const input = i % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, iwa);
+        for (let index = 0; index < 1000; index++) {
+          const input = index % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, iwa);
           survives(() => dechunk(input), input);
         }
       }),
@@ -611,7 +622,7 @@ layer(NodeServices.layer)((it) => {
 
     test("parseMessage and readVarint", () => {
       const rand = prng(3);
-      for (let i = 0; i < 3000; i++) {
+      for (let index = 0; index < 3000; index++) {
         const input = randomBytes(rand, 48);
         survives(() => parseMessage(input), input);
         survives(() => readVarint(input, 0), input);
@@ -622,8 +633,8 @@ layer(NodeServices.layer)((it) => {
       Effect.gen(function* () {
         const { stream } = yield* inputs();
         const rand = prng(4);
-        for (let i = 0; i < 1000; i++) {
-          const input = i % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, stream);
+        for (let index = 0; index < 1000; index++) {
+          const input = index % 2 === 0 ? randomBytes(rand, 64) : mutate(rand, stream);
           survives(() => decodeArchiveStream(input), input);
         }
       }),

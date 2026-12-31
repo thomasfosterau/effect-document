@@ -24,10 +24,10 @@ const readIndex = (view: DataView, at: number): Index => {
   const offsetSize = view.getUint8(at + 2);
   // offsets count from the byte before the data
   const base = at + 3 + (count + 1) * offsetSize - 1;
-  const offsets = Array.from({ length: count + 1 }, (_, i) => {
+  const offsets = Array.from({ length: count + 1 }, (_, index) => {
     let offset = 0;
-    for (let b = 0; b < offsetSize; b++)
-      offset = offset * 256 + view.getUint8(at + 3 + i * offsetSize + b);
+    for (let bound = 0; bound < offsetSize; bound++)
+      offset = offset * 256 + view.getUint8(at + 3 + index * offsetSize + bound);
     return base + offset;
   });
   return { offsets, end: offsets[count] ?? base, offsetSize };
@@ -44,21 +44,21 @@ const readDict = (view: DataView, start: number, end: number): ReadonlyMap<numbe
   let operand = 0;
   let at = start;
   while (at < end) {
-    const b = view.getUint8(at++);
-    if (b === 12) entries.set(1200 + view.getUint8(at++), operand);
-    else if (b <= 21) entries.set(b, operand);
-    else if (b === 28) {
+    const uint8 = view.getUint8(at++);
+    if (uint8 === 12) entries.set(1200 + view.getUint8(at++), operand);
+    else if (uint8 <= 21) entries.set(uint8, operand);
+    else if (uint8 === 28) {
       operand = view.getInt16(at);
       at += 2;
-    } else if (b === 29) {
+    } else if (uint8 === 29) {
       operand = view.getInt32(at);
       at += 4;
-    } else if (b === 30) {
+    } else if (uint8 === 30) {
       // a real number, in nibbles up to an 0xf; none of the operators read here takes one
       while ((view.getUint8(at++) & 0xf) !== 0xf);
-    } else if (b <= 246) operand = b - 139;
-    else if (b <= 250) operand = (b - 247) * 256 + view.getUint8(at++) + 108;
-    else operand = -(b - 251) * 256 - view.getUint8(at++) - 108;
+    } else if (uint8 <= 246) operand = uint8 - 139;
+    else if (uint8 <= 250) operand = (uint8 - 247) * 256 + view.getUint8(at++) + 108;
+    else operand = -(uint8 - 251) * 256 - view.getUint8(at++) - 108;
   }
   return entries;
 };
@@ -77,7 +77,7 @@ const readCharset = (view: DataView, at: number, glyphs: number): ReadonlyArray<
       left = view.getUint16(next);
       next += 2;
     }
-    for (let i = 0; i <= left && cids.length < glyphs; i++) cids.push(first + i);
+    for (let index = 0; index <= left && cids.length < glyphs; index++) cids.push(first + index);
   }
   return cids;
 };
@@ -109,8 +109,8 @@ export const readCff = (data: Uint8Array): CffProgram => {
     let at = base + 1;
     for (let glyph = 0; glyph <= glyphs; glyph++) {
       let offset = at - base;
-      for (let b = offsetSize - 1; b >= 0; b--) {
-        out[charStringsAt + 3 + glyph * offsetSize + b] = offset & 0xff;
+      for (let bound = offsetSize - 1; bound >= 0; bound--) {
+        out[charStringsAt + 3 + glyph * offsetSize + bound] = offset & 0xff;
         offset = Math.floor(offset / 256);
       }
       if (glyph === glyphs) break;

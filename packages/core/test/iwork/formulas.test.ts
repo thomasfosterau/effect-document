@@ -43,16 +43,17 @@ const STICKY = FIELDS["TSCE.ASTNodeArrayArchive.ASTStickyBits"];
 const node = (type: keyof typeof TYPE, fields: ReadonlyArray<number> = []) =>
   lenField(1, [...varintField(NODE.AST_node_type, TYPE[type]), ...fields]);
 
-const num = (n: number) =>
-  node("NUMBER_NODE", fixedField(NODE.AST_number_node_number, 1, double(n)));
-const text = (s: string) => node("STRING_NODE", lenField(NODE.AST_string_node_string, utf8(s)));
+const num = (count: number) =>
+  node("NUMBER_NODE", fixedField(NODE.AST_number_node_number, 1, double(count)));
+const text = (state: string) =>
+  node("STRING_NODE", lenField(NODE.AST_string_node_string, utf8(state)));
 const date = (seconds: number) =>
   node("DATE_NODE", fixedField(NODE.AST_date_node_dateNum, 1, double(seconds)));
 const call = (name: string, args: number) =>
   node("FUNCTION_NODE", [
     ...varintField(
       NODE.AST_function_node_index,
-      Number(Object.entries(FUNCTIONS).find(([, n]) => n === name)?.[0]),
+      Number(Object.entries(FUNCTIONS).find(([, value]) => value === name)?.[0]),
     ),
     ...varintField(NODE.AST_function_node_numArgs, args),
   ]);
@@ -65,7 +66,7 @@ const list = (args: number) => node("LIST_NODE", varintField(NODE.AST_list_node_
 
 /** One axis of a reference: an offset from the formula's cell, or a `$` index. */
 type Axis = readonly [index: number, dollar?: "$"];
-const zigzag = (n: number) => (n < 0 ? -2 * n - 1 : 2 * n);
+const zigzag = (count: number) => (count < 0 ? -2 * count - 1 : 2 * count);
 const coordinate = (field: number, axis?: Axis) =>
   axis === undefined
     ? []
@@ -211,18 +212,22 @@ const workbook = (sheets: ReadonlyArray<readonly [name: string, ReadonlyArray<Ta
     zipSync({
       "Index/Document.iwa": chunk(
         new Uint8Array([
-          ...record(1, [{ type: 1, payload: sheets.flatMap((_, i) => reference(1, first(i))) }]),
-          ...sheets.flatMap(([name, tables], i) => [
-            ...record(first(i), [
+          ...record(1, [
+            { type: 1, payload: sheets.flatMap((_, index) => reference(1, first(index))) },
+          ]),
+          ...sheets.flatMap(([name, tables], index) => [
+            ...record(first(index), [
               {
                 type: 2,
                 payload: [
                   ...lenField(1, utf8(name)),
-                  ...tables.flatMap((_, t) => reference(2, first(i) + 100 * (t + 1))),
+                  ...tables.flatMap((_, target) => reference(2, first(index) + 100 * (target + 1))),
                 ],
               },
             ]),
-            ...tables.flatMap((spec, t) => tableObjects(first(i) + 100 * (t + 1), spec)),
+            ...tables.flatMap((spec, target) =>
+              tableObjects(first(index) + 100 * (target + 1), spec),
+            ),
           ]),
         ]),
       ),
@@ -241,7 +246,7 @@ const cellsOf = (input: ReturnType<typeof workbook>) =>
     cells: doc.blocks.map((block) =>
       Predicate.isTagged(block, "Worksheet") ? rowsOf(block).map((row) => row.cells) : [],
     ),
-    diagnostics: found.map((d) => `${d.code}: ${d.detail}`),
+    diagnostics: found.map((data) => `${data.code}: ${data.detail}`),
   }));
 
 const formula = (source: string, result: CellFormula["result"]): SheetCell =>

@@ -48,12 +48,14 @@ describe("DOCX -> PDF (narrowing)", () => {
           input: yield* docxBytes(),
         });
         expect(
-          loss.entries.filter((e) => e.feature === "block.table").map((e) => e.action),
+          loss.entries
+            .filter((entry) => entry.feature === "block.table")
+            .map((entry) => entry.action),
         ).toEqual(["converted"]);
         const back = yield* Pdf.makePdfReader().read(content);
         expect(Pdf.Pdf.is(back)).toBe(true);
         // the table's rows come back as paragraphs
-        expect(back.blocks.map((b) => b._tag)).toEqual([
+        expect(back.blocks.map((block) => block._tag)).toEqual([
           "Header",
           "Para",
           "BulletList",

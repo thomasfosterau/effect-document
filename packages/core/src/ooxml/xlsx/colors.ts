@@ -3,7 +3,7 @@
  * read to `#RRGGBB`, and the document's colours written as ARGB.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { rgbOf } from "../shared/colors.ts";
 import { findChild, findChildren, type XmlElement } from "../shared/xml.ts";
@@ -16,8 +16,8 @@ export interface Palette {
 }
 
 /** Excel's own indexed colours, six digits each; 64 and 65, past them, are the system's. */
-const INDEXED = Arr.map(
-  Arr.chunksOf(
+const INDEXED = Array.map(
+  Array.chunksOf(
     (
       "000000FFFFFFFF000000FF000000FFFFFF00FF00FF00FFFF".repeat(2) +
       "800000008000000080808000800080008080C0C0C0808080" +
@@ -29,7 +29,7 @@ const INDEXED = Arr.map(
     ).split(""),
     6,
   ),
-  Arr.join(""),
+  Array.join(""),
 );
 
 /** The theme's colours in the order cells number them, where the theme part has each dark before its light. */
@@ -78,10 +78,12 @@ export const paletteOf = (
   };
 };
 
-/** An RGB channel of a colour of hue `h` (in sixths), lightness `l` and chroma `c`. */
-const channel = (h: number, l: number, c: number, offset: number): number => {
-  const k = (h + offset) % 6;
-  return Math.round(255 * (l - c / 2 + c * Math.min(1, Math.max(0, 2 - Math.abs(k - 3)))));
+/** An RGB channel of a colour of hue `h` (in sixths), lightness `length` and chroma `code`. */
+const channel = (h: number, length: number, code: number, offset: number): number => {
+  const remainder = (h + offset) % 6;
+  return Math.round(
+    255 * (length - code / 2 + code * Math.min(1, Math.max(0, 2 - Math.abs(remainder - 3)))),
+  );
 };
 
 /** The largest chroma a colour of a lightness can have. */
@@ -89,24 +91,24 @@ const range = (lightness: number): number => 1 - Math.abs(2 * lightness - 1);
 
 /** `rgb` (six digits) made lighter (`tint` above 0) or darker, keeping its hue and saturation. */
 const tinted = (rgb: string, tint: number): string => {
-  const [r = 0, g = 0, b = 0] = [0, 2, 4].map(
-    (i) => Number.parseInt(rgb.slice(i, i + 2), 16) / 255,
+  const [radius = 0, gain = 0, second = 0] = [0, 2, 4].map(
+    (index) => Number.parseInt(rgb.slice(index, index + 2), 16) / 255,
   );
-  const max = Math.max(r, g, b);
-  const chroma = max - Math.min(r, g, b);
-  const l = max - chroma / 2;
+  const max = Math.max(radius, gain, second);
+  const chroma = max - Math.min(radius, gain, second);
+  const difference = max - chroma / 2;
   const hue =
     chroma === 0
       ? 0
-      : max === r
-        ? ((g - b) / chroma + 6) % 6
-        : max === g
-          ? (b - r) / chroma + 2
-          : (r - g) / chroma + 4;
-  const light = tint < 0 ? l * (1 + tint) : l * (1 - tint) + tint;
-  const c = chroma === 0 ? 0 : (chroma / range(l)) * range(light);
+      : max === radius
+        ? ((gain - second) / chroma + 6) % 6
+        : max === gain
+          ? (second - radius) / chroma + 2
+          : (radius - gain) / chroma + 4;
+  const light = tint < 0 ? difference * (1 + tint) : difference * (1 - tint) + tint;
+  const product = chroma === 0 ? 0 : (chroma / range(difference)) * range(light);
   return [3, 1, 5]
-    .map((offset) => channel(hue, light, c, offset).toString(16).padStart(2, "0"))
+    .map((offset) => channel(hue, light, product, offset).toString(16).padStart(2, "0"))
     .join("");
 };
 

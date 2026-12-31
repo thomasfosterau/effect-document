@@ -3,7 +3,7 @@
  * that make them a tree. Its look isn't read.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
@@ -48,7 +48,10 @@ const pointsUnder = (model: XmlElement): ReadonlyMap<string, ReadonlyArray<strin
     else siblings.push(child);
   }
   return new Map(
-    [...under].map(([id, points]) => [id, points.toSorted(([a], [b]) => a - b).map(([, p]) => p)]),
+    [...under].map(([id, points]) => [
+      id,
+      points.toSorted(([first], [second]) => first - second).map(([, path]) => path),
+    ]),
   );
 };
 
@@ -83,7 +86,7 @@ const textOfModel = (
       const lead = Predicate.isTagged(first, "Para")
         ? new Plain({ content: first.content })
         : first;
-      const list = Arr.isReadonlyArrayEmpty(nested) ? [] : [new BulletList({ items: nested })];
+      const list = Array.isReadonlyArrayEmpty(nested) ? [] : [new BulletList({ items: nested })];
       return [[lead, ...rest, ...list]];
     });
   };
@@ -91,11 +94,11 @@ const textOfModel = (
   const items = points
     .filter((pt) => getAttr(pt, "type") === "doc")
     .flatMap((pt) => itemsUnder(getAttr(pt, "modelId") ?? "", 0));
-  if (Arr.isReadonlyArrayEmpty(items)) return Option.none();
+  if (Array.isReadonlyArrayEmpty(items)) return Option.none();
   const labelled = points.some(
     (pt) =>
       ["parTrans", "sibTrans"].includes(getAttr(pt, "type") ?? "") &&
-      Arr.isReadonlyArrayNonEmpty(textOf(pt)),
+      Array.isReadonlyArrayNonEmpty(textOf(pt)),
   );
   return Option.some({ list: new BulletList({ items }), labelled });
 };

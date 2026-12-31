@@ -10,7 +10,7 @@
  */
 
 import * as Option from "effect/Option";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Predicate from "effect/Predicate";
 import type { PdfFile } from "../cos/file.ts";
@@ -52,9 +52,13 @@ const MAX_ELEMENTS = 1_000_000;
 
 /** An attribute's value, from an element's `/A` (a dictionary, or an array of them and revision numbers). */
 const attribute = (file: PdfFile, elem: PdfDict, key: string): Option.Option<string> => {
-  const a = file.resolve(elem.entries.get("A"));
-  const dicts = isArray(a) ? a.items.map((x) => file.resolve(x)) : [a];
-  return Arr.head(dicts.flatMap((d) => (isDict(d) ? Option.toArray(file.lookupName(d, key)) : [])));
+  const resolveResult = file.resolve(elem.entries.get("A"));
+  const dicts = isArray(resolveResult)
+    ? resolveResult.items.map((item) => file.resolve(item))
+    : [resolveResult];
+  return Array.head(
+    dicts.flatMap((dict) => (isDict(dict) ? Option.toArray(file.lookupName(dict, key)) : [])),
+  );
 };
 
 /**
@@ -73,17 +77,17 @@ export const readStructure = (
   /** A type through the role map (a few steps, to a standard type or a dead end). */
   const role = (type: string): string =>
     // at most 8 steps, so a cycle in the map ends
-    Arr.reduce(Arr.range(1, 8), type, (t) =>
+    Array.reduce(Array.range(1, 8), type, (accumulated) =>
       Option.getOrElse(
-        Option.flatMap(roleMap, (map) => file.lookupName(map, t)),
-        () => t,
+        Option.flatMap(roleMap, (map) => file.lookupName(map, accumulated)),
+        () => accumulated,
       ),
     );
   const pageOf = (ref?: PdfObject): Option.Option<number> =>
     isRef(ref)
-      ? Arr.findFirstIndex(
+      ? Array.findFirstIndex(
           pages,
-          Option.exists((p) => p.num === ref.num && p.gen === ref.gen),
+          Option.exists((pdfRef) => pdfRef.num === ref.num && pdfRef.gen === ref.gen),
         )
       : Option.none();
 
@@ -104,12 +108,12 @@ export const readStructure = (
   };
 
   /** A marked-content reference's content (none for content in a Form XObject's stream, `/Stm`). */
-  const markedRef = (d: PdfDict, ownPage: Option.Option<number>): MarkedContent[] => {
-    const mcid = file.lookupNumber(d, "MCID");
-    const p = Option.orElse(pageOf(d.entries.get("Pg")), () => ownPage);
-    return Option.isNone(mcid) || Option.isNone(p) || d.entries.has("Stm")
+  const markedRef = (pdfDict: PdfDict, ownPage: Option.Option<number>): MarkedContent[] => {
+    const mcid = file.lookupNumber(pdfDict, "MCID");
+    const option = Option.orElse(pageOf(pdfDict.entries.get("Pg")), () => ownPage);
+    return Option.isNone(mcid) || Option.isNone(option) || pdfDict.entries.has("Stm")
       ? []
-      : [{ _tag: "Content", page: p.value, mcid: mcid.value }];
+      : [{ _tag: "Content", page: option.value, mcid: mcid.value }];
   };
 
   /** One kid of an element on `ownPage`: content, a marked-content reference, or an element. */
@@ -121,13 +125,13 @@ export const readStructure = (
     if (Predicate.isNumber(kid))
       return Option.isNone(ownPage) ? [] : [{ _tag: "Content", page: ownPage.value, mcid: kid }];
     if (!firstVisit(kid)) return [];
-    const d = file.resolve(kid);
-    if (!isDict(d)) return [];
-    const type = file.lookupName(d, "Type");
-    if (Option.contains(type, "MCR")) return markedRef(d, ownPage);
+    const data = file.resolve(kid);
+    if (!isDict(data)) return [];
+    const type = file.lookupName(data, "Type");
+    if (Option.contains(type, "MCR")) return markedRef(data, ownPage);
     // an annotation (OBJR) adds nothing: links are placed by their rectangles
-    if (Option.contains(type, "OBJR") || Option.isNone(file.lookupName(d, "S"))) return [];
-    return Option.toArray(element(d, ownPage, depth + 1));
+    if (Option.contains(type, "OBJR") || Option.isNone(file.lookupName(data, "S"))) return [];
+    return Option.toArray(element(data, ownPage, depth + 1));
   };
 
   const element = (
@@ -141,8 +145,8 @@ export const readStructure = (
       return Option.none();
     }
     const ownPage = Option.orElse(pageOf(elem.entries.get("Pg")), () => page);
-    const k = file.resolve(elem.entries.get("K"));
-    const raw = isArray(k) ? k.items : k === null ? [] : [elem.entries.get("K") ?? null];
+    const key = file.resolve(elem.entries.get("K"));
+    const raw = isArray(key) ? key.items : key === null ? [] : [elem.entries.get("K") ?? null];
     const kids = raw.flatMap((kid) => (broken ? [] : kidOf(kid, ownPage, depth)));
     const ownType = Option.getOrElse(file.lookupName(elem, "S"), () => "");
     return Option.some({
@@ -156,11 +160,17 @@ export const readStructure = (
   };
 
   // the root's kids are the top-level elements; wrap them in one `Document`
-  const k = file.resolve(root.entries.get("K"));
-  const tops = (isArray(k) ? k.items : k === null ? [] : [root.entries.get("K")]).flatMap((kid) => {
-    const d = file.resolve(kid);
-    if (!isDict(d) || Option.isNone(file.lookupName(d, "S"))) return [];
-    return Option.toArray(element(d, Option.none(), 1));
+  const resolveResult = file.resolve(root.entries.get("K"));
+  const tops = (
+    isArray(resolveResult)
+      ? resolveResult.items
+      : resolveResult === null
+        ? []
+        : [root.entries.get("K")]
+  ).flatMap((kid) => {
+    const data = file.resolve(kid);
+    if (!isDict(data) || Option.isNone(file.lookupName(data, "S"))) return [];
+    return Option.toArray(element(data, Option.none(), 1));
   });
   if (broken) return Option.none();
   return Option.some({

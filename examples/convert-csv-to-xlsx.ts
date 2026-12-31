@@ -8,7 +8,7 @@
  */
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -70,7 +70,7 @@ const program = Effect.fn("convert-csv-to-xlsx")(function* () {
   yield* Console.log("\n=== Typed cells (numbers and booleans inferred) ===");
   yield* Effect.forEach(
     rows,
-    (row) => Console.log(Arr.map(rowEntries(row), ([, cell]) => cell._tag).join(", ")),
+    (row) => Console.log(Array.map(rowEntries(row), ([, cell]) => cell._tag).join(", ")),
     {
       concurrency: 1,
     },

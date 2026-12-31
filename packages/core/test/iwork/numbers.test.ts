@@ -47,7 +47,7 @@ const workbook = (
   others: ReadonlyArray<number> = [],
   { hidden = false, more = [] }: { hidden?: boolean; more?: ReadonlyArray<number> } = {},
 ) => {
-  const ids = tables.map((_, i) => 100 * (i + 1));
+  const ids = tables.map((_, index) => 100 * (index + 1));
   const sheet = [
     ...lenField(1, utf8("S")),
     ...[...ids, ...others].flatMap((id) => reference(2, id)),
@@ -62,7 +62,10 @@ const workbook = (
         ]),
       ),
       "Index/Tables/Tables.iwa": chunk(
-        new Uint8Array([...tables.flatMap((t, i) => tableObjects(ids[i] ?? 0, t)), ...more]),
+        new Uint8Array([
+          ...tables.flatMap((table, index) => tableObjects(ids[index] ?? 0, table)),
+          ...more,
+        ]),
       ),
     }),
   );
@@ -84,7 +87,12 @@ const sheetsOf = (doc: Doc<Numbers.NumbersFeature>) =>
     assert(Predicate.isTagged(block, "Worksheet"));
     return {
       name: block.name,
-      merges: block.merges.map((m) => [m.fromRow, m.fromCol, m.toRow, m.toCol]),
+      merges: block.merges.map((mergeRange) => [
+        mergeRange.fromRow,
+        mergeRange.fromCol,
+        mergeRange.toRow,
+        mergeRange.toCol,
+      ]),
       cells: rowsOf(block).flatMap((row) =>
         rowEntries(row).map(([col, cell]) => [row.index, col, plain(cell)] as const),
       ),
@@ -94,7 +102,7 @@ const sheetsOf = (doc: Doc<Numbers.NumbersFeature>) =>
 const read = (input: ReturnType<typeof workbook>) =>
   Effect.map(collectDiagnostics(Numbers.makeNumbersReader().read(input)), ([doc, found]) => ({
     sheets: sheetsOf(doc),
-    diagnostics: found.map((d) => `${d.code}: ${d.detail}`),
+    diagnostics: found.map((data) => `${data.code}: ${data.detail}`),
   }));
 
 layer(NodeServices.layer)((it) => {
@@ -102,7 +110,7 @@ layer(NodeServices.layer)((it) => {
     Effect.gen(function* () {
       const { sheets, diagnostics } = yield* read(bytes(yield* fixture("test-1.numbers")));
       // the counts and values are numbers-parser's
-      expect(sheets.map((s) => [s.name, s.cells.length])).toEqual([
+      expect(sheets.map((sheet) => [sheet.name, sheet.cells.length])).toEqual([
         ["ZZZ_Sheet_1::ZZZ_Table_1", 14],
         ["ZZZ_Sheet_1::ZZZ_Table_2", 15],
         ["ZZZ_Sheet_2", 21],
@@ -184,9 +192,17 @@ describe("Numbers cells", () => {
         [0n, 0, true, 0],
       ];
       const { sheets } = yield* read(
-        workbook([{ rows: [cases.map(([c, e, n]) => stored(2, 0x1, decimal(c, e, n)))] }]),
+        workbook([
+          {
+            rows: [
+              cases.map(([code, exponent, flag]) => stored(2, 0x1, decimal(code, exponent, flag))),
+            ],
+          },
+        ]),
       );
-      expect(sheets[0]?.cells.map(([, , value]) => value)).toEqual(cases.map((c) => c[3]));
+      expect(sheets[0]?.cells.map(([, , value]) => value)).toEqual(
+        cases.map((coefficients) => coefficients[3]),
+      );
     }),
   );
 
@@ -289,8 +305,8 @@ describe("Numbers cells", () => {
       const [doc, found] = yield* collectDiagnostics(
         Numbers.makeNumbersReader({ lenient: Option.some(true) }).read(input),
       );
-      expect(sheetsOf(doc).map((s) => s.cells)).toEqual([[], [[0, 0, "one"]]]);
-      expect(found.map((d) => d.code)).toEqual(["numbers.tableMalformed"]);
+      expect(sheetsOf(doc).map((state) => state.cells)).toEqual([[], [[0, 0, "one"]]]);
+      expect(found.map((data) => data.code)).toEqual(["numbers.tableMalformed"]);
     }),
   );
 });
@@ -346,7 +362,7 @@ describe("Numbers layout", () => {
           },
         ]),
       );
-      expect(sheet?.columns.map((c) => [c.width, c.hidden])).toEqual([
+      expect(sheet?.columns.map((column) => [column.width, column.hidden])).toEqual([
         [Option.some(20), Option.none()],
         [Option.some(10), Option.some(true)],
         [Option.some(20), Option.none()],
@@ -378,7 +394,14 @@ describe("Numbers layout", () => {
         ]),
       );
       assert(sheet !== undefined);
-      expect(rowsOf(sheet).map((r) => [r.index, r.cells.length, r.height, r.hidden])).toEqual([
+      expect(
+        rowsOf(sheet).map((sheetRow) => [
+          sheetRow.index,
+          sheetRow.cells.length,
+          sheetRow.height,
+          sheetRow.hidden,
+        ]),
+      ).toEqual([
         [0, 1, Option.none(), Option.none()],
         [1, 0, Option.none(), Option.some(true)],
         [2, 0, Option.some(30.1), Option.none()],
@@ -438,7 +461,7 @@ describe("Numbers rich text", () => {
           ],
         }),
       ]);
-      expect(found.map((d) => `${d.code}: ${d.detail}`)).toEqual([
+      expect(found.map((data) => `${data.code}: ${data.detail}`)).toEqual([
         "numbers.richTextFlattened: 1 rich text cell(s) read without their list labels",
       ]);
     }),
@@ -456,7 +479,7 @@ describe("Numbers rich text", () => {
 });
 
 /** A `TSP.UUID` of a custom format. */
-const uid = (n: number) => [...varintField(1, n), ...varintField(2, 9)];
+const uid = (count: number) => [...varintField(1, count), ...varintField(2, 9)];
 const customised = (kind: number) => ({ format_type: kind, custom_uid: uid(1) });
 
 // a cell of each kind with the format of key 1, its flag last
@@ -525,14 +548,14 @@ describe("Numbers formats", () => {
         const block = doc.blocks[0];
         assert(Predicate.isTagged(block, "Worksheet"));
         const position = cellAt(rowsOf(block)[0] ?? [], 0);
-        const style = Option.flatMap(position, (c) => c.style);
+        const style = Option.flatMap(position, (sheetCell) => sheetCell.style);
         return [
           Option.getOrElse(
             Option.flatMap(style, (look) => look.numberFormat),
             () => "",
           ),
           Option.match(position, { onNone: () => "", onSome: displayText }),
-          found.some((d) => d.code === "numbers.formatsApproximated"),
+          found.some((data) => data.code === "numbers.formatsApproximated"),
         ];
       },
     );

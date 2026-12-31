@@ -39,7 +39,7 @@ const program = Effect.fn("document-ast")(function* () {
   yield* Console.log("=== Document as JSON (pandoc -t json equivalent) ===");
   yield* Console.log(json.slice(0, 400), "...\n");
   const decoded = yield* Schema.decodeEffect(DocumentJson)(json);
-  yield* Console.log("Decoded blocks:", decoded.blocks.map((b) => b._tag).join(", "), "\n");
+  yield* Console.log("Decoded blocks:", decoded.blocks.map((block) => block._tag).join(", "), "\n");
 
   // --- Profiles: which subset does a document conform to? ----------------
   yield* Console.log("Conforms to Markdown profile?", Profiles.Markdown.is(doc));

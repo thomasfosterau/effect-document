@@ -1,6 +1,6 @@
 /** What Pages and Keynote share of the images and tables placed in a document. */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -51,14 +51,14 @@ export const reportMalformed = (
 ): Effect.Effect<void> =>
   Effect.forEach(
     malformed,
-    (e) =>
+    (error) =>
       logDiagnostic({
         format,
         stage: "read",
         code: `${format}.tableMalformed`,
         severity: "dropped-content",
         path: [],
-        detail: `leaving out a table, which failed to decode: ${e.message}`,
+        detail: `leaving out a table, which failed to decode: ${error.message}`,
       }),
     { concurrency: 1, discard: true },
   );
@@ -79,9 +79,9 @@ export const readImages = (
     if (Result.isFailure(metadata) && !lenient)
       return yield* toParseError(format, metadata.failure);
     const infos = Option.flatten(Result.getSuccess(metadata));
-    const files = Array.from(placed).flatMap((id) =>
-      Arr.fromOption(
-        Option.flatMap(infos, (m) => dataInfoOf(m, id)).pipe(
+    const files = globalThis.Array.from(placed).flatMap((id) =>
+      Array.fromOption(
+        Option.flatMap(infos, (packageMetadata) => dataInfoOf(packageMetadata, id)).pipe(
           Option.flatMap((info) =>
             Option.map(
               Option.filter(info.path, (path) => bundle.entries.includes(path)),
@@ -101,15 +101,16 @@ export const readImages = (
               new Resource({
                 bytes,
                 mediaType: mediaTypeOf(bytes, path),
-                filename: Option.liftPredicate(name, (n) => n !== ""),
+                filename: Option.liftPredicate(name, (text) => text !== ""),
               }),
             ] as const),
           ),
-          Effect.catch((e) =>
-            lenient ? Effect.succeedNone : Effect.fail(toParseError(format, e)),
+          Effect.catch((error) =>
+            lenient ? Effect.succeedNone : Effect.fail(toParseError(format, error)),
           ),
         ),
       { concurrency: 1 },
     );
-    return new Map(Arr.getSomes(read));
+
+    return new Map(Array.getSomes(read));
   });

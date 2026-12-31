@@ -43,16 +43,16 @@ const words = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "the
 /** A mixed table: integers, decimals, dates, booleans, short text and some quoted text. */
 const mixed = (rows: number): string => {
   const out = ["id,name,email,price,quantity,date,active,note"];
-  for (let i = 0; i < rows; i++) {
+  for (let index = 0; index < rows; index++) {
     const note =
       random() < 0.2
         ? `"${pick(words)}, ""${pick(words)}"" ${pick(words)}"`
         : `${pick(words)} ${pick(words)}`;
     out.push(
       [
-        i,
+        index,
         `${pick(words)} ${pick(words)}`,
-        `${pick(words)}.${i}@example.com`,
+        `${pick(words)}.${index}@example.com`,
         (random() * 1000).toFixed(2),
         Math.floor(random() * 100),
         `2026-${String(1 + Math.floor(random() * 12)).padStart(2, "0")}-${String(1 + Math.floor(random() * 28)).padStart(2, "0")}`,
@@ -67,13 +67,13 @@ const mixed = (rows: number): string => {
 /** Every field quoted, with escaped quotes and quoted line breaks. */
 const quoted = (rows: number): string => {
   const out = ['"a","b","c","d"'];
-  for (let i = 0; i < rows; i++) {
+  for (let index = 0; index < rows; index++) {
     out.push(
       [
-        `"${pick(words)} ""${i}"""`,
+        `"${pick(words)} ""${index}"""`,
         `"${pick(words)}\n${pick(words)}"`,
         `"${pick(words)}, ${pick(words)}"`,
-        `"${i}"`,
+        `"${index}"`,
       ].join(","),
     );
   }
@@ -83,15 +83,15 @@ const quoted = (rows: number): string => {
 /** Numbers only: the inference-heavy case. */
 const numeric = (rows: number): string => {
   const out = ["x,y,z,w,v,u"];
-  for (let i = 0; i < rows; i++) {
+  for (let index = 0; index < rows; index++) {
     out.push(
       [
-        i,
+        index,
         random().toFixed(6),
         (random() * 1e6).toFixed(1),
         Math.floor(random() * 1e4),
         (-random()).toFixed(3),
-        i * 3,
+        index * 3,
       ].join(","),
     );
   }
@@ -105,8 +105,8 @@ const numeric = (rows: number): string => {
  */
 const floats = (rows: number): string => {
   const out = ["id,label,ratio,score"];
-  for (let i = 0; i < rows; i++)
-    out.push(`${i},item${i},${String(i / 7)},${String(random() * 100)}`);
+  for (let index = 0; index < rows; index++)
+    out.push(`${index},item${index},${String(index / 7)},${String(random() * 100)}`);
   return out.join("\n") + "\n";
 };
 
@@ -128,7 +128,7 @@ const inputs = [
 const run = <A, E>(effect: Effect.Effect<A, E>): A => Effect.runSync(effect);
 const runP = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
 const encoder = new TextEncoder();
-const bytes = (s: string) => encoder.encode(s).length;
+const bytes = (state: string) => encoder.encode(state).length;
 
 const reader = makeCsvReader({ treatFirstRowAsHeader: Option.some(true) });
 const lossyReader = makeCsvReader({
@@ -137,9 +137,10 @@ const lossyReader = makeCsvReader({
 });
 const writer = makeCsvWriter();
 
-const chunks = (s: string, size: number): Array<string> => {
+const chunks = (state: string, size: number): Array<string> => {
   const out: Array<string> = [];
-  for (let i = 0; i < s.length; i += size) out.push(s.slice(i, i + size));
+  for (let index = 0; index < state.length; index += size)
+    out.push(state.slice(index, index + size));
   return out;
 };
 
@@ -213,9 +214,9 @@ const readCases = (csv: string): Array<Case> => {
 /** Write `parts` into a Node streaming parser and count the rows it emits. */
 const countRows = (parser: Duplex, parts: ReadonlyArray<string>): Promise<number> =>
   new Promise<number>((resolve, reject) => {
-    let n = 0;
-    parser.on("data", () => n++);
-    parser.on("end", () => resolve(n));
+    let count = 0;
+    parser.on("data", () => count++);
+    parser.on("end", () => resolve(count));
     parser.on("error", reject);
     for (const part of parts) parser.write(part);
     parser.end();

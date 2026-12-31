@@ -11,18 +11,18 @@ export interface Source {
 
 /** Where in the input the character at `offset` in the text came from. */
 export const offsetIn = (source: Source, offset: number): number => {
-  const i = lastAtMost(source.starts, offset);
-  return numberAt(source.offsets, i) + offset - numberAt(source.starts, i);
+  const index = lastAtMost(source.starts, offset);
+  return numberAt(source.offsets, index) + offset - numberAt(source.starts, index);
 };
 
 /** `source` without its first `count` characters. */
 export const sliceSource = (source: Source, count: number): Source => {
   if (count === 0) return source;
   const { offsets, starts, text } = source;
-  const i = lastAtMost(starts, count);
+  const index = lastAtMost(starts, count);
   return {
     text: text.slice(count),
-    starts: [0, ...starts.slice(i + 1).map((start) => start - count)],
-    offsets: [offsetIn(source, count), ...offsets.slice(i + 1)],
+    starts: [0, ...starts.slice(index + 1).map((start) => start - count)],
+    offsets: [offsetIn(source, count), ...offsets.slice(index + 1)],
   };
 };

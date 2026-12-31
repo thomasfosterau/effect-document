@@ -38,18 +38,18 @@ import {
 
 const DEEP = 20_000;
 
-/** A paragraph wrapped in `n` block quotes. */
-const quoted = (n: number): Block => {
-  let b: Block = para([new Str({ text: "x" })]);
-  for (let i = 0; i < n; i++) b = new BlockQuote({ content: [b] });
-  return b;
+/** A paragraph wrapped in `count` block quotes. */
+const quoted = (count: number): Block => {
+  let block: Block = para([new Str({ text: "x" })]);
+  for (let index = 0; index < count; index++) block = new BlockQuote({ content: [block] });
+  return block;
 };
 
-/** A string wrapped in `n` Emph inlines. */
-const emphasised = (n: number): Inline => {
-  let i: Inline = new Str({ text: "y" });
-  for (let k = 0; k < n; k++) i = new Emph({ content: [i] });
-  return i;
+/** A string wrapped in `count` Emph inlines. */
+const emphasised = (count: number): Inline => {
+  let str: Inline = new Str({ text: "y" });
+  for (let position = 0; position < count; position++) str = new Emph({ content: [str] });
+  return str;
 };
 
 /** A document as deep as `wrap` can make it without exceeding `depth`. */
@@ -58,7 +58,9 @@ const chain = (wrap: (b: Block) => Block, depth: number): Document => {
   const start = blocksNestingDepth([base]);
   const step = blocksNestingDepth([wrap(base)]) - start;
   const levels = Math.floor((depth - start) / step);
-  return document([Array.from({ length: levels }).reduce<Block>((b) => wrap(b), base)]);
+  return document([
+    Array.from({ length: levels }).reduce<Block>((accumulated) => wrap(accumulated), base),
+  ]);
 };
 
 describe("deep nesting", () => {
@@ -122,19 +124,19 @@ describe("deep nesting", () => {
    * through to the dearest (a Table level is Table, TableRow and Cell).
    */
   const chains: ReadonlyArray<readonly [string, (b: Block) => Block]> = [
-    ["block quotes", (b) => new BlockQuote({ content: [b] })],
-    ["bullet lists", (b) => new BulletList({ items: [[b]] })],
-    ["tables", (b) => table({ rows: [[[b]]] })],
+    ["block quotes", (block) => new BlockQuote({ content: [block] })],
+    ["bullet lists", (block) => new BulletList({ items: [[block]] })],
+    ["tables", (block) => table({ rows: [[[block]]] })],
     [
       "definition lists",
-      (b) =>
+      (block) =>
         new DefinitionList({
-          items: [new DefinitionItem({ term: [new Str({ text: "t" })], definitions: [[b]] })],
+          items: [new DefinitionItem({ term: [new Str({ text: "t" })], definitions: [[block]] })],
         }),
     ],
     [
       "citations",
-      (b) =>
+      (block) =>
         para([
           new Cite({
             content: [],
@@ -142,7 +144,7 @@ describe("deep nesting", () => {
               new Citation({
                 id: "c",
                 mode: "normal",
-                prefix: Predicate.isTagged(b, "Para") ? b.content : [],
+                prefix: Predicate.isTagged(block, "Para") ? block.content : [],
                 suffix: [],
               }),
             ],

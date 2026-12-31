@@ -30,28 +30,29 @@ export const Backtick = 0x60;
 export const Pipe = 0x7c;
 export const Tilde = 0x7e;
 
-export const isAsciiPunctuation = (c: number): boolean =>
-  (c >= 0x21 && c <= 0x2f) ||
-  (c >= 0x3a && c <= 0x40) ||
-  (c >= 0x5b && c <= 0x60) ||
-  (c >= 0x7b && c <= 0x7e);
+export const isAsciiPunctuation = (code: number): boolean =>
+  (code >= 0x21 && code <= 0x2f) ||
+  (code >= 0x3a && code <= 0x40) ||
+  (code >= 0x5b && code <= 0x60) ||
+  (code >= 0x7b && code <= 0x7e);
 
-export const isDigit = (c: number): boolean => c >= 0x30 && c <= 0x39;
+export const isDigit = (code: number): boolean => code >= 0x30 && code <= 0x39;
 
-export const isAlpha = (c: number): boolean => (c >= 0x61 && c <= 0x7a) || (c >= 0x41 && c <= 0x5a);
+export const isAlpha = (code: number): boolean =>
+  (code >= 0x61 && code <= 0x7a) || (code >= 0x41 && code <= 0x5a);
 
-export const isAlphanumeric = (c: number): boolean => isAlpha(c) || isDigit(c);
+export const isAlphanumeric = (code: number): boolean => isAlpha(code) || isDigit(code);
 
 const otherPunctuation = /^[\p{P}\p{S}]$/u;
 const otherWhitespace = /^\p{Zs}$/u;
 
-export const isPunctuation = (c: number): boolean =>
-  c < 0x80 ? isAsciiPunctuation(c) : otherPunctuation.test(String.fromCodePoint(c));
+export const isPunctuation = (code: number): boolean =>
+  code < 0x80 ? isAsciiPunctuation(code) : otherPunctuation.test(String.fromCodePoint(code));
 
-export const isWhitespace = (c: number): boolean =>
-  c < 0x80
-    ? c === Space || (c >= Tab && c <= Return && c !== 0x0b)
-    : otherWhitespace.test(String.fromCodePoint(c));
+export const isWhitespace = (code: number): boolean =>
+  code < 0x80
+    ? code === Space || (code >= Tab && code <= Return && code !== 0x0b)
+    : otherWhitespace.test(String.fromCodePoint(code));
 
 /** The code point that ends at `offset`; a newline at the start of the text. */
 export const codePointBefore = (text: string, offset: number): number => {
@@ -69,9 +70,9 @@ export const codePointAfter = (text: string, offset: number): number =>
 /** Where the next `$$` that isn't escaped starts, before `end`; -1 if there is none. */
 export const findDollars = (text: string, start: number, end: number): number => {
   for (let pos = start; pos < end - 1; pos++) {
-    const c = text.charCodeAt(pos);
-    if (c === Backslash) pos++;
-    else if (c === Dollar && text.charCodeAt(pos + 1) === Dollar) return pos;
+    const code = text.charCodeAt(pos);
+    if (code === Backslash) pos++;
+    else if (code === Dollar && text.charCodeAt(pos + 1) === Dollar) return pos;
   }
   return -1;
 };
@@ -84,13 +85,14 @@ export const isEscaped = (text: string, start: number, offset: number): boolean 
 };
 
 /** A space or a tab. */
-export const isBlank = (c: number): boolean => c === Space || c === Tab;
+export const isBlank = (code: number): boolean => code === Space || code === Tab;
 
-export const isLineEnding = (c: number): boolean => c === Newline || c === Return;
+export const isLineEnding = (code: number): boolean => code === Newline || code === Return;
 
-/** Whether a list item may start with `c`. */
-export const isListMarker = (c: number): boolean =>
-  c === Minus || c === Plus || c === Star || isDigit(c);
+/** Whether a list item may start with `code`. */
+export const isListMarker = (code: number): boolean =>
+  code === Minus || code === Plus || code === Star || isDigit(code);
 
-/** Whether a table's delimiter row may start with `c`. */
-export const isDelimiterRow = (c: number): boolean => c === Pipe || c === Colon || c === Minus;
+/** Whether a table's delimiter row may start with `code`. */
+export const isDelimiterRow = (code: number): boolean =>
+  code === Pipe || code === Colon || code === Minus;

@@ -189,7 +189,10 @@ const styleReader = (
         verticalAlign: Record.get(VERTICAL, alignment["vertical"] ?? ""),
         wrap: isTrue(alignment["wrapText"] ?? "") ? Option.some(true) : Option.none(),
         borders: borders[Number(xf.attrs["borderId"] ?? 0)] ?? Option.none(),
-        numberFormat: Option.filter(code, (c) => c !== "" && !/^general$/i.test(c)),
+        numberFormat: Option.filter(
+          code,
+          (character) => character !== "" && !/^general$/i.test(character),
+        ),
       }),
       (fields) => Style.make(fields),
     );
@@ -272,8 +275,10 @@ const dateStyle = (style: Style, value: Date): Option.Option<Style> =>
 const dated = <A extends SheetCell | PlainCell>(value: A, date1904: boolean): A | SheetCell => {
   const node = cellOf(value);
   return Option.getOrElse(
-    Option.flatMap(node, (c) =>
-      Predicate.isTagged(c, "CellNumber") ? dateOfSerial(c.value, date1904) : Option.none(),
+    Option.flatMap(node, (sheetCell) =>
+      Predicate.isTagged(sheetCell, "CellNumber")
+        ? dateOfSerial(sheetCell.value, date1904)
+        : Option.none(),
     ),
     () => value,
   );
@@ -284,11 +289,16 @@ const serial1900 = <A extends SheetCell | PlainCell>(value: A): A | SheetCell =>
   Option.match(
     Option.filter(
       cellOf(value),
-      (c) => Predicate.isTagged(c, "CellNumber") && Option.isSome(dateOfSerial(c.value, true)),
+      (sheetCell) =>
+        Predicate.isTagged(sheetCell, "CellNumber") &&
+        Option.isSome(dateOfSerial(sheetCell.value, true)),
     ),
     {
       onNone: () => value,
-      onSome: (c) => (Predicate.isTagged(c, "CellNumber") ? cell.number(c.value + DAYS_1904) : c),
+      onSome: (sheetCell) =>
+        Predicate.isTagged(sheetCell, "CellNumber")
+          ? cell.number(sheetCell.value + DAYS_1904)
+          : sheetCell,
     },
   );
 
@@ -296,7 +306,7 @@ const withStyle = <A extends SheetCell | PlainCell>(
   value: A,
   style: Option.Option<Style>,
 ): A | SheetCell =>
-  Option.match(style, { onNone: () => value, onSome: (s) => styledCell(value, s) });
+  Option.match(style, { onNone: () => value, onSome: (state) => styledCell(value, state) });
 
 /**
  * The text cell of what `value` displays; `value` itself where that is all it
@@ -309,15 +319,15 @@ const displayed = <A extends SheetCell | PlainCell>(
   date1904: boolean,
 ): A | SheetCell =>
   Option.match(
-    Option.flatMap(cellOf(value), (c) =>
-      Predicate.isTagged(c, "CellFormula")
-        ? Option.map(c.result, (result) =>
+    Option.flatMap(cellOf(value), (sheetCell) =>
+      Predicate.isTagged(sheetCell, "CellFormula")
+        ? Option.map(sheetCell.result, (result) =>
             Predicate.isTagged(result, "CellError") ? result.value : result,
           )
-        : Predicate.isTagged(c, "CellNumber") ||
-            Predicate.isTagged(c, "CellText") ||
-            Predicate.isTagged(c, "CellBoolean")
-          ? Option.some(c.value)
+        : Predicate.isTagged(sheetCell, "CellNumber") ||
+            Predicate.isTagged(sheetCell, "CellText") ||
+            Predicate.isTagged(sheetCell, "CellBoolean")
+          ? Option.some(sheetCell.value)
           : Option.none(),
     ),
     {
@@ -362,7 +372,7 @@ export const lookOf = <A extends SheetCell | PlainCell>(
   return withStyle(
     typed,
     Predicate.isObject(typed) && Predicate.isTagged(typed, "CellDate")
-      ? Option.flatMap(look.style, (s) => dateStyle(s, typed.value))
+      ? Option.flatMap(look.style, (state) => dateStyle(state, typed.value))
       : look.style,
   );
 };

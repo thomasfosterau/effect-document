@@ -12,7 +12,7 @@
  * and a branded `Schema` that checks conformance (structure + subset).
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -200,8 +200,8 @@ export const defineProfile = <const FS extends ReadonlyArray<Feature>>(
     const used = collectFeatures(doc);
     // each rule costs a walk, and one about a feature the document lacks can't be broken
     const applies = (rule: { readonly feature: Feature }): boolean => used.has(rule.feature);
-    return Arr.dedupe([
-      ...[...used].filter((f) => !set.has(f)),
+    return Array.dedupe([
+      ...[...used].filter((feature) => !set.has(feature)),
       ...notWithin
         .filter(
           (rule) =>
@@ -218,7 +218,7 @@ export const defineProfile = <const FS extends ReadonlyArray<Feature>>(
       ),
     ]);
   };
-  const conforms = (doc: Document): boolean => Arr.isReadonlyArrayEmpty(violations(doc));
+  const conforms = (doc: Document): boolean => Array.isReadonlyArrayEmpty(violations(doc));
   const is = (doc: Document): doc is Doc<F> => conforms(doc);
   const validate = (doc: Document): Effect.Effect<Doc<F>, ProfileViolation> =>
     is(doc)

@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as Effect from "effect/Effect";
@@ -20,7 +20,7 @@ import { fixture } from "./fixture.ts";
 layer(NodeServices.layer)((it) => {
   describe("Snappy block codec", () => {
     test("literals-only compress then decompress is identity", () => {
-      const data = new Uint8Array(5000).map((_, i) => (i * 7) % 256);
+      const data = new Uint8Array(5000).map((_, index) => (index * 7) % 256);
       const round = decompressBlock(compressBlock(data));
       expect(round).toEqual(data);
     });
@@ -69,13 +69,16 @@ layer(NodeServices.layer)((it) => {
         const objects = decodeArchiveStream(stream);
         expect(objects.length).toBeGreaterThan(0);
         expect(
-          objects.every((o) => o.identifier > 0n && Arr.isReadonlyArrayNonEmpty(o.messages)),
+          objects.every(
+            (iworkObject) =>
+              iworkObject.identifier > 0n && Array.isReadonlyArrayNonEmpty(iworkObject.messages),
+          ),
         ).toBe(true);
       }),
     );
 
     test("a hand-built bvxn or bvx- container round-trips through dechunk", () => {
-      const stream = new Uint8Array(1000).map((_, i) => (i * 31) % 256);
+      const stream = new Uint8Array(1000).map((_, index) => (index * 31) % 256);
       expect(dechunk(bvxContainer(stream, "lzvn"))).toEqual(stream);
       expect(dechunk(bvxContainer(stream, "raw"))).toEqual(stream);
       expect(decompressContainer(bvxContainer([...stream], "lzvn"))).toEqual(stream);
@@ -159,7 +162,7 @@ layer(NodeServices.layer)((it) => {
           bytes(yield* fixture("simple-oneslide.key")),
         );
         expect(Keynote.Keynote.is(doc)).toBe(true);
-        const ss = doc.blocks.find((b) => Predicate.isTagged(b, "SlideShow"));
+        const ss = doc.blocks.find((block) => Predicate.isTagged(block, "SlideShow"));
         assert(ss !== undefined && Predicate.isTagged(ss, "SlideShow"));
         expect(ss.slides).toHaveLength(1);
         const text = blocksToText(doc.blocks);

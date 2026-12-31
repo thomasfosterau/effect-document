@@ -64,18 +64,18 @@ describe("profile conformance", () => {
 
   it.effect("validate: succeeds and brands a conforming document", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(Profiles.Csv.validate(csvDoc));
-      expect(Result.isSuccess(r)).toBe(true);
+      const result = yield* Effect.result(Profiles.Csv.validate(csvDoc));
+      expect(Result.isSuccess(result)).toBe(true);
     }),
   );
 
   it.effect("validate: fails with the exact unsupported features", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(Profiles.Csv.validate(richDoc));
-      expect(Result.isFailure(r)).toBe(true);
-      assert(Result.isFailure(r));
-      expect(r.failure._tag).toBe("ProfileViolation");
-      expect(r.failure.unsupported).toEqual(
+      const result = yield* Effect.result(Profiles.Csv.validate(richDoc));
+      expect(Result.isFailure(result)).toBe(true);
+      assert(Result.isFailure(result));
+      expect(result.failure._tag).toBe("ProfileViolation");
+      expect(result.failure.unsupported).toEqual(
         expect.arrayContaining(["cell.date", "sheet.multiple"]),
       );
     }),
@@ -95,9 +95,9 @@ describe("profile conformance", () => {
 
 describe("defineProfile", () => {
   test("derives an attribute policy from attr.* features", () => {
-    const p = defineProfile("custom", ["block.para", "inline.str", "attr.id", "attr.style"]);
-    expect(p.attributes).toEqual({ id: true, classes: false, keyValue: false, style: true });
-    expect(p.features.has("block.para")).toBe(true);
+    const profile = defineProfile("custom", ["block.para", "inline.str", "attr.id", "attr.style"]);
+    expect(profile.attributes).toEqual({ id: true, classes: false, keyValue: false, style: true });
+    expect(profile.features.has("block.para")).toBe(true);
   });
 });
 
@@ -116,9 +116,9 @@ describe("structural rules (notWithin)", () => {
     Effect.gen(function* () {
       const doc = document([header(1, [strong([str("b")])])]);
       expect(BoldHeadings.is(doc)).toBe(false);
-      const r = yield* Effect.result(BoldHeadings.validate(doc));
-      assert(Result.isFailure(r));
-      expect(r.failure.unsupported).toEqual(["inline.strong"]);
+      const result = yield* Effect.result(BoldHeadings.validate(doc));
+      assert(Result.isFailure(result));
+      expect(result.failure.unsupported).toEqual(["inline.strong"]);
     }),
   );
 

@@ -48,7 +48,8 @@ export interface FontProgram {
 
 type Tables = ReadonlyMap<string, Uint8Array>;
 
-const viewOf = (b: Uint8Array): DataView => new DataView(b.buffer, b.byteOffset, b.byteLength);
+const viewOf = (bytes: Uint8Array): DataView =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 const fail = (reason: string): never => {
   throw new PdfFontError({ reason });
@@ -59,7 +60,8 @@ const APPLE_TRUETYPE = 0x74727565; // "true"
 const OPENTYPE_CFF = 0x4f54544f; // "OTTO"
 const COLLECTION = 0x74746366; // "ttcf"
 
-const tagAt = (b: Uint8Array, at: number): string => String.fromCharCode(...b.subarray(at, at + 4));
+const tagAt = (bytes: Uint8Array, at: number): string =>
+  String.fromCharCode(...bytes.subarray(at, at + 4));
 
 /** The font's tables by tag; a collection's are those of its first font. */
 const readTables = (file: Uint8Array): Tables => {
@@ -69,8 +71,8 @@ const readTables = (file: Uint8Array): Tables => {
   if (version !== TRUETYPE && version !== APPLE_TRUETYPE && version !== OPENTYPE_CFF)
     fail("not a TrueType or OpenType font file (WOFF files must be unpacked first)");
   return new Map(
-    Array.from({ length: view.getUint16(start + 4) }, (_, i) => {
-      const at = start + 12 + i * 16;
+    Array.from({ length: view.getUint16(start + 4) }, (_, index) => {
+      const at = start + 12 + index * 16;
       const offset = view.getUint32(at + 8);
       return [tagAt(file, at), file.subarray(offset, offset + view.getUint32(at + 12))] as const;
     }),
@@ -99,41 +101,42 @@ const rangeAt = (count: number, cp: number, endOf: (i: number) => number): numbe
 };
 
 /** Format 4: segments of the Basic Multilingual Plane. */
-const segmentLookup = (t: DataView): GlyphLookup => {
-  const segments = t.getUint16(6) / 2;
+const segmentLookup = (dataView: DataView): GlyphLookup => {
+  const segments = dataView.getUint16(6) / 2;
   const endAt = 14;
   const startAt = endAt + segments * 2 + 2;
   const deltaAt = startAt + segments * 2;
   const offsetAt = deltaAt + segments * 2;
   return (cp) => {
-    const i = rangeAt(segments, cp, (k) => t.getUint16(endAt + k * 2));
-    if (i === segments) return 0;
-    const start = t.getUint16(startAt + i * 2);
+    const index = rangeAt(segments, cp, (position) => dataView.getUint16(endAt + position * 2));
+    if (index === segments) return 0;
+    const start = dataView.getUint16(startAt + index * 2);
     if (start > cp) return 0;
-    const delta = t.getUint16(deltaAt + i * 2);
-    const offset = t.getUint16(offsetAt + i * 2);
+    const delta = dataView.getUint16(deltaAt + index * 2);
+    const offset = dataView.getUint16(offsetAt + index * 2);
     if (offset === 0) return (cp + delta) & 0xffff;
     // the offset counts from where it is itself stored
-    const glyph = t.getUint16(offsetAt + i * 2 + offset + (cp - start) * 2);
+    const glyph = dataView.getUint16(offsetAt + index * 2 + offset + (cp - start) * 2);
     return glyph === 0 ? 0 : (glyph + delta) & 0xffff;
   };
 };
 
 /** Format 6: one run of codes. */
-const trimmedLookup = (t: DataView): GlyphLookup => {
-  const first = t.getUint16(6);
-  const count = t.getUint16(8);
-  return (cp) => (cp >= first && cp < first + count ? t.getUint16(10 + (cp - first) * 2) : 0);
+const trimmedLookup = (dataView: DataView): GlyphLookup => {
+  const first = dataView.getUint16(6);
+  const count = dataView.getUint16(8);
+  return (cp) =>
+    cp >= first && cp < first + count ? dataView.getUint16(10 + (cp - first) * 2) : 0;
 };
 
 /** Format 12: groups over all of Unicode. */
-const groupLookup = (t: DataView): GlyphLookup => {
-  const groups = t.getUint32(12);
+const groupLookup = (dataView: DataView): GlyphLookup => {
+  const groups = dataView.getUint32(12);
   return (cp) => {
-    const i = rangeAt(groups, cp, (k) => t.getUint32(20 + k * 12));
-    if (i === groups) return 0;
-    const start = t.getUint32(16 + i * 12);
-    return start > cp ? 0 : t.getUint32(24 + i * 12) + (cp - start);
+    const index = rangeAt(groups, cp, (position) => dataView.getUint32(20 + position * 12));
+    if (index === groups) return 0;
+    const start = dataView.getUint32(16 + index * 12);
+    return start > cp ? 0 : dataView.getUint32(24 + index * 12) + (cp - start);
   };
 };
 
@@ -168,8 +171,8 @@ const RANKS: ReadonlyMap<string, number> = new Map([
 const readCmap = (cmap: Uint8Array): GlyphLookup => {
   const view = viewOf(cmap);
   let best: RankedLookup = { rank: 0, lookup: () => 0 };
-  for (let i = 0; i < view.getUint16(2); i++) {
-    const at = 4 + i * 8;
+  for (let index = 0; index < view.getUint16(2); index++) {
+    const at = 4 + index * 8;
     const rank = RANKS.get(`${view.getUint16(at)}.${view.getUint16(at + 2)}`) ?? 0;
     const table = viewOf(cmap.subarray(view.getUint32(at + 4)));
     const make = LOOKUPS.get(table.getUint16(0));
@@ -191,8 +194,8 @@ const readName = (tables: Tables): Option.Option<string> => {
   if (table === undefined) return Option.none();
   const view = viewOf(table);
   const strings = view.getUint16(4);
-  for (let i = 0; i < view.getUint16(2); i++) {
-    const at = 6 + i * 12;
+  for (let index = 0; index < view.getUint16(2); index++) {
+    const at = 6 + index * 12;
     if (view.getUint16(at + 6) !== 6) continue;
     const start = strings + view.getUint16(at + 10);
     // UTF-16BE or MacRoman: a PostScript name is ASCII, so the zero bytes are all that differ
@@ -208,7 +211,7 @@ const WHOLE_ONLY = 0x100;
 
 /** Whether the font may only be embedded whole (`OS/2` fsType); refuses one that may not be at all. */
 const mustStayWhole = (os2: Option.Option<DataView>, name: string): boolean => {
-  const flags = Option.match(os2, { onNone: () => 0, onSome: (t) => t.getUint16(8) });
+  const flags = Option.match(os2, { onNone: () => 0, onSome: (dataView) => dataView.getUint16(8) });
   if ((flags & 0xf) === RESTRICTED || (flags & BITMAPS_ONLY) !== 0)
     fail(`the licence of the font "${name}" does not allow embedding it (OS/2 fsType ${flags})`);
   return (flags & WHOLE_ONLY) !== 0;
@@ -243,16 +246,17 @@ const componentsOf = (glyph: Uint8Array): ReadonlyArray<number> => {
   return out;
 };
 
-const checksum = (b: Uint8Array): number => {
+const checksum = (bytes: Uint8Array): number => {
   let sum = 0;
-  for (let i = 0; i < b.length; i++) sum = (sum + ((b[i] ?? 0) << (24 - (i % 4) * 8))) >>> 0;
+  for (let index = 0; index < bytes.length; index++)
+    sum = (sum + ((bytes[index] ?? 0) << (24 - (index % 4) * 8))) >>> 0;
   return sum;
 };
 
 /** A font file from its tables. */
 const buildSfnt = (unordered: Tables): Uint8Array => {
   // the directory is in tag order
-  const tables = Array.from(unordered).toSorted(([a], [b]) => (a < b ? -1 : 1));
+  const tables = Array.from(unordered).toSorted(([left], [right]) => (left < right ? -1 : 1));
   const header = new Uint8Array(12 + tables.length * 16);
   const view = viewOf(header);
   const power = Math.floor(Math.log2(tables.length));
@@ -263,9 +267,9 @@ const buildSfnt = (unordered: Tables): Uint8Array => {
   view.setUint16(10, 16 * tables.length - 16 * 2 ** power);
   const parts = [header];
   let offset = header.length;
-  tables.forEach(([tag, data], i) => {
-    const at = 12 + i * 16;
-    for (let c = 0; c < 4; c++) header[at + c] = tag.charCodeAt(c);
+  tables.forEach(([tag, data], index) => {
+    const at = 12 + index * 16;
+    for (let code = 0; code < 4; code++) header[at + code] = tag.charCodeAt(code);
     view.setUint32(at + 4, checksum(data));
     view.setUint32(at + 8, offset);
     view.setUint32(at + 12, data.length);
@@ -340,7 +344,7 @@ const parse = (file: Uint8Array): FontProgram => {
   const hhea = viewOf(required(tables, "hhea"));
   const numGlyphs = viewOf(required(tables, "maxp")).getUint16(4);
   const os2 = Option.map(
-    Option.filter(Option.fromUndefinedOr(tables.get("OS/2")), (t) => t.length >= 78),
+    Option.filter(Option.fromUndefinedOr(tables.get("OS/2")), (bytes) => bytes.length >= 78),
     viewOf,
   );
   const name = Option.getOrElse(readName(tables), () => "Embedded");
@@ -367,10 +371,10 @@ const parse = (file: Uint8Array): FontProgram => {
       cidOf: (glyph: number) => glyph,
       subset: whole ? () => buildSfnt(tables) : trueTypeSubset(tables, numGlyphs, longMetrics),
     }),
-    onSome: (c) => ({
+    onSome: (cffProgram) => ({
       outlines: "cff" as const,
-      cidOf: c.cidOf,
-      subset: whole ? () => c.data : c.subset,
+      cidOf: cffProgram.cidOf,
+      subset: whole ? () => cffProgram.data : cffProgram.subset,
     }),
   });
   return {
@@ -378,8 +382,8 @@ const parse = (file: Uint8Array): FontProgram => {
     ascent,
     descent: scaled(hhea.getInt16(6)),
     capHeight: Option.match(
-      Option.filter(os2, (t) => t.getUint16(0) >= 2 && t.byteLength >= 90),
-      { onNone: () => ascent, onSome: (t) => scaled(t.getInt16(88)) },
+      Option.filter(os2, (dataView) => dataView.getUint16(0) >= 2 && dataView.byteLength >= 90),
+      { onNone: () => ascent, onSome: (dataView) => scaled(dataView.getInt16(88)) },
     ),
     italicAngle: Option.match(Option.fromUndefinedOr(tables.get("post")), {
       onNone: () => 0,

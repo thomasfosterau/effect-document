@@ -10,7 +10,7 @@
  */
 
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
@@ -194,7 +194,7 @@ class RelCollector {
   }
   /** The numbering instances as (numId, bullet or start). */
   get numberings(): ReadonlyArray<{ numId: number; start: number | "bullet" }> {
-    return this.lists.map((start, n) => ({ numId: n + 1, start }));
+    return this.lists.map((start, index) => ({ numId: index + 1, start }));
   }
   private bookmarks = 0;
   /**
@@ -213,17 +213,17 @@ class RelCollector {
 const idOf = (node: { readonly attr: Option.Option<Attributes> }): Option.Option<string> =>
   Option.flatMap(node.attr, (attr) => attr.id);
 
-const rPr = (f: Fmt): string => {
+const rPr = (fmt: Fmt): string => {
   const parts: string[] = [];
   // w:rStyle comes first in w:rPr (CT_RPr's sequence)
-  if (f.link) parts.push('<w:rStyle w:val="Hyperlink"/>');
-  if (f.b) parts.push("<w:b/>");
-  if (f.i) parts.push("<w:i/>");
-  if (f.u) parts.push('<w:u w:val="single"/>');
-  if (f.strike) parts.push("<w:strike/>");
-  if (f.caps) parts.push("<w:smallCaps/>");
-  if (f.vert) parts.push(`<w:vertAlign w:val="${f.vert}"/>`);
-  return Arr.isReadonlyArrayNonEmpty(parts) ? `<w:rPr>${parts.join("")}</w:rPr>` : "";
+  if (fmt.link) parts.push('<w:rStyle w:val="Hyperlink"/>');
+  if (fmt.b) parts.push("<w:b/>");
+  if (fmt.i) parts.push("<w:i/>");
+  if (fmt.u) parts.push('<w:u w:val="single"/>');
+  if (fmt.strike) parts.push("<w:strike/>");
+  if (fmt.caps) parts.push("<w:smallCaps/>");
+  if (fmt.vert) parts.push(`<w:vertAlign w:val="${fmt.vert}"/>`);
+  return Array.isReadonlyArrayNonEmpty(parts) ? `<w:rPr>${parts.join("")}</w:rPr>` : "";
 };
 
 /** Run content for text: `\n` becomes `w:br` and `\t` becomes `w:tab`. */
@@ -241,39 +241,39 @@ const runContent = (text: string): string =>
     )
     .join("");
 
-const run = (text: string, f: Fmt): string => `<w:r>${rPr(f)}${runContent(text)}</w:r>`;
+const run = (text: string, fmt: Fmt): string => `<w:r>${rPr(fmt)}${runContent(text)}</w:r>`;
 
-const inlineRuns = (ns: ReadonlyArray<Inline>, f: Fmt, rel: RelCollector): string =>
-  ns.map((n) => inlineToRuns(n, f, rel)).join("");
+const inlineRuns = (ns: ReadonlyArray<Inline>, fmt: Fmt, rel: RelCollector): string =>
+  ns.map((inline) => inlineToRuns(inline, fmt, rel)).join("");
 
-const quotedRuns = (n: Quoted, f: Fmt, rel: RelCollector): string => {
-  const [open, close] = n.quoteType === "single" ? ["\u2018", "\u2019"] : ["\u201C", "\u201D"];
-  return run(open, f) + inlineRuns(n.content, f, rel) + run(close, f);
+const quotedRuns = (quoted: Quoted, fmt: Fmt, rel: RelCollector): string => {
+  const [open, close] = quoted.quoteType === "single" ? ["\u2018", "\u2019"] : ["\u201C", "\u201D"];
+  return run(open, fmt) + inlineRuns(quoted.content, fmt, rel) + run(close, fmt);
 };
 
-const hyperlinkRuns = (n: Link, f: Fmt, rel: RelCollector): string => {
+const hyperlinkRuns = (link: Link, fmt: Fmt, rel: RelCollector): string => {
   // "#name" links to a bookmark in this document; anything else is external.
-  const target = n.target.url.startsWith("#")
-    ? `w:anchor="${escapeAttr(n.target.url.substring(1))}"`
-    : `r:id="${rel.addLink(REL_HYPERLINK, n.target.url, true)}"`;
+  const target = link.target.url.startsWith("#")
+    ? `w:anchor="${escapeAttr(link.target.url.substring(1))}"`
+    : `r:id="${rel.addLink(REL_HYPERLINK, link.target.url, true)}"`;
   // The look comes from the Hyperlink style rather than a direct underline,
   // so the reader doesn't mistake it for an `Underline`.
-  return `<w:hyperlink ${target}>${inlineRuns(n.content, { ...f, link: true }, rel)}</w:hyperlink>`;
+  return `<w:hyperlink ${target}>${inlineRuns(link.content, { ...fmt, link: true }, rel)}</w:hyperlink>`;
 };
 
 /** An image as a drawing, or its alternate text when the document lacks its file. */
-const imageRuns = (n: Image, f: Fmt, rel: RelCollector): string => {
-  if (hasOtherAttributes(n)) rel.attributed += 1;
-  return Option.match(rel.pictures.source(n.target.url), {
+const imageRuns = (image: Image, fmt: Fmt, rel: RelCollector): string => {
+  if (hasOtherAttributes(image)) rel.attributed += 1;
+  return Option.match(rel.pictures.source(image.target.url), {
     onNone: () => {
       rel.pictures.missing += 1;
-      return inlineRuns(n.alt, f, rel);
+      return inlineRuns(image.alt, fmt, rel);
     },
     onSome: (source) => {
       const link = Predicate.isTagged(source, "File")
         ? rel.addLink(REL_IMAGE, source.target, false)
         : rel.addLink(REL_IMAGE, source.url, true);
-      return `<w:r>${drawingXml(n, source, link, rel.pictures.nextDrawing(), TEXT_WIDTH * EMU_PER_TWIP)}</w:r>`;
+      return `<w:r>${drawingXml(image, source, link, rel.pictures.nextDrawing(), TEXT_WIDTH * EMU_PER_TWIP)}</w:r>`;
     },
   });
 };
@@ -283,26 +283,27 @@ const imageRuns = (n: Image, f: Fmt, rel: RelCollector): string => {
  * inlines, so a feature added to the profile without a rendering here is a
  * compile error.
  */
-const docxInline = (n: InlineOf<DocxFeature>, f: Fmt, rel: RelCollector): string =>
-  Match.valueTags(n, {
-    Str: (s) => run(s.text, f),
-    Space: () => run(" ", f),
-    SoftBreak: () => run(" ", f),
-    LineBreak: () => `<w:r>${rPr(f)}<w:br/></w:r>`,
-    Emph: (m) => inlineRuns(m.content, { ...f, i: true }, rel),
-    Strong: (m) => inlineRuns(m.content, { ...f, b: true }, rel),
-    Underline: (m) => inlineRuns(m.content, { ...f, u: true }, rel),
-    Strikeout: (m) => inlineRuns(m.content, { ...f, strike: true }, rel),
-    Superscript: (m) => inlineRuns(m.content, { ...f, vert: "superscript" }, rel),
-    Subscript: (m) => inlineRuns(m.content, { ...f, vert: "subscript" }, rel),
-    SmallCaps: (m) => inlineRuns(m.content, { ...f, caps: true }, rel),
-    Link: (l) => hyperlinkRuns(l, f, rel),
-    Image: (image) => imageRuns(image, f, rel),
+const docxInline = (inlineOf: InlineOf<DocxFeature>, fmt: Fmt, rel: RelCollector): string =>
+  Match.valueTags(inlineOf, {
+    Str: (str) => run(str.text, fmt),
+    Space: () => run(" ", fmt),
+    SoftBreak: () => run(" ", fmt),
+    LineBreak: () => `<w:r>${rPr(fmt)}<w:br/></w:r>`,
+    Emph: (emph) => inlineRuns(emph.content, { ...fmt, i: true }, rel),
+    Strong: (strong) => inlineRuns(strong.content, { ...fmt, b: true }, rel),
+    Underline: (underline) => inlineRuns(underline.content, { ...fmt, u: true }, rel),
+    Strikeout: (strikeout) => inlineRuns(strikeout.content, { ...fmt, strike: true }, rel),
+    Superscript: (superscript) =>
+      inlineRuns(superscript.content, { ...fmt, vert: "superscript" }, rel),
+    Subscript: (subscript) => inlineRuns(subscript.content, { ...fmt, vert: "subscript" }, rel),
+    SmallCaps: (smallCaps) => inlineRuns(smallCaps.content, { ...fmt, caps: true }, rel),
+    Link: (link) => hyperlinkRuns(link, fmt, rel),
+    Image: (image) => imageRuns(image, fmt, rel),
     Note: (note) =>
       `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>` +
       `<w:footnoteReference w:id="${rel.addNote(() => noteXml(note, rel))}"/></w:r>`,
     // a span is its content; its id, a bookmark around it
-    Span: (sp) => rel.bookmarked(idOf(sp), inlineRuns(sp.content, f, rel)),
+    Span: (sp) => rel.bookmarked(idOf(sp), inlineRuns(sp.content, fmt, rel)),
   });
 
 /**
@@ -310,15 +311,15 @@ const docxInline = (n: InlineOf<DocxFeature>, f: Fmt, rel: RelCollector): string
  * `trustAs`: inline code as a plain run and quotations in quotation marks
  * (neither reads back as such); anything else is dropped.
  */
-const otherInline = (n: Inline, f: Fmt, rel: RelCollector): string =>
-  Predicate.isTagged(n, "Code")
-    ? run(n.text, f)
-    : Predicate.isTagged(n, "Quoted")
-      ? quotedRuns(n, f, rel)
+const otherInline = (inline: Inline, fmt: Fmt, rel: RelCollector): string =>
+  Predicate.isTagged(inline, "Code")
+    ? run(inline.text, fmt)
+    : Predicate.isTagged(inline, "Quoted")
+      ? quotedRuns(inline, fmt, rel)
       : "";
 
-const inlineToRuns = (n: Inline, f: Fmt, rel: RelCollector): string =>
-  isNodeIn(Docx, n) ? docxInline(n, f, rel) : otherInline(n, f, rel);
+const inlineToRuns = (inline: Inline, fmt: Fmt, rel: RelCollector): string =>
+  isNodeIn(Docx, inline) ? docxInline(inline, fmt, rel) : otherInline(inline, fmt, rel);
 
 // ============================================================================
 // Block rendering
@@ -333,15 +334,15 @@ const listParagraph = (
   align: string,
 ): string => {
   const style = Option.match(
-    Option.filter(lead, (b): b is Header => Predicate.isTagged(b, "Header")),
+    Option.filter(lead, (other): other is Header => Predicate.isTagged(other, "Header")),
     {
       onNone: () => "",
       onSome: (h) => `<w:pStyle w:val="Heading${h.level}"/>`,
     },
   );
-  const content = Option.match(lead, { onNone: () => [], onSome: (p) => p.content });
-  const id = Option.flatMap(lead, (p) =>
-    Predicate.isTagged(p, "Header") ? idOf(p) : Option.none(),
+  const content = Option.match(lead, { onNone: () => [], onSome: (part) => part.content });
+  const id = Option.flatMap(lead, (part) =>
+    Predicate.isTagged(part, "Header") ? idOf(part) : Option.none(),
   );
   return `<w:p><w:pPr>${style}<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr>${placeXml({ indent: 0, align })}</w:pPr>${rel.bookmarked(id, inlineRuns(content, {}, rel))}</w:p>`;
 };
@@ -364,16 +365,19 @@ const renderList = (
       const [first, ...rest] = item;
       const lead = Option.filter(
         Option.fromUndefinedOr(first),
-        (b): b is Para | Plain | Header =>
-          Predicate.isTagged(b, "Para") ||
-          Predicate.isTagged(b, "Plain") ||
-          Predicate.isTagged(b, "Header"),
+        (block): block is Para | Plain | Header =>
+          Predicate.isTagged(block, "Para") ||
+          Predicate.isTagged(block, "Plain") ||
+          Predicate.isTagged(block, "Header"),
       );
       return (
         listParagraph(lead, numId, ilvl, rel, align) +
         (Option.isSome(lead) ? rest : item)
-          .map((b) =>
-            renderBlock(b, rel, Math.min(ilvl + 1, MAX_ILVL), { indent: levelIndent(ilvl), align }),
+          .map((block) =>
+            renderBlock(block, rel, Math.min(ilvl + 1, MAX_ILVL), {
+              indent: levelIndent(ilvl),
+              align,
+            }),
           )
           .join("")
       );
@@ -393,12 +397,12 @@ interface Column {
 const jcOf = (align: Style["align"]): string =>
   Option.match(align, {
     onNone: () => "",
-    onSome: (a) => (a === "default" ? "" : a === "justify" ? "both" : a),
+    onSome: (left) => (left === "default" ? "" : left === "justify" ? "both" : left),
   });
 
 /** The width of `columns` together; none unless each has one. */
 const widthOf = (columns: ReadonlyArray<Column>): Option.Option<number> =>
-  Option.map(Option.all(columns.map((c) => c.width)), (widths) =>
+  Option.map(Option.all(columns.map((column) => column.width)), (widths) =>
     widths.reduce((sum, width) => sum + width, 0),
   );
 
@@ -410,7 +414,7 @@ const cellXml = (
 ): string => {
   const width = Option.match(widthOf(columns.slice(column, column + colSpan)), {
     onNone: () => "",
-    onSome: (w) => `<w:tcW w:w="${w}" w:type="dxa"/>`,
+    onSome: (weight) => `<w:tcW w:w="${weight}" w:type="dxa"/>`,
   });
   const merge = Option.isNone(content)
     ? "<w:vMerge/>"
@@ -435,7 +439,9 @@ const rowXml = (
 ): string => {
   let next = 0;
   const xml = cells
-    .toSorted(([a], [b]) => a.column - b.column)
+    .toSorted(
+      ([firstPlacedCell], [secondPlacedCell]) => firstPlacedCell.column - secondPlacedCell.column,
+    )
     .map(([cell, content]) => {
       const gap = EMPTY_CELL.repeat(cell.column - next);
       next = cell.column + cell.colSpan;
@@ -459,24 +465,25 @@ const cellContent = (
       jcOf(columns[column]?.align ?? Option.none()),
   };
   if (hasUnwrittenStyle(cell)) rel.unstyled += 1;
-  const inner = cell.content.map((b) => renderBlock(b, rel, 0, place)).join("");
+  const inner = cell.content.map((block) => renderBlock(block, rel, 0, place)).join("");
   return inner === "" || inner.endsWith("</w:tbl>")
     ? `${inner}<w:p>${pPrXml("", place)}</w:p>`
     : inner;
 };
 
-const renderTable = (t: Table, rel: RelCollector, indent: number): string => {
-  const grid = tableGrid(t);
-  if (Arr.isReadonlyArrayNonEmpty(t.foot)) rel.feet += 1;
+const renderTable = (table: Table, rel: RelCollector, indent: number): string => {
+  const grid = tableGrid(table);
+  if (Array.isReadonlyArrayNonEmpty(table.foot)) rel.feet += 1;
   const count = grid.reduce(
-    (m, row) => Math.max(m, ...row.slice(-1).map((c) => c.column + c.colSpan)),
+    (total, row) =>
+      Math.max(total, ...row.slice(-1).map((placedCell) => placedCell.column + placedCell.colSpan)),
     0,
   );
-  const columns = Array.from({ length: count }, (_, c): Column => {
-    const spec = Option.fromUndefinedOr(t.colSpecs[c]);
+  const columns = globalThis.Array.from({ length: count }, (_, index): Column => {
+    const spec = Option.fromUndefinedOr(table.colSpecs[index]);
     return {
-      align: Option.flatMap(spec, (s) => s.align),
-      width: Option.flatMap(spec, (s) => s.width).pipe(
+      align: Option.flatMap(spec, (colSpec) => colSpec.align),
+      width: Option.flatMap(spec, (colSpec) => colSpec.width).pipe(
         Option.map((width) => Math.round(width * TEXT_WIDTH)),
         Option.filter((width) => width > 0),
       ),
@@ -484,23 +491,23 @@ const renderTable = (t: Table, rel: RelCollector, indent: number): string => {
   });
   // by column, the merged cell that reaches the row being written
   const open = new Map<number, readonly [cell: PlacedCell, end: number]>();
-  const rows = grid.map((row, r) => {
-    const continued = Array.from(open.values())
-      .filter(([, end]) => end > r)
+  const rows = grid.map((row, index) => {
+    const continued = globalThis.Array.from(open.values())
+      .filter(([, end]) => end > index)
       .map(([cell]) => [cell, Option.none<string>()] as const);
     const own = row.map((cell) => {
-      open.set(cell.column, [cell, r + cell.rowSpan]);
+      open.set(cell.column, [cell, index + cell.rowSpan]);
       return [cell, Option.some(cellContent(cell, columns, rel))] as const;
     });
-    const head = r < t.head.length ? "<w:trPr><w:tblHeader/></w:trPr>" : "";
+    const head = index < table.head.length ? "<w:trPr><w:tblHeader/></w:trPr>" : "";
     return `<w:tr>${head}${rowXml([...continued, ...own], columns)}</w:tr>`;
   });
   const width = Option.match(widthOf(columns), {
     onNone: () => `<w:tblW w:w="0" w:type="auto"/>`,
-    onSome: (w) => `<w:tblW w:w="${w}" w:type="${w > 0 ? "dxa" : "auto"}"/>`,
+    onSome: (weight) => `<w:tblW w:w="${weight}" w:type="${weight > 0 ? "dxa" : "auto"}"/>`,
   });
   const caption = Option.match(
-    Option.filter(t.caption, (content) => Arr.isReadonlyArrayNonEmpty(content)),
+    Option.filter(table.caption, (content) => Array.isReadonlyArrayNonEmpty(content)),
     {
       onNone: () => "",
       // kept on the page of the table under it
@@ -513,8 +520,8 @@ const renderTable = (t: Table, rel: RelCollector, indent: number): string => {
     `${caption}<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/>${width}` +
     (indent > 0 ? `<w:tblInd w:w="${indent}" w:type="dxa"/>` : "") +
     // whether the table's style gives its first row the look of a head
-    `<w:tblLook w:val="${Arr.isReadonlyArrayEmpty(t.head) ? "0000" : "0020"}"/></w:tblPr>` +
-    `<w:tblGrid>${columns.map((c) => `<w:gridCol w:w="${Option.getOrElse(c.width, () => FITTED)}"/>`).join("")}</w:tblGrid>` +
+    `<w:tblLook w:val="${Array.isReadonlyArrayEmpty(table.head) ? "0000" : "0020"}"/></w:tblPr>` +
+    `<w:tblGrid>${columns.map((column) => `<w:gridCol w:w="${Option.getOrElse(column.width, () => FITTED)}"/>`).join("")}</w:tblGrid>` +
     `${rows.join("")}</w:tbl>`
   );
 };
@@ -527,7 +534,7 @@ const NOTE_MARK =
 /** A note's blocks, its number in the first if that is a paragraph, or else in one of its own. */
 const noteXml = ({ content }: Note, rel: RelCollector): string => {
   const [first] = content;
-  const inner = content.map((b) => renderBlock(b, rel, 0, IN_NOTE)).join("");
+  const inner = content.map((block) => renderBlock(block, rel, 0, IN_NOTE)).join("");
   const leads =
     first !== undefined &&
     (Predicate.isTagged(first, "Para") || Predicate.isTagged(first, "Plain"));
@@ -548,12 +555,12 @@ const renderFigure = (
   const isPicture =
     picture !== undefined &&
     (Predicate.isTagged(picture, "Para") || Predicate.isTagged(picture, "Plain")) &&
-    Arr.isReadonlyArrayNonEmpty(picture.content) &&
-    picture.content.every((n) => Predicate.isTagged(n, "Image"));
-  if (!isPicture || Arr.isReadonlyArrayNonEmpty(rest) || caption.length !== 1) rel.flattened += 1;
+    Array.isReadonlyArrayNonEmpty(picture.content) &&
+    picture.content.every((inline) => Predicate.isTagged(inline, "Image"));
+  if (!isPicture || Array.isReadonlyArrayNonEmpty(rest) || caption.length !== 1) rel.flattened += 1;
   return (
-    content.map((b) => renderBlock(b, rel, ilvl, place)).join("") +
-    caption.map((b) => renderBlock(b, rel, ilvl, { ...place, style: "Caption" })).join("")
+    content.map((block) => renderBlock(block, rel, ilvl, place)).join("") +
+    caption.map((block) => renderBlock(block, rel, ilvl, { ...place, style: "Caption" })).join("")
   );
 };
 
@@ -562,21 +569,31 @@ const renderFigure = (
  * would take (0 outside lists). Exhaustive over the profile's blocks.
  */
 const docxBlock = (
-  b: BlockOf<DocxFeature>,
+  blockOf: BlockOf<DocxFeature>,
   rel: RelCollector,
   ilvl: number,
   place: Place,
 ): string =>
-  Match.valueTags(b, {
-    Para: (p) => `<w:p>${pPrXml(place.style ?? "", place)}${inlineRuns(p.content, {}, rel)}</w:p>`,
-    Plain: (p) => `<w:p>${pPrXml(place.style ?? "", place)}${inlineRuns(p.content, {}, rel)}</w:p>`,
+  Match.valueTags(blockOf, {
+    Para: (para) =>
+      `<w:p>${pPrXml(place.style ?? "", place)}${inlineRuns(para.content, {}, rel)}</w:p>`,
+    Plain: (plain) =>
+      `<w:p>${pPrXml(place.style ?? "", place)}${inlineRuns(plain.content, {}, rel)}</w:p>`,
     Header: (h) =>
       `<w:p>${pPrXml(`Heading${h.level}`, place)}${rel.bookmarked(idOf(h), inlineRuns(h.content, {}, rel))}</w:p>`,
-    BulletList: (l) => renderList(l.items, rel.addList("bullet"), ilvl, rel, place.align),
-    OrderedList: (l) =>
-      renderList(l.items, rel.addList(Option.getOrElse(l.start, () => 1)), ilvl, rel, place.align),
-    CodeBlock: (c) => `<w:p>${pPrXml("Code", place)}<w:r>${runContent(c.text)}</w:r></w:p>`,
-    Table: (t) => renderTable(t, rel, place.indent),
+    BulletList: (bulletList) =>
+      renderList(bulletList.items, rel.addList("bullet"), ilvl, rel, place.align),
+    OrderedList: (orderedList) =>
+      renderList(
+        orderedList.items,
+        rel.addList(Option.getOrElse(orderedList.start, () => 1)),
+        ilvl,
+        rel,
+        place.align,
+      ),
+    CodeBlock: (codeBlock) =>
+      `<w:p>${pPrXml("Code", place)}<w:r>${runContent(codeBlock.text)}</w:r></w:p>`,
+    Table: (table) => renderTable(table, rel, place.indent),
     Figure: (figure) => renderFigure(figure, rel, ilvl, place),
   });
 
@@ -586,13 +603,13 @@ const docxBlock = (
  * flattened into their content, a line block as one paragraph per line
  * (none of which reads back as such); anything else is dropped.
  */
-const otherBlock = (b: Block, rel: RelCollector, ilvl: number, place: Place): string => {
-  if (Predicate.isTagged(b, "HorizontalRule")) {
+const otherBlock = (block: Block, rel: RelCollector, ilvl: number, place: Place): string => {
+  if (Predicate.isTagged(block, "HorizontalRule")) {
     return `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>${placeXml(place)}</w:pPr></w:p>`;
-  } else if (Predicate.isTagged(b, "BlockQuote") || Predicate.isTagged(b, "Div")) {
-    return b.content.map((x) => renderBlock(x, rel, ilvl, place)).join("");
-  } else if (Predicate.isTagged(b, "LineBlock")) {
-    return b.lines
+  } else if (Predicate.isTagged(block, "BlockQuote") || Predicate.isTagged(block, "Div")) {
+    return block.content.map((item) => renderBlock(item, rel, ilvl, place)).join("");
+  } else if (Predicate.isTagged(block, "LineBlock")) {
+    return block.lines
       .map((line) => `<w:p>${pPrXml("", place)}${inlineRuns(line, {}, rel)}</w:p>`)
       .join("");
   }
@@ -600,8 +617,8 @@ const otherBlock = (b: Block, rel: RelCollector, ilvl: number, place: Place): st
 };
 
 /** `ilvl`: the list level a nested list here would take (0 outside lists). */
-const renderBlock = (b: Block, rel: RelCollector, ilvl: number, place = FLOW): string =>
-  isNodeIn(Docx, b) ? docxBlock(b, rel, ilvl, place) : otherBlock(b, rel, ilvl, place);
+const renderBlock = (block: Block, rel: RelCollector, ilvl: number, place = FLOW): string =>
+  isNodeIn(Docx, block) ? docxBlock(block, rel, ilvl, place) : otherBlock(block, rel, ilvl, place);
 
 // ============================================================================
 // Package parts
@@ -621,7 +638,7 @@ const documentXml = (body: string): string =>
   `</w:document>`;
 
 const levels = (fmt: (ilvl: number) => string): string =>
-  Array.from(
+  globalThis.Array.from(
     { length: MAX_ILVL + 1 },
     (_, ilvl) =>
       `<w:lvl w:ilvl="${ilvl}"><w:start w:val="1"/>${fmt(ilvl)}` +
@@ -638,7 +655,7 @@ const footnotesXml = (rel: RelCollector): string =>
   `<w:footnotes xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}" ${DRAWING_NAMESPACES}>` +
   noteLine(-1, "separator") +
   noteLine(0, "continuationSeparator") +
-  rel.notes.map((xml, n) => `<w:footnote w:id="${n + 1}">${xml}</w:footnote>`).join("") +
+  rel.notes.map((xml, index) => `<w:footnote w:id="${index + 1}">${xml}</w:footnote>`).join("") +
   `</w:footnotes>`;
 
 const numberingXml = (rel: RelCollector): string =>
@@ -704,7 +721,7 @@ const contentTypesXml = (rel: RelCollector): string =>
         `<Override PartName="/word/${target}" ContentType="${escapeAttr(resource.mediaType)}"/>`,
     )
     .join("") +
-  (Arr.isReadonlyArrayNonEmpty(rel.notes)
+  (Array.isReadonlyArrayNonEmpty(rel.notes)
     ? `<Override PartName="/word/footnotes.xml" ContentType="${CT_FOOTNOTES}"/>`
     : "") +
   PROPS_CONTENT_TYPES +
@@ -727,7 +744,7 @@ const linkRels = (links: ReadonlyArray<PartLink>): string =>
 
 /** The parts a document's notes are in, none without any. */
 const noteParts = (rel: RelCollector): Record<string, string> =>
-  Arr.isReadonlyArrayEmpty(rel.notes)
+  Array.isReadonlyArrayEmpty(rel.notes)
     ? {}
     : {
         "word/footnotes.xml": footnotesXml(rel),
@@ -741,7 +758,7 @@ const documentRelsXml = (rel: RelCollector): string =>
   `<Relationships xmlns="${NS_PKG_REL}">` +
   `<Relationship Id="rIdNum" Type="${REL_NUMBERING}" Target="numbering.xml"/>` +
   `<Relationship Id="rIdStyles" Type="${REL_STYLES}" Target="styles.xml"/>` +
-  (Arr.isReadonlyArrayEmpty(rel.notes)
+  (Array.isReadonlyArrayEmpty(rel.notes)
     ? ""
     : `<Relationship Id="rIdNotes" Type="${REL_FOOTNOTES}" Target="footnotes.xml"/>`) +
   linkRels(rel.links) +
@@ -812,7 +829,7 @@ export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeat
     const rel = new RelCollector(Option.getOrElse(doc.resources, () => ({})));
     return Effect.try({
       try: () => {
-        const body = doc.blocks.map((b) => renderBlock(b, rel, 0)).join("");
+        const body = doc.blocks.map((block) => renderBlock(block, rel, 0)).join("");
         const files = {
           "[Content_Types].xml": contentTypesXml(rel),
           "_rels/.rels": rootRelsXml(),

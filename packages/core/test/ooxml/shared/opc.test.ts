@@ -1,3 +1,4 @@
+import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
@@ -22,17 +23,14 @@ import { makeXlsxReader, makeXlsxWriter } from "../../../src/ooxml/xlsx/index.ts
 import { cell, document, para, str, trustAs, worksheet } from "@thomasfosterau/effect-document";
 
 const zip = (files: Record<string, string | Uint8Array>) =>
-  zipSync(
-    Object.fromEntries(
-      Object.entries(files).map(([k, v]) => [k, Predicate.isString(v) ? strToU8(v) : v]),
-    ),
-  );
+  zipSync(Record.map(files, (value) => (Predicate.isString(value) ? strToU8(value) : value)));
 
-/** `s` as UTF-16LE bytes (ASCII and Latin-1 only), with a BOM if `bom`. */
-const utf16le = (s: string, bom: boolean) => {
-  const out = new Uint8Array((bom ? 2 : 0) + s.length * 2);
+/** `text` as UTF-16LE bytes (ASCII and Latin-1 only), with a BOM if `bom`. */
+const utf16le = (text: string, bom: boolean) => {
+  const out = new Uint8Array((bom ? 2 : 0) + text.length * 2);
   if (bom) out.set([0xff, 0xfe]);
-  for (let i = 0; i < s.length; i++) out[(bom ? 2 : 0) + 2 * i] = s.charCodeAt(i);
+  for (let index = 0; index < text.length; index++)
+    out[(bom ? 2 : 0) + 2 * index] = text.charCodeAt(index);
   return out;
 };
 
@@ -40,6 +38,7 @@ const utf16le = (s: string, bom: boolean) => {
 const docx = () =>
   Effect.gen(function* () {
     const out = yield* makeDocxWriter().write(trustAs(document([para([str("hi")])])));
+
     assert(Predicate.isTagged(out, "Bytes"), "expected bytes");
     return out;
   });
@@ -88,7 +87,7 @@ describe("OpcReader", () => {
           `</Relationships>`,
       }),
     );
-    expect(pkg.rels("word/document.xml").map((r) => [r.target, r.external])).toEqual([
+    expect(pkg.rels("word/document.xml").map((rel) => [rel.target, rel.external])).toEqual([
       ["word/media/a b.png", false],
       ["https://x.example/a%20b", true],
     ]);
@@ -107,18 +106,25 @@ describe("OpcReader", () => {
 
   test("malformed XML reports the part, line and column", () => {
     const pkg = new OpcReader(zip({ "p.xml": "<a>\n  <b></a>" }));
-    const e = Result.flip(Result.try(() => pkg.xml("p.xml")));
-    assert(Result.isSuccess(e) && e.success instanceof XmlPartError, "expected an XmlPartError");
-    expect(e.success.part).toBe("p.xml");
-    expect(e.success.failure.position).toEqual({ line: 2, column: 4 });
+    const result = Result.flip(Result.try(() => pkg.xml("p.xml")));
+    assert(
+      Result.isSuccess(result) && result.success instanceof XmlPartError,
+      "expected an XmlPartError",
+    );
+    expect(result.success.part).toBe("p.xml");
+    expect(result.success.failure.position).toEqual({ line: 2, column: 4 });
   });
 
   test("the zip timestamp is the DOS epoch in local fields, whatever the zone", () => {
     // fflate reads these local fields; CI runs this west of UTC (TZ in ci.yml)
-    const t = zipMtime();
-    expect([t.getFullYear(), t.getMonth(), t.getDate(), t.getHours(), t.getMinutes()]).toEqual([
-      1980, 0, 1, 0, 0,
-    ]);
+    const date = zipMtime();
+    expect([
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate(),
+      date.getHours(),
+      date.getMinutes(),
+    ]).toEqual([1980, 0, 1, 0, 0]);
   });
 
   it.effect("zip output is byte-deterministic", () =>

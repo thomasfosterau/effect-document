@@ -5,7 +5,7 @@
  * its last a foot.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import {
   type Block,
@@ -32,8 +32,8 @@ const ALIGNS = new Map<string, "left" | "right" | "center">([
 const alignOf = (tc: XmlElement): CellAlign => {
   const txBody = findChild(tc, "txBody");
   return commonAlign(
-    (txBody === undefined ? [] : findChildren(txBody, "p")).map((p) => {
-      const pPr = findChild(p, "pPr");
+    (txBody === undefined ? [] : findChildren(txBody, "p")).map((xmlElement) => {
+      const pPr = findChild(xmlElement, "pPr");
       return Option.fromUndefinedOr(
         pPr === undefined ? undefined : ALIGNS.get(getAttr(pPr, "algn") ?? ""),
       );
@@ -66,7 +66,7 @@ const widthsOf = (tbl: XmlElement, slideWidth: number): ReadonlyArray<Option.Opt
   );
   const usual = Math.floor(textWidth / widths.length);
   return widths.map((width) =>
-    width <= 0 || widths.every((w) => w === usual)
+    width <= 0 || widths.every((weight) => weight === usual)
       ? Option.none()
       : // a thousandth is finer than a slide shows
         Option.some(Math.round((width / textWidth) * 1000) / 1000),
@@ -103,13 +103,13 @@ export const readTable = (
     return new ColSpec({ align: commonAlign(aligns), width });
   });
   const rows = cells.map(
-    (row, r) =>
+    (row, index) =>
       new TableRow({
         cells: row.map(([column, tc]) => {
           const txBody = findChild(tc, "txBody");
           return new TableCell({
             align: ownAlign(alignOf(tc), Option.fromUndefinedOr(specs[column])),
-            rowSpan: spanOf(tc, "rowSpan", trs.length - r),
+            rowSpan: spanOf(tc, "rowSpan", trs.length - index),
             colSpan: spanOf(tc, "gridSpan", Math.max(1, widths.length - column)),
             content: txBody === undefined ? [] : blocksOf(txBody),
           });
@@ -142,9 +142,9 @@ export interface WrittenTable {
 
 /** The width of each of `count` columns, in EMU. */
 const columnWidths = (table: Table, count: number, textWidth: number): ReadonlyArray<number> => {
-  const given = Arr.makeBy(count, (c) =>
-    Option.flatMap(Option.fromUndefinedOr(table.colSpecs[c]), ({ width }) =>
-      Option.filter(width, (w) => w > 0),
+  const given = Array.makeBy(count, (index) =>
+    Option.flatMap(Option.fromUndefinedOr(table.colSpecs[index]), ({ width }) =>
+      Option.filter(width, (weight) => weight > 0),
     ),
   );
   // the columns without a width share what the others leave, or have the usual one
@@ -161,7 +161,7 @@ const alignedParas = (table: Table, { cell, column }: PlacedCell, paras: string)
   const align = Option.orElse(cell.align, () =>
     Option.flatMap(Option.fromUndefinedOr(table.colSpecs[column]), (spec) => spec.align),
   );
-  const algn = Option.match(align, { onNone: () => "", onSome: (a) => ALGN[a] });
+  const algn = Option.match(align, { onNone: () => "", onSome: (left) => ALGN[left] });
   // every paragraph is written with its properties, which hold its alignment
   return algn === "" ? paras : paras.replaceAll("<a:pPr", `<a:pPr algn="${algn}"`);
 };
@@ -172,12 +172,16 @@ const cellXmls = (
   row: number,
   paras: string,
 ): ReadonlyArray<readonly [row: number, column: number, xml: string]> =>
-  Arr.makeBy(rowSpan * colSpan, (n) => {
-    const [y, x] = [Math.floor(n / colSpan), n % colSpan];
+  Array.makeBy(rowSpan * colSpan, (index) => {
+    const [yValue, xValue] = [Math.floor(index / colSpan), index % colSpan];
     const spans =
-      (x === 0 ? spanXml("gridSpan", colSpan) : ` hMerge="1"`) +
-      (y === 0 ? spanXml("rowSpan", rowSpan) : ` vMerge="1"`);
-    return [row + y, column + x, `<a:tc${spans}>${cellBody(n === 0 ? paras : "")}</a:tc>`];
+      (xValue === 0 ? spanXml("gridSpan", colSpan) : ` hMerge="1"`) +
+      (yValue === 0 ? spanXml("rowSpan", rowSpan) : ` vMerge="1"`);
+    return [
+      row + yValue,
+      column + xValue,
+      `<a:tc${spans}>${cellBody(index === 0 ? paras : "")}</a:tc>`,
+    ];
   });
 
 /** Columns that fill the width of a table's place, if it has one. */
@@ -207,27 +211,29 @@ export const writeTable = (
     onNone: () => usualHeight,
     onSome: ({ height }) => Math.floor(height / Math.max(1, grid.length)),
   });
-  const cells = grid.map(() => Arr.makeBy(count, () => `<a:tc>${cellBody("")}</a:tc>`));
-  grid.forEach((row, r) =>
+  const cells = grid.map(() => Array.makeBy(count, () => `<a:tc>${cellBody("")}</a:tc>`));
+  grid.forEach((row, index) =>
     row.forEach((placed) => {
       const paras = parasOf(placed.cell.content) || "<a:p><a:pPr/></a:p>";
-      cellXmls(placed, r, alignedParas(table, placed, paras)).forEach(([y, x, xml]) => {
-        const line = cells[y];
-        if (line !== undefined) line[x] = xml;
-      });
+      cellXmls(placed, index, alignedParas(table, placed, paras)).forEach(
+        ([yValue, xValue, xml]) => {
+          const line = cells[yValue];
+          if (line !== undefined) line[xValue] = xml;
+        },
+      );
     }),
   );
   const look =
-    (Arr.isReadonlyArrayNonEmpty(table.head) ? ` firstRow="1"` : "") +
-    (Arr.isReadonlyArrayNonEmpty(table.foot) ? ` lastRow="1"` : "");
+    (Array.isReadonlyArrayNonEmpty(table.head) ? ` firstRow="1"` : "") +
+    (Array.isReadonlyArrayNonEmpty(table.foot) ? ` lastRow="1"` : "");
   return {
     xml:
       `<a:graphic><a:graphicData uri="${NS_TABLE}"><a:tbl>` +
       `<a:tblPr${look} bandRow="1"><a:tableStyleId>${TABLE_STYLE}</a:tableStyleId></a:tblPr>` +
-      `<a:tblGrid>${widths.map((w) => `<a:gridCol w="${w}"/>`).join("")}</a:tblGrid>` +
+      `<a:tblGrid>${widths.map((width) => `<a:gridCol w="${width}"/>`).join("")}</a:tblGrid>` +
       cells.map((row) => `<a:tr h="${rowHeight}">${row.join("")}</a:tr>`).join("") +
       `</a:tbl></a:graphicData></a:graphic>`,
-    width: widths.reduce((sum, w) => sum + w, 0),
+    width: widths.reduce((sum, width) => sum + width, 0),
     height: rowHeight * Math.max(1, cells.length),
   };
 };

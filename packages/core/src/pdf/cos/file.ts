@@ -19,7 +19,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { type Decoded, decodeFilters } from "./filters.ts";
 import {
   attemptRepairable,
@@ -92,7 +92,7 @@ interface XrefSection {
 }
 
 /** Whether a byte is an ASCII digit. */
-const isDigit = (c?: number): boolean => c !== undefined && c >= 0x30 && c <= 0x39;
+const isDigit = (code?: number): boolean => code !== undefined && code >= 0x30 && code <= 0x39;
 
 /** An indirect object definition (`12 0 obj`) at the start of a line, within the first KiB. */
 const OBJECT_START = /(?:^|[\r\n])\s*\d+\s+\d+\s+obj\b/;
@@ -206,10 +206,10 @@ export class PdfFile {
 
   /** The numbers of every object in the cross-reference data (free entries excluded). */
   objectNumbers(): number[] {
-    return Arr.sort(
-      Array.from(this.xref.entries())
-        .filter(([, e]) => !Predicate.isTagged(e, "Free"))
-        .map(([n]) => n),
+    return Array.sort(
+      globalThis.Array.from(this.xref.entries())
+        .filter(([, xrefEntry]) => !Predicate.isTagged(xrefEntry, "Free"))
+        .map(([count]) => count),
       Order.Number,
     );
   }
@@ -247,10 +247,10 @@ export class PdfFile {
   }
 
   /** Follow references until a direct object; `null` when there is none, as the spec says. */
-  resolve(o?: PdfObject): PdfObject {
-    let x = o ?? null;
-    for (let hops = 0; isRef(x) && hops < 32; hops++) x = this.get(x.num);
-    return isRef(x) ? null : x;
+  resolve(options?: PdfObject): PdfObject {
+    let item = options ?? null;
+    for (let hops = 0; isRef(item) && hops < 32; hops++) item = this.get(item.num);
+    return isRef(item) ? null : item;
   }
 
   /** A dictionary entry, dereferenced; an absent entry is `null`, which the spec makes equivalent. */
@@ -265,20 +265,20 @@ export class PdfFile {
 
   /** A dictionary entry that is (or refers to) an array. */
   lookupArray(dict: PdfDict, key: string): Option.Option<PdfArray> {
-    const v = this.lookup(dict, key);
-    return isArray(v) ? Option.some(v) : Option.none();
+    const lookupResult = this.lookup(dict, key);
+    return isArray(lookupResult) ? Option.some(lookupResult) : Option.none();
   }
 
   /** A dictionary entry that is (or refers to) a number. */
   lookupNumber(dict: PdfDict, key: string): Option.Option<number> {
-    const v = this.lookup(dict, key);
-    return Predicate.isNumber(v) ? Option.some(v) : Option.none();
+    const lookupResult = this.lookup(dict, key);
+    return Predicate.isNumber(lookupResult) ? Option.some(lookupResult) : Option.none();
   }
 
   /** A dictionary entry that is (or refers to) a name. */
   lookupName(dict: PdfDict, key: string): Option.Option<string> {
-    const v = this.lookup(dict, key);
-    return isName(v) ? Option.some(v.name) : Option.none();
+    const lookupResult = this.lookup(dict, key);
+    return isName(lookupResult) ? Option.some(lookupResult.name) : Option.none();
   }
 
   /**
@@ -286,7 +286,7 @@ export class PdfFile {
    * towards the file's {@link PdfLimits}.
    */
   decode(stream: PdfStream): Decoded {
-    return this.decodeWithin(stream, (o) => this.resolve(o));
+    return this.decodeWithin(stream, (options) => this.resolve(options));
   }
 
   /**
@@ -294,7 +294,7 @@ export class PdfFile {
    * are read one at a time, and a long scanned file holds gigabytes of them.
    */
   decodeImage(stream: PdfStream): Decoded {
-    return decodeFilters(stream.dict, stream.data, (o) => this.resolve(o), this.limits);
+    return decodeFilters(stream.dict, stream.data, (options) => this.resolve(options), this.limits);
   }
 
   private decodeWithin(stream: PdfStream, resolve: (o?: PdfObject) => PdfObject): Decoded {
@@ -310,13 +310,14 @@ export class PdfFile {
   }
 
   private load(num: number, xref: Map<number, XrefEntry>): PdfObject | undefined {
-    const e = xref.get(num);
-    if (e === undefined) return undefined;
-    if (Predicate.isTagged(e, "Compressed")) return this.loadCompressed(e.stream, num);
-    if (!Predicate.isTagged(e, "Offset")) return undefined;
+    const xrefEntry = xref.get(num);
+    if (xrefEntry === undefined) return undefined;
+    if (Predicate.isTagged(xrefEntry, "Compressed"))
+      return this.loadCompressed(xrefEntry.stream, num);
+    if (!Predicate.isTagged(xrefEntry, "Offset")) return undefined;
     return Result.getOrElse(
       attemptRepairable(() => {
-        const parser = this.parserAt(e.offset);
+        const parser = this.parserAt(xrefEntry.offset);
         const obj = parser.indirect();
         return obj.num === num ? obj.object : undefined;
       }),
@@ -326,8 +327,8 @@ export class PdfFile {
 
   private parserAt(offset: number): Parser {
     return new Parser(new Lexer(this.bytes, offset), (length) => {
-      const v = this.resolve(length);
-      return Predicate.isNumber(v) ? Option.some(v) : Option.none();
+      const resolveResult = this.resolve(length);
+      return Predicate.isNumber(resolveResult) ? Option.some(resolveResult) : Option.none();
     });
   }
 
@@ -340,12 +341,12 @@ export class PdfFile {
     const stream = this.get(streamNum);
     if (isStream(stream)) {
       const members = Result.try(() => {
-        const n = Option.getOrElse(this.lookupNumber(stream.dict, "N"), () => 0);
+        const orElse = Option.getOrElse(this.lookupNumber(stream.dict, "N"), () => 0);
         const first = Option.getOrElse(this.lookupNumber(stream.dict, "First"), () => 0);
         const data = this.decode(stream).data;
         const header = new Parser(new Lexer(data));
         const offsets: Array<[number, number]> = [];
-        for (let i = 0; i < n; i++) {
+        for (let index = 0; index < orElse; index++) {
           const objNum = header.object();
           const offset = header.object();
           if (!Predicate.isNumber(objNum) || !Predicate.isNumber(offset)) break;
@@ -383,7 +384,7 @@ export class PdfFile {
     const trailers: PdfDict[] = [];
     const visited = new Set<number>();
     const pending = [offsetValue];
-    while (Arr.isReadonlyArrayNonEmpty(pending)) {
+    while (Array.isReadonlyArrayNonEmpty(pending)) {
       const offset = pending.shift()!;
       if (visited.has(offset) || offset < 0 || offset >= bytes.length) continue;
       visited.add(offset);
@@ -428,7 +429,7 @@ export class PdfFile {
         throw new PdfSyntaxError({ reason: "malformed xref subsection", offset: lexer.pos });
       }
       let start = startTok;
-      for (let i = 0; i < countTok; i++) {
+      for (let index = 0; index < countTok; index++) {
         const offset = parser.item();
         const gen = parser.item();
         const type = parser.item();
@@ -436,8 +437,9 @@ export class PdfFile {
           throw new PdfSyntaxError({ reason: "malformed xref entry", offset: lexer.pos });
         }
         // a common writer bug numbers the first subsection from 1 instead of 0
-        if (i === 0 && start === 1 && offset === 0 && gen === 65535 && type.word === "f") start = 0;
-        const num = start + i;
+        if (index === 0 && start === 1 && offset === 0 && gen === 65535 && type.word === "f")
+          start = 0;
+        const num = start + index;
         if (entries.has(num)) continue;
         entries.set(
           num,
@@ -457,36 +459,41 @@ export class PdfFile {
       throw new PdfSyntaxError({ reason: "expected an xref table or stream", offset: offset });
     }
     const dict = object.dict;
-    const w = dict.entries.get("W");
-    if (!isArray(w) || w.items.length < 3)
+    const writer = dict.entries.get("W");
+    if (!isArray(writer) || writer.items.length < 3)
       throw new PdfSyntaxError({ reason: "xref stream without /W", offset: offset });
-    const widths = w.items.map((x) => (Predicate.isNumber(x) ? x : 0));
+    const widths = writer.items.map((item) => (Predicate.isNumber(item) ? item : 0));
     const sizeEntry = dict.entries.get("Size");
     const size = Predicate.isNumber(sizeEntry) ? sizeEntry : 0;
     const indexObj = dict.entries.get("Index");
     const index = isArray(indexObj)
-      ? indexObj.items.map((x) => (Predicate.isNumber(x) ? x : 0))
+      ? indexObj.items.map((item) => (Predicate.isNumber(item) ? item : 0))
       : [0, size];
-    const { data } = this.decodeWithin(object, (o) => o ?? null);
+    const { data } = this.decodeWithin(object, (options) => options ?? null);
     const rowLength = widths[0]! + widths[1]! + widths[2]!;
     // rows of no width would never run out
     if (rowLength <= 0)
       throw new PdfSyntaxError({ reason: "xref stream with empty /W", offset: offset });
     const field = (pos: number, width: number): number => {
-      let v = 0;
-      for (let i = 0; i < width; i++) v = v * 256 + data[pos + i]!;
-      return v;
+      let value = 0;
+      for (let position = 0; position < width; position++)
+        value = value * 256 + data[pos + position]!;
+      return value;
     };
     const entries = new Map<number, XrefEntry>();
     let pos = 0;
-    for (let s = 0; s + 1 < index.length; s += 2) {
-      const start = index[s]!;
-      const count = index[s + 1]!;
-      for (let i = 0; i < count && pos + rowLength <= data.length; i++, pos += rowLength) {
+    for (let step = 0; step + 1 < index.length; step += 2) {
+      const start = index[step]!;
+      const count = index[step + 1]!;
+      for (
+        let position = 0;
+        position < count && pos + rowLength <= data.length;
+        position++, pos += rowLength
+      ) {
         const type = widths[0] === 0 ? 1 : field(pos, widths[0]!);
         const f2 = field(pos + widths[0]!, widths[1]!);
         const f3 = field(pos + widths[0]! + widths[1]!, widths[2]!);
-        const num = start + i;
+        const num = start + position;
         if (entries.has(num)) continue;
         if (type === 1) entries.set(num, { _tag: "Offset", offset: f2, gen: f3 });
         else if (type === 2) entries.set(num, { _tag: "Compressed", stream: f2, index: f3 });
@@ -518,28 +525,28 @@ export class PdfFile {
         after !== 0x28
       )
         continue;
-      let p = at - 1;
-      if (!isWhitespace(bytes[p] ?? 0x41)) continue;
-      while (p >= 0 && isWhitespace(bytes[p]!)) p--;
-      const genEnd = p + 1;
-      while (p >= 0 && isDigit(bytes[p])) p--;
-      if (p + 1 === genEnd || !isWhitespace(bytes[p] ?? 0x41)) continue;
-      const gen = Number(String.fromCharCode(...bytes.subarray(p + 1, genEnd)));
-      while (p >= 0 && isWhitespace(bytes[p]!)) p--;
-      const numEnd = p + 1;
-      while (p >= 0 && isDigit(bytes[p])) p--;
-      if (p + 1 === numEnd) continue;
+      let difference = at - 1;
+      if (!isWhitespace(bytes[difference] ?? 0x41)) continue;
+      while (difference >= 0 && isWhitespace(bytes[difference]!)) difference--;
+      const genEnd = difference + 1;
+      while (difference >= 0 && isDigit(bytes[difference])) difference--;
+      if (difference + 1 === genEnd || !isWhitespace(bytes[difference] ?? 0x41)) continue;
+      const gen = Number(String.fromCharCode(...bytes.subarray(difference + 1, genEnd)));
+      while (difference >= 0 && isWhitespace(bytes[difference]!)) difference--;
+      const numEnd = difference + 1;
+      while (difference >= 0 && isDigit(bytes[difference])) difference--;
+      if (difference + 1 === numEnd) continue;
       if (
-        p >= 0 &&
-        !isWhitespace(bytes[p]!) &&
-        bytes[p] !== 0x3e &&
-        bytes[p] !== 0x29 &&
-        bytes[p] !== 0x5d &&
-        bytes[p] !== 0x7d
+        difference >= 0 &&
+        !isWhitespace(bytes[difference]!) &&
+        bytes[difference] !== 0x3e &&
+        bytes[difference] !== 0x29 &&
+        bytes[difference] !== 0x5d &&
+        bytes[difference] !== 0x7d
       )
         continue;
-      const num = Number(String.fromCharCode(...bytes.subarray(p + 1, numEnd)));
-      defined.set(num, { _tag: "Offset", offset: p + 1, gen }); // later definitions win
+      const num = Number(String.fromCharCode(...bytes.subarray(difference + 1, numEnd)));
+      defined.set(num, { _tag: "Offset", offset: difference + 1, gen }); // later definitions win
     }
     const xref = new Map<number, XrefEntry>(defined);
 
@@ -556,8 +563,8 @@ export class PdfFile {
     ) {
       // not a trailer after all
       Result.try(() => {
-        const t = new Parser(new Lexer(bytes, at + TRAILER.length)).object();
-        if (isDict(t)) trailers.push({ offset: at, dict: t });
+        const objectResult = new Parser(new Lexer(bytes, at + TRAILER.length)).object();
+        if (isDict(objectResult)) trailers.push({ offset: at, dict: objectResult });
       });
     }
     // Members of object streams, and xref streams' trailer dictionaries. An
@@ -566,15 +573,15 @@ export class PdfFile {
     // file wins; a member is where its stream is.
     const members = new Map<number, { readonly offset: number; readonly entry: XrefEntry }>();
     for (const [num, { offset }] of defined) {
-      const o = this.get(num);
-      if (!isStream(o)) continue;
-      if (isName(o.dict.entries.get("Type"), "ObjStm")) {
+      const options = this.get(num);
+      if (!isStream(options)) continue;
+      if (isName(options.dict.entries.get("Type"), "ObjStm")) {
         // skip an undecodable object stream
         attemptRepairable(() => {
-          const count = o.dict.entries.get("N");
-          const n = Predicate.isNumber(count) ? count : 0;
-          const header = new Parser(new Lexer(this.decode(o).data));
-          for (let i = 0; i < n; i++) {
+          const count = options.dict.entries.get("N");
+          const currentCount = Predicate.isNumber(count) ? count : 0;
+          const header = new Parser(new Lexer(this.decode(options).data));
+          for (let index = 0; index < currentCount; index++) {
             const objNum = header.object();
             header.object();
             if (!Predicate.isNumber(objNum)) continue;
@@ -582,12 +589,12 @@ export class PdfFile {
             if (newest === undefined || newest.offset < offset)
               members.set(objNum, {
                 offset,
-                entry: { _tag: "Compressed", stream: num, index: i },
+                entry: { _tag: "Compressed", stream: num, index },
               });
           }
         });
-      } else if (isName(o.dict.entries.get("Type"), "XRef")) {
-        trailers.push({ offset, dict: o.dict });
+      } else if (isName(options.dict.entries.get("Type"), "XRef")) {
+        trailers.push({ offset, dict: options.dict });
       }
     }
     for (const [num, { entry }] of members) xref.set(num, entry);
@@ -595,16 +602,19 @@ export class PdfFile {
     this.cache.clear();
     this.objectStreams.clear();
 
-    const newestFirst = Arr.sort(
+    const newestFirst = Array.sort(
       trailers,
-      Order.mapInput(Order.flip(Order.Number), (t: { readonly offset: number }) => t.offset),
-    ).map((t) => t.dict);
+      Order.mapInput(
+        Order.flip(Order.Number),
+        (target: { readonly offset: number }) => target.offset,
+      ),
+    ).map((target) => target.dict);
     let trailer = mergeTrailers(newestFirst);
     if (!isDict(this.resolve(trailer.entries.get("Root")))) {
       // find the catalog ourselves
       for (const [num] of xref) {
-        const o = this.get(num);
-        if (isDict(o) && isName(o.entries.get("Type"), "Catalog")) {
+        const options = this.get(num);
+        if (isDict(options) && isName(options.entries.get("Type"), "Catalog")) {
           const entries = new Map(trailer.entries);
           entries.set("Root", { _tag: "Ref", num, gen: 0 });
           trailer = pdfDict(entries);
@@ -674,13 +684,13 @@ export class PdfFile {
     return out;
   }
 
-  private box(o: Option.Option<PdfObject>): readonly [number, number, number, number] {
-    const a = this.resolve(Option.getOrNull(o));
-    if (!isArray(a) || a.items.length < 4) return DEFAULT_MEDIA_BOX;
+  private box(option: Option.Option<PdfObject>): readonly [number, number, number, number] {
+    const resolveResult = this.resolve(Option.getOrNull(option));
+    if (!isArray(resolveResult) || resolveResult.items.length < 4) return DEFAULT_MEDIA_BOX;
     // at least four items, checked above
-    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = a.items.slice(0, 4).map((v) => {
-      const n = this.resolve(v);
-      return Predicate.isNumber(n) ? n : 0;
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = resolveResult.items.slice(0, 4).map((item) => {
+      const node = this.resolve(item);
+      return Predicate.isNumber(node) ? node : 0;
     });
     return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
   }
@@ -689,20 +699,20 @@ export class PdfFile {
 /** Merge trailers, newest first: an older trailer only fills keys the newer ones lack. */
 const mergeTrailers = (trailers: ReadonlyArray<PdfDict>): PdfDict => {
   const entries = new Map<string, PdfObject>();
-  for (const t of trailers) {
-    for (const [k, v] of t.entries) {
+  for (const trailer of trailers) {
+    for (const [key, value] of trailer.entries) {
       if (
-        k === "Prev" ||
-        k === "XRefStm" ||
-        k === "Type" ||
-        k === "W" ||
-        k === "Index" ||
-        k === "Filter" ||
-        k === "DecodeParms" ||
-        k === "Length"
+        key === "Prev" ||
+        key === "XRefStm" ||
+        key === "Type" ||
+        key === "W" ||
+        key === "Index" ||
+        key === "Filter" ||
+        key === "DecodeParms" ||
+        key === "Length"
       )
         continue;
-      if (!entries.has(k)) entries.set(k, v);
+      if (!entries.has(key)) entries.set(key, value);
     }
   }
   return pdfDict(entries);

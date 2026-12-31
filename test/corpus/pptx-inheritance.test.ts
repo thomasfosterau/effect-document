@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import { strFromU8, unzipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import { type Block, bytes } from "@thomasfosterau/effect-document";
@@ -22,10 +22,10 @@ const POI_COMMIT = "064406bd5a2ac5b7e38f060882ffe4b48cc16615";
 /** The list items under `blocks`, nested ones included. */
 const itemCount = (blocks: ReadonlyArray<Block>): number =>
   blocks.reduce(
-    (n, b) =>
-      Predicate.isTagged(b, "BulletList") || Predicate.isTagged(b, "OrderedList")
-        ? n + b.items.reduce((m, item) => m + 1 + itemCount(item), 0)
-        : n,
+    (accumulated, block) =>
+      Predicate.isTagged(block, "BulletList") || Predicate.isTagged(block, "OrderedList")
+        ? accumulated + block.items.reduce((result, item) => result + 1 + itemCount(item), 0)
+        : accumulated,
     0,
   );
 
@@ -47,23 +47,25 @@ layer(NodeServices.layer)((it) => {
           ctx.skip(!(yield* fs.exists(file)));
           const data = yield* fs.readFile(file);
           // none of the slides states a bullet of its own
-          const explicit = Rec.toEntries(unzipSync(data))
+          const explicit = Record.toEntries(unzipSync(data))
             .filter(([part]) => /^ppt\/slides\/slide\d+\.xml$/.test(part))
             .map(([, xml]) => strFromU8(xml))
             .filter((xml) => /<a:bu(Char|AutoNum|Blip)/.test(xml));
           expect(explicit).toEqual([]);
           const doc = yield* makePptxReader().read(bytes(data));
-          const deck = doc.blocks.find((b) => Predicate.isTagged(b, "SlideShow"));
+          const deck = doc.blocks.find((block) => Predicate.isTagged(block, "SlideShow"));
           assert(deck !== undefined, "expected a slide show");
-          const items = deck.slides.flatMap((s) =>
-            s.shapes.map((sh) =>
+          const items = deck.slides.flatMap((slide) =>
+            slide.shapes.map((sh) =>
               Predicate.isTagged(sh, "Placeholder") || Predicate.isTagged(sh, "TextBox")
                 ? itemCount(sh.content)
                 : 0,
             ),
           );
-          expect(items.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
-          expect(deck.slides.map((s) => s.layout)).toContainEqual(Option.some("Title and Content"));
+          expect(items.reduce((accumulated, item) => accumulated + item, 0)).toBeGreaterThan(0);
+          expect(deck.slides.map((slide) => slide.layout)).toContainEqual(
+            Option.some("Title and Content"),
+          );
         }),
     );
   });

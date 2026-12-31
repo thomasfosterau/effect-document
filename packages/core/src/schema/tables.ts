@@ -5,7 +5,7 @@
  * so an import step can list them and let a user pick one.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import type { Block, Shape, Table, TableCell, Worksheet } from "./ast.ts";
@@ -79,7 +79,7 @@ const MAX_COL_SPAN = 1000;
 /** A cell's span along one axis: a positive whole number, 1 when absent or invalid. */
 const spanOf = (span: Option.Option<number>): number =>
   Option.getOrElse(
-    Option.filter(span, (n) => Number.isInteger(n) && n > 1),
+    Option.filter(span, (count) => Number.isInteger(count) && count > 1),
     () => 1,
   );
 
@@ -108,16 +108,16 @@ export const tableGrid = (table: Table): ReadonlyArray<ReadonlyArray<PlacedCell>
   const rows = [...table.head, ...table.body, ...table.foot];
   // by column, the first row no cell met so far covers
   const free: Array<number> = [];
-  return rows.map((row, r) => {
-    const isFree = (column: number) => (free[column] ?? 0) <= r;
+  return rows.map((row, index) => {
+    const isFree = (column: number) => (free[column] ?? 0) <= index;
     let column = 0;
     return row.cells.map((cell) => {
       while (!isFree(column)) column += 1;
       const at = column;
-      const rowSpan = Math.min(spanOf(cell.rowSpan), rows.length - r);
+      const rowSpan = Math.min(spanOf(cell.rowSpan), rows.length - index);
       const end = at + Math.min(spanOf(cell.colSpan), MAX_COL_SPAN);
       do {
-        free[column] = r + rowSpan;
+        free[column] = index + rowSpan;
         column += 1;
       } while (column < end && isFree(column));
       return { cell, column: at, rowSpan, colSpan: column - at };
@@ -133,22 +133,22 @@ export const tableGrid = (table: Table): ReadonlyArray<ReadonlyArray<PlacedCell>
 export const tableText = (table: Table): ReadonlyArray<ReadonlyArray<string>> => {
   const grid = tableGrid(table);
   const lines = grid.map((): Array<string> => []);
-  grid.forEach((row, r) =>
+  grid.forEach((row, index) =>
     row.forEach(({ cell, column, rowSpan, colSpan }) => {
-      lines.slice(r, r + rowSpan).forEach((line) => {
+      lines.slice(index, index + rowSpan).forEach((line) => {
         // the positions no cell takes are holes until the end
-        for (let c = column; c < column + colSpan; c++) line[c] = "";
+        for (let code = column; code < column + colSpan; code++) line[code] = "";
       });
-      lines[r]![column] = blocksToText(cell.content);
+      lines[index]![column] = blocksToText(cell.content);
     }),
   );
-  return lines.map((line) => Array.from(line, (text) => text ?? ""));
+  return lines.map((line) => globalThis.Array.from(line, (text) => text ?? ""));
 };
 
 /** A prose table as a region. */
 const tableRegion = (table: Table, locator: TableLocator): ProseTableRegion => {
   const text = tableText(table);
-  const width = text.reduce((m, row) => Math.max(m, row.length), 0);
+  const width = text.reduce((total, row) => Math.max(total, row.length), 0);
   return {
     _tag: "ProseTableRegion",
     locator,
@@ -156,7 +156,7 @@ const tableRegion = (table: Table, locator: TableLocator): ProseTableRegion => {
     rows: text.length,
     columns: Math.max(width, table.colSpecs.length),
     headerRows: table.head.length,
-    cells: text.map((row) => Arr.makeBy(width, (c) => row[c] ?? "")),
+    cells: text.map((row) => Array.makeBy(width, (index) => row[index] ?? "")),
     spans: tableGrid(table).flatMap((cells, row) =>
       cells
         .filter(({ rowSpan, colSpan }) => rowSpan > 1 || colSpan > 1)
@@ -169,17 +169,20 @@ const tableRegion = (table: Table, locator: TableLocator): ProseTableRegion => {
 /** The header-sniffing rule over a worksheet's first two rows' worth of cells. */
 const hasHeaderRow = (ws: Worksheet): boolean => {
   const [first, ...rest] = ws.rows;
-  if (first === undefined || Arr.isReadonlyArrayEmpty(rest)) return false;
+  if (first === undefined || Array.isReadonlyArrayEmpty(rest)) return false;
   const head = rowCellsOf(first).map(cellNode);
-  if (head.some((c) => c === undefined || !Predicate.isTagged(c, "CellText"))) return false;
+  if (
+    head.some((sheetCell) => sheetCell === undefined || !Predicate.isTagged(sheetCell, "CellText"))
+  )
+    return false;
   return rest.some((row) =>
     rowCellsOf(row).some((position) => {
-      const c = cellNode(position);
+      const sheetCell = cellNode(position);
       return (
-        c !== undefined &&
-        (Predicate.isTagged(c, "CellNumber") ||
-          Predicate.isTagged(c, "CellBoolean") ||
-          Predicate.isTagged(c, "CellDate"))
+        sheetCell !== undefined &&
+        (Predicate.isTagged(sheetCell, "CellNumber") ||
+          Predicate.isTagged(sheetCell, "CellBoolean") ||
+          Predicate.isTagged(sheetCell, "CellDate"))
       );
     }),
   );
@@ -205,18 +208,21 @@ type Work =
 
 /** The child block lists of a block that holds blocks, with the segments that locate them. */
 const childBlocks = (
-  b: Block,
+  block: Block,
 ): ReadonlyArray<readonly [ReadonlyArray<number | string>, ReadonlyArray<Block>]> => {
-  if (Predicate.isTagged(b, "BlockQuote") || Predicate.isTagged(b, "Div")) return [[[], b.content]];
-  if (Predicate.isTagged(b, "Figure"))
+  if (Predicate.isTagged(block, "BlockQuote") || Predicate.isTagged(block, "Div"))
+    return [[[], block.content]];
+  if (Predicate.isTagged(block, "Figure"))
     return [
-      [["caption"], b.caption],
-      [[], b.content],
+      [["caption"], block.caption],
+      [[], block.content],
     ];
-  if (Predicate.isTagged(b, "BulletList") || Predicate.isTagged(b, "OrderedList"))
-    return b.items.map((item, i) => [[i], item]);
-  if (Predicate.isTagged(b, "DefinitionList"))
-    return b.items.flatMap((item, i) => item.definitions.map((d, j) => [[i, j], d] as const));
+  if (Predicate.isTagged(block, "BulletList") || Predicate.isTagged(block, "OrderedList"))
+    return block.items.map((item, index) => [[index], item]);
+  if (Predicate.isTagged(block, "DefinitionList"))
+    return block.items.flatMap((item, index) =>
+      item.definitions.map((definition, innerIndex) => [[index, innerIndex], definition] as const),
+    );
   return [];
 };
 
@@ -242,9 +248,9 @@ export const candidateTables = (doc: Document): ReadonlyArray<TableRegion> => {
       ["foot", table.foot],
     ] as const;
     sections.forEach(([part, rows]) =>
-      rows.forEach((row, r) =>
-        row.cells.forEach((cell, c) =>
-          next.push({ k: "blocks", blocks: cell.content, at: [...here, part, r, c] }),
+      rows.forEach((row, index) =>
+        row.cells.forEach((cell, code) =>
+          next.push({ k: "blocks", blocks: cell.content, at: [...here, part, index, code] }),
         ),
       ),
     );
@@ -255,29 +261,29 @@ export const candidateTables = (doc: Document): ReadonlyArray<TableRegion> => {
     const next: Array<Work> = [];
     if (work.k === "shapes") {
       const { at } = work;
-      work.shapes.forEach((shape, k) => {
-        if (Predicate.isTagged(shape, "TableShape")) visitTable(shape.table, [...at, k], next);
+      work.shapes.forEach((shape, index) => {
+        if (Predicate.isTagged(shape, "TableShape")) visitTable(shape.table, [...at, index], next);
         else if (Predicate.isTagged(shape, "TextBox") || Predicate.isTagged(shape, "Placeholder"))
-          next.push({ k: "blocks", blocks: shape.content, at: [...at, k] });
+          next.push({ k: "blocks", blocks: shape.content, at: [...at, index] });
       });
     } else {
       const { at } = work;
-      work.blocks.forEach((b, i) => {
-        const here = [...at, i];
-        if (Predicate.isTagged(b, "Worksheet")) out.push(worksheetRegion(b, here));
-        else if (Predicate.isTagged(b, "Table")) visitTable(b, here, next);
-        else if (Predicate.isTagged(b, "SlideShow"))
-          b.slides.forEach((slide, s) =>
-            next.push({ k: "shapes", shapes: slide.shapes, at: [...here, s] }),
+      work.blocks.forEach((block, index) => {
+        const here = [...at, index];
+        if (Predicate.isTagged(block, "Worksheet")) out.push(worksheetRegion(block, here));
+        else if (Predicate.isTagged(block, "Table")) visitTable(block, here, next);
+        else if (Predicate.isTagged(block, "SlideShow"))
+          block.slides.forEach((slide, start) =>
+            next.push({ k: "shapes", shapes: slide.shapes, at: [...here, start] }),
           );
         else
-          childBlocks(b).forEach(([segments, content]) =>
+          childBlocks(block).forEach(([segments, content]) =>
             next.push({ k: "blocks", blocks: content, at: [...here, ...segments] }),
           );
       });
     }
     // regions found deeper come after the ones found here: depth first, in document order
-    stack.push(...Arr.reverse(next));
+    stack.push(...Array.reverse(next));
   }
   return out;
 };

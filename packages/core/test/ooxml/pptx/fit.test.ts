@@ -26,7 +26,7 @@ import { makePptxWriter, type Pptx } from "../../../src/ooxml/pptx/index.ts";
 
 const HEIGHT = 6_858_000;
 const lines = (count: number) =>
-  Array.from({ length: count }, (_, i) => para([str(`Line ${i + 1}`)]));
+  Array.from({ length: count }, (_, index) => para([str(`Line ${index + 1}`)]));
 const title = placeholder("title", [para([str("Title")])]);
 const tableOf = (rows: number): TableShape =>
   new TableShape({
@@ -44,7 +44,7 @@ const laidOut = (...shapes: ReadonlyArray<Shape>) =>
       const xml = strFromU8(unzipSync(content.bytes)["ppt/slides/slide1.xml"] ?? new Uint8Array());
       return {
         boxes: [...xml.matchAll(/<a:off x="\d+" y="(\d+)"\/><a:ext cx="\d+" cy="(\d+)"/g)].map(
-          ([, y, height]) => [Number(y), Number(y) + Number(height)] as const,
+          ([, text, height]) => [Number(text), Number(text) + Number(height)] as const,
         ),
         scales: [...xml.matchAll(/fontScale="(\d+)"/g)].map(([, scale]) => Number(scale)),
       };
@@ -68,7 +68,7 @@ describe("PPTX fitting", () => {
       expect(longer.scales).toHaveLength(1);
       for (const { boxes } of [long, longer]) {
         expect(boxes.at(-1)?.[1]).toBeLessThanOrEqual(HEIGHT);
-        expect(boxes.slice(1).every(([top], i) => top > (boxes[i]?.[1] ?? 0))).toBe(true);
+        expect(boxes.slice(1).every(([top], index) => top > (boxes[index]?.[1] ?? 0))).toBe(true);
       }
     }),
   );

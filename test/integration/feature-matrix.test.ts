@@ -70,7 +70,8 @@ const PER_NODE = new Map<Feature, ReadonlyArray<Feature>>([
 
 /** Whether `features` include `feature`; for an attribute facet, `"some"` when they allow it on some kinds of node only. */
 const allows = (features: ReadonlySet<Feature>, feature: Feature): boolean | "some" =>
-  features.has(feature) || ((PER_NODE.get(feature) ?? []).some((f) => features.has(f)) && "some");
+  features.has(feature) ||
+  ((PER_NODE.get(feature) ?? []).some((candidate) => features.has(candidate)) && "some");
 
 /** The letter for one direction: itself, starred for some nodes only, or nothing. */
 const mark = (on: boolean | "some", letter: string): string =>
@@ -87,11 +88,12 @@ const cellFor = (column: Column, feature: Feature): string => {
 /** The table, a row per feature (per-node facets folded into the one they are of). */
 const renderMatrix = (): string => {
   const perNode = Array.from(PER_NODE.values()).flat();
-  const features = ALL_FEATURES.filter((f) => !perNode.includes(f));
-  const header = `| Feature | ${COLUMNS.map((c) => c.name).join(" | ")} |`;
+  const features = ALL_FEATURES.filter((feature) => !perNode.includes(feature));
+  const header = `| Feature | ${COLUMNS.map((column) => column.name).join(" | ")} |`;
   const rule = `| --- |${COLUMNS.map(() => " :-: |").join("")}`;
   const rows = features.map(
-    (f) => `| \`${f}\` | ${COLUMNS.map((c) => cellFor(c, f)).join(" | ")} |`,
+    (feature) =>
+      `| \`${feature}\` | ${COLUMNS.map((column) => cellFor(column, feature)).join(" | ")} |`,
   );
   return [
     START,
@@ -123,6 +125,7 @@ const docMatrix = Effect.fn("docMatrix")(function* () {
   const readme = yield* fs.readFileString(
     yield* path.fromFileUrl(new URL("../../packages/core/docs/formats.md", import.meta.url)),
   );
+
   const from = readme.indexOf(START);
   const to = readme.indexOf(END);
   return from < 0 || to < 0 ? "" : readme.slice(from, to + END.length);

@@ -4,7 +4,7 @@
  * numbers-parser (MIT). Plain loops where the code runs per cell.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -138,13 +138,15 @@ export const EMPTY_TABLE: NumbersTable = {
 const dataList = <A>(
   objects: Objects,
   store: ReadonlyArray<Field>,
-  n: number,
+  count: number,
   read: (entry: ReadonlyArray<Field>) => A,
 ): ReadonlyMap<number, A> => {
-  const list = referenced(objects, store, n, DATA_LIST);
+  const list = referenced(objects, store, count, DATA_LIST);
   const segments = referencesAt(list, LIST.segments).flatMap((id) =>
-    Arr.fromOption(
-      Option.map(payloadOf(objects, Option.some(id), DATA_LIST_SEGMENT), (p) => parseMessage(p)),
+    Array.fromOption(
+      Option.map(payloadOf(objects, Option.some(id), DATA_LIST_SEGMENT), (bytes) =>
+        parseMessage(bytes),
+      ),
     ),
   );
   const out = new Map<number, A>();
@@ -626,7 +628,7 @@ const readTiles = (
   const columns = varintOr0(model, MODEL.number_of_columns);
   const formatsIn = (list: number): Lists["formats"] =>
     new Map(
-      Array.from(
+      globalThis.Array.from(
         dataList(objects, store, list, (entry) => formatOf(embedded(entry, ENTRY.format))),
       ).flatMap(([key, format]) =>
         Option.toArray(Option.map(format, (known) => [key, known] as const)),
@@ -650,7 +652,7 @@ const readTiles = (
       first: varintOr0(ref, TILE_REF.tileid) * tileSize,
       tile: referenced(objects, ref, TILE_REF.tile, TILE_TYPE),
     }))
-    .filter(({ tile }) => Arr.isReadonlyArrayNonEmpty(tile));
+    .filter(({ tile }) => Array.isReadonlyArrayNonEmpty(tile));
   const oldLists = tiles.some(({ tile }) => isOld(tile))
     ? { ...lists, formats: formatsIn(STORE.format_table_pre_bnc) }
     : lists;
@@ -669,9 +671,9 @@ const readTiles = (
 
 /** The table's rows that have cells, in order. */
 const readRows = (...args: Parameters<typeof readTiles>): ReadonlyArray<SheetRow> =>
-  Array.from(readTiles(...args))
-    .filter(([, entries]) => Arr.isReadonlyArrayNonEmpty(entries))
-    .toSorted(([a], [b]) => a - b)
+  globalThis.Array.from(readTiles(...args))
+    .filter(([, entries]) => Array.isReadonlyArrayNonEmpty(entries))
+    .toSorted(([first], [second]) => first - second)
     .map(([index, entries]) => sparseRow(index, entries));
 
 // ---------------------------------------------------------------------------
@@ -714,8 +716,8 @@ const formulaMerges = (model: ReadonlyArray<Field>): ReadonlyArray<MergeRange> =
       return [];
     const tract = embedded(node, NODE.AST_colon_tract);
     /** The first and last index of a range; one index alone is both. */
-    const span = (n: number): readonly [number, number] => {
-      const range = embedded(tract, n);
+    const span = (count: number): readonly [number, number] => {
+      const range = embedded(tract, count);
       const begin = varintOr0(range, RANGE.range_begin);
       return [begin, Option.getOrElse(getVarint(range, RANGE.range_end), () => begin)];
     };
@@ -728,8 +730,8 @@ const DEPENDENCY = FIELDS["TSCE.FormulaOwnerDependenciesArchive"];
 const OWNER_MERGES = 5;
 const OWNER_HAUNTED = 35;
 
-const uuidAt = (fields: ReadonlyArray<Field>, n: number): Option.Option<string> =>
-  uuidOf(embedded(fields, n));
+const uuidAt = (fields: ReadonlyArray<Field>, count: number): Option.Option<string> =>
+  uuidOf(embedded(fields, count));
 
 /**
  * The calculation engine's part in merges (the versions between the other two
@@ -742,9 +744,11 @@ interface EngineMerges {
 }
 
 const engineMerges = (objects: Objects): EngineMerges => {
-  const archives = Array.from(objects.values())
-    .flatMap((o) => o.messages.filter((m) => DEPENDENCIES.has(m.type)))
-    .map((m) => parseMessage(m.payload));
+  const archives = globalThis.Array.from(objects.values())
+    .flatMap((iworkObject) =>
+      iworkObject.messages.filter((message) => DEPENDENCIES.has(message.type)),
+    )
+    .map((iworkMessage) => parseMessage(iworkMessage.payload));
   /** The archives of one kind of owner, with their base owner. */
   const ofKind = (kind: number) =>
     archives
@@ -790,7 +794,7 @@ const dependencyMerges = (
       FIELDS["TSCE.RangeBackDependencyArchive"].internal_range_reference,
     );
     const range = embedded(reference, FIELDS["TSCE.InternalRangeReferenceArchive"].range);
-    const at = (n: number): number => varintOr0(range, n);
+    const at = (count: number): number => varintOr0(range, count);
     return mergeOf(
       model,
       [at(CORNER.top_left_row), at(CORNER.bottom_right_row)],
@@ -848,9 +852,9 @@ export const makeTableReader = (
     store: ReadonlyArray<Field>,
   ): ReadonlyArray<MergeRange> => {
     const formulas = formulaMerges(model);
-    if (Arr.isReadonlyArrayNonEmpty(formulas)) return formulas;
+    if (Array.isReadonlyArrayNonEmpty(formulas)) return formulas;
     const dependencies = dependencyMerges(engine(), model);
-    return Arr.isReadonlyArrayNonEmpty(dependencies)
+    return Array.isReadonlyArrayNonEmpty(dependencies)
       ? dependencies
       : regionMerges(objects, model, store);
   };

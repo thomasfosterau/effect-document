@@ -1,6 +1,6 @@
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { assert, describe, expect, test } from "vite-plus/test";
@@ -64,13 +64,13 @@ describe("media bag", () => {
       }),
     );
     expect(again.url).toBe(first.url);
-    expect(Rec.keys(bagOf(again.document))).toHaveLength(1);
+    expect(Record.keys(bagOf(again.document))).toHaveLength(1);
     const other = withResource(
       again.document,
       new Resource({ mediaType: "image/png", bytes: new Uint8Array([9]) }),
     );
     expect(other.url).not.toBe(first.url);
-    expect(Rec.keys(bagOf(other.document))).toHaveLength(2);
+    expect(Record.keys(bagOf(other.document))).toHaveLength(2);
   });
 
   test("a hash collision is resolved by comparing bytes", () => {
@@ -88,7 +88,7 @@ describe("media bag", () => {
     assert(block !== undefined && Predicate.isTagged(block, "Para"));
     const [img] = block.content;
     assert(img !== undefined && Predicate.isTagged(img, "Image"));
-    expect(Option.map(resourceOf(doc, img.target.url), (r) => [...r.bytes])).toEqual(
+    expect(Option.map(resourceOf(doc, img.target.url), (resource) => [...resource.bytes])).toEqual(
       Option.some([1, 2, 3]),
     );
   });
@@ -96,7 +96,7 @@ describe("media bag", () => {
   test("encodes its bytes as base64, through Schema and the stack-safe codec alike", () => {
     const doc = withPixel();
     const json = Schema.encodeSync(Document)(doc);
-    const [entry] = Rec.values(json.resources ?? {});
+    const [entry] = Record.values(json.resources ?? {});
     expect(entry).toEqual({ mediaType: "image/png", bytes: "AQID" });
     const ours = encodeDocumentResult(doc);
     assert(Result.isSuccess(ours));
@@ -115,7 +115,7 @@ describe("media bag", () => {
 
   test("narrowing to a profile without resources drops each one, reported at its id", () => {
     const doc = withPixel();
-    const id = Rec.keys(bagOf(doc))[0];
+    const id = Record.keys(bagOf(doc))[0];
     const { document: out, loss } = narrow(doc, Profiles.Markdown);
     expect(out.resources).toEqual(Option.none());
     expect(loss.entries).toEqual([
@@ -161,17 +161,22 @@ describe("a document's font", () => {
   });
 });
 
-const bytesOf = (s: string) => new TextEncoder().encode(s);
+const bytesOf = (text: string) => new TextEncoder().encode(text);
 
 /** Bytes from space-separated hex pairs. */
 const hexBytes = (hex: string): ReadonlyArray<number> =>
   hex.split(" ").map((pair) => Number.parseInt(pair, 16));
 
-/** `n` as four big-endian bytes. */
-const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+/** `count` as four big-endian bytes. */
+const u32 = (count: number) => [
+  (count >>> 24) & 255,
+  (count >>> 16) & 255,
+  (count >>> 8) & 255,
+  count & 255,
+];
 
-/** `n` as two big-endian bytes. */
-const u16 = (n: number) => [(n >> 8) & 255, n & 255];
+/** `count` as two big-endian bytes. */
+const u16 = (count: number) => [(count >> 8) & 255, count & 255];
 
 /** A PNG chunk of `type` holding `data`, with a zero CRC (the reader doesn't check it). */
 const chunk = (type: string, data: ReadonlyArray<number>) => [
@@ -182,16 +187,16 @@ const chunk = (type: string, data: ReadonlyArray<number>) => [
 ];
 
 /** A PNG header: signature, IHDR of `w` × `h`, then a pHYs chunk at `ppm` pixels per metre. */
-const pngHeader = (w: number, h: number, ppm?: number): Uint8Array =>
+const pngHeader = (weight: number, h: number, ppm?: number): Uint8Array =>
   new Uint8Array([
     ...hexBytes("89 50 4e 47 0d 0a 1a 0a"),
-    ...chunk("IHDR", [...u32(w), ...u32(h), 8, 6, 0, 0, 0]),
+    ...chunk("IHDR", [...u32(weight), ...u32(h), 8, 6, 0, 0, 0]),
     ...(ppm === undefined ? [] : chunk("pHYs", [...u32(ppm), ...u32(ppm), 1])),
     ...chunk("IDAT", []),
   ]);
 
-/** A JPEG header: SOI, a JFIF APP0 at `dpi`, a DQT to skip, then SOF0 of `w` × `h`. */
-const jpegHeader = (w: number, h: number, dpi: number): Uint8Array =>
+/** A JPEG header: SOI, a JFIF APP0 at `dpi`, a DQT to skip, then SOF0 of `weight` × `h`. */
+const jpegHeader = (weight: number, h: number, dpi: number): Uint8Array =>
   new Uint8Array([
     ...hexBytes("ff d8 ff e0 00 10"),
     ...bytesOf("JFIF\u0000"),
@@ -200,12 +205,13 @@ const jpegHeader = (w: number, h: number, dpi: number): Uint8Array =>
     ...u16(dpi),
     ...hexBytes("00 00 ff db 00 04 00 00 ff c0 00 0b 08"),
     ...u16(h),
-    ...u16(w),
+    ...u16(weight),
     ...hexBytes("01 01 11 00"),
   ]);
 
 /** An SVG's size as `[width, height]`. */
-const svgSize = (svg: string) => Option.map(imageInfo(bytesOf(svg)), (i) => [i.width, i.height]);
+const svgSize = (svg: string) =>
+  Option.map(imageInfo(bytesOf(svg)), (item) => [item.width, item.height]);
 
 /** The EMU extent of a 96 × 192 PNG at `dpi`. */
 const extentAt = (dpi: Option.Option<{ x: number; y: number }>) =>
@@ -221,7 +227,7 @@ describe("imageInfo", () => {
         dpi: Option.some({ x: 300, y: 300 }),
       }),
     );
-    expect(Option.map(imageInfo(pngHeader(2, 3)), (i) => i.dpi)).toEqual(
+    expect(Option.map(imageInfo(pngHeader(2, 3)), (item) => item.dpi)).toEqual(
       Option.some(Option.none()),
     );
   });
@@ -239,7 +245,7 @@ describe("imageInfo", () => {
 
   test("reads a GIF's logical screen size", () => {
     const gif = new Uint8Array([...bytesOf("GIF89a"), 10, 1, 20, 0, 0, 0, 0]);
-    expect(Option.map(imageInfo(gif), (i) => [i.mediaType, i.width, i.height])).toEqual(
+    expect(Option.map(imageInfo(gif), (item) => [item.mediaType, item.width, item.height])).toEqual(
       Option.some(["image/gif", 266, 20]),
     );
   });

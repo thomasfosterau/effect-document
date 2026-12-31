@@ -12,7 +12,7 @@
 
 // oxlint-disable-next-line effect/use-command-executor-service -- the harness is plain Node, no Effect runtime around the timing (see above); a child per case is spawned between timings
 import { spawnSync } from "node:child_process";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Order from "effect/Order";
 
 /** One competitor in a group: a name and the work one timed run does. */
@@ -79,12 +79,12 @@ const retained = async (run: () => unknown): Promise<number | undefined> => {
 };
 
 const median = (xs: ReadonlyArray<number>): number => {
-  const sorted = Arr.sort(xs, Order.Number);
+  const sorted = Array.sort(xs, Order.Number);
   return sorted[Math.floor(sorted.length / 2)]!;
 };
 
-const pad = (s: string, n: number) => s.padEnd(n);
-const padL = (s: string, n: number) => s.padStart(n);
+const pad = (text: string, count: number) => text.padEnd(count);
+const padL = (text: string, count: number) => text.padStart(count);
 
 /**
  * Time one block of a case: a few warm-up runs (the first block only), then
@@ -95,16 +95,16 @@ const padL = (s: string, n: number) => s.padStart(n);
  * allocates most.
  */
 const sampleCase = async (
-  c: Case,
+  current: Case,
   minRounds: number,
   caseBudget: number,
   warm: boolean,
 ): Promise<Array<number>> => {
-  if (warm) for (let i = 0; i < 3; i++) await time(c.run);
+  if (warm) for (let index = 0; index < 3; index++) await time(current.run);
   const samples: Array<number> = [];
   const deadline = performance.now() + caseBudget;
   while (samples.length < minRounds || (performance.now() < deadline && samples.length < 1000))
-    samples.push(await time(c.run));
+    samples.push(await time(current.run));
   sink = undefined;
   return samples;
 };
@@ -129,10 +129,10 @@ const sampleGroup = async (
   const perBlock = Math.ceil(minRounds / blocks);
   for (let round = 0; round < blocks; round++) {
     const order = round % 2 === 0 ? cases.keys() : [...cases.keys()].toReversed();
-    for (const i of order) {
-      const c = cases[i]!;
-      out[i]!.push(
-        ...(await sampleCase(c, perBlock, groupBudget / cases.length / blocks, round === 0)),
+    for (const item of order) {
+      const current = cases[item]!;
+      out[item]!.push(
+        ...(await sampleCase(current, perBlock, groupBudget / cases.length / blocks, round === 0)),
       );
     }
   }
@@ -146,13 +146,13 @@ const sampleGroup = async (
  */
 const memory = async (cases: ReadonlyArray<Case>): Promise<Array<number | undefined>> => {
   const out: Array<number | undefined> = [];
-  for (const c of cases) {
+  for (const current of cases) {
     const readings: Array<number> = [];
-    for (let i = 0; i < 3; i++) {
-      const bytes = await retained(c.run);
+    for (let index = 0; index < 3; index++) {
+      const bytes = await retained(current.run);
       if (bytes !== undefined) readings.push(bytes);
     }
-    out.push(Arr.match(readings, { onEmpty: () => undefined, onNonEmpty: median }));
+    out.push(Array.match(readings, { onEmpty: () => undefined, onNonEmpty: median }));
   }
   return out;
 };
@@ -170,14 +170,16 @@ const printTable = (
   // the mean counts every run's collections: where runs split between ones a
   // scavenge lands in and ones it does not, the median falls on either side of
   // the split, and the mean is what a caller's throughput is
-  const means = samples.map((s) => s.reduce((a, b) => a + b, 0) / s.length);
+  const means = samples.map(
+    (sample) => sample.reduce((total, second) => total + second, 0) / sample.length,
+  );
   const fastestMean = Math.min(...means);
   const fastest = Math.min(...medians);
   // the best run is the least disturbed by a noisy machine; its ratio is the steadier one
-  const bests = samples.map((s) => Math.min(...s));
+  const bests = samples.map((sample) => Math.min(...sample));
   const fastestBest = Math.min(...bests);
   const mb = group.bytes / 1e6;
-  const runs = samples.map((s) => s.length);
+  const runs = samples.map((sample) => sample.length);
   console.log(
     `## ${group.name} (${mb.toFixed(2)} MB, ${Math.min(...runs)}–${Math.max(...runs)} runs a case)\n`,
   );
@@ -187,10 +189,10 @@ const printTable = (
   console.log(
     `| ${"-".repeat(34)} | ${"-".repeat(9)}: | ${"-".repeat(8)}: | ${"-".repeat(8)}: | ${"-".repeat(7)}: | ${"-".repeat(9)}: | ${"-".repeat(11)}: | ${"-".repeat(11)}: | ${"-".repeat(8)}: |`,
   );
-  group.cases.forEach((c, i) => {
-    const m = medians[i]!;
+  group.cases.forEach((current, index) => {
+    const size = medians[index]!;
     console.log(
-      `| ${pad(c.name, 34)} | ${padL(m.toFixed(2), 10)} | ${padL(means[i]!.toFixed(2), 9)} | ${padL(bests[i]!.toFixed(2), 9)} | ${padL((mb / (m / 1000)).toFixed(1), 8)} | ${padL(`${(m / fastest).toFixed(2)}x`, 10)} | ${padL(`${(means[i]! / fastestMean).toFixed(2)}x`, 12)} | ${padL(`${(bests[i]! / fastestBest).toFixed(2)}x`, 12)} | ${padL(megabytes(heaps[i]), 9)} |`,
+      `| ${pad(current.name, 34)} | ${padL(size.toFixed(2), 10)} | ${padL(means[index]!.toFixed(2), 9)} | ${padL(bests[index]!.toFixed(2), 9)} | ${padL((mb / (size / 1000)).toFixed(1), 8)} | ${padL(`${(size / fastest).toFixed(2)}x`, 10)} | ${padL(`${(means[index]! / fastestMean).toFixed(2)}x`, 12)} | ${padL(`${(bests[index]! / fastestBest).toFixed(2)}x`, 12)} | ${padL(megabytes(heaps[index]), 9)} |`,
     );
   });
   console.log("");
@@ -239,7 +241,7 @@ const runIsolated = (
     encoding: "utf8",
     maxBuffer: 1 << 26,
   });
-  const line = result.stdout.split("\n").find((l) => l.startsWith(RESULT));
+  const line = result.stdout.split("\n").find((part) => part.startsWith(RESULT));
   if (line === undefined)
     // oxlint-disable-next-line effect/avoid-untagged-errors -- a failed benchmark run ends the script: plain Node, no Effect runtime here
     throw new Error(`benchmark case ${groupIndex}:${index} of ${script} failed:\n${result.stderr}`);
@@ -258,13 +260,13 @@ const processes = Math.max(1, Number(process.env["BENCH_PROCESSES"] ?? 3));
 
 /** Every case of a group run in {@link processes} processes each, its samples pooled. */
 const isolatedRounds = (groupIndex: number, cases: number): ReadonlyArray<CaseResult> => {
-  const pooled = Arr.makeBy(cases, () => ({ samples: Arr.empty<number>(), heap: -1 }));
-  const indexes = Arr.makeBy(cases, (i) => i);
+  const pooled = Array.makeBy(cases, () => ({ samples: Array.empty<number>(), heap: -1 }));
+  const indexes = Array.makeBy(cases, (item) => item);
   for (let round = 0; round < processes; round++)
-    for (const i of round % 2 === 0 ? indexes : indexes.toReversed()) {
+    for (const item of round % 2 === 0 ? indexes : indexes.toReversed()) {
       // each process takes its share of the case's time
-      const result = runIsolated(groupIndex, i, cases * processes);
-      const into = pooled[i]!;
+      const result = runIsolated(groupIndex, item, cases * processes);
+      const into = pooled[item]!;
       into.samples.push(...result.samples);
       if (into.heap < 0) into.heap = result.heap;
     }
@@ -316,7 +318,7 @@ const percent = (ratio: number): string =>
  * time in 25 at 9 rounds and one in 50 at 10.
  */
 const interval = (xs: ReadonlyArray<number>): readonly [low: number, high: number] => {
-  const sorted = Arr.sort(xs, Order.Number);
+  const sorted = Array.sort(xs, Order.Number);
   const trim = sorted.length >= 9 ? 1 : 0;
   return [sorted[trim]!, sorted[sorted.length - 1 - trim]!];
 };
@@ -327,7 +329,7 @@ const range = (xs: ReadonlyArray<number>, show: (x: number) => string): string =
 
 /** The median and {@link interval} of `xs`, in milliseconds. */
 const ms = (xs: ReadonlyArray<number>): string =>
-  `${median(xs).toFixed(2)} (${range(xs, (x) => x.toFixed(2))})`;
+  `${median(xs).toFixed(2)} (${range(xs, (index) => index.toFixed(2))})`;
 
 /**
  * Both builds' times as a Markdown table. The change is the median over the
@@ -341,7 +343,7 @@ const printComparison = (group: Group, results: ReadonlyArray<Compared>): void =
   for (const { name, base, head } of results) {
     const before = base.map(median);
     const after = head.map(median);
-    const ratios = after.map((x, i) => x / before[i]!);
+    const ratios = after.map((item, index) => item / before[index]!);
     const [low, high] = interval(ratios);
     // fewer rounds than 6 agree by chance too often to call
     const verdict =
@@ -361,10 +363,10 @@ const printComparison = (group: Group, results: ReadonlyArray<Compared>): void =
 
 /** In a child process: run its one case and report it on stdout. */
 const runChild = async (groups: ReadonlyArray<GroupSource>, which: string): Promise<void> => {
-  const [g, c] = which.split(":").map(Number);
-  const source = groups[g ?? 0];
+  const [value, code] = which.split(":").map(Number);
+  const source = groups[value ?? 0];
   const group = source === undefined ? undefined : build(source);
-  const one = group?.cases[c ?? 0];
+  const one = group?.cases[code ?? 0];
   // oxlint-disable-next-line effect/avoid-untagged-errors -- as above
   if (group === undefined || one === undefined) throw new Error(`no benchmark case ${which}`);
   const share = Number(process.env["BENCH_SHARE"] ?? 1);
@@ -379,7 +381,7 @@ export const runGroups = async (
   title: string,
   groups: ReadonlyArray<GroupSource>,
 ): Promise<unknown> => {
-  const chosen = groups.filter((g) => g.name.includes(filter));
+  const chosen = groups.filter((group) => group.name.includes(filter));
   if (child !== undefined) return runChild(chosen, child);
   console.log(`\n# ${title}\n`);
   for (const [groupIndex, source] of chosen.entries()) {
@@ -390,8 +392,8 @@ export const runGroups = async (
       const results = isolatedRounds(groupIndex, group.cases.length);
       printTable(
         group,
-        results.map((r) => r.samples),
-        results.map((r) => (r.heap < 0 ? undefined : r.heap)),
+        results.map((result) => result.samples),
+        results.map((result) => (result.heap < 0 ? undefined : result.heap)),
       );
     } else {
       const samples = await sampleGroup(group.cases, group.minRounds ?? 15);
@@ -404,7 +406,7 @@ export const runGroups = async (
 /** A deterministic PRNG (mulberry32), so every run benchmarks the same data. */
 export const rng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  let product = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  product = (product + Math.imul(product ^ (product >>> 7), 61 | product)) ^ product;
+  return ((product ^ (product >>> 14)) >>> 0) / 4294967296;
 };

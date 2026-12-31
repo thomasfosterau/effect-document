@@ -8,7 +8,7 @@
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equivalence from "effect/Equivalence";
 import * as Order from "effect/Order";
@@ -31,8 +31,8 @@ import { document, trustAs, worksheetFromRows } from "../../src/index.ts";
 const CHARS = Schema.Literals([",", ";", "\t", '"', "\n", "\r", " ", "a", "b", "é", "1"]);
 const Field = Schema.Array(CHARS);
 const Grid = Schema.Array(Schema.NonEmptyArray(Field));
-const grids = Arbitrary.map(Arbitrary.schema(Grid), (g) =>
-  g.map((row) => row.map((f) => f.join(""))),
+const grids = Arbitrary.map(Arbitrary.schema(Grid), (gradients) =>
+  gradients.map((row) => row.map((frequencies) => frequencies.join(""))),
 );
 
 /** Where to cut a text into stream chunks, as fractions of its length. */
@@ -61,14 +61,17 @@ const written = (
 
 /** `csv` cut at `at` (fractions of its length) into stream chunks. */
 const chunked = (csv: string, at: ReadonlyArray<number>): ReadonlyArray<string> => {
-  const points = Arr.sort(Arr.dedupe(at.map((f) => Math.floor(f * csv.length))), Order.Number);
+  const points = Array.sort(
+    Array.dedupe(at.map((value) => Math.floor(value * csv.length))),
+    Order.Number,
+  );
   return [0, ...points]
-    .map((from, i) => csv.slice(from, points[i] ?? csv.length))
-    .filter((c) => c !== "");
+    .map((from, index) => csv.slice(from, points[index] ?? csv.length))
+    .filter((character) => character !== "");
 };
 
 /** Whether two grids hold the same rows of the same fields. */
-const sameGrid = Arr.makeEquivalence(Arr.makeEquivalence(Equivalence.String));
+const sameGrid = Array.makeEquivalence(Array.makeEquivalence(Equivalence.String));
 
 /** Ragged grids are allowed, and nothing is filtered. */
 const SCAN = { allowVariableColumns: Option.some(true) };
@@ -93,6 +96,7 @@ describe("raw grids round-trip", () => {
               const streamed = yield* Stream.runCollect(
                 scanCsvStream(Stream.fromIterable(chunked(csv, at)), dialect, SCAN),
               );
+
               return sameGrid(whole, grid) && sameGrid(streamed, grid);
             }),
           { runs: 300, seed: 92 },

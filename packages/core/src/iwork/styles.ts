@@ -4,7 +4,7 @@
  * chain. Colours, fonts, sizes and spacing are not read.
  */
 
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import type { ListNumberDelim, ListNumberStyle } from "../index.ts";
 import { embedded, type Objects, payloadOf } from "./objects.ts";
@@ -103,7 +103,7 @@ const labelOf = (type: number, number: Option.Option<number>): Option.Option<Lis
   if (type === LABEL.kNone) return Option.none();
   const numbering =
     type === LABEL.kNumber
-      ? Option.flatMap(number, (n) => Option.fromUndefinedOr(NUMBERINGS.get(n)))
+      ? Option.flatMap(number, (count) => Option.fromUndefinedOr(NUMBERINGS.get(count)))
       : Option.none();
   return Option.some({
     kind: type === LABEL.kNumber ? "ordered" : "bullet",
@@ -120,12 +120,12 @@ const labelOf = (type: number, number: Option.Option<number>): Option.Option<Lis
 const HEADING = /(?:^|paragraphstyle-)(?:Title|Heading(?: ([1-9]))?)$/;
 
 const headingOf = (style: string): Option.Option<number> =>
-  Option.map(Option.fromNullOr(HEADING.exec(style)), (m) =>
-    m[1] === undefined ? 1 : Math.min(Number(m[1]), 6),
+  Option.map(Option.fromNullOr(HEADING.exec(style)), (match) =>
+    match[1] === undefined ? 1 : Math.min(Number(match[1]), 6),
   );
 
-const text = (fields: ReadonlyArray<Field>, n: number): Option.Option<string> =>
-  Option.map(getBytes(fields, n), decodeUtf8);
+const text = (fields: ReadonlyArray<Field>, count: number): Option.Option<string> =>
+  Option.map(getBytes(fields, count), decodeUtf8);
 
 /** Longer than any real chain of styles, so only a cycle reaches it. */
 const MAX_PARENTS = 64;
@@ -133,9 +133,9 @@ const MAX_PARENTS = 64;
 /** The nearest of the list styles' values for `field`, one per level. */
 const levels = (styles: ReadonlyArray<ReadonlyArray<Field>>, field: number) =>
   Option.getOrElse(
-    Arr.findFirst(
+    Array.findFirst(
       styles.map((fields) => getAllVarints(fields, field)),
-      Arr.isReadonlyArrayNonEmpty,
+      Array.isReadonlyArrayNonEmpty,
     ),
     (): ReadonlyArray<number> => [],
   );
@@ -186,7 +186,7 @@ export const makeStyles = (objects: Objects): Styles => {
 
   // an edited style is an unnamed variation of the one it was made from
   const heading = memo((styles) =>
-    Arr.findFirst(styles, (fields) => {
+    Array.findFirst(styles, (fields) => {
       const base = embedded(fields, FIELDS["TSWP.ParagraphStyleArchive"].super);
       return Option.orElse(text(base, STYLE.style_identifier), () => text(base, STYLE.name));
     }).pipe(Option.flatMap(headingOf)),
@@ -195,13 +195,13 @@ export const makeStyles = (objects: Objects): Styles => {
   const labels = memo((styles) => {
     const numbers = levels(styles, LIST.number_types);
     return levels(styles, LIST.label_types).map((type, level) =>
-      labelOf(type, Arr.get(numbers, level)),
+      labelOf(type, Array.get(numbers, level)),
     );
   });
 
   return {
     text: textStyle,
     heading,
-    label: (id, level) => Option.flatten(Arr.get(labels(id), level)),
+    label: (id, level) => Option.flatten(Array.get(labels(id), level)),
   };
 };

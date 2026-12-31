@@ -43,33 +43,38 @@ export interface Field {
 // ============================================================================
 
 /** Read one field. `input` is the reader's whole input, which `raw` and `big` are sliced from. */
-const readField = (r: ProtobufReader.ProtobufReader, input: Uint8Array): Field => {
-  const start = r.offset;
-  const tag = r.tag();
+const readField = (protobufReader: ProtobufReader.ProtobufReader, input: Uint8Array): Field => {
+  const start = protobufReader.offset;
+  const tag = protobufReader.tag();
   const field = ProtobufReader.fieldNumber(tag);
   const wire = ProtobufReader.wireType(tag);
-  const at = r.offset;
+  const at = protobufReader.offset;
   if (wire === WIRE_VARINT) {
-    const value = r.uint64Number();
+    const value = protobufReader.uint64Number();
     return Number.isSafeInteger(value)
       ? { field, wire, value }
-      : { field, wire, value, big: ProtobufReader.make(input.subarray(at, r.offset)).uint64() };
+      : {
+          field,
+          wire,
+          value,
+          big: ProtobufReader.make(input.subarray(at, protobufReader.offset)).uint64(),
+        };
   }
   if (wire === WIRE_I64 || wire === WIRE_I32) {
-    const value = wire === WIRE_I64 ? r.fixed64Number() : r.fixed32();
-    return { field, wire, value, raw: input.subarray(at, r.offset) };
+    const value = wire === WIRE_I64 ? protobufReader.fixed64Number() : protobufReader.fixed32();
+    return { field, wire, value, raw: input.subarray(at, protobufReader.offset) };
   }
-  if (wire === WIRE_LEN) return { field, wire, bytes: r.bytesView() };
+  if (wire === WIRE_LEN) return { field, wire, bytes: protobufReader.bytesView() };
   // Group tags (wire types 3 and 4) are valid protobuf, but iWork never writes them.
   throw codecError("Malformed", `protobuf: unsupported wire type ${wire} (field ${field})`, start);
 };
 
-const isTruncation = (e: ProtobufReader.ProtobufReaderError): boolean =>
-  e.message.startsWith("Expected a complete value");
+const isTruncation = (error: ProtobufReader.ProtobufReaderError): boolean =>
+  error.message.startsWith("Expected a complete value");
 
 /** The reader's message without its trailing offset, which the error carries already. */
-const readerDetail = (e: ProtobufReader.ProtobufReaderError): string =>
-  `protobuf: ${e.message.replace(/ at offset \d+$/, "")}`;
+const readerDetail = (error: ProtobufReader.ProtobufReaderError): string =>
+  `protobuf: ${error.message.replace(/ at offset \d+$/, "")}`;
 
 /** A read failure as an `IworkError`, its offset moved by `shift` (the reader's start in the caller's buffer). */
 const readError =
@@ -90,18 +95,21 @@ const parseStep = <A>(
   read: (r: ProtobufReader.ProtobufReader, input: Uint8Array) => A,
 ): A | Input.Fail => {
   const input = state.input.subarray(state.pos, state.end);
-  const r = ProtobufReader.make(input);
-  const result = Result.try({ try: () => read(r, input), catch: readError(state.pos) });
+  const protobufReader = ProtobufReader.make(input);
+  const result = Result.try({
+    try: () => read(protobufReader, input),
+    catch: readError(state.pos),
+  });
   if (Result.isSuccess(result)) {
-    state.pos += r.offset;
+    state.pos += protobufReader.offset;
     return result.success;
   }
-  const e = result.failure;
+  const failure = result.failure;
   return state.failMessage(
     "Cut",
-    e.reason === "Truncated" ? "Take" : "Verify",
-    e.detail,
-    Option.getOrElse(e.offset, () => state.pos),
+    failure.reason === "Truncated" ? "Take" : "Verify",
+    failure.detail,
+    Option.getOrElse(failure.offset, () => state.pos),
   );
 };
 
@@ -113,7 +121,7 @@ export const varint: Parser.Parser<number, never, never, Uint8Array> = Parser.ma
   Uint8Array
 >((state) => {
   if (state.pos >= state.end) return state.eoi("Token", ["varint"], 1);
-  return parseStep(state, (r) => r.uint64Number());
+  return parseStep(state, (protobufReader) => protobufReader.uint64Number());
 }, "varint");
 
 /**
@@ -144,9 +152,9 @@ export interface VarintRead {
  * Throws a positioned `IworkError` if it is truncated or too long.
  */
 export const readVarint = (buf: Uint8Array, pos: number): VarintRead => {
-  const r = ProtobufReader.make(buf.subarray(pos));
-  const value = rethrowing(() => r.uint64Number(), readError(pos));
-  return { value, pos: pos + r.offset };
+  const protobufReader = ProtobufReader.make(buf.subarray(pos));
+  const value = rethrowing(() => protobufReader.uint64Number(), readError(pos));
+  return { value, pos: pos + protobufReader.offset };
 };
 
 /**
@@ -155,9 +163,9 @@ export const readVarint = (buf: Uint8Array, pos: number): VarintRead => {
  */
 export const parseMessage = (buf: Uint8Array): Field[] =>
   rethrowing(() => {
-    const r = ProtobufReader.make(buf);
+    const protobufReader = ProtobufReader.make(buf);
     const fields: Field[] = [];
-    while (!r.isDone()) fields.push(readField(r, buf));
+    while (!protobufReader.isDone()) fields.push(readField(protobufReader, buf));
     return fields;
   }, readError(0));
 
@@ -167,7 +175,8 @@ export const getVarint = (
   fieldNumber: number,
 ): Option.Option<number> =>
   Option.fromUndefinedOr(
-    fields.find((f) => f.field === fieldNumber && f.value !== undefined)?.value,
+    fields.find((candidate) => candidate.field === fieldNumber && candidate.value !== undefined)
+      ?.value,
   );
 
 /** The first length-delimited payload for a field number, if present. */
@@ -176,16 +185,21 @@ export const getBytes = (
   fieldNumber: number,
 ): Option.Option<Uint8Array> =>
   Option.fromUndefinedOr(
-    fields.find((f) => f.field === fieldNumber && f.bytes !== undefined)?.bytes,
+    fields.find((candidate) => candidate.field === fieldNumber && candidate.bytes !== undefined)
+      ?.bytes,
   );
 
 /** All length-delimited payloads for a field number (e.g. repeated fields). */
 export const getAllBytes = (fields: ReadonlyArray<Field>, fieldNumber: number): Uint8Array[] =>
-  fields.filter((f) => f.field === fieldNumber && f.bytes !== undefined).map((f) => f.bytes!);
+  fields
+    .filter((candidate) => candidate.field === fieldNumber && candidate.bytes !== undefined)
+    .map((value) => value.bytes!);
 
 /** All varint/fixed values for a field number. */
 export const getAllVarints = (fields: ReadonlyArray<Field>, fieldNumber: number): number[] =>
-  fields.filter((f) => f.field === fieldNumber && f.value !== undefined).map((f) => f.value!);
+  fields
+    .filter((candidate) => candidate.field === fieldNumber && candidate.value !== undefined)
+    .map((value) => value.value!);
 
 /** The first field number's scalar (varint or fixed-width), optionally of one wire type. */
 const firstScalar = (
@@ -195,8 +209,10 @@ const firstScalar = (
 ): Option.Option<Field> =>
   Option.fromUndefinedOr(
     fields.find(
-      (f) =>
-        f.field === fieldNumber && f.value !== undefined && (wire === undefined || f.wire === wire),
+      (candidate) =>
+        candidate.field === fieldNumber &&
+        candidate.value !== undefined &&
+        (wire === undefined || candidate.wire === wire),
     ),
   );
 
@@ -204,14 +220,15 @@ const viewOf = (bytes: Uint8Array): DataView =>
   new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /** A scalar field's value as an unsigned 64-bit integer. */
-const toUint64 = (f: Field): bigint =>
-  f.big ?? (f.wire === WIRE_I64 ? viewOf(f.raw!).getBigUint64(0, true) : BigInt(f.value!));
+const toUint64 = (value: Field): bigint =>
+  value.big ??
+  (value.wire === WIRE_I64 ? viewOf(value.raw!).getBigUint64(0, true) : BigInt(value.value!));
 
 /** Zigzag-decode (`sint32`/`sint64`) an unsigned value. */
-const unzigzag = (u: bigint): bigint => (u >> 1n) ^ -(u & 1n);
+const unzigzag = (unit: bigint): bigint => (unit >> 1n) ^ -(unit & 1n);
 
 /** Zigzag-decode a value below 2^53. */
-const unzigzagNumber = (v: number): number => (v % 2 === 0 ? v / 2 : -(v + 1) / 2);
+const unzigzagNumber = (value: number): number => (value % 2 === 0 ? value / 2 : -(value + 1) / 2);
 
 /**
  * The first integer for a field number as an exact `bigint`: `uint64` (the
@@ -223,15 +240,19 @@ export const getBigInt = (
   fieldNumber: number,
   type: "uint64" | "int64" | "sint64" = "uint64",
 ): Option.Option<bigint> =>
-  Option.map(firstScalar(fields, fieldNumber), (f) => {
-    const u = toUint64(f);
-    return type === "int64" ? BigInt.asIntN(64, u) : type === "sint64" ? unzigzag(u) : u;
+  Option.map(firstScalar(fields, fieldNumber), (value) => {
+    const uint64 = toUint64(value);
+    return type === "int64"
+      ? BigInt.asIntN(64, uint64)
+      : type === "sint64"
+        ? unzigzag(uint64)
+        : uint64;
   });
 
 /** The first zigzag (`sint32`/`sint64`) varint for a field number. */
 export const getSint = (fields: ReadonlyArray<Field>, fieldNumber: number): Option.Option<number> =>
-  Option.map(firstScalar(fields, fieldNumber, WIRE_VARINT), (f) =>
-    f.big !== undefined ? Number(unzigzag(f.big)) : unzigzagNumber(f.value!),
+  Option.map(firstScalar(fields, fieldNumber, WIRE_VARINT), (value) =>
+    value.big !== undefined ? Number(unzigzag(value.big)) : unzigzagNumber(value.value!),
   );
 
 /** The first `double` (64-bit) for a field number. */
@@ -239,14 +260,18 @@ export const getDouble = (
   fields: ReadonlyArray<Field>,
   fieldNumber: number,
 ): Option.Option<number> =>
-  Option.map(firstScalar(fields, fieldNumber, WIRE_I64), (f) => viewOf(f.raw!).getFloat64(0, true));
+  Option.map(firstScalar(fields, fieldNumber, WIRE_I64), (value) =>
+    viewOf(value.raw!).getFloat64(0, true),
+  );
 
 /** The first `float` (32-bit) for a field number. */
 export const getFloat = (
   fields: ReadonlyArray<Field>,
   fieldNumber: number,
 ): Option.Option<number> =>
-  Option.map(firstScalar(fields, fieldNumber, WIRE_I32), (f) => viewOf(f.raw!).getFloat32(0, true));
+  Option.map(firstScalar(fields, fieldNumber, WIRE_I32), (value) =>
+    viewOf(value.raw!).getFloat32(0, true),
+  );
 
 /** How the elements of a repeated scalar field are encoded. */
 export type PackedType = "varint" | "sint" | "fixed32" | "fixed64" | "float" | "double";
@@ -262,12 +287,12 @@ const PACKED_SIZE: Record<PackedType, number> = {
 
 /** How to read one element of a packed run, or the value of one unpacked field. */
 const READ_ELEMENT: Record<PackedType, (r: ProtobufReader.ProtobufReader) => number> = {
-  varint: (r) => r.uint64Number(),
-  sint: (r) => r.sint64Number(),
-  fixed32: (r) => r.fixed32(),
-  float: (r) => r.float(),
-  fixed64: (r) => r.fixed64Number(),
-  double: (r) => r.double(),
+  varint: (protobufReader) => protobufReader.uint64Number(),
+  sint: (protobufReader) => protobufReader.sint64Number(),
+  fixed32: (protobufReader) => protobufReader.fixed32(),
+  float: (protobufReader) => protobufReader.float(),
+  fixed64: (protobufReader) => protobufReader.fixed64Number(),
+  double: (protobufReader) => protobufReader.double(),
 };
 
 /** The elements of one packed run. */
@@ -275,10 +300,10 @@ const readRun = (bytes: Uint8Array, type: PackedType, out: number[]): void => {
   const size = PACKED_SIZE[type];
   if (size !== 0 && bytes.length % size !== 0)
     throw codecError("Malformed", `protobuf: packed ${type} run of ${bytes.length} bytes`, 0);
-  const r = ProtobufReader.make(bytes);
+  const protobufReader = ProtobufReader.make(bytes);
   const read = READ_ELEMENT[type];
   rethrowing(() => {
-    while (!r.isDone()) out.push(read(r));
+    while (!protobufReader.isDone()) out.push(read(protobufReader));
   }, readError(0));
 };
 
@@ -296,16 +321,16 @@ export const getPacked = (
   const size = PACKED_SIZE[type];
   const wire = size === 0 ? WIRE_VARINT : size === 8 ? WIRE_I64 : WIRE_I32;
   const out: number[] = [];
-  for (const f of fields) {
-    if (f.field !== fieldNumber) continue;
-    if (f.bytes !== undefined) readRun(f.bytes, type, out);
-    else if (f.wire === wire)
+  for (const value of fields) {
+    if (value.field !== fieldNumber) continue;
+    if (value.bytes !== undefined) readRun(value.bytes, type, out);
+    else if (value.wire === wire)
       out.push(
         size !== 0
-          ? READ_ELEMENT[type](ProtobufReader.make(f.raw!))
+          ? READ_ELEMENT[type](ProtobufReader.make(value.raw!))
           : type === "sint"
-            ? unzigzagNumber(f.value!)
-            : f.value!,
+            ? unzigzagNumber(value.value!)
+            : value.value!,
       );
   }
   return out;

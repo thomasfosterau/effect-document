@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
  */
 
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -42,8 +42,8 @@ const BULLET = `<a:buChar char="-"/>`;
 const NUMBERED = (startAt?: number | string) =>
   `<a:buAutoNum type="arabicPeriod"${startAt === undefined ? "" : ` startAt="${startAt}"`}/>`;
 /** A list style whose `lvl` (1-9) has `inner`, e.g. a bullet, and `marL`. */
-const lvl = (n: number, inner: string, attrs = "") =>
-  `<a:lvl${n}pPr marL="${n * 300000}" ${attrs}>${inner}</a:lvl${n}pPr>`;
+const lvl = (count: number, inner: string, attrs = "") =>
+  `<a:lvl${count}pPr marL="${count * 300000}" ${attrs}>${inner}</a:lvl${count}pPr>`;
 const lst = (...levels: string[]) => `<a:lstStyle>${levels.join("")}</a:lstStyle>`;
 
 const master = (opts: { txStyles?: string; shapes?: string[] }) =>
@@ -69,16 +69,17 @@ const partText = (files: Record<string, Uint8Array>, path: string): string =>
   strFromU8(files[path] ?? new Uint8Array());
 
 /** A writer-made deck with its slide, layout, master (and presentation) parts replaced. */
-const deckOf = ({ slide: s, layout: l, master: m, presentation, edit }: Parts) =>
+const deckOf = ({ slide: text, layout: line, master: message, presentation, edit }: Parts) =>
   Effect.gen(function* () {
     const out = yield* makePptxWriter().write(
       trustAs<PptxFeature>(document([slideShow([slide([])])])),
     );
+
     assert(Predicate.isTagged(out, "Bytes"), "expected bytes");
     const files = unzipSync(out.bytes);
-    files["ppt/slides/slide1.xml"] = strToU8(`<p:sld ${NS}><p:cSld>${s}</p:cSld></p:sld>`);
-    if (l !== undefined) files["ppt/slideLayouts/slideLayout1.xml"] = strToU8(l);
-    if (m !== undefined) files["ppt/slideMasters/slideMaster1.xml"] = strToU8(m);
+    files["ppt/slides/slide1.xml"] = strToU8(`<p:sld ${NS}><p:cSld>${text}</p:cSld></p:sld>`);
+    if (line !== undefined) files["ppt/slideLayouts/slideLayout1.xml"] = strToU8(line);
+    if (message !== undefined) files["ppt/slideMasters/slideMaster1.xml"] = strToU8(message);
     if (presentation !== undefined)
       files["ppt/presentation.xml"] = strToU8(
         presentation(partText(files, "ppt/presentation.xml")),
@@ -91,13 +92,19 @@ const deckOf = ({ slide: s, layout: l, master: m, presentation, edit }: Parts) =
 const read = (content: Content) =>
   Effect.gen(function* () {
     const doc = yield* makePptxReader().read(content);
-    const deck = doc.blocks.find((b) => Predicate.isTagged(b, "SlideShow"));
+    const deck = doc.blocks.find((block) => Predicate.isTagged(block, "SlideShow"));
     assert(deck !== undefined, "expected a slide show");
-    const first = yield* Effect.fromOption(Arr.head(deck.slides));
+    const first = yield* Effect.fromOption(Array.head(deck.slides));
+
     return {
       layout: first.layout,
       places: first.shapes.map(({ geometry }) =>
-        Option.map(geometry, ({ x, y, width, height }) => [x, y, width, height]),
+        Option.map(geometry, ({ x: xValue, y: yValue, width, height }) => [
+          xValue,
+          yValue,
+          width,
+          height,
+        ]),
       ),
       shapes: first.shapes.map((sh): ReadonlyArray<Block> =>
         Predicate.isTagged(sh, "TextBox") || Predicate.isTagged(sh, "Placeholder")
@@ -108,16 +115,16 @@ const read = (content: Content) =>
   });
 
 /** A block's shape as a compact string: `P:a`, `H:a`, `UL[a|b]`, `OL3[a|b]`, nested lists in `(…)`. */
-const show = (b: Block): string => {
-  if (Predicate.isTagged(b, "Para")) return `P:${blocksToText([b]).trim()}`;
-  if (Predicate.isTagged(b, "Header")) return `H:${blocksToText([b]).trim()}`;
-  if (Predicate.isTagged(b, "BulletList") || Predicate.isTagged(b, "OrderedList")) {
-    const head = Predicate.isTagged(b, "BulletList")
+const show = (block: Block): string => {
+  if (Predicate.isTagged(block, "Para")) return `P:${blocksToText([block]).trim()}`;
+  if (Predicate.isTagged(block, "Header")) return `H:${blocksToText([block]).trim()}`;
+  if (Predicate.isTagged(block, "BulletList") || Predicate.isTagged(block, "OrderedList")) {
+    const head = Predicate.isTagged(block, "BulletList")
       ? "UL"
-      : `OL${Option.getOrElse(b.start, () => "")}`;
-    return `${head}[${b.items.map((item) => item.map((x) => (Predicate.isTagged(x, "Plain") ? blocksToText([x]).trim() : `(${show(x)})`)).join("")).join("|")}]`;
+      : `OL${Option.getOrElse(block.start, () => "")}`;
+    return `${head}[${block.items.map((item) => item.map((value) => (Predicate.isTagged(value, "Plain") ? blocksToText([value]).trim() : `(${show(value)})`)).join("")).join("|")}]`;
   }
-  return b._tag;
+  return block._tag;
 };
 const showAll = (blocks: ReadonlyArray<Block>) => blocks.map(show);
 
@@ -125,27 +132,28 @@ const showAll = (blocks: ReadonlyArray<Block>) => blocks.map(show);
 const firstShape = (parts: Parts) =>
   Effect.gen(function* () {
     const { shapes } = yield* read(yield* deckOf(parts));
+
     return showAll(shapes[0] ?? []);
   });
 
 /** The nesting of marks around a run's text, outermost first. */
-const marks = (i?: Inline): ReadonlyArray<string> =>
-  i !== undefined &&
-  (Predicate.isTagged(i, "Strong") ||
-    Predicate.isTagged(i, "Emph") ||
-    Predicate.isTagged(i, "Underline") ||
-    Predicate.isTagged(i, "Strikeout"))
-    ? [i._tag, ...marks(i.content[0])]
+const marks = (inline?: Inline): ReadonlyArray<string> =>
+  inline !== undefined &&
+  (Predicate.isTagged(inline, "Strong") ||
+    Predicate.isTagged(inline, "Emph") ||
+    Predicate.isTagged(inline, "Underline") ||
+    Predicate.isTagged(inline, "Strikeout"))
+    ? [inline._tag, ...marks(inline.content[0])]
     : [];
 
-/** `shape`, 10 points square, at (`x`, `x`) in points. */
-const placed = (x: number, shape: string) =>
+/** `shape`, 10 points square, at (`xValue`, `xValue`) in points. */
+const placed = (xValue: number, shape: string) =>
   shape.replace(
     "<p:spPr/>",
-    `<p:spPr><a:xfrm><a:off x="${x * 12_700}" y="${x * 12_700}"/><a:ext cx="127000" cy="127000"/></a:xfrm></p:spPr>`,
+    `<p:spPr><a:xfrm><a:off x="${xValue * 12_700}" y="${xValue * 12_700}"/><a:ext cx="127000" cy="127000"/></a:xfrm></p:spPr>`,
   );
 /** Where `placed` puts a shape. */
-const at = (x: number) => Option.some([x, x, 10, 10]);
+const at = (xValue: number) => Option.some([xValue, xValue, 10, 10]);
 const TITLE_PH = `<p:ph type="title"/>`;
 
 const BODY_PH = `<p:ph idx="1"/>`;
@@ -309,12 +317,12 @@ describe("PPTX inheritance", () => {
           }),
         }),
       );
-      const [x, y] = (shapes[0] ?? []).map((b) =>
-        Predicate.isTagged(b, "Para") ? marks(b.content[0]) : [],
+      const [inputs, outputs] = (shapes[0] ?? []).map((block) =>
+        Predicate.isTagged(block, "Para") ? marks(block.content[0]) : [],
       );
-      expect(x).toEqual(["Strikeout", "Underline", "Strong", "Emph"]);
+      expect(inputs).toEqual(["Strikeout", "Underline", "Strong", "Emph"]);
       // b="0" turns bold off; the rest is still inherited
-      expect(y).toEqual(["Strikeout", "Underline", "Emph"]);
+      expect(outputs).toEqual(["Strikeout", "Underline", "Emph"]);
     }),
   );
 
@@ -437,7 +445,7 @@ describe("PPTX inheritance", () => {
       const [result, diagnostics] = yield* collectDiagnostics(read(content));
       expect(result.layout).toEqual(Option.none());
       expect(showAll(result.shapes[0] ?? [])).toEqual(["P:a"]);
-      expect(diagnostics.map((d) => [d.code, d.path])).toEqual([
+      expect(diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.path])).toEqual([
         ["pptx.layoutMissing", ["ppt/slides/slide1.xml"]],
       ]);
     }),
@@ -457,7 +465,7 @@ describe("PPTX inheritance", () => {
       const [result, diagnostics] = yield* collectDiagnostics(read(content));
       expect(result.layout).toEqual(Option.some("L"));
       expect(showAll(result.shapes[0] ?? [])).toEqual(["UL[a]"]);
-      expect(diagnostics.map((d) => d.code)).toEqual(["pptx.masterMissing"]);
+      expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["pptx.masterMissing"]);
     }),
   );
 
@@ -469,13 +477,13 @@ describe("PPTX inheritance", () => {
           delete files["ppt/slideLayouts/slideLayout1.xml"];
         },
       });
-      const [a, notesA] = yield* collectDiagnostics(read(missing));
-      expect(showAll(a.shapes[0] ?? [])).toEqual(["P:a"]);
-      expect(notesA.map((d) => d.code)).toEqual(["pptx.layoutUnreadable"]);
+      const [first, notesA] = yield* collectDiagnostics(read(missing));
+      expect(showAll(first.shapes[0] ?? [])).toEqual(["P:a"]);
+      expect(notesA.map((data) => data.code)).toEqual(["pptx.layoutUnreadable"]);
       const broken = yield* deckOf({ slide: tree(sp(para("a"), BODY_PH)), layout: "<p:sldLayout" });
-      const [b, notesB] = yield* collectDiagnostics(read(broken));
-      expect(showAll(b.shapes[0] ?? [])).toEqual(["P:a"]);
-      expect(notesB.map((d) => d.code)).toEqual(["pptx.layoutUnreadable"]);
+      const [second, notesB] = yield* collectDiagnostics(read(broken));
+      expect(showAll(second.shapes[0] ?? [])).toEqual(["P:a"]);
+      expect(notesB.map((data) => data.code)).toEqual(["pptx.layoutUnreadable"]);
     }),
   );
 });
@@ -503,7 +511,7 @@ const withNotesPart = (part: string, ...shapes: string[]) =>
   });
 const skippedDetails = (content: Content) =>
   Effect.map(collectDiagnostics(read(content)), ([, found]) =>
-    found.filter((d) => d.code === "pptx.contentSkipped").map((d) => d.detail),
+    found.filter((data) => data.code === "pptx.contentSkipped").map((data) => data.detail),
   );
 const frame = (held: string) =>
   `<p:graphicFrame><a:graphic><a:graphicData>${held}</a:graphicData></a:graphic></p:graphicFrame>`;
