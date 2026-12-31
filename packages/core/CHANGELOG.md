@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-document
 
+## 0.9.3
+
+### Patch Changes
+
+- [#440](https://github.com/thomasfosterau/effect-document/pull/440) [`037a8c6`](https://github.com/thomasfosterau/effect-document/commit/037a8c606d75c95b97119e524c2eb8213703e454) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Bundlers now drop the parts of the library an app doesn't use: `dist/` has one file per module, and the calls each makes while loading are marked pure.
+
 ## 0.9.2
 
 ### Patch Changes
