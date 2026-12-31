@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-document
 
+## 0.10.0
+
+### Minor Changes
+
+- [#442](https://github.com/thomasfosterau/effect-document/pull/442) [`edb24b0`](https://github.com/thomasfosterau/effect-document/commit/edb24b0708b328d64404e3c4ae46eec1c66c0c91) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `/rtf` reads and writes tables: merged cells, header rows, column widths and alignment, captions, and tables in cells. The `Rtf` profile now allows `block.table`, so converting to RTF keeps tables. Text in RTF cells, which used to be read as tab-separated paragraphs, is now in a `Table`. A table's foot is written as body rows, with an `rtf.tableFoot` diagnostic.
+
 ## 0.9.3
 
 ### Patch Changes
