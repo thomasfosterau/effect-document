@@ -122,7 +122,6 @@ const flateDecode = (data: Uint8Array, limit: number): Uint8Array => {
 /** Deflate data for a FlateDecode stream. */
 export const flateEncode = (data: Uint8Array): Uint8Array => zlibSync(data);
 
-/** Undo a PNG (10-15) or TIFF (2) predictor. */
 /** The PNG predictor's addend for one byte (types 1–4; 0 for None and unknown types). */
 const pngDelta = (type: number, left: number, up: number, upLeft: number): number => {
   if (type === 1) return left;
@@ -168,6 +167,7 @@ const pngUnpredict = (data: Uint8Array, bpp: number, rowLength: number): Uint8Ar
   return out;
 };
 
+/** Undo a PNG (10-15) or TIFF (2) predictor. */
 const unpredict = (data: Uint8Array, parms: Option.Option<PdfDict>): Uint8Array => {
   const predictor = num(parms, "Predictor", 1);
   if (predictor <= 1) return data;
@@ -176,6 +176,10 @@ const unpredict = (data: Uint8Array, parms: Option.Option<PdfDict>): Uint8Array 
   const columns = num(parms, "Columns", 1);
   const bpp = Math.max(1, Math.ceil((colors * bpc) / 8));
   const rowLength = Math.ceil((colors * bpc * columns) / 8);
+  // the file gives all three, and rows of no width never reach the data's end
+  if (!(rowLength >= 1)) {
+    throw new PdfFilterError({ filter: "Predictor", reason: "its rows have no width" });
+  }
   if (predictor !== 2) return pngUnpredict(data, bpp, rowLength);
   // sub-byte TIFF prediction is vanishingly rare
   return bpc === 8 ? tiffUnpredict(data, bpp, rowLength) : data;

@@ -43,7 +43,7 @@ import { attemptRepairable, PdfFilterError, type PdfLimits } from "./cos/limits.
 import { PdfEncryptedError } from "./cos/serialize.ts";
 import { isString, latin1ToBytes } from "./cos/objects.ts";
 import { decodeTextString } from "./text/encodings.ts";
-import { type PageText, extractPageText } from "./text/extract.ts";
+import { type PageText, extractText } from "./text/extract.ts";
 import { layoutBlocks, structureBlocks } from "./text/layout.ts";
 import { readStructure } from "./text/structure.ts";
 import { readOutline } from "./text/outline.ts";
@@ -83,7 +83,7 @@ export const readMeta = (file: PdfFile): Meta => {
 
 /**
  * A PDF failure's `ParseError` code: `LimitExceeded` when the parser
- * refused input nested too deeply or a stream decoded past the
+ * refused input nested too deeply or the file went past the
  * {@link PdfLimits}, `MalformedBinary` for any other syntax or
  * filter failure, `Encrypted` for an encrypted file.
  */
@@ -102,7 +102,7 @@ const pdfPosition = (cause: unknown): Option.Option<SourcePosition> =>
 
 /**
  * Open a PDF, failing with a `ParseError` if it can't be read or is encrypted,
- * or if its streams decode past `limits`.
+ * or if its streams decode past `limits`, which reading its text keeps to as well.
  */
 export const openPdf = (
   input: Content,
@@ -131,8 +131,7 @@ export const openPdf = (
   );
 
 /** The positioned text of every page. */
-export const readPages = (file: PdfFile): PageText[] =>
-  file.pages().map((page) => extractPageText(file, page));
+export const readPages = (file: PdfFile): PageText[] => extractText(file);
 
 /** Whether a page has any visible text. */
 const hasText = (page: PageText): boolean => page.glyphs.some((glyph) => glyph.text.trim() !== "");
@@ -182,9 +181,9 @@ const recognizePage = (
   ).pipe(Effect.map((glyphs) => ({ ...page, glyphs: glyphs.flat() })));
 };
 
-/** Options for the PDF reader: the decompression and nesting-depth limits, and the OCR engine. */
+/** Options for the PDF reader: the decompression, repeated-work and nesting-depth limits, and the OCR engine. */
 export interface PdfReaderOptions {
-  /** Decompression-bomb limits (stream size, total size, filters); see `PdfLimits`. */
+  /** Limits on stream size, total size, filters and repeated work; see `PdfLimits`. */
   readonly limits?: Option.Option<PdfLimits>;
   /**
    * The deepest nesting (e.g. lists inside lists) the reader accepts before

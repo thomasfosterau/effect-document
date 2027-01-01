@@ -120,7 +120,8 @@ export class PdfFile {
   private readonly objectStreams = new Map<number, Map<number, PdfObject>>();
   private readonly loading = new Set<number>();
   private rebuilt: XrefChain | undefined;
-  private readonly limits: ResolvedPdfLimits;
+  /** The limits the file was opened with, the ones left out filled in. */
+  readonly limits: ResolvedPdfLimits;
   /** The bytes streams have decoded to so far, image data aside. */
   private decoded = 0;
 
@@ -298,11 +299,10 @@ export class PdfFile {
   }
 
   private decodeWithin(stream: PdfStream, resolve: (o?: PdfObject) => PdfObject): Decoded {
-    const { maxStreamSize, maxTotalSize, maxFilters } = this.limits;
+    const { maxStreamSize, maxTotalSize } = this.limits;
     const decoded = decodeFilters(stream.dict, stream.data, resolve, {
+      ...this.limits,
       maxStreamSize: Math.min(maxStreamSize, maxTotalSize - this.decoded),
-      maxTotalSize,
-      maxFilters,
     });
     // data with no filter is the file's own bytes
     if (decoded.data !== stream.data) this.decoded += decoded.data.length;

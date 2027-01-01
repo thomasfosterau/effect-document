@@ -523,6 +523,8 @@ const refused = (data: Uint8Array, given: PdfLimits) =>
     (error) => Option.getOrUndefined(error.code),
   );
 
+const repeats = (most: number): PdfLimits => ({ maxRepeatedWork: Option.some(most) });
+
 const inflated = (data: Uint8Array, max: number) =>
   applyFilter("FlateDecode", data, undefined, max);
 
@@ -609,6 +611,48 @@ describe("decompression limits", () => {
     expect(applyFilter(name, data, undefined, size)).toHaveLength(size);
     expect(() => applyFilter(name, data, undefined, size - 1)).toThrow(/bytes allowed/);
   });
+
+  test.each([{ Columns: 0 }, { Columns: -1 }, { Colors: 0 }])(
+    "a predictor whose rows have no width is refused, not undone forever: %o",
+    (parms) => {
+      const data = flateEncode(enc("text"));
+      const undo = (Predictor: number) =>
+        applyFilter("FlateDecode", data, Option.some(pdfDict({ Predictor, ...parms })));
+      expect(() => undo(2)).toThrow(/no width/);
+      expect(() => undo(12)).toThrow(/no width/);
+    },
+  );
+
+  it.effect("repeated forms and nested replacement text stop at the limit", () =>
+    Effect.gen(function* () {
+      const paints = "/X Do ".repeat(20);
+      const font = pdfDict({ Type: pdfName("Font"), Subtype: pdfName("Type1") });
+      const resources = (form: number) =>
+        pdfDict({ Font: pdfDict({ F: font }), XObject: pdfDict({ X: pdfRef(form) }) });
+      const form = (content: string, inner: number) =>
+        pdfStream(pdfDict({ Subtype: pdfName("Form"), Resources: resources(inner) }), enc(content));
+      const shown = "BT /F 12 Tf (abcd) Tj ET ";
+      // 20 x 20 paints, all but one of the inner form a repeat
+      const forms = onePage(pdfStream(pdfDict(), enc(paints)), resources(5), [
+        [5, form(paints, 6)],
+        [6, form(shown, 6)],
+      ]);
+      const spans = onePage(
+        pdfStream(
+          pdfDict(),
+          enc("/Span << /ActualText (x) >> BDC ".repeat(100) + shown + "EMC ".repeat(100)),
+        ),
+        resources(5),
+      );
+      expect(yield* refused(forms, repeats(5000))).toBe("LimitExceeded");
+      expect(yield* refused(spans, repeats(300))).toBe("LimitExceeded");
+      yield* makePdfReader({ limits: Option.some(repeats(50_000)) }).read(bytes(forms));
+      yield* makePdfReader({ limits: Option.some(repeats(500)) }).read(bytes(spans));
+      // painting each form once repeats nothing
+      const once = onePage(pdfStream(pdfDict(), enc("/X Do")), resources(5), [[5, form(shown, 5)]]);
+      yield* makePdfReader({ limits: Option.some(repeats(0)) }).read(bytes(once));
+    }),
+  );
 
   test("an xref stream whose rows have no width is refused, not read forever", () => {
     const dict = { Type: pdfName("XRef"), W: pdfArray([0, 0, 0]), Index: pdfArray([0, 1e15]) };

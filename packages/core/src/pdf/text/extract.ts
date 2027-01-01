@@ -11,6 +11,7 @@
  * the page paints, so the reader can find scanned pages and OCR them.
  */
 
+import * as Array from "effect/Array";
 import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
@@ -28,7 +29,7 @@ import {
   isStream,
   isString,
 } from "../cos/objects.ts";
-import { attemptRepairable } from "../cos/limits.ts";
+import { attemptRepairable, PdfFilterError } from "../cos/limits.ts";
 import { type Operation, parseContentStream } from "../cos/parser.ts";
 import { decodeTextString } from "./encodings.ts";
 import { type PdfFont, sharedFont } from "./font.ts";
@@ -189,8 +190,45 @@ const MAX_FORM_DEPTH = 12;
 /** Applies one content-stream operator; `n(i)` reads operand `i` as a number (0 if absent). */
 type OperatorHandler = (operands: ReadonlyArray<PdfObject>, n: (i: number) => number) => void;
 
+/** What repeating work has cost one read, against its file's `maxRepeatedWork`. */
+class RepeatedWork {
+  private spent = 0;
+  private readonly painted = new Set<PdfStream>();
+  private readonly limit: number;
+
+  constructor(limit: number) {
+    this.limit = limit;
+  }
+
+  spend(cost: number): void {
+    this.spent += cost;
+    if (this.spent > this.limit) {
+      throw new PdfFilterError({
+        filter: "Content stream",
+        reason: `its forms or marked text repeat more than the ${this.limit} operators and characters allowed`,
+        code: Option.some("LimitExceeded"),
+      });
+    }
+  }
+
+  /** Count painting `form`; the first time is the file's own content, and free. */
+  paint(form: PdfStream, cost: number): void {
+    if (this.painted.has(form)) this.spend(cost);
+    else this.painted.add(form);
+  }
+}
+
 /** Extract the positioned text of one page. */
-export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
+export const extractPageText = (file: PdfFile, page: PdfPage): PageText =>
+  pageText(file, page, new RepeatedWork(file.limits.maxRepeatedWork));
+
+/** Extract the positioned text of every page, which share one `maxRepeatedWork`. */
+export const extractText = (file: PdfFile): PageText[] => {
+  const work = new RepeatedWork(file.limits.maxRepeatedWork);
+  return file.pages().map((page) => pageText(file, page, work));
+};
+
+const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText => {
   const { matrix: base, width, height } = pageMatrix(page);
   const glyphs: TextGlyph[] = [];
   const images: PageImage[] = [];
@@ -412,7 +450,8 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           if (!Option.contains(subtype, "Form") || forms.has(xobj)) return;
           const parsed = attemptRepairable(() => formContent(file, xobj));
           if (Result.isFailure(parsed)) return;
-          const contents = parsed.success;
+          const { operations, cost } = parsed.success;
+          work.paint(xobj, cost);
           const matrix = file.lookupArray(xobj.dict, "Matrix").pipe(
             Option.flatMap((pdfArray) =>
               toMatrix(pdfArray.items.map((item) => file.resolve(item))),
@@ -421,7 +460,7 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
           );
           forms.add(xobj);
           run(
-            contents,
+            operations,
             Option.getOrElse(file.lookupDict(xobj.dict, "Resources"), () => resources),
             mul(matrix, gs.ctm),
             depth + 1,
@@ -469,6 +508,8 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
             popResult.start >= glyphs.length
           )
             return;
+          // spans nest, so an outer one goes over the glyphs of every inner one again
+          if (Array.isArrayNonEmpty(marked)) work.spend(glyphs.length - popResult.start);
           // the replacement text goes on the first glyph; the rest are silenced
           // (which then reaches as far as they do along its line, so no gap shows after it)
           const first = glyphs[popResult.start]!;
@@ -503,14 +544,43 @@ export const extractPageText = (file: PdfFile, page: PdfPage): PageText => {
   return { width, height, glyphs, links: linksOf(file, page, base), images };
 };
 
-/** Form XObjects' operations: a form such as a page header is painted on every page. */
-const formCache = new WeakMap<PdfStream, ReadonlyArray<Operation>>();
+/** A form's operations, and what painting it once costs, in operators and characters. */
+interface FormContent {
+  readonly operations: ReadonlyArray<Operation>;
+  readonly cost: number;
+}
 
-/** A Form XObject's content operations, decoded and parsed once. */
-const formContent = (file: PdfFile, form: PdfStream): ReadonlyArray<Operation> => {
-  const operations = formCache.get(form) ?? parseContentStream(file.decode(form).data);
-  formCache.set(form, operations);
-  return operations;
+/** What setting up to paint a form costs, whatever is in it, as a number of operators. */
+const PAINT_COST = 10;
+
+const charactersIn = (operand: PdfObject): number =>
+  isString(operand)
+    ? operand.bytes.length
+    : isArray(operand)
+      ? operand.items.reduce<number>(
+          (total, item) => total + (isString(item) ? item.bytes.length : 1),
+          0,
+        )
+      : 0;
+
+const contentCost = (operations: ReadonlyArray<Operation>): number =>
+  operations.reduce(
+    (total, { operands }) =>
+      operands.reduce<number>((cost, operand) => cost + charactersIn(operand), total + 1),
+    PAINT_COST,
+  );
+
+/** Form XObjects' operations: a form such as a page header is painted on every page. */
+const formCache = new WeakMap<PdfStream, FormContent>();
+
+/** A Form XObject's content, decoded and parsed once. */
+const formContent = (file: PdfFile, form: PdfStream): FormContent => {
+  const cached = formCache.get(form);
+  if (cached !== undefined) return cached;
+  const operations = parseContentStream(file.decode(form).data);
+  const content = { operations, cost: contentCost(operations) };
+  formCache.set(form, content);
+  return content;
 };
 
 /** A page's content operations (its `/Contents` streams, concatenated). */
