@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-document
 
+## 0.11.0
+
+### Minor Changes
+
+- [#444](https://github.com/thomasfosterau/effect-document/pull/444) [`d652057`](https://github.com/thomasfosterau/effect-document/commit/d6520577fc2839dacf24a80d2b95d5eeea71adf5) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `/pdf` no longer hangs on two kinds of small, hostile file. A stream predictor whose rows have no width (`/Columns 0`) is refused; with the TIFF predictor it was undone forever. Painting nested forms over and over, and replacing text inside nested marked spans (`/ActualText`), now counts towards a new `PdfLimits` entry, `maxRepeatedWork` (10 million operators and characters by default), and the read fails with `LimitExceeded` past it. Painting a form for the first time in a read counts nothing.
+
 ## 0.10.0
 
 ### Minor Changes
