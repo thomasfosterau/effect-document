@@ -36,8 +36,8 @@
     "unused": 2700
   },
   "@thomasfosterau/effect-document/Markdown": {
-    "gzip": 27600,
-    "unused": 4000
+    "gzip": 53500,
+    "unused": 19400
   },
   "@thomasfosterau/effect-document/ooxml": {
     "gzip": 90000,

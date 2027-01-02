@@ -47,6 +47,7 @@ import * as Keynote from "@thomasfosterau/effect-document/Keynote";
 import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Markdown from "@thomasfosterau/effect-document/Markdown";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 import * as Rtf from "@thomasfosterau/effect-document/Rtf";
@@ -201,6 +202,13 @@ const CASES: ReadonlyArray<Case> = [
     format: "pandoc-json",
     read: Pandoc.makePandocReader().read,
     sample: Effect.orDie(Effect.map(Pandoc.makePandocWriter().write(trustAs(PROSE)), bytesOf)),
+    zip: false,
+    asText: true,
+  },
+  {
+    format: "markdown",
+    read: Markdown.makeMarkdownReader().read,
+    sample: Effect.orDie(Effect.map(Markdown.makeMarkdownWriter().write(trustAs(PROSE)), bytesOf)),
     zip: false,
     asText: true,
   },

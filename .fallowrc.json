@@ -10,7 +10,7 @@
     "packages/core/src/rtf/index.ts",
     "packages/core/src/pandoc/index.ts",
     "packages/core/src/encoding/index.ts",
-    "packages/core/src/markdown/Markdown.ts",
+    "packages/core/src/markdown/index.ts",
     "packages/core/src/ooxml/index.ts",
     "packages/core/src/ooxml/xlsx/index.ts",
     "packages/core/src/ooxml/docx/index.ts",
