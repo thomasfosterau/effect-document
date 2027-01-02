@@ -265,7 +265,11 @@ const hyperlinkRuns = (link: Link, fmt: Fmt, rel: RelCollector): string => {
     : `r:id="${rel.addLink(REL_HYPERLINK, link.target.url, true)}"`;
   // The look comes from the Hyperlink style rather than a direct underline,
   // so the reader doesn't mistake it for an `Underline`.
-  return `<w:hyperlink ${target}>${inlineRuns(link.content, { ...fmt, link: true }, rel)}</w:hyperlink>`;
+  const tip = Option.match(link.target.title, {
+    onNone: () => "",
+    onSome: (title) => ` w:tooltip="${escapeAttr(title)}"`,
+  });
+  return `<w:hyperlink ${target}${tip}>${inlineRuns(link.content, { ...fmt, link: true }, rel)}</w:hyperlink>`;
 };
 
 /** An image as a drawing, or its alternate text when the document lacks its file. */

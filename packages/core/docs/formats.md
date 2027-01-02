@@ -26,10 +26,10 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `inline.code` | – | – | – | – | – | – | RW | RW | RW | RW | – | – | – |
 | `inline.math` | – | – | – | – | – | – | – | RW | RW | – | – | – | – |
 | `inline.rawInline` | – | – | – | – | – | – | – | RW | RW | RW | – | – | – |
-| `inline.link` | – | – | RW | RW | RW | – | RW | RW | RW | RW | R | R | R |
+| `inline.link` | – | – | RW | RW | RW | RW | RW | RW | RW | RW | R | R | R |
 | `inline.image` | – | – | – | RW | – | – | – | RW | RW | RW | R | R | – |
 | `inline.note` | – | – | – | RW | – | – | – | RW | RW | – | – | R | – |
-| `inline.span` | – | – | – | RW | – | – | – | RW | – | – | – | – | – |
+| `inline.span` | – | – | – | RW | – | RW | – | RW | – | – | – | – | – |
 | `block.plain` | – | – | – | RW | RW | RW | RW | RW | RW | RW | R | R | – |
 | `block.para` | – | – | RW | RW | RW | RW | RW | RW | RW | RW | R | R | – |
 | `block.lineBlock` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
@@ -72,7 +72,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `doc.font` | – | – | RW | – | – | – | – | – | – | – | – | – | – |
 | `review.comments` | – | – | RW | – | – | – | – | – | – | – | – | – | – |
 | `review.threads` | – | – | RW | – | – | – | – | – | – | – | – | – | – |
-| `attr.id` | – | – | – | R*W* | – | – | – | RW | – | – | – | – | – |
+| `attr.id` | – | – | – | R*W* | – | R*W* | – | RW | – | – | – | – | – |
 | `attr.classes` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
 | `attr.keyValue` | – | – | R | R*W* | R*W* | – | – | RW | – | – | R* | – | – |
 | `attr.style` | – | – | – | R*W* | – | – | – | – | – | – | – | – | – |

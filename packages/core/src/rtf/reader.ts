@@ -54,11 +54,13 @@ import {
 } from "../io/index.ts";
 import { skippedContent } from "../io/skipped.ts";
 import type { ListEntry } from "../io/lists.ts";
+import { hyperlinkField } from "../io/fields.ts";
 import { limitNestingDepth } from "../io/reader.ts";
 import { DEFAULT_MAX_NESTING_DEPTH } from "../schema/depth.ts";
 import { CHARSET_CODE_PAGES, decoderFor, isLeadByte, latin1 } from "./codePages.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import type { Align } from "./table.ts";
+import { headingParts, ParagraphInlines } from "./inlines.ts";
 import { indentOf, ListTables, ParagraphNumbering } from "./lists.ts";
 import { type Placement, TableStack } from "./tableStack.ts";
 
@@ -93,6 +95,16 @@ interface State extends Fmt {
   listTable: Option.Option<"words" | "text">;
   /** Inside a paragraph's own numbering (`\pn`), or the text it has around the number. */
   numbering: Option.Option<"words" | "before" | "after">;
+  /** The field (`\field`) the group is in, and whether it is in its instruction. */
+  field: Option.Option<Field>;
+  isInstruction: boolean;
+  /** Inside the name of a bookmark, at the start or end of it. */
+  bookmark: Option.Option<"start" | "end">;
+}
+
+/** A field, and its instruction as far as it has been read. */
+interface Field {
+  instruction: string;
 }
 
 /** A shape, and whether it has a text box. */
@@ -104,7 +116,7 @@ interface Shape {
 interface Anchor {
   /** How many groups deep the text box is. */
   readonly depth: number;
-  readonly para: Array<Inline>;
+  readonly para: ParagraphInlines;
   readonly props: ParagraphProperties;
   readonly tables: TableStack;
   readonly begunItem: Option.Option<ListEntry>;
@@ -223,8 +235,6 @@ const DESTINATIONS = new Set([
   "objdata",
   "nonshppict",
   "shpinst",
-  // field instructions (the result, `\fldrslt`, is the visible text)
-  "fldinst",
   // list numbering text, which is regenerated from the list definition
   "listtext",
   "pntext",
@@ -401,7 +411,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   if (!source.startsWith("{\\rtf"))
     fail("Not an RTF document: expected it to start with {\\rtf", "WrongFormat");
 
-  let para: Inline[] = [];
+  let para = new ParagraphInlines();
   let pendingText = "";
   let pendingFmt: Fmt = plainFmt;
 
@@ -422,6 +432,12 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   let boxed: ReadonlyArray<Block> = [];
   // whether a `\*` has been read, and the word after it not yet
   let starred = false;
+
+  let bookmarkName = "";
+  // the bookmarks that links in the document go to
+  const linked = new Set(
+    globalThis.Array.from(source.matchAll(/\\\\l\s+"([^"]*)"/g), ([, name]) => name ?? ""),
+  );
 
   // code pages: the document's (\ansicpg), and each font's (\fcharset, \cpg)
   let documentCodePage = 1252;
@@ -446,6 +462,9 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       unicodeTwin: false,
       listTable: Option.none(),
       numbering: Option.none(),
+      field: Option.none(),
+      isInstruction: false,
+      bookmark: Option.none(),
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
@@ -490,9 +509,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   const takeContent = (): ReadonlyArray<Inline> => {
     flushBytes();
     flushText();
-    const content = para;
-    para = [];
-    return content;
+    return para.take();
   };
   const isListed = (): boolean => Option.isSome(props.list) || Option.isSome(props.numbering);
   /** The paragraph's place in a list, if it is an item of one: call it once a paragraph, as it counts them. */
@@ -521,7 +538,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     }
     const style = styles.get(props.style);
     if (Option.isSome(heading))
-      tables.paragraph(place, Option.some(new Header({ level: heading.value, content })));
+      tables.paragraph(
+        place,
+        Option.some(new Header({ level: heading.value, ...headingParts(content) })),
+      );
     else if (style !== undefined && styleName(style).toLowerCase() === "caption")
       tables.caption(place, new Para({ content }));
     else tables.paragraph(place, Option.some(new Para({ content })));
@@ -551,7 +571,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
         entry.value,
         Option.match(heading, {
           onNone: () => new Plain({ content }),
-          onSome: (level) => new Header({ level, content }),
+          onSome: (level) => new Header({ level, ...headingParts(content) }),
         }),
       );
     begunItem = isMarked ? Option.none() : Option.orElse(entry, () => begunItem);
@@ -562,7 +582,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   const hasContent = (): boolean => {
     flushBytes();
     flushText();
-    return Array.isReadonlyArrayNonEmpty(para) || Array.isReadonlyArrayNonEmpty(boxed);
+    return !para.isEmpty || Array.isReadonlyArrayNonEmpty(boxed);
   };
   const append = (text: string): void => {
     // a heading style's own bold (repeated inline for readers that ignore styles) isn't Strong
@@ -571,7 +591,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     const fmt: Fmt = {
       bold: state.bold && !styleBold,
       italic: state.italic,
-      underline: state.underline,
+      underline: state.underline && !para.isLinkLook,
       strike: state.strike,
     };
     if (pendingText !== "" && !fmtEq(fmt, pendingFmt)) flushText();
@@ -589,6 +609,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     emit(decoded);
   };
   const pushText = (text: string): void => {
+    if (top().skip) {
+      skippedText(text);
+      return;
+    }
     flushBytes();
     emit(text);
   };
@@ -718,7 +742,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     Object.assign(state, plainFmt, { skip: false, font: Option.none(), shape: Option.none() });
     flushText();
     anchors.push({ depth: stack.length, para, props, tables, begunItem, boxed });
-    para = [];
+    para = new ParagraphInlines();
     props = plainParagraph();
     begunItem = Option.none();
     tables = new TableStack(textWidth);
@@ -733,6 +757,29 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       anchors.pop();
       ({ para, props, tables, begunItem } = anchor);
     }
+  };
+  /** The result of a field, which is the text of a link if the field is one. */
+  const startResult: WordHandler = (state) => {
+    const target = Option.flatMap(state.field, ({ instruction }) => hyperlinkField(instruction));
+    if (Option.isSome(target) && isShown(state))
+      para.startLink(target.value, stack.length, state.underline);
+  };
+  const bookmarkWord =
+    (end: "start" | "end"): WordHandler =>
+    (state) => {
+      state.skip = true;
+      if (!isInShown()) return;
+      state.bookmark = Option.some(end);
+      bookmarkName = "";
+    };
+  /** The group of a bookmark's name has closed. Hidden ones (`_GoBack`) are kept only where a link goes to them. */
+  const endBookmarkName = (end: "start" | "end"): void => {
+    const name = bookmarkName.trim();
+    if (name === "" || (name.startsWith("_") && !linked.has(name))) return;
+    flushBytes();
+    flushText();
+    if (end === "start") para.startBookmark(name);
+    else para.endBookmark(name);
   };
   const alignment = (align: Option.Option<Align>): WordHandler =>
     paraProperty(() => {
@@ -863,6 +910,16 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       uc: (state, _, count) => {
         if (count !== undefined && count >= 0) state.uc = count;
       },
+      field: (state) => {
+        state.field = Option.some({ instruction: "" });
+      },
+      fldinst: (state) => {
+        state.skip = true;
+        state.isInstruction = isInShown();
+      },
+      fldrslt: startResult,
+      bkmkstart: bookmarkWord("start"),
+      bkmkend: bookmarkWord("end"),
       shp: startShape,
       shpgrp: startShape,
       do: startShape,
@@ -927,9 +984,11 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     return 0;
   };
 
-  /** Text that is no part of the body: what the list tables or a numbering put around a number. */
+  /** Text that is no part of the body: of a field's instruction, a bookmark's name or what is around a list's numbers. */
   const skippedText = (text: string): void => {
-    const { listTable, numbering } = top();
+    const { listTable, numbering, field, isInstruction, bookmark } = top();
+    if (isInstruction && Option.isSome(field)) field.value.instruction += text;
+    if (Option.isSome(bookmark)) bookmarkName += text;
     if (Option.contains(listTable, "text"))
       for (let index = 0; index < text.length; index++) lists.character(text.charCodeAt(index));
     else if (
@@ -1006,7 +1065,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     if (group) flushText();
     if (Predicate.isTagged(token, "Open")) stack.push(cloneState(top()));
     else if (Predicate.isTagged(token, "Close")) {
-      stack.pop();
+      const closed = stack.pop();
+      if (closed !== undefined && Option.isSome(closed.bookmark))
+        endBookmarkName(closed.bookmark.value);
+      para.endGroups(stack.length);
       endTextBoxes(stack.length);
     } else if (Predicate.isTagged(token, "Word"))
       fallback = handleControlWord(token.word, token.param);

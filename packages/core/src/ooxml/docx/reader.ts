@@ -63,6 +63,7 @@ import {
   type Reader,
   type Sniffer,
 } from "../../io/index.ts";
+import { hyperlinkField } from "../../io/fields.ts";
 import {
   requiredXml,
   OpcLimits,
@@ -187,17 +188,6 @@ interface Field {
   readonly result: Piece[];
 }
 
-/** `HYPERLINK "url"` or `HYPERLINK \l "anchor"` as a link target, if it is one. */
-const hyperlinkField = (instr: string): Option.Option<string> => {
-  const match = instr.trim().match(/^HYPERLINK\b(.*)$/i);
-  if (match === null) return Option.none();
-  const args = match[1]!;
-  const anchor = args.match(/\\l\s+"([^"]*)"/);
-  if (anchor !== null) return Option.some(`#${anchor[1]}`);
-  const url = args.match(/^\s*"([^"]*)"/) ?? args.match(/^\s*(\S+)/);
-  return Option.map(Option.fromNullOr(url), (input) => input[1]!);
-};
-
 /** Which bookmarks (by name) become spans carrying their name as an id. */
 type BookmarkFilter = (name: string) => boolean;
 
@@ -255,9 +245,9 @@ class InlineCollector {
   }
 
   private emitField(field: Field): void {
-    const url = hyperlinkField(field.instr);
+    const target = hyperlinkField(field.instr);
     const inlines = field.result.filter((piece): piece is Inline => piece !== PAGE_BREAK);
-    if (Option.isSome(url)) this.push(new Link({ content: inlines, target: { url: url.value } }));
+    if (Option.isSome(target)) this.push(new Link({ content: inlines, target: target.value }));
     else for (const piece of field.result) this.push(piece);
   }
 
@@ -384,21 +374,25 @@ class InlineCollector {
   private hyperlink(el: XmlElement): void {
     const id = getAttr(el, "id");
     const anchor = getAttr(el, "anchor");
-    const url =
-      id !== undefined ? (this.refs.rels.get(id) ?? "") : anchor !== undefined ? `#${anchor}` : "";
+    const address = id === undefined ? "" : (this.refs.rels.get(id) ?? "");
+    const url = `${address}${anchor === undefined ? "" : `#${anchor}`}`;
+    const title = Option.filter(
+      Option.fromUndefinedOr(getAttr(el, "tooltip")),
+      (tip) => tip !== "",
+    );
     const content = this.inner(el).filter((piece): piece is Inline => piece !== PAGE_BREAK);
-    this.push(new Link({ content, target: { url } }));
+    this.push(new Link({ content, target: { url, title } }));
   }
 
   private fldSimple(el: XmlElement): void {
     const result = this.inner(el);
-    const url = hyperlinkField(getAttr(el, "instr") ?? "");
-    if (Option.isNone(url)) {
+    const target = hyperlinkField(getAttr(el, "instr") ?? "");
+    if (Option.isNone(target)) {
       for (const piece of result) this.push(piece);
       return;
     }
     const content = result.filter((piece): piece is Inline => piece !== PAGE_BREAK);
-    this.push(new Link({ content, target: { url: url.value } }));
+    this.push(new Link({ content, target: target.value }));
   }
 }
 

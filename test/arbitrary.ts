@@ -181,7 +181,7 @@ const inlines = (
     if (has("inline.link") && !inLink) {
       segments.push(
         Arbitrary.map(
-          Arbitrary.all([inlines(ctx, depth - 1, true), word]),
+          Arbitrary.all([inlines(inside(ctx, "inline.link"), depth - 1, true), word]),
           ([content, path]): Inline =>
             new Link({ content, target: { url: `https://example.com/${path}` } }),
         ),

@@ -239,6 +239,7 @@ const CASES: ReadonlyArray<Case> = [
   {
     format: Rtf.format,
     family: "prose",
+    limits: [{ erase: wholeSpanHeadings }],
     runs: 100,
   },
   {
