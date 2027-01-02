@@ -250,6 +250,15 @@ describe("PPTX inheritance", () => {
     }),
   );
 
+  it.effect("text in a symbol font is the characters it shows", () =>
+    Effect.gen(function* () {
+      const run = `<a:r><a:rPr><a:latin typeface="Arial"/><a:sym typeface="Wingdings"/></a:rPr><a:t>a\uf0e0</a:t></a:r>`;
+      expect(yield* firstShape({ slide: tree(sp(`<a:p>${run}</a:p>`, TITLE_PH)) })).toEqual([
+        "H:a\u{1f86a}",
+      ]);
+    }),
+  );
+
   it.effect("a paragraph's lvl picks the list style's level", () =>
     Effect.gen(function* () {
       const shown = yield* firstShape({

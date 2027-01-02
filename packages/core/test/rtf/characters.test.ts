@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { describe, expect } from "vite-plus/test";
 import {
+  blocksToText,
   document,
   emph,
   header,
@@ -103,6 +104,32 @@ describe("RTF character formatting", () => {
       expect(loss.isLossless).toBe(true);
       const back = yield* makeRtfReader().read(yield* makeRtfWriter().write(doc));
       expect(back.blocks).toEqual(blocks);
+    }),
+  );
+});
+
+/** A `SYMBOL` field with its result. */
+const field = (instruction: string, result = "") =>
+  `{\\field{\\*\\fldinst SYMBOL ${instruction}}{\\fldrslt ${result}}}`;
+
+describe("RTF text in symbol fonts", () => {
+  const FONTS =
+    "{\\fonttbl{\\f0\\fcharset0 Arial;}{\\f3\\froman\\fcharset2{\\*\\panose 05050102010706020507}Symbol;}" +
+    "{\\f10\\fnil\\fcharset2 Wingdings{\\*\\falt Arial};}{\\f11\\fcharset2 Unknown;}{\\f12\\fcharset0 Symbol;}}";
+
+  it.effect("is the characters it shows, however their codes are written", () =>
+    Effect.gen(function* () {
+      const body = `${FONTS}{\\f3 a\\'b7\\u-3999?\\u98? \\emdash\\~}{\\f10 \\'fc}{\\f11 a\\'b7}{\\f12 a}a`;
+      expect(blocksToText(yield* read(body))).toBe("α•αβ —\u00a0✓a·aa");
+    }),
+  );
+
+  it.effect("a SYMBOL field is its character, in the font it names or the text's", () =>
+    Effect.gen(function* () {
+      const body =
+        `${FONTS}${field('183 \\\\f "Symbol" \\\\s 10')}${field("0xe0 \\\\f Wingdings")}{\\f3 ${field("97", "a")}}` +
+        `${field('108 \\\\f "Arial"')}${field("8364 \\\\u")}${field("128")}.`;
+      expect(blocksToText(yield* read(body))).toBe("•🡪αl€€.");
     }),
   );
 });
