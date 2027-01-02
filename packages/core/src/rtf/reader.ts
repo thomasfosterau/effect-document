@@ -34,6 +34,7 @@ import {
   Header,
   type Inline,
   LineBreak,
+  type Meta,
   Note,
   Para,
   Plain,
@@ -70,6 +71,7 @@ import { Rtf, type RtfFeature } from "./profile.ts";
 import type { Align } from "./table.ts";
 import { DrawingProperties, PictureReader } from "./pictures.ts";
 import { headingParts, ParagraphInlines } from "./inlines.ts";
+import { type InfoGroup, InfoReader } from "./info.ts";
 import { indentOf, ListTables, ParagraphNumbering } from "./lists.ts";
 import { type Placement, TableStack } from "./tableStack.ts";
 
@@ -108,6 +110,8 @@ interface State extends CharacterFormat {
   /** The properties of the picture or shape the group is in, and what of one is here. */
   properties: Option.Option<DrawingProperties>;
   property: Option.Option<"name" | "value">;
+  /** What the group is of the document's properties. */
+  info: Option.Option<InfoGroup>;
   /** The object the group is in, until its result. */
   object: Option.Option<EmbeddedObject>;
 }
@@ -215,20 +219,16 @@ const DESTINATIONS = new Set([
   "fonttbl",
   "colortbl",
   "stylesheet",
-  "info",
   "revtbl",
   "pgdsctbl",
   "filetbl",
   "rsidtbl",
-  "generator",
   "xmlnstbl",
   "themedata",
   "colorschememapping",
   "datastore",
   "latentstyles",
   "mmathPr",
-  "operator",
-  "company",
   // headers, footers and the lines between the text and its notes
   "header",
   "headerl",
@@ -408,6 +408,7 @@ interface Parsed {
   readonly skipped: ReadonlyArray<string>;
   readonly endnotes: number;
   readonly resources: Resources;
+  readonly meta: Meta;
 }
 
 type WordHandler = (state: State, on: boolean, n?: number) => void;
@@ -450,6 +451,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   let boxed: ReadonlyArray<Block> = [];
   let endnotes = 0;
   const media = new MediaBag();
+  const info = new InfoReader((text) => decoderFor(documentCodePage)(text));
   // whether a note's own number was just read: the space after it is no part of the note's text
   let isAfterMark = false;
   // whether a `\*` has been read, and the word after it not yet
@@ -492,6 +494,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       properties: Option.none(),
       property: Option.none(),
       object: Option.none(),
+      info: Option.none(),
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
@@ -1096,6 +1099,14 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
         state.skip = !state.unicodeTwin;
         state.unicodeTwin = false;
       },
+      info: (state) => {
+        state.skip = true;
+        if (isInShown()) state.info = Option.some({ kind: "info", key: "" });
+      },
+      generator: (state) => {
+        state.skip = true;
+        if (isInShown()) state.info = Option.some(info.start("creator"));
+      },
       fonttbl: (state) => {
         state.skip = true;
         state.fontTable = true;
@@ -1133,6 +1144,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       return 0;
     }
     if (Option.isSome(state.picture)) state.picture.value.word(word, currentUndefined);
+    if (Option.isSome(state.info))
+      state.info = Option.some(info.word(state.info.value, word, currentUndefined));
     const special = HashMap.get(SPECIAL_CHARACTERS, word);
     if (Option.isSome(special)) {
       pushText(special.value);
@@ -1159,7 +1172,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
 
   /** Text that is no part of the body: of a field's instruction, a bookmark's name or what is around a list's numbers. */
   const skippedText = (text: string): void => {
-    const { listTable, numbering, field, isInstruction, bookmark } = top();
+    const { listTable, numbering, field, isInstruction, bookmark, info: group } = top();
+    if (Option.isSome(group)) info.text(group.value, text);
     if (isInstruction && Option.isSome(field)) field.value.instruction += text;
     if (Option.isSome(bookmark)) bookmarkName += text;
     drawingText(text);
@@ -1173,6 +1187,18 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       props.numbering.value.text(text, numbering.value);
   };
 
+  /** A run of source text in a destination. A property's may be bytes, and the second of a pair may be ASCII. */
+  const skippedRun = (text: string): void => {
+    const { info: property } = top();
+    if (Option.isNone(property)) {
+      skippedText(text);
+      return;
+    }
+    for (const character of text)
+      if (character < "\x80" || binary) info.byte(property.value, character.charCodeAt(0));
+      else info.text(property.value, character);
+  };
+
   /** A run of source text (after any `\uN` fallback is skipped). */
   const textRun = (raw: string): void => {
     let text = raw;
@@ -1184,7 +1210,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     }
     if (top().skip) {
       if (top().fontTable && Option.isSome(fontDef)) fontDef.value.name += text;
-      skippedText(text);
+      skippedRun(text);
       return;
     }
     // a double-byte character's trail byte may be written literally: `\'83e`
@@ -1245,7 +1271,9 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       return;
     }
     if (Predicate.isTagged(token, "Hex")) {
-      if (top().skip) skippedText(String.fromCharCode(token.byte));
+      const { skip, info: property } = top();
+      if (Option.isSome(property)) info.byte(property.value, token.byte);
+      else if (skip) skippedText(String.fromCharCode(token.byte));
       else pushByte(token.byte);
       return;
     }
@@ -1274,18 +1302,18 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   flushPara();
   const blocks = tables.end();
   for (const { content } of shapes) if (!content.isRead) skipped.push("shapes");
-  return { blocks, skipped, endnotes, resources: media.resources };
+  return { blocks, skipped, endnotes, resources: media.resources, meta: info.meta };
 };
 
 /** Read RTF content into a document; a failure is a `DocumentParseError`. */
 const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, DocumentParseError> =>
   Effect.try({
     try: () => {
-      const { blocks, skipped, endnotes, resources } = Predicate.isTagged(input, "Text")
+      const { blocks, skipped, endnotes, resources, meta } = Predicate.isTagged(input, "Text")
         ? parseRtf(input.text, false)
         : parseRtf(latin1(input.bytes), true);
       return {
-        doc: trustAs<RtfFeature>(document(blocks, {}, resources)),
+        doc: trustAs<RtfFeature>(document(blocks, meta, resources)),
         diagnostics: [...skippedContent("rtf", skipped), ...endnoteDiagnostics("rtf", endnotes)],
       };
     },

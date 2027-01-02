@@ -26,6 +26,7 @@ import type {
   Image,
   Inline,
   Link,
+  Meta,
   Note,
   OrderedList,
   Para,
@@ -52,6 +53,7 @@ import { drawnSize, hasOtherAttributes, pictureContent } from "../io/pictures.ts
 import { inlinesToText } from "../schema/index.ts";
 import { EMU_PER_TWIP, pictureGroup } from "./pictures.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
+import { infoDiagnostics, renderInfo } from "./info.ts";
 import { ListTablesWriter } from "./listWriter.ts";
 import { renderTable } from "./tableWriter.ts";
 import {
@@ -387,7 +389,11 @@ const renderBlocks = (blocks: ReadonlyArray<Block>, place: Place, layout: Layout
 const fontName = (name: string): string => escapeRtf(name.replaceAll(";", ""));
 
 /** The RTF header: code page, fonts, colours, styles and page setup. */
-const renderHeader = (options: RtfWriterOptions, { bodySize, eol, lists }: Layout): string => {
+const renderHeader = (
+  options: RtfWriterOptions,
+  { bodySize, eol, lists }: Layout,
+  meta: Meta,
+): string => {
   const fonts =
     `{\\fonttbl{\\f0\\fswiss\\fcharset0 ${fontName(settingOr(options.font, "Helvetica"))};}` +
     `{\\f1\\fmodern\\fcharset0 Courier New;}}`;
@@ -412,7 +418,7 @@ const renderHeader = (options: RtfWriterOptions, { bodySize, eol, lists }: Layou
     )
     .join("");
   return (
-    `{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1${eol}${fonts}${eol}${COLORS}${eol}${styles}${eol}${lists.render(eol)}` +
+    `{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1${eol}${fonts}${eol}${COLORS}${eol}${styles}${eol}${lists.render(eol)}${renderInfo(meta, escapeRtf, eol)}` +
     `${page}\\f0\\fs${bodySize}${eol}`
   );
 };
@@ -483,8 +489,11 @@ export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> 
         images: { missing: 0, unknown: 0, attributed: 0 },
       };
       const body = renderBlocks(doc.blocks, FLOW, layout);
-      const content = text(`${renderHeader(options, layout)}${body}}`);
-      return Effect.as(logDiagnostics(writeDiagnostics(layout)), content);
+      const content = text(`${renderHeader(options, layout, doc.meta)}${body}}`);
+      return Effect.as(
+        logDiagnostics([...writeDiagnostics(layout), ...infoDiagnostics(doc.meta)]),
+        content,
+      );
     });
   return makeWriter("rtf", Rtf, write);
 };
