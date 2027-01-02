@@ -90,13 +90,15 @@ import { pictureExtras, readPicture } from "./pictures.ts";
 import { readTable, tableSize } from "./tables.ts";
 import { MediaReader } from "../shared/media.ts";
 import { PptxRead, type PptxReadFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
-import { checked, setting, settingOr } from "../../io/settings.ts";
+import { checked, optionOf, setting, settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the PPTX reader: zip resource limits. */
 export const PptxReaderOptions = Schema.Struct({
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
   limits: setting(OpcLimits),
+  /** The password of a protected file. */
+  password: setting(Schema.RedactedFromValue(Schema.String)),
 });
 export type PptxReaderOptions = typeof PptxReaderOptions.Type;
 
@@ -448,7 +450,11 @@ export const makePptxReader = (given: PptxReaderOptions = {}): Reader<PptxReadFe
   const read = (input: Content): Effect.Effect<Doc<PptxReadFeature>, DocumentParseError> =>
     Effect.try({
       try: () => {
-        const pkg = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
+        const pkg = new OpcReader(
+          contentToBytes(input),
+          settingOr(options.limits, {}),
+          optionOf(options.password),
+        );
         const presPath = pkg.rootTarget("/officeDocument", "ppt/presentation.xml");
         pkg.expectMainPart(presPath, "pptx", MAIN_CONTENT_TYPES);
         const pres = requiredXml(pkg, presPath, "presentation");

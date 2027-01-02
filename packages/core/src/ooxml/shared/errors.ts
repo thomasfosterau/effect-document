@@ -5,7 +5,8 @@
 
 import * as Option from "effect/Option";
 import { DocumentParseError, type ParseErrorCode, SourcePosition } from "../../io/index.ts";
-import { OpcError, type OpcErrorKind, XmlPartError } from "./opc.ts";
+import { XmlPartError } from "./opc.ts";
+import { OpcError, type OpcErrorKind } from "./opcError.ts";
 
 /** The `DocumentParseError` code of each package failure. */
 const OPC_CODE = {
@@ -14,6 +15,7 @@ const OPC_CODE = {
   MissingPart: "MissingPart",
   InvalidContainer: "InvalidContainer",
   Encrypted: "Encrypted",
+  Unsupported: "Unsupported",
 } as const satisfies Record<OpcErrorKind, ParseErrorCode>;
 
 /** A reader's `DocumentParseError` for anything thrown while reading an OOXML package. */

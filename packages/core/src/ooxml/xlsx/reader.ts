@@ -117,6 +117,8 @@ export const XlsxReaderOptions = Schema.Struct({
   maxCells: limitSetting,
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
   limits: setting(OpcLimits),
+  /** The password of a protected file. */
+  password: setting(Schema.RedactedFromValue(Schema.String)),
   /**
    * A preview read: keep at most this many rows of each worksheet
    * (rows the sheet holds, a header row counting as one). A workbook with a
@@ -428,7 +430,11 @@ export const makeXlsxReader = (given: XlsxReaderOptions = {}): Reader<XlsxReadFe
     Effect.gen(function* () {
       const { pkg, workbookPath, relationships } = yield* Effect.try({
         try: () => {
-          const opened = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
+          const opened = new OpcReader(
+            contentToBytes(input),
+            settingOr(options.limits, {}),
+            optionOf(options.password),
+          );
           if (Option.isNone(opened.text("_rels/.rels")))
             throw new OpcError("MissingPart", "Missing required package part: _rels/.rels");
           const mainPath = opened.rootTarget(REL_OFFICE_DOCUMENT_SUFFIX, "xl/workbook.xml");
