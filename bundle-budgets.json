@@ -43,6 +43,10 @@
     "gzip": 53500,
     "unused": 19400
   },
+  "@thomasfosterau/effect-document/Html": {
+    "gzip": 33000,
+    "unused": 15200
+  },
   "@thomasfosterau/effect-document/ooxml": {
     "gzip": 116600,
     "unused": 16500

@@ -126,6 +126,7 @@ layer(ModuleGraph.layer)("module graph", (it) => {
         PandocCli: [],
         Encoding: ["@thomasfosterau/effect-ext"],
         Markdown: [parse],
+        Html: [xml],
         ooxml: [parse, xml, "fflate"],
         Xlsx: [parse, xml, "fflate"],
         Docx: [parse, xml, "fflate"],

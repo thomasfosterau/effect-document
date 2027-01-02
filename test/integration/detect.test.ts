@@ -42,6 +42,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 import * as Rtf from "@thomasfosterau/effect-document/Rtf";
@@ -62,6 +63,7 @@ const FORMATS = [
   Pages.format,
   Keynote.format,
   Markdown.format,
+  Html.format,
 ];
 
 /** The id of the format `detect` ranks first, or "nothing". */
@@ -102,6 +104,7 @@ const WRITTEN: ReadonlyArray<readonly [string, () => ReturnType<typeof writeWith
   ["pandoc-json", () => writeWith(Pandoc.format, prose)],
   ["rtf", () => writeWith(Rtf.format, prose)],
   ["markdown", () => writeWith(Markdown.format, prose)],
+  ["html", () => writeWith(Html.format, prose)],
 ];
 
 /** A fixture's bytes. */

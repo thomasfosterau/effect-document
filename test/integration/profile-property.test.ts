@@ -33,6 +33,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 import * as Rtf from "@thomasfosterau/effect-document/Rtf";
@@ -300,6 +301,7 @@ const CASES: ReadonlyArray<Case> = [
   { format: Pandoc.format, family: "prose", runs: 100 },
   { format: Markdown.format, family: "prose", runs: 200 },
   { format: Markdown.commonmarkFormat, family: "prose", runs: 100 },
+  { format: Html.format, family: "prose", runs: 200 },
 ];
 
 describe("every write-profile document round-trips", () => {

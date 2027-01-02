@@ -27,6 +27,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 import * as Rtf from "@thomasfosterau/effect-document/Rtf";
@@ -63,6 +64,7 @@ const COLUMNS: ReadonlyArray<Column> = [
   columnOf("Pandoc", Pandoc.format),
   columnOf("Markdown", Markdown.format),
   columnOf("CommonMark", Markdown.commonmarkFormat),
+  columnOf("HTML", Html.format),
   columnOf("Keynote", Keynote.format),
   columnOf("Pages", Pages.format),
   columnOf("Numbers", Numbers.format),

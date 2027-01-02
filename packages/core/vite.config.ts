@@ -22,6 +22,7 @@ export const options: PackageConfigOptions = {
     PandocCli: "src/pandoc/cli.ts",
     Encoding: "src/encoding/index.ts",
     Markdown: "src/markdown/index.ts",
+    Html: "src/html/index.ts",
     Xlsx: "src/ooxml/xlsx/index.ts",
     Docx: "src/ooxml/docx/index.ts",
     Pptx: "src/ooxml/pptx/index.ts",

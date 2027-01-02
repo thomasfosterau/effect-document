@@ -7,7 +7,7 @@
  *   without the sample's text fails.
  * - `qpdf --check` passes on every PDF sample, and `pdftotext` finds every
  *   word of the sample's text in it.
- * - `pandoc` reads every DOCX, Pandoc JSON and Markdown sample and finds every word of its
+ * - `pandoc` reads every DOCX, Pandoc JSON, Markdown and HTML sample and finds every word of its
  *   text, and the JSON it writes for a Markdown document reads without loss and
  *   writes back the same. Through `pandocFormat` it converts other formats.
  *
@@ -57,6 +57,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import { pandocFormat } from "@thomasfosterau/effect-document/PandocCli";
 import { makePdfWriter } from "@thomasfosterau/effect-document/Pdf";
@@ -373,6 +374,7 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
       { extension: "json", from: "json", writer: Pandoc.makePandocWriter() },
       { extension: "md", from: "gfm", writer: Markdown.makeMarkdownWriter() },
       { extension: "md", from: "commonmark", writer: Markdown.makeCommonMarkWriter() },
+      { extension: "html", from: "html", writer: Html.makeHtmlWriter() },
     ])("$from: every feature sample's text comes back", ({ extension, from, writer }, ctx) =>
       Effect.gen(function* () {
         ctx.skip(yield* skip("pandoc"));
