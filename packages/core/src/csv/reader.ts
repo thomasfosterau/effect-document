@@ -27,7 +27,7 @@ import {
 import { type Doc, type FeaturesOf, trustAs } from "../profile/index.ts";
 import {
   type Content,
-  contentToText,
+  logDiagnostics,
   markTruncated,
   text as textContent,
   type DocumentParseError,
@@ -36,6 +36,8 @@ import {
 } from "../io/index.ts";
 import { Csv } from "../profile/profiles.ts";
 import { checked, limitSetting, optionOf, setting, settingOr } from "../io/settings.ts";
+import { undecodable, withText } from "../io/decode.ts";
+import { textEncodingOf } from "../io/textEncoding.ts";
 import { StandardDialect, CsvDialect } from "./dialect.ts";
 import {
   csvPrefix,
@@ -212,7 +214,7 @@ const windowOf =
     if (Predicate.isTagged(input, "Text"))
       return { text: input.text.slice(0, size), whole: size >= input.text.length };
     const whole = size >= input.bytes.length;
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder(textEncodingOf(input.bytes));
     return { text: decoder.decode(input.bytes.subarray(0, size), { stream: !whole }), whole };
   };
 
@@ -677,9 +679,11 @@ export const makeCsvReader = (given: CsvReaderOptions = {}): Reader<CsvFeature> 
     Effect.suspend(() => {
       const records = Math.max(0, Math.floor(maxRows));
       const prefix = csvPrefix(windowOf(input), settings.dialect, settings, records);
-      return Effect.map(readAll(textContent(prefix.text)), (doc) =>
-        prefix.more ? markTruncated(doc, { maxRows, sheets: [sheetName] }) : doc,
+      const doc = Effect.map(readAll(textContent(prefix.text)), (whole) =>
+        prefix.more ? markTruncated(whole, { maxRows, sheets: [sheetName] }) : whole,
       );
+      const diagnostics = Option.toArray(undecodable("csv", input, prefix.text));
+      return Effect.andThen(logDiagnostics(diagnostics), doc);
     });
 
   const read = (input: Content): Effect.Effect<Doc<CsvFeature>, DocumentParseError> =>
@@ -689,16 +693,15 @@ export const makeCsvReader = (given: CsvReaderOptions = {}): Reader<CsvFeature> 
     });
 
   const readAll = (input: Content): Effect.Effect<Doc<CsvFeature>, DocumentParseError> =>
-    Effect.suspend(() => {
-      const source = contentToText(input);
-      return Option.match(
+    withText("csv", input, (source) =>
+      Option.match(
         Option.flatMap(fused, (one) => one(stripBom(source))),
         {
           onSome: (rows) => Effect.succeed(asDocument(rows)),
           onNone: () => generalRead(source),
         },
-      );
-    });
+      ),
+    );
 
   /** The general path: scan, then type by column, then build. */
   const generalRead = (source: string): Effect.Effect<Doc<CsvFeature>, DocumentParseError> =>
@@ -716,7 +719,11 @@ export const makeCsvReader = (given: CsvReaderOptions = {}): Reader<CsvFeature> 
     );
 
   const readStream = (input: Content): Stream.Stream<ReadonlyArray<string>, DocumentParseError> =>
-    scanStreamWith(Stream.make(contentToText(input)), settings.dialect, settings);
+    Stream.unwrap(
+      withText("csv", input, (source) =>
+        Effect.succeed(scanStreamWith(Stream.make(source), settings.dialect, settings)),
+      ),
+    );
 
   return makeReader({ format: "csv", profile: Csv, read, readStream: Option.some(readStream) });
 };

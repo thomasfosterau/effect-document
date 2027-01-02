@@ -41,13 +41,8 @@ import {
   TableRow,
 } from "../schema/index.ts";
 import { type Doc, type Profile, trustAs } from "../profile/index.ts";
-import {
-  contentToText,
-  DocumentParseError,
-  limitNestingDepth,
-  makeReader,
-  type Reader,
-} from "../io/index.ts";
+import { DocumentParseError, limitNestingDepth, makeReader, type Reader } from "../io/index.ts";
+import { withText } from "../io/decode.ts";
 import { checked, limitSetting, setting, settingOr } from "../io/settings.ts";
 import * as Tree from "./Markdown.ts";
 import { type Issues, logIssues, note } from "./notes.ts";
@@ -352,7 +347,7 @@ const readerOf =
       format,
       profile,
       readStream: Option.none(),
-      read: (content) => read(contentToText(content)),
+      read: (content) => withText(format, content, read),
     });
   };
 

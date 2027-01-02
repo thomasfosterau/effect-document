@@ -8,7 +8,13 @@ import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
-import type { Content, Sniff, Sniffer } from "../io/index.ts";
+import {
+  bytes as textBytes,
+  type Content,
+  contentToText,
+  type Sniff,
+  type Sniffer,
+} from "../io/index.ts";
 import type { CsvDialect } from "./dialect.ts";
 import { readCsvRows } from "./reader.ts";
 
@@ -22,8 +28,8 @@ const sampleText = (content: Content): Option.Option<string> => {
   if (Predicate.isTagged(content, "Text"))
     return Option.some(content.text.slice(0, SNIFF_SAMPLE_BYTES));
   const bytes = content.bytes.subarray(0, SNIFF_SAMPLE_BYTES);
-  if (bytes.includes(0)) return Option.none();
-  return Option.some(new TextDecoder("utf-8").decode(bytes));
+  // (UTF-16 has zero bytes, and a mark that says so)
+  return Option.liftPredicate(contentToText(textBytes(bytes)), (text) => !text.includes("\0"));
 };
 
 /** The fields each sampled line splits into by `separator`, outside double quotes. */
