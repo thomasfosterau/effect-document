@@ -163,7 +163,7 @@ The root entry exports each area below but `Encoding` as a namespace (`import { 
 | `addResource` / `AddedResource` | function / interface | Add a resource to a media bag under its content id, returning the existing id for content it already holds. |
 | `contentId` | function | An id derived from a resource's bytes. |
 | `sameResource` | function | Whether two resources hold the same bytes of the same media type. |
-| `imageInfo` | function | A PNG, JPEG, GIF or SVG's media type, pixel size and recorded resolution, read from its header. |
+| `imageInfo` | function | A PNG, JPEG, JPEG 2000, GIF or SVG's media type, pixel size and recorded resolution, read from its header. |
 | `ImageInfo` / `Dpi` | interface | What `imageInfo` returns. |
 | `emuExtent` / `EmuExtent` | function / interface | An image's natural size in EMUs (DOCX and PPTX extents). |
 | `DEFAULT_DPI` / `EMU_PER_INCH` | const | 96, the resolution assumed when none is recorded; 914 400 EMUs to the inch. |
