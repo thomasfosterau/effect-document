@@ -141,8 +141,101 @@ describe("HTML text", () => {
         ),
       ],
     ],
+    [
+      "MathML that has no TeX is turned into it, and an empty equation is its alternate text",
+      `<p><math display="block"><mi>x</mi><mo>=</mo><mfrac><mrow><mo>&minus;</mo><mi>b</mi></mrow><msqrt><mn>2</mn></msqrt></mfrac></math> <math alttext="a squared"></math></p>`,
+      [
+        para(
+          new Math({ mathType: "display", text: String.raw`x=\frac{-b}{\sqrt{2}}` }),
+          str(" a squared"),
+        ),
+      ],
+    ],
   ])("%s", ([, html, blocks]) =>
     Effect.map(read(html), (doc) => expect(doc.blocks).toEqual(blocks)),
+  );
+});
+
+describe("MathML in HTML", () => {
+  it.effect.each<readonly [name: string, mathml: string, tex: string]>([
+    [
+      "brackets that are a pair",
+      "<mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo>",
+      String.raw`\left(\frac{a}{b}\right)`,
+    ],
+    [
+      "brackets that are two pairs",
+      "<mo>(</mo><mi>a</mi><mo>)</mo><mo>+</mo><mo>(</mo><mi>b</mi><mo>)</mo>",
+      "(a)+(b)",
+    ],
+    [
+      "an element for brackets",
+      `<mfenced open="[" close=")"><mi>a</mi><mi>b</mi></mfenced>`,
+      "[a,b)",
+    ],
+    [
+      "a name and what it is of",
+      "<mi>sin</mi><mo>&ApplyFunction;</mo><mi>x</mi>",
+      String.raw`\sin x`,
+    ],
+    [
+      "primes after what has them",
+      "<mi>f</mi><mo>&Prime;</mo><msub><mi>′</mi><mn>1</mn></msub>",
+      "f'''_1",
+    ],
+    [
+      "scripts before something",
+      "<mmultiscripts><mi>X</mi><mi>a</mi><none/><mprescripts/><mi>b</mi><none/></mmultiscripts>",
+      "{}_bX_a",
+    ],
+    [
+      "a line over several letters",
+      "<mover><mrow><mi>a</mi><mi>b</mi></mrow><mo>¯</mo></mover>",
+      String.raw`\overline{ab}`,
+    ],
+    [
+      "an arrow with a name",
+      "<mover><mo>→</mo><mi>f</mi></mover>",
+      String.raw`\overset{f}{\rightarrow}`,
+    ],
+    [
+      "columns with their sides",
+      `<mtable><mtr><mtd style="text-align: right"><mi>a</mi></mtd><mtd columnalign="left"><mo>=</mo></mtd></mtr></mtable>`,
+      String.raw`\begin{aligned}a & =\end{aligned}`,
+    ],
+    [
+      "an equation with its number",
+      "<mtable><mlabeledtr><mtd><mtext>(1)</mtext></mtd><mtd><mi>E</mi></mtd></mlabeledtr></mtable>",
+      String.raw`\begin{matrix}E & \text{(1)}\end{matrix}`,
+    ],
+    [
+      "letters with a style",
+      `<mi mathvariant="double-struck">R</mi><mi>ℝ</mi><mi mathvariant="normal">d</mi>`,
+      String.raw`\mathbb{RR}\mathrm{d}`,
+    ],
+  ])("%s", ([, mathml, tex]) =>
+    Effect.map(read(`<p><math><mrow>${mathml}</mrow></math></p>`), (doc) =>
+      expect(doc.blocks).toEqual([para(new Math({ mathType: "inline", text: tex }))]),
+    ),
+  );
+
+  it.effect.each<readonly [name: string, options: HtmlWriterOptions, html: string]>([
+    [
+      "is how equations are written",
+      {},
+      `<p><math><semantics><mrow><mi>a</mi><mo>&lt;</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">a&lt;1</annotation></semantics></math></p>`,
+    ],
+    [
+      "is not, where a script is to show them",
+      { math: Option.some("tex") },
+      String.raw`<p><span class="math inline">\(a&lt;1\)</span></p>`,
+    ],
+  ])("%s", ([, options, html]) =>
+    Effect.gen(function* () {
+      const blocks = [para(new Math({ mathType: "inline", text: "a<1" }))];
+      expect(yield* write(blocks, options)).toBe(html);
+      expect((yield* read(html)).blocks).toEqual(blocks);
+    }),
   );
 });
 

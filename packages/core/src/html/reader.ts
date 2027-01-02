@@ -463,13 +463,12 @@ class PageReader {
 
   // -- equations -------------------------------------------------------------
 
-  /** An equation, by the TeX that is with it. Whether the element is one. */
+  /** An equation, or the text there is instead if it is empty. Whether the element is one. */
   private equation(el: HtmlElement, line: Line): boolean {
     const found = mathOf(el, this.page.isBlock(el));
     if (Option.isSome(found)) line.push(found.value);
     else if (el.namespace === "mathml") {
-      this.skip("equations without TeX");
-      line.text(textOf(el));
+      line.text(attributeValue(el, "alttext") || textOf(el));
     }
     return Option.isSome(found) || el.namespace === "mathml";
   }

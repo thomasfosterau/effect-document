@@ -28,7 +28,7 @@ Elements that say what something is become nodes, and the ones that only lay out
 - **Lists**: a list's start and its kind of numbers. What is wrongly between two items belongs to the first. Terms right after one another share the definitions that follow, as one term with line breaks.
 - **Tables**: caption, column widths, alignment and merged cells. The rows at the start that have only `th` cells are the head if there is no `thead`.
 - **Notes**: a link to an item of a section of notes (`role="doc-endnotes"`, or the class `footnotes` or `references`), or to an element with the role `doc-footnote`, is a `Note` with its text. Links back to the text are left out. Notes that nothing refers to stay where they are.
-- **Equations**: the TeX in `span.math`, in KaTeX's output and in MathML's annotations. MathML without TeX is read as its text, with an `html.contentSkipped` diagnostic.
+- **Equations**: the TeX in `span.math`, in KaTeX's output and in MathML's annotations. MathML without TeX is turned into TeX. Its colours, sizes and `mphantom` are not read.
 - **Images**: one that has its file in its address (`data:`) has it in the document's media bag. Others keep their address, and nothing is fetched.
 - **Code**: a `pre`'s language is from the class of it or the `code` in it (`language-ts`, `lang-ts`).
 - **Metadata**: the title, `lang` (as `language`), and the `meta` elements for the author, description and keywords.
@@ -41,7 +41,7 @@ Bytes are in the encoding their byte order mark or `meta` names. A page that nam
 
 What the writer makes reads back as the same document. Where HTML has no element:
 
-- Equations are TeX between `\(` and `\)` or `\[` and `\]` in a `span.math`, where MathJax and KaTeX's auto-render find them. Without a script, a page shows the TeX.
+- Equations are MathML, which browsers show without a script, with their TeX in an `annotation`. TeX that isn't understood is shown as it is. With `math: "tex"` they are TeX between `\(` and `\)` or `\[` and `\]` in a `span.math`, where MathJax and KaTeX's auto-render find them.
 - Small caps, aligned cells and column widths are styles. Spaces that a browser would join are in a `span` that keeps them, except at the end of a line, where none shows.
 - Lines of verse are `div`s in a `div.line-block`.
 - Notes are in a section at the end, each with a link back.

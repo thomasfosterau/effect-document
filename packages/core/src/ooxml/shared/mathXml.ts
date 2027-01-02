@@ -1,6 +1,6 @@
 /** The equations of Word and PowerPoint, as XML. */
 
-import { type MathElement } from "../../math/office.ts";
+import { type MathElement } from "../../math/element.ts";
 import { officeEquation } from "../../math/writeOffice.ts";
 import type { Math as Equation } from "../../schema/index.ts";
 import { escapeAttr, escapeXml } from "./xml.ts";

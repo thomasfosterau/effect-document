@@ -2,7 +2,7 @@
 
 import * as Array from "effect/Array";
 import * as HashSet from "effect/HashSet";
-import type { MathElement } from "../math/office.ts";
+import type { MathElement } from "../math/element.ts";
 
 /** An element that is being read. */
 export interface MathGroup extends MathElement {
