@@ -11,13 +11,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { pipe } from "effect/Function";
 import {
-  bytes,
   cell,
   document,
   Document,
   encodeDocument,
-  isTruncated,
-  type DocumentParseError,
   type SheetCell,
   SheetRow,
   type WorksheetRow,
@@ -26,12 +23,17 @@ import {
   rowEntries,
   sheetRow,
   sparseRow,
-  text,
-  trustAs,
   Worksheet,
   worksheet,
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  isTruncated,
+  type DocumentParseError,
+  text,
   SourcePosition,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Io";
 import {
   type CsvDialect,
   type CsvFeature,

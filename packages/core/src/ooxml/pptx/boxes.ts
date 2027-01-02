@@ -6,7 +6,7 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import { ShapeGeometry } from "../../index.ts";
+import { ShapeGeometry } from "../../schema/index.ts";
 import { findChild, type XmlElement } from "../shared/index.ts";
 import { intAttr, isOn } from "../shared/attributes.ts";
 import { EMU_PER_POINT } from "./frame.ts";

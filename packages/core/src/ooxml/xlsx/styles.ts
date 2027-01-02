@@ -22,7 +22,7 @@ import {
   Style,
   styledCell,
   type VerticalAlign,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { bordersOf } from "./borders.ts";
 import { colorOf, type Palette, paletteOf } from "./colors.ts";
 import { DAYS_1904, dateOfSerial, defaultDateFormat, isDateFormat } from "./dates.ts";

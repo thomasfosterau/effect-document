@@ -13,16 +13,13 @@ import { assert, describe, expect } from "vite-plus/test";
 import {
   type Block,
   blocksToText,
-  bytes,
-  collectDiagnostics,
-  collectFeatures,
-  type Content,
   document,
   type Inline,
   slide,
   slideShow,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { collectFeatures, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics, type Content } from "@thomasfosterau/effect-document/Io";
 import { makePptxReader, makePptxWriter, type PptxFeature } from "../../../src/ooxml/pptx/index.ts";
 
 const NS = `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`;

@@ -1,4 +1,4 @@
-# Pandoc JSON (`/pandoc`)
+# Pandoc JSON (`/Pandoc`)
 
 [Pandoc](https://pandoc.org)'s document model in its JSON form, which `pandoc -t json` writes and `pandoc -f json` reads: a reader and a writer for the `Pandoc` profile, which is every prose block and inline with ids, classes and key/value attributes. Through the `pandoc` program it connects this package to every format Pandoc converts (Markdown, HTML, LaTeX, EPUB, Org, Typst and so on). It needs no peer dependency, and doesn't run `pandoc` itself.
 
@@ -6,14 +6,15 @@
 
 ```ts
 import * as Effect from "effect/Effect";
-import { bytes, contentToText, convert } from "@thomasfosterau/effect-document";
-import { Docx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
+import { Io } from "@thomasfosterau/effect-document";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 
 // then: pandoc -f json -t markdown
 const docxToPandoc = (file: Uint8Array) =>
-  Effect.map(convert({ from: Docx.format, to: Pandoc.format, input: bytes(file) }), ({ content }) =>
-    contentToText(content),
+  Effect.map(
+    Io.convert({ from: Docx.format, to: Pandoc.format, input: Io.bytes(file) }),
+    ({ content }) => Io.contentToText(content),
   );
 ```
 
@@ -41,7 +42,7 @@ Each name in brackets is a diagnostic, with the code `pandoc-json.<name>`, that 
 
 ## API reference
 
-### `@thomasfosterau/effect-document/pandoc`
+### `@thomasfosterau/effect-document/Pandoc`
 
 | Export | Kind | Description |
 | --- | --- | --- |

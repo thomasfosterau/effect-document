@@ -12,7 +12,7 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { Encoding } from "@thomasfosterau/effect-ext/Encoding";
-import { type Content, DocumentParseError, SourcePosition, text, type Text } from "../index.ts";
+import { type Content, DocumentParseError, SourcePosition, text, type Text } from "../io/index.ts";
 
 /** How much of the input {@link detectEncoding} looks at: the first 64 KiB, as `detect`'s sniffers do. */
 export const ENCODING_SAMPLE_BYTES = 64 * 1024;

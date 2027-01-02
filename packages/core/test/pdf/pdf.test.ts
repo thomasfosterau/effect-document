@@ -11,7 +11,6 @@ import {
   type Block,
   blocksToText,
   bulletList,
-  bytes,
   codeBlock,
   document,
   emph,
@@ -24,8 +23,9 @@ import {
   plainText,
   str,
   strong,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import {
   BlockQuote,
   Code,
@@ -33,7 +33,7 @@ import {
   LineBreak,
   Strikeout,
   Underline,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
 import {
   Pdf,
   type PdfFeature,

@@ -2,7 +2,7 @@
 
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { Picture } from "../../index.ts";
+import { Picture } from "../../schema/index.ts";
 import { findChild, getAttr, NS_REL_DOC, type XmlElement, escapeAttr } from "../shared/index.ts";
 import {
   blipXml,

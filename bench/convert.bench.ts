@@ -9,11 +9,13 @@
  *
  * Run with `vp run bench:convert` (builds first).
  */
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { bytes, contentToBytes, convert, narrow, text } from "@thomasfosterau/effect-document";
-import { Docx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import { narrow } from "@thomasfosterau/effect-document/Profile";
+import { bytes, contentToBytes, convert, text } from "@thomasfosterau/effect-document/Io";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 import * as Effect from "effect/Effect";
 import Papa from "papaparse";
 import { Buffer } from "node:buffer";

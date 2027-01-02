@@ -17,8 +17,9 @@
  * Run with `vp run bench:pdf` (builds first).
  */
 import { readFileSync } from "node:fs";
-import { bytes, contentToBytes, narrow } from "@thomasfosterau/effect-document";
-import { makePdfReader, makePdfWriter, PdfWrite } from "@thomasfosterau/effect-document/pdf";
+import { narrow } from "@thomasfosterau/effect-document/Profile";
+import { bytes, contentToBytes } from "@thomasfosterau/effect-document/Io";
+import { makePdfReader, makePdfWriter, PdfWrite } from "@thomasfosterau/effect-document/Pdf";
 import * as Effect from "effect/Effect";
 import { Buffer } from "node:buffer";
 import PDFKitDocument from "pdfkit";

@@ -9,7 +9,7 @@
  */
 
 import * as Option from "effect/Option";
-import { type Format } from "../../index.ts";
+import { type Format } from "../../io/index.ts";
 import { Xlsx, type XlsxFeature, XlsxRead, type XlsxReadFeature } from "./profile.ts";
 import { makeXlsxReader, sniffXlsx, type XlsxReaderOptions } from "./reader.ts";
 import { makeXlsxWriter, type XlsxWriterOptions } from "./writer.ts";

@@ -1,6 +1,6 @@
 # AGENTS.md: packages/core
 
-The published package. The core is the schema (`src/schema`), profiles (`src/profile`) and the I/O pipeline (`src/io`), on the root entry and `./schema`, `./profile`, `./profiles`, `./io`. Each format family is a nested subpath in its own directory (`src/csv`, `src/rtf`, `src/ooxml`, `src/pdf`, `src/pandoc`, `src/iwork`, plus `src/markdown` and `src/encoding`), tested under `test/<format>/`. No format is on the root barrel.
+The published package. The core is the schema (`src/schema`), profiles (`src/profile`) and the I/O pipeline (`src/io`), each a namespace on the root entry and a subpath of its own (`./Document`, `./Profile`, `./Profiles`, `./Io`). Each format is one PascalCase subpath (`./Csv`, `./Xlsx`, …), its family in its own directory (`src/csv`, `src/rtf`, `src/ooxml`, `src/pdf`, `src/pandoc`, `src/iwork`, plus `src/markdown` and `src/encoding`), tested under `test/<format>/`. No format is on the root barrel.
 
 ## Boundary
 
@@ -8,8 +8,9 @@ A consumer who uses no format installs no effect-parse and bundles no fflate, so
 
 - **The core** imports no format and none of the dependencies. Format-specific rules live in the format's directory, behind its profile.
 - **Each format** imports the core by relative path (never the package's own name, which resolves to `dist/`) and never another format.
-- `@thomasfosterau/effect-parse` (optional peer) is reached only from `./csv`, `./rtf`, `./Markdown`, `./ooxml*`, `./iwork*`; `fflate` only from `./ooxml*`, `./pdf*`, `./iwork*`; `@thomasfosterau/effect-ext` only from `./encoding`. `test/module-graph.test.ts`, `vp run check:dist` and the `.fallowrc.json` zones all pin this; a new dependency changes all three.
+- `@thomasfosterau/effect-parse` (optional peer) is reached only from CSV, RTF, Markdown, OOXML and iWork; `fflate` only from OOXML, PDF and iWork; `@thomasfosterau/effect-ext` only from `./Encoding`. `test/module-graph.test.ts`, `vp run check:dist` and the `.fallowrc.json` zones all pin this; a new dependency changes all three.
 - A new entry is added to `entries` in `vite.config.ts`, `exports` in `package.json`, `paths` in `tsconfig.base.json` and `entry` in `.fallowrc.json`.
+- The lowercase subpaths are deprecated: in `package.json` each points at the PascalCase entry's file, and only `./ooxml` and `./iwork` are built. Add none.
 
 ## Invariants
 

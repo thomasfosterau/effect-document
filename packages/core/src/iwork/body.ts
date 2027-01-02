@@ -42,7 +42,7 @@ import {
   TableCell,
   TableRow,
   Underline,
-} from "../index.ts";
+} from "../schema/index.ts";
 import { ListStack } from "../io/lists.ts";
 import { codecError } from "./errors.ts";
 import { embedded, embeddedAll, type Objects, payloadOf, referenced } from "./objects.ts";

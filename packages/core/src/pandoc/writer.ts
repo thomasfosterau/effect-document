@@ -13,22 +13,17 @@ import {
   type Attributes,
   type AttrValue,
   type Block,
-  type BlockOf,
   type ColSpec,
-  type Doc,
   type Inline,
-  type InlineOf,
-  isNodeIn,
   type ListNumberDelim,
   type ListNumberStyle,
-  makeWriter,
   type Meta,
   type Table,
   type TableRow,
   type Target,
-  text,
-  type Writer,
-} from "../index.ts";
+} from "../schema/index.ts";
+import { type BlockOf, type Doc, type InlineOf, isNodeIn } from "../profile/index.ts";
+import { makeWriter, text, type Writer } from "../io/index.ts";
 import {
   ApiVersion,
   type PandocAttr,

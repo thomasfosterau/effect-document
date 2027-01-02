@@ -29,26 +29,27 @@ import * as Result from "effect/Result";
 import {
   Attributes,
   type CellComment,
+  Document,
+  worksheetFromRows,
+  withSheetComments,
+  rowIndexes,
+  type SheetVisibility,
+  Worksheet,
+  type WorksheetRow,
+} from "../../schema/index.ts";
+import { type Doc, trustAs } from "../../profile/index.ts";
+import {
   type Content,
   contentToBytes,
-  type Doc,
-  Document,
   logDiagnostic,
   logDiagnostics,
   DocumentParseError,
   SourcePosition,
   makeReader,
   type Reader,
-  worksheetFromRows,
-  withSheetComments,
-  rowIndexes,
-  trustAs,
-  type SheetVisibility,
-  Worksheet,
-  type WorksheetRow,
   type Sniffer,
   markTruncated,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import type { SharedString } from "./cellText.ts";
 import { sharedStringOf } from "./richText.ts";
 import {
@@ -81,7 +82,7 @@ import {
 } from "./comments.ts";
 
 import { XlsxRead, type XlsxReadFeature } from "./profile.ts";
-import { checked, NonNegative, optionOf, setting, settingOr } from "../../io/settings.ts";
+import { checked, limitSetting, optionOf, setting, settingOr } from "../../io/settings.ts";
 
 /**
  * The XLSX reader's features under their old name.
@@ -113,7 +114,7 @@ export const XlsxReaderOptions = Schema.Struct({
    * memory. Rows without a cell are not kept, so they cost nothing.
    * Defaults to {@link DEFAULT_MAX_CELLS}.
    */
-  maxCells: setting(NonNegative),
+  maxCells: limitSetting,
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
   limits: setting(OpcLimits),
   /**
@@ -124,7 +125,7 @@ export const XlsxReaderOptions = Schema.Struct({
    * is still parsed whole, within `maxCells`; only the document is bounded.
    * Unset keeps every row.
    */
-  maxRows: setting(NonNegative),
+  maxRows: limitSetting,
   /**
    * Whether cells and columns keep their styles (`true` by default). Without
    * them a sheet's text, numbers and booleans are plain cells, which take less

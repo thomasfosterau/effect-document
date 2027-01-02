@@ -13,7 +13,7 @@
  */
 
 import * as Option from "effect/Option";
-import { defineProfile, type FeaturesOf } from "../../index.ts";
+import { defineProfile, type FeaturesOf } from "../../profile/index.ts";
 
 /** The features the DOCX profile allows, as a list. */
 export const docxFeatures = [

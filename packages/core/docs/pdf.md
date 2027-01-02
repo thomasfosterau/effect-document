@@ -1,29 +1,25 @@
-# PDF (`/pdf`)
+# PDF (`/Pdf`)
 
-PDF: a reader and writer for the `Pdf` profile, on top of a self-contained PDF object layer (`/pdf/cos`), with [fflate](https://www.npmjs.com/package/fflate) for `/FlateDecode`.
+PDF: a reader and writer for the `Pdf` profile, on top of a self-contained PDF object layer (`/PdfCos`), with [fflate](https://www.npmjs.com/package/fflate) for `/FlateDecode`.
 
 ## Usage
 
 ```ts
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import {
-  blocksToText,
-  document,
-  header,
-  para,
-  str,
-  trustAs,
-} from "@thomasfosterau/effect-document";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
+import { Document, Profile } from "@thomasfosterau/effect-document";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 
 const program = Effect.gen(function* () {
-  const doc = trustAs<Pdf.PdfFeature>(
-    document([header(1, [str("Title")]), para([str("Body text.")])]),
+  const doc = Profile.trustAs<Pdf.PdfFeature>(
+    Document.document([
+      Document.header(1, [Document.str("Title")]),
+      Document.para([Document.str("Body text.")]),
+    ]),
   );
   const pdf = yield* Pdf.makePdfWriter({ pageSize: Option.some("letter") }).write(doc); // Bytes
   const back = yield* Pdf.makePdfReader().read(pdf); // Doc<PdfFeature>
-  return blocksToText(back.blocks); // "Title\nBody text."
+  return Document.blocksToText(back.blocks); // "Title\nBody text."
 });
 ```
 
@@ -35,7 +31,7 @@ const program = Effect.gen(function* () {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 
 declare const myEngine: Pdf.OcrEngineShape; // recognize(image) => Effect<ReadonlyArray<OcrWord>, OcrError>
 
@@ -54,7 +50,7 @@ The engine is called once for each image a textless page paints, in painting ord
 
 ```ts
 import * as Option from "effect/Option";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 
 declare const sans: Uint8Array;
 declare const sansBold: Uint8Array;
@@ -78,7 +74,7 @@ The output is a tagged PDF: a structure tree (`/StructTreeRoot`) records each he
 The object layer is on its own subpath, for working with PDF structure directly:
 
 ```ts
-import { PdfFile, rewritePdf } from "@thomasfosterau/effect-document/pdf/cos";
+import { PdfFile, rewritePdf } from "@thomasfosterau/effect-document/PdfCos";
 
 declare const data: Uint8Array;
 const file = PdfFile.open(data); // xref tables and streams, object streams, incremental updates, repair
@@ -93,7 +89,7 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 
 ## API reference
 
-### `@thomasfosterau/effect-document/pdf`
+### `@thomasfosterau/effect-document/Pdf`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -146,7 +142,7 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 | `makePdfWriter` | function | Create a PDF Writer. |
 | `PdfWriter` | class | The writer as a service: `PdfWriter.layer` provides the default one, and `PdfWriter.layerWith(options)` one with options. |
 
-### `@thomasfosterau/effect-document/pdf/cos`
+### `@thomasfosterau/effect-document/PdfCos`
 
 | Export | Kind | Description |
 | --- | --- | --- |

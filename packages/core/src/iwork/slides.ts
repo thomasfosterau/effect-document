@@ -16,7 +16,7 @@ import {
   Slide,
   TableShape,
   TextBox,
-} from "../index.ts";
+} from "../schema/index.ts";
 import { type BodyReader, imageData, shapeStorage } from "./body.ts";
 import { embedded, type Objects, payloadOf, referenced } from "./objects.ts";
 import { decodeUtf8, type Field, getBytes, getFloat, getVarint, parseMessage } from "./protobuf.ts";

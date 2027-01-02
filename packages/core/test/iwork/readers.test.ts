@@ -6,13 +6,13 @@ import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { zipSync } from "fflate";
+import { blocksToText } from "@thomasfosterau/effect-document/Document";
 import {
-  blocksToText,
   bytes,
   collectDiagnostics,
   type Content,
   type DocumentParseError,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Io";
 import { ComponentPathOrder, openBundle } from "../../src/iwork/bundle.ts";
 import { isIworkError } from "../../src/iwork/errors.ts";
 import { chunk } from "../../src/iwork/iwa.ts";

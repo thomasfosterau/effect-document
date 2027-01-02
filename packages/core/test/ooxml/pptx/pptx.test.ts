@@ -6,11 +6,8 @@ import * as Effect from "effect/Effect";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Block,
-  type Content,
   blocksToText,
   bulletList,
-  bytes,
-  collectDiagnostics,
   document,
   header,
   LineBreak,
@@ -18,7 +15,6 @@ import {
   OrderedList,
   orderedList,
   Placeholder,
-  type FeaturesOf,
   para,
   Plain,
   plainText,
@@ -28,9 +24,9 @@ import {
   str,
   strong,
   textBox,
-  trustAs,
-  narrow,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs, narrow } from "@thomasfosterau/effect-document/Profile";
+import { type Content, bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { Pptx, PptxRead, makePptxReader, makePptxWriter } from "../../../src/ooxml/pptx/index.ts";
 import { unplaced } from "./unplaced.ts";
 

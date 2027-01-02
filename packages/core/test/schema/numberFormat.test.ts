@@ -6,7 +6,7 @@ import {
   numberFormatter,
   Style,
   styledCell,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
 
 // oxlint-disable-next-line effect/use-clock-service -- a fixed date
 const date = (iso: string) => cell.date(new Date(iso));

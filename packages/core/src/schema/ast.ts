@@ -1052,7 +1052,7 @@ export type WorksheetRow = typeof WorksheetRow.Type;
  *
  * @example
  * ```ts
- * import { isPlainRow, sheetRow } from "@thomasfosterau/effect-document"
+ * import { isPlainRow, sheetRow } from "@thomasfosterau/effect-document/Document"
  *
  * isPlainRow(["a", 1]) // true
  * isPlainRow(sheetRow(0, ["a", 1])) // false

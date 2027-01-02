@@ -1,4 +1,4 @@
-# Apple iWork (`/iwork`)
+# Apple iWork (`/Pages`, `/Numbers`, `/Keynote`)
 
 Read-only Apple iWork readers: Keynote (`.key`, slides with their text, tables, images and notes), Pages (`.pages`, the body's text, structure and images) and Numbers (`.numbers`, table cells), plus the container codec they are built on.
 
@@ -10,21 +10,21 @@ Read-only Apple iWork readers: Keynote (`.key`, slides with their text, tables, 
 
 ```ts
 import * as Effect from "effect/Effect";
-import { blocksToText, bytes, convert } from "@thomasfosterau/effect-document";
-import * as Keynote from "@thomasfosterau/effect-document/iwork/keynote";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+import { Document, Io } from "@thomasfosterau/effect-document";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 declare const deck: Uint8Array; // the bytes of a .key file
 
 const program = Effect.gen(function* () {
-  const doc = yield* Keynote.makeKeynoteReader().read(bytes(deck));
+  const doc = yield* Keynote.makeKeynoteReader().read(Io.bytes(deck));
   // or straight into a writable format; the loss report says what was flattened
-  const { content, loss } = yield* convert({
+  const { content, loss } = yield* Io.convert({
     from: Keynote.format,
     to: Rtf.format,
-    input: bytes(deck),
+    input: Io.bytes(deck),
   });
-  return { text: blocksToText(doc.blocks), content, loss };
+  return { text: Document.blocksToText(doc.blocks), content, loss };
 });
 ```
 
@@ -68,7 +68,7 @@ Cells keep their number formats as Excel's, in `style.numberFormat` (`displayTex
 
 Checkboxes and star ratings are read as their values. `cellStyles: Option.some(false)` leaves formats out. Fonts, colours and borders are not read, and not reported.
 
-Each app has its own subpath (`/iwork/keynote`, `/iwork/pages`, `/iwork/numbers`); `/iwork` exports all three as namespaces plus `Codec`.
+Each app has its own subpath, and the codec they share is `/IworkCodec`.
 
 Every reader takes `IworkReaderOptions`, each member an `Option`:
 
@@ -112,12 +112,9 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { zipSync } from "fflate";
-import { blocksToText, bytes } from "@thomasfosterau/effect-document";
-import {
-  type BundleLimits,
-  openBundleDirectory,
-} from "@thomasfosterau/effect-document/iwork/codec";
-import * as Keynote from "@thomasfosterau/effect-document/iwork/keynote";
+import { Document, Io } from "@thomasfosterau/effect-document";
+import { type BundleLimits, openBundleDirectory } from "@thomasfosterau/effect-document/IworkCodec";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
 
 const limits: BundleLimits = { maxTotalSize: Option.some(64 * 1024 * 1024) };
 
@@ -125,9 +122,9 @@ const program = Effect.gen(function* () {
   // fails with an IworkError (NotIwork, Encrypted, LimitExceeded, Io, …)
   const bundle = yield* openBundleDirectory("Talk.key", { limits: Option.some(limits) });
   // level 0: store the components, don't spend time compressing them again
-  const input = bytes(zipSync(bundle.components, { level: 0 }));
+  const input = Io.bytes(zipSync(bundle.components, { level: 0 }));
   const doc = yield* Keynote.makeKeynoteReader({ limits: Option.some(limits) }).read(input);
-  return blocksToText(doc.blocks);
+  return Document.blocksToText(doc.blocks);
 }).pipe(Effect.provide(NodeFileSystem.layer));
 ```
 
@@ -139,7 +136,7 @@ Malformed input fails with the codec's `IworkError`, a `Schema.TaggedError` whos
 
 ## The container codec
 
-`@thomasfosterau/effect-document/iwork/codec` exposes the layers the readers use, for working with iWork files directly:
+`@thomasfosterau/effect-document/IworkCodec` exposes the layers the readers use, for working with iWork files directly:
 
 - `openBundle` opens the ZIP bundle and its `.iwa` components, including older documents' nested `Index.zip`; `openBundleDirectory` opens a package saved as a directory (a `.key` folder) through the `FileSystem` service; see [Documents saved as a directory](#documents-saved-as-a-directory) for reading one with the readers.
 - `dechunk` / `chunk` handle IWA chunk framing.
@@ -157,7 +154,7 @@ Test fixtures are vendored from MIT-licensed projects; see `test/fixtures/ATTRIB
 
 The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`; each subpath exports one of them flat.
 
-### `@thomasfosterau/effect-document/iwork/pages`
+### `@thomasfosterau/effect-document/Pages`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -171,7 +168,7 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `format` | const | The Pages format bundle (read-only) for use with `convert`. |
 | `PagesReader` | class | The reader as a service: `PagesReader.layer` provides the default one, and `PagesReader.layerWith(options)` one with options. |
 
-### `@thomasfosterau/effect-document/iwork/numbers`
+### `@thomasfosterau/effect-document/Numbers`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -186,7 +183,7 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `format` | const | The Numbers format bundle (read-only) for use with `convert`. |
 | `NumbersReader` | class | The reader as a service: `NumbersReader.layer` provides the default one, and `NumbersReader.layerWith(options)` one with options. |
 
-### `@thomasfosterau/effect-document/iwork/keynote`
+### `@thomasfosterau/effect-document/Keynote`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -200,7 +197,7 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `format` | const | The Keynote format bundle (read-only) for use with `convert`. |
 | `KeynoteReader` | class | The reader as a service: `KeynoteReader.layer` provides the default one, and `KeynoteReader.layerWith(options)` one with options. |
 
-### `@thomasfosterau/effect-document/iwork/codec`
+### `@thomasfosterau/effect-document/IworkCodec`
 
 | Export | Kind | Description |
 | --- | --- | --- |

@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { assert, describe, expect, test } from "vite-plus/test";
-import { text } from "../../src/index.ts";
+import { text } from "../../src/io/index.ts";
 import {
   type CsvDialect,
   readCsvRows,

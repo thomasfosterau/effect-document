@@ -11,17 +11,17 @@ A universal document schema for [Effect](https://effect.website) 4: one AST span
 pnpm add effect @thomasfosterau/effect-document @thomasfosterau/effect-parse
 ```
 
-`effect` is a peer; `@thomasfosterau/effect-parse` is an optional peer, needed by `/csv`, `/rtf`, `/Markdown`, `/ooxml*` and `/iwork*`.
+`effect` is a peer; `@thomasfosterau/effect-parse` is an optional peer, needed by the CSV, RTF, Markdown, Office and iWork entries.
 
 ## Usage
 
 ```ts
-import { convert, text } from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import { Io } from "@thomasfosterau/effect-document";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 
 // CSV ⊆ Spreadsheet, so this widening loses nothing; the reverse reports its losses.
-const toXlsx = convert({ from: Csv.format, to: Xlsx.format, input: text("a,b\n1,2\n") });
+const toXlsx = Io.convert({ from: Csv.format, to: Xlsx.format, input: Io.text("a,b\n1,2\n") });
 ```
 
 A writer for `Doc<CsvFeature>` won't compile against a document that may hold features CSV can't represent until you `narrow` it.
@@ -30,7 +30,7 @@ A writer for `Doc<CsvFeature>` won't compile against a document that may hold fe
 
 | Package | Entries |
 | --- | --- |
-| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/csv`, `/ooxml*`, `/rtf`, `/pdf*`, `/pandoc`, `/iwork*` (read-only), `/Markdown` (its syntax tree), `/encoding` |
+| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/Csv`, `/Xlsx`, `/Docx`, `/Pptx`, `/Rtf`, `/Pdf`, `/Pandoc`, `/Pages`, `/Numbers`, `/Keynote` (the last three read-only), `/Markdown` (its syntax tree), `/Encoding` |
 
 The [feature support matrix](packages/core/docs/formats.md) shows what each format reads and writes; runnable programs are in [`examples/`](examples).
 

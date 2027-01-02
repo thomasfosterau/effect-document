@@ -50,7 +50,7 @@ export interface SheetExtent {
  *
  * @example
  * ```ts
- * import { rowCellsOf, sheetRow } from "@thomasfosterau/effect-document"
+ * import { rowCellsOf, sheetRow } from "@thomasfosterau/effect-document/Document"
  *
  * rowCellsOf(["a", 1]) // ["a", 1]
  * rowCellsOf(sheetRow(3, ["a", 1])) // ["a", 1]
@@ -67,7 +67,7 @@ export const rowCellsOf = (row: WorksheetRow): ReadonlyArray<RowCell> =>
  *
  * @example
  * ```ts
- * import { rowIndexes, sheetRow, worksheetFromRows } from "@thomasfosterau/effect-document"
+ * import { rowIndexes, sheetRow, worksheetFromRows } from "@thomasfosterau/effect-document/Document"
  *
  * rowIndexes(worksheetFromRows("S", [["a"], sheetRow(4, ["b"]), ["c"]])) // [0, 4, 5]
  * ```
@@ -88,7 +88,7 @@ export const rowIndexes = (ws: Worksheet): ReadonlyArray<number> => {
  *
  * @example
  * ```ts
- * import { rowsOf, worksheetFromRows } from "@thomasfosterau/effect-document"
+ * import { rowsOf, worksheetFromRows } from "@thomasfosterau/effect-document/Document"
  *
  * rowsOf(worksheetFromRows("S", [["a"], ["b"]])).map((row) => row.index) // [0, 1]
  * ```
@@ -235,7 +235,7 @@ const isRowCellValue = (value: unknown): boolean =>
  *
  * @example
  * ```ts
- * import { cellOf } from "@thomasfosterau/effect-document"
+ * import { cellOf } from "@thomasfosterau/effect-document/Document"
  *
  * cellOf(42) // Option.some(CellNumber { value: 42 })
  * ```
@@ -251,7 +251,7 @@ const checkedStyles = /*#__PURE__*/ new WeakSet<Style>();
  *
  * @example
  * ```ts
- * import { Style, styledCell } from "@thomasfosterau/effect-document"
+ * import { Style, styledCell } from "@thomasfosterau/effect-document/Document"
  * import * as Option from "effect/Option"
  *
  * styledCell(0.25, Style.make({ numberFormat: Option.some("0%") }))
@@ -273,7 +273,7 @@ export const styledCell = (cell: SheetCell | PlainCell, style: Style): SheetCell
  *
  * @example
  * ```ts
- * import { cellAt, sheetRow } from "@thomasfosterau/effect-document"
+ * import { cellAt, sheetRow } from "@thomasfosterau/effect-document/Document"
  *
  * cellAt(sheetRow(0, ["a", 1]), 1) // Option.some(CellNumber { value: 1 })
  * ```
@@ -298,7 +298,7 @@ const isPositional = (cells: ReadonlyArray<RowCell>): boolean =>
  *
  * @example
  * ```ts
- * import { cell, sheetRow } from "@thomasfosterau/effect-document"
+ * import { cell, sheetRow } from "@thomasfosterau/effect-document/Document"
  *
  * // A1 and C1, with B1 a gap
  * sheetRow(0, [cell.text("a"), undefined, cell.number(3)])
@@ -318,7 +318,7 @@ export const sheetRow = (index: number, cells: ReadonlyArray<RowCell>, height?: 
  *
  * @example
  * ```ts
- * import { cell, sheetRowOf } from "@thomasfosterau/effect-document"
+ * import { cell, sheetRowOf } from "@thomasfosterau/effect-document/Document"
  *
  * sheetRowOf(0, [cell.text("a"), cell.number(1)])
  * ```
@@ -339,7 +339,7 @@ export const sheetRowOf = (index: number, cells: ReadonlyArray<RowCell>): SheetR
  *
  * @example
  * ```ts
- * import { sheetRowOfNumbers } from "@thomasfosterau/effect-document"
+ * import { sheetRowOfNumbers } from "@thomasfosterau/effect-document/Document"
  *
  * sheetRowOfNumbers(0, [1.5, 2, -3])
  * ```
@@ -374,7 +374,7 @@ const isPositionalNumbers = (cells: ReadonlyArray<RowCell>): boolean => {
  *
  * @example
  * ```ts
- * import { cell, sheetRowFrom } from "@thomasfosterau/effect-document"
+ * import { cell, sheetRowFrom } from "@thomasfosterau/effect-document/Document"
  *
  * sheetRowFrom(0, ["a", "b"], (value) => cell.text(value))
  * ```
@@ -392,7 +392,7 @@ export const sheetRowFrom = <A>(
  *
  * @example
  * ```ts
- * import { cell, rowEntries, sheetRow } from "@thomasfosterau/effect-document"
+ * import { cell, rowEntries, sheetRow } from "@thomasfosterau/effect-document/Document"
  *
  * rowEntries(sheetRow(0, [cell.text("a"), undefined, cell.number(3)]))
  * // [[0, CellText], [2, CellNumber]]
@@ -416,7 +416,7 @@ export const rowEntries = (
  *
  * @example
  * ```ts
- * import { cell, sparseRow } from "@thomasfosterau/effect-document"
+ * import { cell, sparseRow } from "@thomasfosterau/effect-document/Document"
  *
  * // A1 and C1, with B1 a gap
  * sparseRow(0, [[0, cell.text("a")], [2, cell.number(3)]])
@@ -487,7 +487,7 @@ const validatedSparseRow = (
  *
  * @example
  * ```ts
- * import { cell, sheetRow, worksheetFromRows } from "@thomasfosterau/effect-document"
+ * import { cell, sheetRow, worksheetFromRows } from "@thomasfosterau/effect-document/Document"
  *
  * worksheetFromRows("Sheet1", [sheetRow(0, [cell.text("a")]), sheetRow(2, [cell.number(1)])])
  * // rows 0 and 1, as plain rows
@@ -515,7 +515,7 @@ export const worksheetFromRows = (
  *
  * @example
  * ```ts
- * import { MergeRange, SheetColumn, withSheetLayout, worksheet } from "@thomasfosterau/effect-document"
+ * import { MergeRange, SheetColumn, withSheetLayout, worksheet } from "@thomasfosterau/effect-document/Document"
  *
  * withSheetLayout(worksheet("S", [["a", "b"]]), [new SheetColumn({ width: 20 })], [
  *   new MergeRange({ fromRow: 0, fromCol: 0, toRow: 0, toCol: 1 }),
@@ -553,7 +553,7 @@ export const withSheetLayout = (
  *
  * @example
  * ```ts
- * import { CellComment, Comment, withSheetComments, worksheet } from "@thomasfosterau/effect-document"
+ * import { CellComment, Comment, withSheetComments, worksheet } from "@thomasfosterau/effect-document/Document"
  *
  * withSheetComments(worksheet("S", [["a"]]), [
  *   new CellComment({ row: 0, col: 0, comment: new Comment({ content: [], replies: [] }) }),
@@ -622,7 +622,7 @@ const acceptedIndex = (row: WorksheetRow, previous: number, listed: boolean): nu
  *
  * @example
  * ```ts
- * import { worksheetOfTrustedRows } from "@thomasfosterau/effect-document"
+ * import { worksheetOfTrustedRows } from "@thomasfosterau/effect-document/Document"
  *
  * // rows a reader typed itself: plain cells, a row per line
  * worksheetOfTrustedRows("Sheet1", [["a", 1], ["b", 2]])

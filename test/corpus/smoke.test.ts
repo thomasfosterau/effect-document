@@ -29,15 +29,19 @@ import {
   type Content,
   detect,
   type DocumentParseError,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { makeCsvReader } from "@thomasfosterau/effect-document/csv";
-import { Keynote, Numbers, Pages } from "@thomasfosterau/effect-document/iwork";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import { makePdfReader } from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
-import { makeRtfReader } from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import { makeCsvReader } from "@thomasfosterau/effect-document/Csv";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Numbers from "@thomasfosterau/effect-document/Numbers";
+import * as Pages from "@thomasfosterau/effect-document/Pages";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import { makePdfReader } from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
+import { makeRtfReader } from "@thomasfosterau/effect-document/Rtf";
 
 /** What the smoke run needs of a reader, whatever its profile. */
 interface AnyReader {

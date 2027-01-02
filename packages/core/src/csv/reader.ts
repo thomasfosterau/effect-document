@@ -19,23 +19,23 @@ import { pipe } from "effect/Function";
 import {
   type RowCell,
   cell,
+  document,
+  type SheetCell,
+  type PlainRow,
+  worksheetOfTrustedRows,
+} from "../schema/index.ts";
+import { type Doc, type FeaturesOf, trustAs } from "../profile/index.ts";
+import {
   type Content,
   contentToText,
   markTruncated,
   text as textContent,
-  type Doc,
-  document,
-  type FeaturesOf,
   type DocumentParseError,
   makeReader,
   type Reader,
-  type SheetCell,
-  type PlainRow,
-  trustAs,
-  worksheetOfTrustedRows,
-} from "../index.ts";
+} from "../io/index.ts";
 import { Csv } from "../profile/profiles.ts";
-import { checked, NonNegative, optionOf, setting, settingOr } from "../io/settings.ts";
+import { checked, limitSetting, optionOf, setting, settingOr } from "../io/settings.ts";
 import { StandardDialect, CsvDialect } from "./dialect.ts";
 import {
   csvPrefix,
@@ -145,7 +145,7 @@ export const CsvReaderOptions = Schema.Struct({
    * `isTruncated`), so a preview never passes for the whole file. Types are
    * inferred, and the header sniffed, from the rows read. Unset reads all.
    */
-  maxRows: setting(NonNegative),
+  maxRows: limitSetting,
 });
 export type CsvReaderOptions = typeof CsvReaderOptions.Type;
 
@@ -743,7 +743,7 @@ export interface CsvRows {
  *
  * @example
  * ```ts
- * import { readCsvRows } from "@thomasfosterau/effect-document/csv"
+ * import { readCsvRows } from "@thomasfosterau/effect-document/Csv"
  * import * as Effect from "effect/Effect"
  *
  * Effect.runSync(readCsvRows("name,age\nada,36\n"))

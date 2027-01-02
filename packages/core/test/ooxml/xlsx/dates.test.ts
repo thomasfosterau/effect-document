@@ -5,25 +5,23 @@ import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, test } from "vite-plus/test";
 import {
-  bytes,
   cell,
-  collectDiagnostics,
-  contentToBytes,
   document,
   rowsOf,
   SheetColumn,
   Style,
   styledCell,
-  trustAs,
   Worksheet,
   worksheetFromRows,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics, contentToBytes } from "@thomasfosterau/effect-document/Io";
 import {
   makeXlsxReader,
   makeXlsxWriter,
   type XlsxFeature,
   type XlsxReaderOptions,
-} from "@thomasfosterau/effect-document/ooxml/xlsx";
+} from "@thomasfosterau/effect-document/Xlsx";
 import { isDateFormat } from "../../../src/ooxml/xlsx/dates.ts";
 
 // oxlint-disable-next-line effect/use-clock-service -- a fixed date

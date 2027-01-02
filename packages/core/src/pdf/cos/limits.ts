@@ -6,7 +6,7 @@
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { NonNegative, setting, settingOr } from "../../io/settings.ts";
+import { limitSetting, settingOr } from "../../io/settings.ts";
 import { optionField } from "../../schema/attributes.ts";
 
 /** A stream could not be decoded: the filter that failed and why. */
@@ -31,21 +31,21 @@ export class PdfFilterError extends Schema.TaggedError<
  */
 export const PdfLimits = Schema.Struct({
   /** The most bytes any one stream may decode to, at each of its filters. Defaults to 256 MiB. */
-  maxStreamSize: setting(NonNegative),
+  maxStreamSize: limitSetting,
   /**
    * The most bytes a file's streams may decode to, in total. Image data
    * given to an OCR engine is left out, as it is decoded one image at a time. Defaults to 512 MiB.
    */
-  maxTotalSize: setting(NonNegative),
+  maxTotalSize: limitSetting,
   /** The most filters one stream may be encoded with. Defaults to 8. */
-  maxFilters: setting(NonNegative),
+  maxFilters: limitSetting,
   /**
    * The most work reading a file's text may repeat, counted in operators and
    * characters: painting a Form XObject again, each time after the first, and
    * replacing text that is inside a marked span (`/ActualText`). Nested forms
    * multiply, so a few small ones can ask for any amount. Defaults to 10 million.
    */
-  maxRepeatedWork: setting(NonNegative),
+  maxRepeatedWork: limitSetting,
 });
 export type PdfLimits = typeof PdfLimits.Type;
 

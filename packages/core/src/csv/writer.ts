@@ -21,23 +21,18 @@ import {
   type RowCell,
   type SheetCell,
   cellToText,
-  type Content,
   DEFAULT_MAX_DENSE_CELLS,
   denseSize,
-  type Doc,
-  type FeaturesOf,
-  makeWriter,
   type SheetRow,
   rowCellsOf,
   rowIndexes,
   sheetExtent,
-  text,
   type Worksheet,
-  DocumentWriteError,
-  type Writer,
-} from "../index.ts";
+} from "../schema/index.ts";
+import { type Doc, type FeaturesOf } from "../profile/index.ts";
+import { type Content, makeWriter, text, DocumentWriteError, type Writer } from "../io/index.ts";
 import { Csv } from "../profile/profiles.ts";
-import { checked, NonNegative, optionOf, setting, settingOr } from "../io/settings.ts";
+import { checked, limitSetting, optionOf, setting, settingOr } from "../io/settings.ts";
 import { StandardDialect, CsvDialect } from "./dialect.ts";
 
 type CsvFeature = FeaturesOf<typeof Csv>;
@@ -110,7 +105,7 @@ export const CsvWriterOptions = Schema.Struct({
    * DocumentWriteError before rendering anything; a streamed row fails past it on its
    * own. Defaults to {@link DEFAULT_MAX_FIELDS}.
    */
-  maxFields: setting(NonNegative),
+  maxFields: limitSetting,
 });
 export type CsvWriterOptions = typeof CsvWriterOptions.Type;
 

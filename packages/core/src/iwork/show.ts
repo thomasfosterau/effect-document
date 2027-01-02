@@ -9,7 +9,7 @@ import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
-import { SlideSize } from "../index.ts";
+import { SlideSize } from "../schema/index.ts";
 import type { IworkObject } from "./archive.ts";
 import { decodeComponent, type IworkBundle } from "./bundle.ts";
 import type { IworkError } from "./errors.ts";

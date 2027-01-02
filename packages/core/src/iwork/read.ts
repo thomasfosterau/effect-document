@@ -16,7 +16,7 @@ import {
   DocumentParseError,
   SourcePosition,
   type ParseErrorCode,
-} from "../index.ts";
+} from "../io/index.ts";
 import { appOf, type IworkApp } from "./app.ts";
 import type { IworkObject } from "./archive.ts";
 import {

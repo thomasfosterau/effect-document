@@ -28,10 +28,7 @@ import {
   Attributes,
   type Block,
   CodeBlock,
-  type Content,
-  contentToBytes,
   DEFAULT_MAX_NESTING_DEPTH,
-  type Doc,
   document,
   Emph,
   Figure,
@@ -39,15 +36,10 @@ import {
   type Inline,
   inlinesToText,
   LineBreak,
-  limitNestingDepth,
-  logDiagnostics,
   Link,
   Note,
   Para,
-  DocumentParseError,
   Plain,
-  makeReader,
-  type Reader,
   SmallCaps,
   Span,
   str,
@@ -58,11 +50,19 @@ import {
   Table,
   TableCell,
   TableRow,
-  trustAs,
-  type Diagnostic,
   Underline,
+} from "../../schema/index.ts";
+import { type Doc, trustAs, type Diagnostic } from "../../profile/index.ts";
+import {
+  type Content,
+  contentToBytes,
+  limitNestingDepth,
+  logDiagnostics,
+  DocumentParseError,
+  makeReader,
+  type Reader,
   type Sniffer,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import {
   requiredXml,
   OpcLimits,
@@ -94,7 +94,7 @@ import {
 import { childInt, childVal, leftIndent, Numbering } from "./numbering.ts";
 import { outlineLevel, ParagraphStyles } from "./paragraphStyles.ts";
 import { diagramsRead } from "../shared/diagrams.ts";
-import { checked, NonNegative, setting, settingOr } from "../../io/settings.ts";
+import { checked, limitSetting, setting, settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the DOCX reader: zip resource limits and the nesting-depth limit. */
@@ -106,7 +106,7 @@ export const DocxReaderOptions = Schema.Struct({
    * failing with a `"LimitExceeded"` DocumentParseError. Defaults to
    * `DEFAULT_MAX_NESTING_DEPTH` (128).
    */
-  maxDepth: setting(NonNegative),
+  maxDepth: limitSetting,
 });
 export type DocxReaderOptions = typeof DocxReaderOptions.Type;
 

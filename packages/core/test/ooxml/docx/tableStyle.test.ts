@@ -7,16 +7,15 @@ import { assert, describe, expect } from "vite-plus/test";
 import {
   type Block,
   type Border,
-  bytes,
   type Document,
   document,
-  type FeaturesOf,
   para,
   str,
   table,
   type TableCell,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import { type Docx, makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 
 const text = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;

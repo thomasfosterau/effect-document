@@ -9,7 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import { unzipSync, zipSync } from "fflate";
-import { bytes, type DocumentParseError } from "@thomasfosterau/effect-document";
+import { bytes, type DocumentParseError } from "@thomasfosterau/effect-document/Io";
 import { decodeArchiveStream, decodeIwa } from "../../src/iwork/archive.ts";
 import {
   type BundleLimits,

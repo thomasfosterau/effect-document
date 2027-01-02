@@ -15,7 +15,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
-import type { Diagnostic, Meta } from "../../index.ts";
+import type { Meta } from "../../schema/index.ts";
+import type { Diagnostic } from "../../profile/index.ts";
 import { XML_DECL, type OpcReader } from "./opc.ts";
 import { escapeXml, type XmlElement } from "./xml.ts";
 

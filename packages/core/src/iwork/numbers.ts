@@ -14,20 +14,16 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
+import { document, Worksheet } from "../schema/index.ts";
+import { defineProfile, type Doc, type FeaturesOf, trustAs } from "../profile/index.ts";
 import {
   type Content,
-  defineProfile,
-  type Doc,
-  document,
-  type FeaturesOf,
   type Format,
   logDiagnostic,
   type DocumentParseError,
   makeReader,
   type Reader,
-  trustAs,
-  Worksheet,
-} from "../index.ts";
+} from "../io/index.ts";
 import { BODY_TYPES, makeBodyReader } from "./body.ts";
 import { withLocation } from "./errors.ts";
 import { decodeUtf8, getBytes, parseMessage } from "./protobuf.ts";

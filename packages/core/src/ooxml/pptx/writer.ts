@@ -18,16 +18,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import {
   type Block,
-  type BlockOf,
-  bytes,
-  type Content,
-  type Doc,
   type Header,
   type Inline,
-  type InlineOf,
-  isNodeIn,
-  makeWriter,
-  type Diagnostic,
   Para,
   type Picture,
   type Placeholder,
@@ -38,10 +30,22 @@ import {
   type TableShape,
   Slide,
   TextBox,
+} from "../../schema/index.ts";
+import {
+  type BlockOf,
+  type Doc,
+  type InlineOf,
+  isNodeIn,
+  type Diagnostic,
+} from "../../profile/index.ts";
+import {
+  bytes,
+  type Content,
+  makeWriter,
   DocumentWriteError,
   logDiagnostics,
   type Writer,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import {
   metadataDiagnostics,
   NS_PKG_REL,

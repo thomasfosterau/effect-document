@@ -1,8 +1,8 @@
 # API reference
 
-The root entry re-exports everything; the subpaths expose one area each.
+The root entry exports each area below but `Encoding` as a namespace (`import { Document, Io } from "@thomasfosterau/effect-document"`), and each is also a subpath.
 
-## `@thomasfosterau/effect-document/schema`
+## `@thomasfosterau/effect-document/Document`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -223,7 +223,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `tableText` | function | The text of a prose table's cells by row and column, the positions a merged cell covers left empty. |
 | `TableLocator` | type | Where a region is in its document, as a loss entry's path is. |
 
-## `@thomasfosterau/effect-document/profile`
+## `@thomasfosterau/effect-document/Profile`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -266,7 +266,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `narrow` | function | Narrow a document so it conforms to `to`, recording everything that had to be dropped or down-converted. |
 | `narrowEffect` | function | Narrow within an Effect. |
 
-## `@thomasfosterau/effect-document/profiles`
+## `@thomasfosterau/effect-document/Profiles`
 
 | Export         | Kind  | Description                    |
 | -------------- | ----- | ------------------------------ |
@@ -278,7 +278,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `Presentation` | const | Presentations (PPTX/Keynote).  |
 | `Full`         | const | The maximal profile.           |
 
-## `@thomasfosterau/effect-document/io`
+## `@thomasfosterau/effect-document/Io`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -325,7 +325,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 
 Every node class also has a `*Encoded` interface: its JSON form (`ParaEncoded`, `WorksheetEncoded`, …), which is what `Schema.encode` produces.
 
-## `@thomasfosterau/effect-document/encoding`
+## `@thomasfosterau/effect-document/Encoding`
 
 Text encoding detection and decoding, on `@thomasfosterau/effect-ext`'s `/Encoding`, a dependency only this entry loads.
 

@@ -22,7 +22,7 @@ import { constFalse } from "effect/Function";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import type { Diagnostic } from "../../index.ts";
+import type { Diagnostic } from "../../profile/index.ts";
 import { intAttr } from "../shared/attributes.ts";
 import { type Box, readBox, treeElements } from "./boxes.ts";
 import { findChild, getAttr, type OpcReader, type XmlElement } from "../shared/index.ts";

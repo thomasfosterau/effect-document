@@ -10,12 +10,9 @@ import {
   Border,
   Borders,
   blocksToText,
-  bytes,
-  collectDiagnostics,
   FontProps,
   ColSpec,
   document,
-  type FeaturesOf,
   inlinesToText,
   para,
   str,
@@ -24,8 +21,9 @@ import {
   Table,
   TableCell,
   TableRow,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { type Docx, makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 
 const write = (blocks: ReadonlyArray<Block>) =>

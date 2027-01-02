@@ -12,16 +12,14 @@ import { assert, describe, expect } from "vite-plus/test";
 import {
   cell,
   document,
-  isTruncated,
   rowCellsOf,
-  text,
-  trustAs,
-  truncationOf,
   worksheet,
   type Document,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { makeXlsxReader, makeXlsxWriter } from "@thomasfosterau/effect-document/ooxml/xlsx";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { isTruncated, text, truncationOf } from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import { makeXlsxReader, makeXlsxWriter } from "@thomasfosterau/effect-document/Xlsx";
 
 /** The worksheets of a document. */
 const sheets = (doc: Document) =>

@@ -8,19 +8,16 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
   bulletList,
-  bytes,
-  collectDiagnostics,
-  type Content,
   document,
-  type FeaturesOf,
   para,
   slide,
   SlideShow,
   SlideSize,
   str,
   textBox,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics, type Content } from "@thomasfosterau/effect-document/Io";
 import { makePptxReader, makePptxWriter, type Pptx } from "../../../src/ooxml/pptx/index.ts";
 
 const PRESENTATION = "ppt/presentation.xml";

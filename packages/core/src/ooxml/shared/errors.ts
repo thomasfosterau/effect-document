@@ -4,7 +4,7 @@
  */
 
 import * as Option from "effect/Option";
-import { DocumentParseError, type ParseErrorCode, SourcePosition } from "../../index.ts";
+import { DocumentParseError, type ParseErrorCode, SourcePosition } from "../../io/index.ts";
 import { OpcError, type OpcErrorKind, XmlPartError } from "./opc.ts";
 
 /** The `DocumentParseError` code of each package failure. */

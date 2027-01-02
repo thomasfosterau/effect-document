@@ -16,7 +16,7 @@
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { CellBlank, type PlainCell, type SheetCell } from "../../index.ts";
+import { CellBlank, type PlainCell, type SheetCell } from "../../schema/index.ts";
 import { parseA1 } from "./a1.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
 import { type ScannedContent, unescapeXml } from "../shared/xml.ts";

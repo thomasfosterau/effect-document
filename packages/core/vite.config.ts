@@ -2,7 +2,7 @@ import { packageConfig, type PackageConfigOptions } from "../../vite.package.ts"
 
 /**
  * This package's entry points; the root integration project reuses them.
- * Each format is a nested subpath (`./csv`, `./ooxml/xlsx`, …) and stays off
+ * Each format is a subpath (`./Csv`, `./Xlsx`, …) and stays off
  * the root barrel, so a consumer that never imports a format never loads it
  * or its dependency (`fflate`, the optional `@thomasfosterau/effect-parse`
  * peer).
@@ -12,26 +12,28 @@ export const options: PackageConfigOptions = {
   name: "@thomasfosterau/effect-document",
   entries: {
     index: "src/index.ts",
-    schema: "src/schema/index.ts",
-    profile: "src/profile/index.ts",
-    profiles: "src/profile/profiles.ts",
-    io: "src/io/index.ts",
-    csv: "src/csv/index.ts",
-    rtf: "src/rtf/index.ts",
-    pandoc: "src/pandoc/index.ts",
-    encoding: "src/encoding/index.ts",
+    Document: "src/schema/index.ts",
+    Profile: "src/profile/index.ts",
+    Profiles: "src/profile/profiles.ts",
+    Io: "src/io/index.ts",
+    Csv: "src/csv/index.ts",
+    Rtf: "src/rtf/index.ts",
+    Pandoc: "src/pandoc/index.ts",
+    Encoding: "src/encoding/index.ts",
     Markdown: "src/markdown/Markdown.ts",
+    Xlsx: "src/ooxml/xlsx/index.ts",
+    Docx: "src/ooxml/docx/index.ts",
+    Pptx: "src/ooxml/pptx/index.ts",
+    Pdf: "src/pdf/index.ts",
+    PdfCos: "src/pdf/cos/index.ts",
+    Pages: "src/iwork/pages.ts",
+    Numbers: "src/iwork/numbers.ts",
+    Keynote: "src/iwork/keynote.ts",
+    IworkCodec: "src/iwork/codec.ts",
+    // The deprecated family entries. Every other lowercase subpath in package.json
+    // points at one of the files above.
     ooxml: "src/ooxml/index.ts",
-    "ooxml/xlsx": "src/ooxml/xlsx/index.ts",
-    "ooxml/docx": "src/ooxml/docx/index.ts",
-    "ooxml/pptx": "src/ooxml/pptx/index.ts",
-    pdf: "src/pdf/index.ts",
-    "pdf/cos": "src/pdf/cos/index.ts",
     iwork: "src/iwork/index.ts",
-    "iwork/pages": "src/iwork/pages.ts",
-    "iwork/numbers": "src/iwork/numbers.ts",
-    "iwork/keynote": "src/iwork/keynote.ts",
-    "iwork/codec": "src/iwork/codec.ts",
   },
 };
 

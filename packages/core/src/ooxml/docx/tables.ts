@@ -7,7 +7,7 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import { ColSpec } from "../../index.ts";
+import { ColSpec } from "../../schema/index.ts";
 import { type CellAlign, commonAlign } from "../shared/aligns.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 

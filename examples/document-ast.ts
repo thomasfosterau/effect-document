@@ -8,28 +8,21 @@ import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import {
-  Document,
-  Profiles,
-  cell,
-  document,
-  header,
-  narrow,
-  para,
-  str,
-  strong,
-  worksheet,
-} from "@thomasfosterau/effect-document";
+import { Document, Profile, Profiles } from "@thomasfosterau/effect-document";
 
 /** The schema round-trips through JSON; pretty-printed for display. */
-const DocumentJson = Schema.fromJsonString(Document, { space: 2 });
+const DocumentJson = Schema.fromJsonString(Document.Document, { space: 2 });
 
 const program = Effect.fn("document-ast")(function* () {
   // --- Build a prose document by hand ------------------------------------
-  const doc = document(
+  const doc = Document.document(
     [
-      header(1, [str("Quarterly Report")]),
-      para([str("Sales were "), strong([str("up 12%")]), str(" this quarter.")]),
+      Document.header(1, [Document.str("Quarterly Report")]),
+      Document.para([
+        Document.str("Sales were "),
+        Document.strong([Document.str("up 12%")]),
+        Document.str(" this quarter."),
+      ]),
     ],
     { title: "Q2 Report", author: "effect-document" },
   );
@@ -47,19 +40,19 @@ const program = Effect.fn("document-ast")(function* () {
 
   // --- A spreadsheet is part of the same schema --------------------------
   const asOf = DateTime.toDateUtc(DateTime.makeUnsafe("2026-06-30"));
-  const sheetDoc = document([
-    worksheet(
+  const sheetDoc = Document.document([
+    Document.worksheet(
       "Sales",
       [
-        [cell.text("North"), cell.number(42000), cell.date(asOf)],
-        [cell.text("South"), cell.number(38500), cell.date(asOf)],
+        [Document.cell.text("North"), Document.cell.number(42000), Document.cell.date(asOf)],
+        [Document.cell.text("South"), Document.cell.number(38500), Document.cell.date(asOf)],
       ],
       ["region", "revenue", "as_of"],
     ),
   ]);
 
   // --- Narrowing to the CSV subset is lossy, and says exactly what's lost --
-  const { document: csvDoc, loss } = narrow(sheetDoc, Profiles.Csv);
+  const { document: csvDoc, loss } = Profile.narrow(sheetDoc, Profiles.Csv);
   yield* Console.log("=== Narrowing a spreadsheet (with dates) to the CSV subset ===");
   yield* Console.log("Now conforms to CSV?", Profiles.Csv.is(csvDoc));
   yield* Effect.forEach(

@@ -14,31 +14,36 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import { assert, describe, expect } from "vite-plus/test";
 import {
-  bytes,
   cell,
-  type Content,
-  detect,
-  type DetectHints,
-  type Sniffer,
-  type Doc,
   document,
   header,
   para,
   slide,
   slideShow,
   str,
-  text,
   textBox,
-  trustAs,
   worksheet,
+} from "@thomasfosterau/effect-document/Document";
+import { type Doc, trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  type Content,
+  detect,
+  type DetectHints,
+  type Sniffer,
+  text,
   type DocumentWriteError,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Keynote, Numbers, Pages } from "@thomasfosterau/effect-document/iwork";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Numbers from "@thomasfosterau/effect-document/Numbers";
+import * as Pages from "@thomasfosterau/effect-document/Pages";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 /** What the throwing sniffer throws. */
 class Boom extends Schema.TaggedError<Boom, { readonly brand: unique symbol }>()("Boom", {}) {}

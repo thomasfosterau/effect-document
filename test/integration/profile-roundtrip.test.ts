@@ -10,34 +10,27 @@ import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import * as Effect from "effect/Effect";
-import {
-  collectDiagnostics,
-  convert,
-  header,
-  narrow,
-  para,
-  quoted,
-  str,
-  strong,
-} from "@thomasfosterau/effect-document";
+import { header, para, quoted, str, strong } from "@thomasfosterau/effect-document/Document";
+import { narrow } from "@thomasfosterau/effect-document/Profile";
+import { collectDiagnostics, convert } from "@thomasfosterau/effect-document/Io";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
-  type Format,
-  collectFeatures,
   document,
   type Feature,
   HorizontalRule,
   blocksToText,
-  bytes,
   cell,
-  trustAs,
   worksheet,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Document";
+import { collectFeatures, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { type Format, bytes } from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 import { type Family, sampleFor } from "../samples.ts";
 
 /**

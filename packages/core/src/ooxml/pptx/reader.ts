@@ -33,18 +33,11 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import {
   type Block,
-  type Content,
-  contentToBytes,
-  type Doc,
   document,
   Header,
-  logDiagnostics,
   Para,
-  DocumentParseError,
   Placeholder,
   Plain,
-  makeReader,
-  type Reader,
   type Shape,
   Slide,
   SlideShow,
@@ -52,9 +45,17 @@ import {
   TableShape,
   type Target,
   TextBox,
-  trustAs,
+} from "../../schema/index.ts";
+import { type Doc, trustAs } from "../../profile/index.ts";
+import {
+  type Content,
+  contentToBytes,
+  logDiagnostics,
+  DocumentParseError,
+  makeReader,
+  type Reader,
   type Sniffer,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import {
   OpcError,
   requiredXml,

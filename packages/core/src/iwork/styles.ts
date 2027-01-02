@@ -6,7 +6,7 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import type { ListNumberDelim, ListNumberStyle } from "../index.ts";
+import type { ListNumberDelim, ListNumberStyle } from "../schema/index.ts";
 import { embedded, type Objects, payloadOf } from "./objects.ts";
 import { decodeUtf8, type Field, getAllVarints, getBytes, getVarint } from "./protobuf.ts";
 import { parseMessage } from "./protobuf.ts";

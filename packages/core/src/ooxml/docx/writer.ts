@@ -20,24 +20,15 @@ import * as Option from "effect/Option";
 import {
   type Attributes,
   type Block,
-  type BlockOf,
-  bytes,
-  type Content,
-  type Diagnostic,
   EMU_PER_INCH,
   type Figure,
   type Image,
   type Resources,
-  type Doc,
   type Header,
   type Inline,
-  type InlineOf,
-  isNodeIn,
-  logDiagnostics,
   type Link,
   type Para,
   type Plain,
-  makeWriter,
   type Quoted,
   type Note,
   type OrderedList,
@@ -46,9 +37,22 @@ import {
   type Table,
   type TableCell,
   tableGrid,
+} from "../../schema/index.ts";
+import {
+  type BlockOf,
+  type Diagnostic,
+  type Doc,
+  type InlineOf,
+  isNodeIn,
+} from "../../profile/index.ts";
+import {
+  bytes,
+  type Content,
+  logDiagnostics,
+  makeWriter,
   DocumentWriteError,
   type Writer,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import {
   metadataDiagnostics,
   NS_CONTENT_TYPES,

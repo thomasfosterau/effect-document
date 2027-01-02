@@ -7,41 +7,39 @@ Every node is an Effect `Schema` class, so a whole document encodes to and decod
 ```ts
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import {
-  Document,
-  cell,
-  document,
-  header,
-  para,
-  str,
-  strong,
-  worksheet,
-} from "@thomasfosterau/effect-document";
+import { Document } from "@thomasfosterau/effect-document";
 
-const report = document(
-  [header(1, [str("Report")]), para([str("Sales were "), strong([str("up 12%")])])],
+const report = Document.document(
+  [
+    Document.header(1, [Document.str("Report")]),
+    Document.para([Document.str("Sales were "), Document.strong([Document.str("up 12%")])]),
+  ],
   { title: "Q2" },
 );
 
 // a spreadsheet is part of the same schema: a `Worksheet` block of typed cells
-const sheet = document([
-  worksheet("Sales", [[cell.text("North"), cell.number(42000)]], ["region", "revenue"]),
+const sheet = Document.document([
+  Document.worksheet(
+    "Sales",
+    [[Document.cell.text("North"), Document.cell.number(42000)]],
+    ["region", "revenue"],
+  ),
 ]);
 
 const roundTrip = Effect.gen(function* () {
-  const json = yield* Schema.encodeEffect(Document)(report);
-  return yield* Schema.decodeUnknownEffect(Document)(json);
+  const json = yield* Schema.encodeEffect(Document.Document)(report);
+  return yield* Schema.decodeUnknownEffect(Document.Document)(json);
 });
 ```
 
 Effect's Schema parser recurses once per level of a document, so a document a few hundred levels deep overflows the call stack when encoded or decoded with `Schema`. `encodeDocument` and `decodeDocument` (and their `Result` forms, `encodeDocumentResult` / `decodeDocumentResult`) produce the same JSON and the same documents, and fail with the same `SchemaError`s, at any depth:
 
 ```ts
-import { decodeDocument, encodeDocument } from "@thomasfosterau/effect-document";
+import { Document } from "@thomasfosterau/effect-document";
 
 const deepRoundTrip = Effect.gen(function* () {
-  const json = yield* encodeDocument(report); // fails with a SchemaError
-  return yield* decodeDocument(json);
+  const json = yield* Document.encodeDocument(report); // fails with a SchemaError
+  return yield* Document.decodeDocument(json);
 });
 ```
 
@@ -51,15 +49,15 @@ A node's optional fields are `Option`s. Leave one out when you build a node and 
 
 ```ts
 import * as Option from "effect/Option";
-import { Attributes, Header, SheetRow, str } from "@thomasfosterau/effect-document";
+import { Document } from "@thomasfosterau/effect-document";
 
-const intro = new Header({
+const intro = new Document.Header({
   level: 1,
-  attr: Option.some(Attributes.make({ id: Option.some("intro") })),
-  content: [str("Introduction")],
+  attr: Option.some(Document.Attributes.make({ id: Option.some("intro") })),
+  content: [Document.str("Introduction")],
 });
 Option.flatMap(intro.attr, (attr) => attr.id); // Option.some("intro")
-new SheetRow({ index: 0, cells: ["a"] }).height; // Option.none()
+new Document.SheetRow({ index: 0, cells: ["a"] }).height; // Option.none()
 ```
 
 The short constructors (`link`, `image`, `codeBlock`, `sheetRow`, …) take optional trailing arguments as plain values.
@@ -72,29 +70,20 @@ A document's `font` is the font of its text wherever a style names nothing else 
 
 ```ts
 import * as Option from "effect/Option";
-import {
-  Document,
-  Resource,
-  document,
-  image,
-  imageInfo,
-  para,
-  str,
-  withResource,
-} from "@thomasfosterau/effect-document";
+import { Document } from "@thomasfosterau/effect-document";
 
-const logo = new Resource({
+const logo = new Document.Resource({
   mediaType: "image/png",
   bytes: pngBytes,
   filename: Option.some("logo.png"),
 });
-const { document: withLogo, url } = withResource(document([]), logo); // the same bytes get the same URL
-const doc = new Document({
+const { document: withLogo, url } = Document.withResource(Document.document([]), logo); // the same bytes get the same URL
+const doc = new Document.Document({
   meta: {},
-  blocks: [para([image(url, [str("logo")])])],
+  blocks: [Document.para([Document.image(url, [Document.str("logo")])])],
   resources: withLogo.resources,
 });
-imageInfo(pngBytes); // Option.some({ mediaType: "image/png", width, height, dpi })
+Document.imageInfo(pngBytes); // Option.some({ mediaType: "image/png", width, height, dpi })
 ```
 
 ## Profiles
@@ -103,21 +92,16 @@ A **feature** names one capability (`block.header`, `cell.date`, `attr.style`); 
 
 ```ts
 import * as Effect from "effect/Effect";
-import {
-  Profiles,
-  cell,
-  defineProfile,
-  document,
-  narrow,
-  worksheet,
-} from "@thomasfosterau/effect-document";
+import { Document, Profile, Profiles } from "@thomasfosterau/effect-document";
 
-const sheet = document([worksheet("S", [[cell.text("a"), cell.date(new Date(0))]])]);
+const sheet = Document.document([
+  Document.worksheet("S", [[Document.cell.text("a"), Document.cell.date(new Date(0))]]),
+]);
 
 Profiles.Csv.is(sheet); // false: CSV has no date cells
 
 // narrow to a subset, learning exactly what was lost
-const { document: csv, loss } = narrow(sheet, Profiles.Csv);
+const { document: csv, loss } = Profile.narrow(sheet, Profiles.Csv);
 loss.entries;
 // [{ feature: "cell.date", action: "converted", severity: "converted",
 //    path: [0, "B1"], detail: "date cell converted to ISO text" }]
@@ -127,7 +111,7 @@ loss.summary; // the same, grouped: [{ feature: "cell.date", action: "converted"
 const checked = Profiles.Csv.validate(sheet); // Effect<Doc<CsvFeature>, ProfileViolation>
 
 // your own subset: the same list drives the runtime check and the phantom type
-const Receipt = defineProfile("receipt", ["sheet.worksheet", "cell.text", "cell.number"]);
+const Receipt = Profile.defineProfile("receipt", ["sheet.worksheet", "cell.text", "cell.number"]);
 ```
 
 A profile can also keep a feature it allows out of certain nodes, when the format can't tell the two apart there. RTF and PDF set headings in bold, so their profiles keep `Strong` out of headings: `is` and `validate` reject a document with `Strong` inside a `Header`, and `narrow` unwraps it with a loss entry giving the reason.
@@ -187,7 +171,7 @@ const DocxWithoutNotes = withoutFeatures("docx-no-notes", Docx, ["inline.note"] 
 isSubProfile(profileOf(doc), Rtf); // can RTF hold this document losslessly?
 ```
 
-The built-in profiles are `Csv`, `Spreadsheet`, `Markdown`, `Html`, `Presentation` and `Full` (on `Profiles`, or as named exports from `./profiles`); each format package adds its own (`Docx`, `Pptx`, `Rtf`, `Pdf`, …).
+The built-in profiles are `Csv`, `Spreadsheet`, `Markdown`, `Html`, `Presentation` and `Full` (on `Profiles`, or as named exports from `/Profiles`); each format package adds its own (`Docx`, `Pptx`, `Rtf`, `Pdf`, …).
 
 ## Reading, writing and converting
 
@@ -195,18 +179,18 @@ A `Reader<F>` parses `Content` (text or bytes) into a `Doc<F>`; a `Writer<F>` re
 
 ```ts
 import * as Effect from "effect/Effect";
-import { contentToBytes, convert, text } from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import { Io } from "@thomasfosterau/effect-document";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 
 const program = Effect.gen(function* () {
   // CSV ⊆ Spreadsheet, so this direction loses nothing
-  const { content, loss } = yield* convert({
+  const { content, loss } = yield* Io.convert({
     from: Csv.format,
     to: Xlsx.format,
-    input: text("product,price\nLaptop,999.99\n"),
+    input: Io.text("product,price\nLaptop,999.99\n"),
   });
-  return { workbook: contentToBytes(content), lossless: loss.isLossless };
+  return { workbook: Io.contentToBytes(content), lossless: loss.isLossless };
 });
 ```
 
@@ -243,11 +227,17 @@ A deck's slides are one `SlideShow` block, so prose converted to PPTX is a singl
 
 ```ts
 import * as Option from "effect/Option";
-import { type Content, convert, toSlides } from "@thomasfosterau/effect-document";
-import { Docx, Pptx } from "@thomasfosterau/effect-document/ooxml";
+import { Document, Io } from "@thomasfosterau/effect-document";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 
-const toDeck = (input: Content) =>
-  convert({ from: Docx.format, to: Pptx.format, input, transform: Option.some(toSlides) });
+const toDeck = (input: Io.Content) =>
+  Io.convert({
+    from: Docx.format,
+    to: Pptx.format,
+    input,
+    transform: Option.some(Document.toSlides),
+  });
 ```
 
 - A heading of the slide level starts a slide and is its title. That level is the highest one with content directly under it, or `level: Option.some(2)`. A heading above it makes a slide of its own, one below stays in the slide's text, and a horizontal rule starts a slide without a title.
@@ -264,21 +254,23 @@ For a file of unknown type, `detect` asks each format you pass which of them the
 ```ts
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { bytes, candidateTables, detect } from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
+import { Document, Io } from "@thomasfosterau/effect-document";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 
 const program = Effect.gen(function* () {
-  const [best] = yield* detect(bytes(data), {
+  const [best] = yield* Io.detect(Io.bytes(data), {
     formats: [Csv.format, Csv.tsvFormat, Xlsx.format, Docx.format, Pptx.format, Pdf.format],
     hints: Option.some({ fileName: Option.some("upload.xlsx") }),
   });
   // best?.format.id === "xlsx", best?.evidence: "ZIP with xl/workbook.xml (SpreadsheetML main part); extension .xlsx"
   const doc = yield* Effect.flatMap(Effect.fromOption(best!.format.reader), (r) =>
-    r.read(bytes(data)),
+    r.read(Io.bytes(data)),
   );
-  return candidateTables(doc); // every worksheet and prose table, with a locator, its size and a header guess
+  return Document.candidateTables(doc); // every worksheet and prose table, with a locator, its size and a header guess
 });
 ```
 
@@ -286,16 +278,16 @@ const program = Effect.gen(function* () {
 
 For text whose separator isn't known, `Csv.sniffDialect(text)` reads the first 64 KiB and returns `CsvReaderOptions` for it: the separator (comma, semicolon, tab or pipe), the line break, how many preamble lines to skip, and whether the first row is a header (the reader's own rule). It also gives a confidence and an evidence string. A line the sample cuts off isn't judged, so the options it returns read the whole file as they read the sample.
 
-For bytes whose text encoding isn't known, `detectEncoding` (from `/encoding`) looks at the first 64 KiB. A byte-order mark settles it; otherwise UTF-16 is told by its zero bytes, then UTF-8 if the sample is valid UTF-8, and Windows-1252 if it is not. The guess comes with a `confidence` and an `evidence` string ("not valid UTF-8 at byte 312; read as Windows-1252") for a UI to show and the user to override. `decodeText(content, { encoding })` then decodes with that encoding, or the detected one, strictly: a byte the encoding doesn't define fails with a `DocumentParseError` (code `MalformedText`, at its byte offset) rather than becoming U+FFFD. Hand the `Text` it gives to any text reader. `contentToText` and the readers still decode bytes as UTF-8; this is the opt-in path.
+For bytes whose text encoding isn't known, `detectEncoding` (from `/Encoding`) looks at the first 64 KiB. A byte-order mark settles it; otherwise UTF-16 is told by its zero bytes, then UTF-8 if the sample is valid UTF-8, and Windows-1252 if it is not. The guess comes with a `confidence` and an `evidence` string ("not valid UTF-8 at byte 312; read as Windows-1252") for a UI to show and the user to override. `decodeText(content, { encoding })` then decodes with that encoding, or the detected one, strictly: a byte the encoding doesn't define fails with a `DocumentParseError` (code `MalformedText`, at its byte offset) rather than becoming U+FFFD. Hand the `Text` it gives to any text reader. `contentToText` and the readers still decode bytes as UTF-8; this is the opt-in path.
 
 ```ts
-import { bytes } from "@thomasfosterau/effect-document";
-import { decodeText, detectEncoding } from "@thomasfosterau/effect-document/encoding";
-import * as Csv from "@thomasfosterau/effect-document/csv";
+import { Io } from "@thomasfosterau/effect-document";
+import { decodeText, detectEncoding } from "@thomasfosterau/effect-document/Encoding";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
 
 const program = Effect.gen(function* () {
-  const guess = yield* detectEncoding(bytes(data)); // { encoding: "windows-1252", confidence: 0.5, evidence: "…", bom: false }
-  const input = yield* decodeText(bytes(data), { encoding: guess.encoding });
+  const guess = yield* detectEncoding(Io.bytes(data)); // { encoding: "windows-1252", confidence: 0.5, evidence: "…", bom: false }
+  const input = yield* decodeText(Io.bytes(data), { encoding: guess.encoding });
   return yield* Csv.makeCsvReader().read(input);
 });
 ```

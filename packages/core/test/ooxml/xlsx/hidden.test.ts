@@ -5,21 +5,20 @@ import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import {
-  bytes,
   CellRichText,
-  type Content,
   document,
   link,
   rowsOf,
   SheetColumn,
   SheetRow,
   str,
-  trustAs,
   withSheetLayout,
   Worksheet,
   worksheet,
   worksheetFromRows,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, type Content } from "@thomasfosterau/effect-document/Io";
 import { makeXlsxReader, makeXlsxWriter, type XlsxFeature } from "../../../src/ooxml/xlsx/index.ts";
 
 /** The bytes of written content. */

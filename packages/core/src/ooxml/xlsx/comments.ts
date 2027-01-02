@@ -24,15 +24,14 @@ import {
   type Block,
   CellComment,
   Comment,
-  type Diagnostic,
   type Inline,
   inlinesToText,
-  isThreadComment,
   Para,
   softBreak,
   str,
   blocksToText,
-} from "../../index.ts";
+} from "../../schema/index.ts";
+import { type Diagnostic, isThreadComment } from "../../profile/index.ts";
 import type { OpcReader, Relationship } from "../shared/index.ts";
 import { parseA1, toA1 } from "./a1.ts";
 import { decodeXstring } from "./cellText.ts";

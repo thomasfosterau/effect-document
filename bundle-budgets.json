@@ -3,35 +3,35 @@
     "gzip": 33600,
     "unused": 16000
   },
-  "@thomasfosterau/effect-document/schema": {
+  "@thomasfosterau/effect-document/Document": {
     "gzip": 20600,
     "unused": 15600
   },
-  "@thomasfosterau/effect-document/profile": {
+  "@thomasfosterau/effect-document/Profile": {
     "gzip": 17200,
     "unused": 15200
   },
-  "@thomasfosterau/effect-document/profiles": {
+  "@thomasfosterau/effect-document/Profiles": {
     "gzip": 7500,
     "unused": 15200
   },
-  "@thomasfosterau/effect-document/io": {
+  "@thomasfosterau/effect-document/Io": {
     "gzip": 16700,
     "unused": 15100
   },
-  "@thomasfosterau/effect-document/csv": {
+  "@thomasfosterau/effect-document/Csv": {
     "gzip": 30500,
     "unused": 83700
   },
-  "@thomasfosterau/effect-document/rtf": {
+  "@thomasfosterau/effect-document/Rtf": {
     "gzip": 26200,
     "unused": 15200
   },
-  "@thomasfosterau/effect-document/pandoc": {
+  "@thomasfosterau/effect-document/Pandoc": {
     "gzip": 22800,
     "unused": 19000
   },
-  "@thomasfosterau/effect-document/encoding": {
+  "@thomasfosterau/effect-document/Encoding": {
     "gzip": 2400,
     "unused": 2700
   },
@@ -43,23 +43,23 @@
     "gzip": 90000,
     "unused": 16500
   },
-  "@thomasfosterau/effect-document/ooxml/xlsx": {
+  "@thomasfosterau/effect-document/Xlsx": {
     "gzip": 52400,
     "unused": 16300
   },
-  "@thomasfosterau/effect-document/ooxml/docx": {
+  "@thomasfosterau/effect-document/Docx": {
     "gzip": 45900,
     "unused": 15400
   },
-  "@thomasfosterau/effect-document/ooxml/pptx": {
+  "@thomasfosterau/effect-document/Pptx": {
     "gzip": 45200,
     "unused": 15200
   },
-  "@thomasfosterau/effect-document/pdf": {
+  "@thomasfosterau/effect-document/Pdf": {
     "gzip": 78000,
     "unused": 15500
   },
-  "@thomasfosterau/effect-document/pdf/cos": {
+  "@thomasfosterau/effect-document/PdfCos": {
     "gzip": 11300,
     "unused": 600
   },
@@ -67,19 +67,19 @@
     "gzip": 57900,
     "unused": 46800
   },
-  "@thomasfosterau/effect-document/iwork/pages": {
+  "@thomasfosterau/effect-document/Pages": {
     "gzip": 45700,
     "unused": 46200
   },
-  "@thomasfosterau/effect-document/iwork/numbers": {
+  "@thomasfosterau/effect-document/Numbers": {
     "gzip": 50400,
     "unused": 46100
   },
-  "@thomasfosterau/effect-document/iwork/keynote": {
+  "@thomasfosterau/effect-document/Keynote": {
     "gzip": 48300,
     "unused": 46700
   },
-  "@thomasfosterau/effect-document/iwork/codec": {
+  "@thomasfosterau/effect-document/IworkCodec": {
     "gzip": 17800,
     "unused": 26600
   }

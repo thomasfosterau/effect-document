@@ -2,12 +2,8 @@ import { describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { expect } from "vite-plus/test";
-import {
-  type Block,
-  blocksToText,
-  bytes,
-  type DocumentParseError,
-} from "@thomasfosterau/effect-document";
+import { type Block, blocksToText } from "@thomasfosterau/effect-document/Document";
+import { bytes, type DocumentParseError } from "@thomasfosterau/effect-document/Io";
 import { makePdfReader, type PdfReaderOptions } from "../../src/pdf/index.ts";
 import {
   latin1ToBytes,

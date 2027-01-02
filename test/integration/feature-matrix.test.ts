@@ -17,14 +17,18 @@ import {
   ALL_KEY_VALUE_FEATURES,
   ALL_STYLE_FEATURES,
   type Feature,
-  type Format,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Keynote, Numbers, Pages } from "@thomasfosterau/effect-document/iwork";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Document";
+import { type Format } from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Numbers from "@thomasfosterau/effect-document/Numbers";
+import * as Pages from "@thomasfosterau/effect-document/Pages";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 const START = "<!-- feature-matrix:start -->";
 const END = "<!-- feature-matrix:end -->";

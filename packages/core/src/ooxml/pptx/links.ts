@@ -5,7 +5,7 @@
  */
 
 import * as Option from "effect/Option";
-import type { Target } from "../../index.ts";
+import type { Target } from "../../schema/index.ts";
 import {
   escapeAttr,
   getAttr,

@@ -1,7 +1,7 @@
 /** The size of a deck's slides, and where the writer puts text on them. */
 
 import * as Option from "effect/Option";
-import { SlideSize } from "../../index.ts";
+import { SlideSize } from "../../schema/index.ts";
 
 /** The share of a slide's width its text has, the rest being margins. */
 export const TEXT_SHARE = 0.9;

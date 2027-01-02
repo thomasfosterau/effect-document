@@ -8,15 +8,9 @@ import { it } from "@effect/vitest";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
 import { assert, describe, expect } from "vite-plus/test";
-import {
-  type Block,
-  bytes,
-  document,
-  header,
-  para,
-  str,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+import { type Block, document, header, para, str } from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import { type PdfFeature, makePdfReader, makePdfWriter } from "../../src/pdf/index.ts";
 import {
   PdfBuilder,

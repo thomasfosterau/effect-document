@@ -6,7 +6,7 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import type { Diagnostic } from "../../index.ts";
+import type { Diagnostic } from "../../profile/index.ts";
 import type { OpcReader, Relationship } from "../shared/opc.ts";
 import { findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 

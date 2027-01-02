@@ -10,15 +10,12 @@ import {
   blocksToText,
   BlockQuote,
   bulletList,
-  bytes,
-  collectDiagnostics,
   DEFAULT_MAX_NESTING_DEPTH,
   codeBlock,
   document,
   OrderedList,
   Quoted,
   emph,
-  type FeaturesOf,
   header,
   HorizontalRule,
   type Inline,
@@ -35,8 +32,9 @@ import {
   Span,
   TableCell,
   TableRow,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { Docx, makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 
 type DocxF = FeaturesOf<typeof Docx>;

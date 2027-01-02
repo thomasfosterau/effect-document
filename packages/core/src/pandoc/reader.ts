@@ -25,13 +25,10 @@ import {
   Code,
   CodeBlock,
   ColSpec,
-  type Content,
-  contentToText,
   DEFAULT_MAX_NESTING_DEPTH,
   DefinitionItem,
   DefinitionList,
   Div,
-  type Doc,
   document,
   Emph,
   Figure,
@@ -40,7 +37,6 @@ import {
   Image,
   type Inline,
   inlinesToText,
-  limitNestingDepth,
   LineBlock,
   LineBreak,
   Link,
@@ -48,14 +44,10 @@ import {
   Note,
   OrderedList,
   Para,
-  DocumentParseError,
-  type ParseErrorCode,
   Plain,
   Quoted,
   RawBlock,
   RawInline,
-  makeReader,
-  type Reader,
   SmallCaps,
   SoftBreak,
   Space,
@@ -68,10 +60,19 @@ import {
   Table,
   TableCell,
   TableRow,
-  trustAs,
   Underline,
-} from "../index.ts";
-import { checked, NonNegative, setting, settingOr } from "../io/settings.ts";
+} from "../schema/index.ts";
+import { type Doc, trustAs } from "../profile/index.ts";
+import {
+  type Content,
+  contentToText,
+  limitNestingDepth,
+  DocumentParseError,
+  type ParseErrorCode,
+  makeReader,
+  type Reader,
+} from "../io/index.ts";
+import { checked, limitSetting, settingOr } from "../io/settings.ts";
 import {
   type PandocAlignment,
   type PandocAttr,
@@ -94,7 +95,7 @@ import { Pandoc, type PandocFeature } from "./profile.ts";
 /** Options for the Pandoc JSON reader. */
 export const PandocReaderOptions = Schema.Struct({
   /** The deepest nesting read; a deeper document fails with a `"LimitExceeded"` error. Default 128. */
-  maxDepth: setting(NonNegative),
+  maxDepth: limitSetting,
 });
 export type PandocReaderOptions = typeof PandocReaderOptions.Type;
 

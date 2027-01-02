@@ -7,7 +7,7 @@
  */
 
 import * as Option from "effect/Option";
-import { type Format } from "../../index.ts";
+import { type Format } from "../../io/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { makeDocxReader, sniffDocx, type DocxReaderOptions } from "./reader.ts";
 import { makeDocxWriter, type DocxWriterOptions } from "./writer.ts";

@@ -21,31 +21,35 @@ import { describe, expect } from "vite-plus/test";
 import {
   blocksToText,
   bulletList,
-  bytes,
   cell,
-  type Content,
   document,
   type Document,
   header,
   link,
   para,
-  type DocumentParseError,
   slide,
   slideShow,
   str,
   strong,
   table,
-  text,
   textBox,
-  trustAs,
   worksheet,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Keynote } from "@thomasfosterau/effect-document/iwork";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  type Content,
+  type DocumentParseError,
+  text,
+} from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 /**
  * How many mutations each format gets on every test run: enough to catch a

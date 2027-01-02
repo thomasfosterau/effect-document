@@ -7,7 +7,15 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import { Image, type Inline, Link, Para, type Resources, str, type Target } from "../../index.ts";
+import {
+  Image,
+  type Inline,
+  Link,
+  Para,
+  type Resources,
+  str,
+  type Target,
+} from "../../schema/index.ts";
 import { type Diagram, readDiagram, relsOf } from "../shared/diagrams.ts";
 import { NO_MARKS, paragraphInlines } from "../shared/drawingText.ts";
 import { emuOf } from "../shared/lengths.ts";

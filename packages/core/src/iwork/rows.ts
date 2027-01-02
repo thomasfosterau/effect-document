@@ -12,7 +12,7 @@ import {
   type Inline,
   type RowCell,
   SheetRow,
-} from "../index.ts";
+} from "../schema/index.ts";
 import type { BodyReader } from "./body.ts";
 import { excelFormula, type FormulaContext } from "./formula.ts";
 import type { NumbersTable, TableLosses } from "./tables.ts";

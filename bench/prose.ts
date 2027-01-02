@@ -15,7 +15,7 @@ import {
   str,
   strong,
   table,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
 import { rng } from "./harness.ts";
 
 const words = (

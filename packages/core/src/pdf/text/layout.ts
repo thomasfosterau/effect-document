@@ -41,7 +41,7 @@ import {
   SoftBreak,
   str,
   Strong,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { hasCjk, meetUnspaced } from "./cjk.ts";
 import { inReadingOrder } from "./bidi.ts";
 import { inColumns } from "./columns.ts";

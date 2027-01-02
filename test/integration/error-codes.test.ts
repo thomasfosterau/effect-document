@@ -10,26 +10,23 @@ import { describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import { strToU8, zipSync } from "fflate";
+import { type Document, document, para, str } from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
 import {
   bytes,
   type Content,
-  type Document,
   type DocumentParseError,
   type ParseErrorCode,
   type DocumentWriteError,
-  document,
-  para,
-  str,
   text,
-  trustAs,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import { Keynote } from "@thomasfosterau/effect-document/iwork";
-import { makeDocxReader, makeDocxWriter } from "@thomasfosterau/effect-document/ooxml/docx";
-import { makePptxReader } from "@thomasfosterau/effect-document/ooxml/pptx";
-import { makeXlsxReader } from "@thomasfosterau/effect-document/ooxml/xlsx";
+} from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import { makeDocxReader, makeDocxWriter } from "@thomasfosterau/effect-document/Docx";
+import { makePptxReader } from "@thomasfosterau/effect-document/Pptx";
+import { makeXlsxReader } from "@thomasfosterau/effect-document/Xlsx";
 
 /** A reader's failure for `input`. */
 const failure = (

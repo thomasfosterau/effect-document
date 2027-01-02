@@ -18,25 +18,32 @@ import * as Predicate from "effect/Predicate";
 import * as Match from "effect/Match";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { type Block, type Inline, type Table } from "../schema/index.ts";
 import {
-  type Block,
   type BlockOf,
-  type Content,
   type Diagnostic,
   type Doc,
-  type Inline,
   type InlineOf,
   isNodeIn,
+} from "../profile/index.ts";
+import {
+  type Content,
   logDiagnostics,
   makeWriter,
-  type Table,
   text,
   type DocumentWriteError,
   type Writer,
-} from "../index.ts";
+} from "../io/index.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import { renderTable } from "./tableWriter.ts";
-import { checked, NonNegative, optionOf, Positive, setting, settingOr } from "../io/settings.ts";
+import {
+  checked,
+  limitSetting,
+  optionOf,
+  sizeSetting,
+  setting,
+  settingOr,
+} from "../io/settings.ts";
 
 /** Options for the RTF writer. Lengths are in twips (1/1440 inch). */
 export const RtfWriterOptions = Schema.Struct({
@@ -45,15 +52,15 @@ export const RtfWriterOptions = Schema.Struct({
   /** The default (body) font's name. Default `"Helvetica"`. */
   font: setting(Schema.String),
   /** The default font size, in points. Default 12. */
-  fontSize: setting(Positive),
+  fontSize: sizeSetting,
   /** Paper size (`\paperw`, `\paperh`); omitted, the reader's default applies. */
-  paperWidth: setting(Positive),
-  paperHeight: setting(Positive),
+  paperWidth: sizeSetting,
+  paperHeight: sizeSetting,
   /** Page margins (`\margl`, `\margr`, `\margt`, `\margb`). */
-  marginLeft: setting(NonNegative),
-  marginRight: setting(NonNegative),
-  marginTop: setting(NonNegative),
-  marginBottom: setting(NonNegative),
+  marginLeft: limitSetting,
+  marginRight: limitSetting,
+  marginTop: limitSetting,
+  marginBottom: limitSetting,
 });
 export type RtfWriterOptions = typeof RtfWriterOptions.Type;
 

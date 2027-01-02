@@ -8,7 +8,8 @@ import * as Predicate from "effect/Predicate";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { cell, type Doc, document, type FeaturesOf, trustAs, worksheet } from "../index.ts";
+import { cell, document, worksheet } from "../schema/index.ts";
+import { type Doc, type FeaturesOf, trustAs } from "../profile/index.ts";
 import { Csv } from "../profile/profiles.ts";
 import { optionOf, settingOr } from "../io/settings.ts";
 

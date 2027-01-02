@@ -9,7 +9,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { type Format, DocumentParseError, makeWriter, DocumentWriteError } from "../index.ts";
+import { type Format, DocumentParseError, makeWriter, DocumentWriteError } from "../io/index.ts";
 import { Csv } from "../profile/profiles.ts";
 import { settingOr } from "../io/settings.ts";
 import { makeCsvReader, type CsvFeature, type CsvReaderOptions } from "./reader.ts";

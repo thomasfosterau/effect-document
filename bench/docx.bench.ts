@@ -13,8 +13,9 @@
  * Run with `vp run bench:docx` (builds first).
  */
 import { Buffer } from "node:buffer";
-import { bytes, contentToBytes, narrow } from "@thomasfosterau/effect-document";
-import { Docx } from "@thomasfosterau/effect-document/ooxml";
+import { narrow } from "@thomasfosterau/effect-document/Profile";
+import { bytes, contentToBytes } from "@thomasfosterau/effect-document/Io";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as DocxLib from "docx";
 import * as Effect from "effect/Effect";
 import mammoth from "mammoth";

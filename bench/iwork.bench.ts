@@ -9,8 +9,9 @@
  * Run with `vp run bench:iwork` (builds first).
  */
 import { readFileSync } from "node:fs";
-import { bytes } from "@thomasfosterau/effect-document";
-import { Keynote, Numbers } from "@thomasfosterau/effect-document/iwork";
+import { bytes } from "@thomasfosterau/effect-document/Io";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Numbers from "@thomasfosterau/effect-document/Numbers";
 import * as Effect from "effect/Effect";
 import { type Group, runGroups } from "./harness.ts";
 

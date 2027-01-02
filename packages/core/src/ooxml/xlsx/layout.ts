@@ -17,7 +17,7 @@ import {
   type Style,
   withSheetLayout,
   type Worksheet,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { parseA1Range, toA1 } from "./a1.ts";
 import type { CellStyles } from "./styles.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";

@@ -7,7 +7,7 @@
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import type { Block, Para } from "../index.ts";
+import type { Block, Para } from "../schema/index.ts";
 import {
   type Align,
   type CellContent,

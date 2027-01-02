@@ -18,14 +18,10 @@ import {
   blocksNestingDepth,
   blocksToText,
   cellToText,
-  collectFeatures,
   document,
   inlinesToText,
-  limitNestingDepth,
-  narrow,
   nestingDepth,
   para,
-  Profiles,
   Str,
   table,
   TableShape,
@@ -34,7 +30,9 @@ import {
   slideShow,
   CellRichText,
   DEFAULT_MAX_NESTING_DEPTH,
-} from "../../src/index.ts";
+} from "../../src/schema/index.ts";
+import { collectFeatures, narrow, Profiles } from "../../src/profile/index.ts";
+import { limitNestingDepth } from "../../src/io/index.ts";
 
 const DEEP = 20_000;
 

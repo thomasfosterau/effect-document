@@ -15,7 +15,7 @@ import type { ParseError as XmlSyntaxError } from "@thomasfosterau/effect-parse"
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { findChildren, getAttr, parseXmlResult, type XmlElement } from "./xml.ts";
-import { NonNegative, setting, settingOr } from "../../io/settings.ts";
+import { limitSetting, settingOr } from "../../io/settings.ts";
 
 /** A resolved relationship from a `.rels` file. */
 export interface Relationship {
@@ -70,11 +70,11 @@ export const relsPartOf = (partPath: string): string => {
  */
 export const OpcLimits = Schema.Struct({
   /** The most entries the zip may list. Defaults to 10,000. */
-  maxEntries: setting(NonNegative),
+  maxEntries: limitSetting,
   /** The largest uncompressed size of any one part read. Defaults to 256 MiB. */
-  maxEntrySize: setting(NonNegative),
+  maxEntrySize: limitSetting,
   /** The most uncompressed bytes inflated for the parts read, in total. Defaults to 512 MiB. */
-  maxTotalSize: setting(NonNegative),
+  maxTotalSize: limitSetting,
 });
 export type OpcLimits = typeof OpcLimits.Type;
 

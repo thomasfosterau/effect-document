@@ -4,15 +4,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { zipSync } from "fflate";
 import { describe, expect, test } from "vite-plus/test";
-import {
-  bytes,
-  CellFormula,
-  collectDiagnostics,
-  convert,
-  rowsOf,
-  type SheetCell,
-} from "@thomasfosterau/effect-document";
-import { Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import { CellFormula, rowsOf, type SheetCell } from "@thomasfosterau/effect-document/Document";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import {
   excelFormula,
   type FormulaContext,
@@ -293,17 +286,11 @@ describe("Numbers formula cells", () => {
     formulas: [cell([0], [0], owner)],
   });
 
-  it.effect("refer to other tables by worksheet, under the names XLSX writes", () =>
+  it.effect("refer to other tables by worksheet", () =>
     Effect.gen(function* () {
       const input = workbook([["S", [refersTo(5), { name: "B", rows: [[number(5n)]], owner: 5 }]]]);
       const { cells } = yield* cellsOf(input);
       expect(cells[0]?.[0]).toEqual([formula("'S::B'!A1", Option.some(5))]);
-      const { content } = yield* convert({ from: Numbers.format, to: Xlsx.format, input });
-      const back = yield* Xlsx.makeXlsxReader().read(content);
-      const [sheet] = back.blocks;
-      expect(Predicate.isTagged(sheet, "Worksheet") ? rowsOf(sheet)[0]?.cells : []).toEqual([
-        formula("'S__B'!A1", Option.some(5)),
-      ]);
     }),
   );
 

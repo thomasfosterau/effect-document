@@ -16,15 +16,14 @@
  * Run with `vp run bench:xlsx` (builds first).
  */
 import {
-  bytes,
   cell,
-  contentToBytes,
   document,
   type SheetCell,
-  trustAs,
   worksheet,
-} from "@thomasfosterau/effect-document";
-import { Xlsx } from "@thomasfosterau/effect-document/ooxml";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, contentToBytes } from "@thomasfosterau/effect-document/Io";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import ExcelJS from "exceljs";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";

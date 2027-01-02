@@ -18,14 +18,6 @@ import {
   type SheetRow,
   type CellComment,
   type CellDate,
-  breaksWhole,
-  bytes,
-  type Content,
-  type Diagnostic,
-  type Doc,
-  isThreadComment,
-  logDiagnostics,
-  makeWriter,
   rowCellsOf,
   rowEntries,
   isPlainRow,
@@ -34,9 +26,16 @@ import {
   sheetExtent,
   type SheetVisibility,
   type Worksheet,
+} from "../../schema/index.ts";
+import { breaksWhole, type Diagnostic, type Doc, isThreadComment } from "../../profile/index.ts";
+import {
+  bytes,
+  type Content,
+  logDiagnostics,
+  makeWriter,
   DocumentWriteError,
   type Writer,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import { dateWidth } from "./dates.ts";
 import { type SheetRenames, sheetRenames } from "./formula.ts";
 import { Xlsx, type XlsxFeature } from "./profile.ts";

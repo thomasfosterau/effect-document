@@ -18,14 +18,12 @@ export const settingOr = <A>(member: Option.Option<A> | undefined, fallback: A):
 export const setting = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(Schema.OptionFromUndefinedOr(schema));
 
-/** A number that is zero or more: a limit, a count or a length. `Infinity` is no limit. */
+/** A member that is zero or more: a limit, a count or a length. `Infinity` is no limit. */
 // oxlint-disable-next-line effecttsgo/schema-number -- an infinite limit is meant, and the check refuses NaN
-export const NonNegative = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0));
-export type NonNegative = typeof NonNegative.Type;
+export const limitSetting = setting(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)));
 
-/** A number more than zero, such as a font's size. */
-export const Positive = Schema.Finite.check(Schema.isGreaterThan(0));
-export type Positive = typeof Positive.Type;
+/** A member that is a finite number more than zero, such as a font's size. */
+export const sizeSetting = setting(Schema.Finite.check(Schema.isGreaterThan(0)));
 
 /** The options a reader or writer is made with, checked by their schema: throws a `SchemaError` that says what is wrong. */
 export const checked = <S extends Schema.ConstraintDecoder<unknown>>(

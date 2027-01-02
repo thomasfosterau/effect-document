@@ -14,7 +14,6 @@ import * as Predicate from "effect/Predicate";
 import {
   cellOf,
   CellRichText,
-  type Diagnostic,
   type Inline,
   isPlainRow,
   Link,
@@ -24,7 +23,8 @@ import {
   SheetRow,
   type Target,
   type WorksheetRow,
-} from "../../index.ts";
+} from "../../schema/index.ts";
+import { type Diagnostic } from "../../profile/index.ts";
 import { parseA1Range, toA1 } from "./a1.ts";
 import { inlinesOfText } from "./richText.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";

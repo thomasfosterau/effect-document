@@ -12,26 +12,22 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import { type Block, document, Para, Slide, SlideShow, Str, TextBox } from "../schema/index.ts";
 import {
-  type Block,
-  type Content,
   defineProfile,
   type Diagnostic,
   type Doc,
-  document,
   type FeaturesOf,
+  trustAs,
+} from "../profile/index.ts";
+import {
+  type Content,
   type Format,
   logDiagnostic,
-  Para,
   type DocumentParseError,
   makeReader,
   type Reader,
-  Slide,
-  SlideShow,
-  Str,
-  TextBox,
-  trustAs,
-} from "../index.ts";
+} from "../io/index.ts";
 import { BODY_TYPES, makeBodyReader, placedImages } from "./body.ts";
 import { componentPaths, decodeComponent, type IworkBundle } from "./bundle.ts";
 import { type IworkError, withLocation } from "./errors.ts";

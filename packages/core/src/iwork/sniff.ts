@@ -5,7 +5,7 @@
 
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { contentToBytes, type Content, type Sniff, type Sniffer } from "../index.ts";
+import { contentToBytes, type Content, type Sniff, type Sniffer } from "../io/index.ts";
 import { appOf, type FoundApp, type IworkApp } from "./app.ts";
 import { openBundle } from "./bundle.ts";
 import { DOCUMENT_COMPONENT } from "./registry.ts";

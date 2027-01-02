@@ -29,25 +29,26 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import {
   type Block,
-  type Content,
-  type Doc,
   document,
   Emph,
   Header,
   type Inline,
   LineBreak,
-  logDiagnostics,
   Para,
+  str,
+  Strikeout,
+  Strong,
+  Underline,
+} from "../schema/index.ts";
+import { type Doc, trustAs } from "../profile/index.ts";
+import {
+  type Content,
+  logDiagnostics,
   DocumentParseError,
   type ParseErrorCode,
   makeReader,
   type Reader,
-  str,
-  Strikeout,
-  Strong,
-  trustAs,
-  Underline,
-} from "../index.ts";
+} from "../io/index.ts";
 import { skippedContent } from "../io/skipped.ts";
 import { limitNestingDepth } from "../io/reader.ts";
 import { DEFAULT_MAX_NESTING_DEPTH } from "../schema/depth.ts";

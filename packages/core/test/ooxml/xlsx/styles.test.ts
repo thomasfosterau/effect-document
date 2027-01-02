@@ -8,11 +8,7 @@ import {
   Border,
   type BorderLine,
   Borders,
-  bytes,
   cell,
-  collectDiagnostics,
-  type Content,
-  contentToBytes,
   Document,
   document,
   FontProps,
@@ -23,15 +19,21 @@ import {
   strong,
   Style,
   styledCell,
-  trustAs,
   Worksheet,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  collectDiagnostics,
+  type Content,
+  contentToBytes,
+} from "@thomasfosterau/effect-document/Io";
 import {
   makeXlsxReader,
   makeXlsxWriter,
   type XlsxFeature,
   type XlsxReaderOptions,
-} from "@thomasfosterau/effect-document/ooxml/xlsx";
+} from "@thomasfosterau/effect-document/Xlsx";
 import { argbOf, colorOf, paletteOf } from "../../../src/ooxml/xlsx/colors.ts";
 
 const format = (code: string) => Style.make({ numberFormat: Option.some(code) });

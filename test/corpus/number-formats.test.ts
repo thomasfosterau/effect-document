@@ -12,14 +12,14 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
-  bytes,
   cellAt,
   cellToText,
   displayText,
   Style,
   styledCell,
   type WorksheetRow,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import { makeXlsxReader } from "../../packages/core/src/ooxml/xlsx/index.ts";
 
 const POI_COMMIT = "064406bd5a2ac5b7e38f060882ffe4b48cc16615";

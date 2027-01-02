@@ -25,8 +25,6 @@ import {
   DefinitionList,
   Div,
   document,
-  type Content,
-  type Doc,
   type Document,
   type Feature,
   Figure,
@@ -74,12 +72,12 @@ import {
   TableShape,
   TextBox,
   textBox,
-  trustAs,
   Underline,
   worksheet,
   Worksheet,
-  type DocumentWriteError,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type Doc, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { type Content, type DocumentWriteError } from "@thomasfosterau/effect-document/Io";
 
 const callback = (text: string) => new Str({ text });
 

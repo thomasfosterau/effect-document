@@ -9,7 +9,6 @@ import * as Result from "effect/Result";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Block,
-  bytes,
   cell,
   cellToText,
   denseRows,
@@ -17,12 +16,12 @@ import {
   rowEntries,
   rowsOf,
   sheetExtent,
-  type Doc,
   document,
-  trustAs,
   worksheet,
   Worksheet,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type Doc, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import {
   makeXlsxReader,
   makeXlsxWriter,
@@ -30,7 +29,7 @@ import {
   type XlsxFeature,
   type XlsxReadFeature,
 } from "../../../src/ooxml/xlsx/index.ts";
-import { Spreadsheet } from "@thomasfosterau/effect-document/profiles";
+import { Spreadsheet } from "@thomasfosterau/effect-document/Profiles";
 
 type SpreadsheetF = XlsxFeature;
 

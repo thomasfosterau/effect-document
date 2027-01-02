@@ -7,7 +7,7 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import { SheetColumn } from "../index.ts";
+import { SheetColumn } from "../schema/index.ts";
 import { embedded, embeddedAll, type Objects, payloadOf, referenced } from "./objects.ts";
 import { type Field, getBigInt, getDouble, getFloat, getPacked, parseMessage } from "./protobuf.ts";
 import { referencesAt } from "./resolver.ts";

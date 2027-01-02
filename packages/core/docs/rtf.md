@@ -1,4 +1,4 @@
-# RTF (`/rtf`)
+# RTF (`/Rtf`)
 
 Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings and tables with bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, pictures, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, footnotes, comments, pictures, embedded objects, shapes, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled.
 
@@ -6,14 +6,14 @@ Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, heading
 
 ```ts
 import * as Effect from "effect/Effect";
-import { blocksToText, contentToText, text } from "@thomasfosterau/effect-document";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+import { Document, Io } from "@thomasfosterau/effect-document";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 const program = Effect.gen(function* () {
-  const doc = yield* Rtf.makeRtfReader().read(text("{\\rtf1\\ansi Hello {\\b bold}\\par}"));
-  blocksToText(doc.blocks); // "Hello bold"
+  const doc = yield* Rtf.makeRtfReader().read(Io.text("{\\rtf1\\ansi Hello {\\b bold}\\par}"));
+  Document.blocksToText(doc.blocks); // "Hello bold"
   const out = yield* Rtf.makeRtfWriter().write(doc);
-  return contentToText(out); // "{\\rtf1\\ansi\\deff0\\fs24\n\\pard Hello {\\b bold}\\par\n}"
+  return Io.contentToText(out); // "{\\rtf1\\ansi\\deff0\\fs24\n\\pard Hello {\\b bold}\\par\n}"
 });
 ```
 
@@ -27,7 +27,7 @@ The writer gives every table thin borders, and a column without a width as much 
 
 ## API reference
 
-### `@thomasfosterau/effect-document/rtf`
+### `@thomasfosterau/effect-document/Rtf`
 
 | Export | Kind | Description |
 | --- | --- | --- |

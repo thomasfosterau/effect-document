@@ -11,9 +11,6 @@ import {
   type Block,
   blocksToText,
   bulletList,
-  bytes,
-  collectDiagnostics,
-  type Content,
   header,
   para,
   plainText,
@@ -23,7 +20,8 @@ import {
   type Slide,
   str,
   strong,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { bytes, collectDiagnostics, type Content } from "@thomasfosterau/effect-document/Io";
 import { chunk } from "../../src/iwork/iwa.ts";
 import { makeKeynoteReader } from "../../src/iwork/keynote.ts";
 import { ENUMS, FIELDS } from "../../src/iwork/schema.generated.ts";

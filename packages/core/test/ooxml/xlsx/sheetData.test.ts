@@ -8,7 +8,7 @@ import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Struct from "effect/Struct";
 import * as Result from "effect/Result";
-import { numberFormatter, Style } from "@thomasfosterau/effect-document";
+import { numberFormatter, Style } from "@thomasfosterau/effect-document/Document";
 import {
   findChild,
   parseWithScannedContent,

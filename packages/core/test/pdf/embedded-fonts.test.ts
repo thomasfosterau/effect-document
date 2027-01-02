@@ -5,9 +5,7 @@ import * as Predicate from "effect/Predicate";
 import {
   type Block,
   blocksToText,
-  bytes,
   codeBlock,
-  collectDiagnostics,
   document,
   emph,
   header,
@@ -15,8 +13,9 @@ import {
   para,
   str,
   strong,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import {
   type PdfFeature,
   type PdfFonts,

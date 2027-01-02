@@ -14,7 +14,6 @@ import {
   type Block,
   BlockQuote,
   bulletList,
-  bytes,
   codeBlock,
   document,
   header,
@@ -23,8 +22,9 @@ import {
   para,
   plainText,
   str,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import { type PdfFeature, makePdfReader, makePdfWriter } from "../../src/pdf/index.ts";
 import { readPages } from "../../src/pdf/reader.ts";
 import { layoutBlocks } from "../../src/pdf/text/layout.ts";

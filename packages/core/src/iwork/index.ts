@@ -1,16 +1,10 @@
-/**
- * effect-document: Apple iWork (read-only, experimental)
- *
- * Readers for Pages, Numbers and Keynote, plus the shared container codec they
- * build on. Each app is also available on its own subpath (`/pages`,
- * `/numbers`, `/keynote`), and the codec on `/codec`.
- */
+/** The iWork formats under one entry. Deprecated: each has its own (`/Pages`, `/Numbers`, `/Keynote`). */
 
-/** The Pages reader (experimental): body text as paragraphs. */
+/** @deprecated Import `@thomasfosterau/effect-document/Pages`. */
 export * as Pages from "./pages.ts";
-/** The Numbers reader (experimental): sheet structure, without cell values. */
+/** @deprecated Import `@thomasfosterau/effect-document/Numbers`. */
 export * as Numbers from "./numbers.ts";
-/** The Keynote reader (experimental): slides with their text, tables, images and notes. */
+/** @deprecated Import `@thomasfosterau/effect-document/Keynote`. */
 export * as Keynote from "./keynote.ts";
-/** The iWork container codec: bundle opening, IWA chunk framing, Snappy, the protobuf wire reader and the archive decoder. */
+/** @deprecated Import `@thomasfosterau/effect-document/IworkCodec`. */
 export * as Codec from "./codec.ts";

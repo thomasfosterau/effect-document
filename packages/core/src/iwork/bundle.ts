@@ -37,7 +37,7 @@ import {
   withLocation,
 } from "./errors.ts";
 import type { DechunkOptions } from "./iwa.ts";
-import { NonNegative, setting, settingOr } from "../io/settings.ts";
+import { limitSetting, setting, settingOr } from "../io/settings.ts";
 
 /** An opened iWork document: its `.iwa` components by path. */
 export interface IworkBundle {
@@ -56,11 +56,11 @@ export interface IworkBundle {
  */
 export const BundleLimits = Schema.Struct({
   /** The most entries the package (and an inner `Index.zip`) may list. Defaults to 10,000. */
-  maxEntries: setting(NonNegative),
+  maxEntries: limitSetting,
   /** The largest uncompressed size of any one entry read. Defaults to 256 MiB. */
-  maxEntrySize: setting(NonNegative),
+  maxEntrySize: limitSetting,
   /** The most uncompressed bytes inflated for the parts read (the components), in total. Defaults to 512 MiB. */
-  maxTotalSize: setting(NonNegative),
+  maxTotalSize: limitSetting,
 });
 export type BundleLimits = typeof BundleLimits.Type;
 

@@ -2,13 +2,13 @@ import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vite-plus/test";
-import { bytes, SourcePosition, text } from "@thomasfosterau/effect-document";
+import { bytes, SourcePosition, text } from "@thomasfosterau/effect-document/Io";
 import {
   decodeText,
   detectEncoding,
   ENCODING_NAMES,
   ENCODING_SAMPLE_BYTES,
-} from "@thomasfosterau/effect-document/encoding";
+} from "@thomasfosterau/effect-document/Encoding";
 
 const utf8 = (state: string): Uint8Array => new TextEncoder().encode(state);
 const utf16le = (state: string): Uint8Array =>

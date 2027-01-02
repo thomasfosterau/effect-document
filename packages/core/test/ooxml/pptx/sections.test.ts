@@ -6,17 +6,14 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
+import { document, Slide, slideShow } from "@thomasfosterau/effect-document/Document";
 import {
-  bytes,
-  type Content,
-  document,
   type FeaturesOf,
   narrow,
   Profiles,
-  Slide,
-  slideShow,
   trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Profile";
+import { bytes, type Content } from "@thomasfosterau/effect-document/Io";
 import { makePptxReader, makePptxWriter, type Pptx } from "../../../src/ooxml/pptx/index.ts";
 
 const PRESENTATION = "ppt/presentation.xml";

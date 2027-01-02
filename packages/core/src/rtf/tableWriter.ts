@@ -2,7 +2,13 @@
 
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { type Block, type PlacedCell, type Table, type TableCell, tableGrid } from "../index.ts";
+import {
+  type Block,
+  type PlacedCell,
+  type Table,
+  type TableCell,
+  tableGrid,
+} from "../schema/index.ts";
 
 /** How a table is written: how deep it is, and how wide the text is, in twips. */
 interface TableLayout {

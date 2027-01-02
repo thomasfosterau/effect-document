@@ -1,4 +1,4 @@
-# CSV and TSV (`/csv`)
+# CSV and TSV (`/Csv`)
 
 CSV and TSV: a reader and writer for the `Csv` profile (one worksheet of text, number, boolean and blank cells), dialects, quoting, comments, type inference, a chunked streaming scanner, and seeded synthetic data. Parsing is built on [`@thomasfosterau/effect-parse`](https://www.npmjs.com/package/@thomasfosterau/effect-parse).
 
@@ -6,15 +6,15 @@ CSV and TSV: a reader and writer for the `Csv` profile (one worksheet of text, n
 
 ```ts
 import * as Effect from "effect/Effect";
-import { contentToText, text } from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
+import { Io } from "@thomasfosterau/effect-document";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
 
 const program = Effect.gen(function* () {
   // a single worksheet: the header row is sniffed, and the age and admin
   // columns are inferred as number and boolean cells
-  const doc = yield* Csv.makeCsvReader().read(text("name,age,admin\nalice,30,true\n"));
+  const doc = yield* Csv.makeCsvReader().read(Io.text("name,age,admin\nalice,30,true\n"));
   const out = yield* Csv.makeCsvWriter().write(doc);
-  return contentToText(out); // "name,age,admin\nalice,30,true\n"
+  return Io.contentToText(out); // "name,age,admin\nalice,30,true\n"
 });
 ```
 
@@ -41,7 +41,7 @@ The writer quotes only the fields that need it (`quoting: Option.some("minimal")
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import * as Csv from "@thomasfosterau/effect-document/csv";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
 
 const chunks = Stream.make("id,na", "me\n1,a", "lice\n2,bob\n");
 const rows = Csv.scanCsvStream(chunks, Csv.StandardDialect, {
@@ -54,7 +54,7 @@ const all = Stream.runCollect(rows); // [["1", "alice"], ["2", "bob"]]
 
 ```ts
 import * as Option from "effect/Option";
-import * as Csv from "@thomasfosterau/effect-document/csv";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
 
 // the same seed always gives the same table
 const doc = Csv.synthesizeDocument({
@@ -66,7 +66,7 @@ const doc = Csv.synthesizeDocument({
 
 ## API reference
 
-### `@thomasfosterau/effect-document/csv`
+### `@thomasfosterau/effect-document/Csv`
 
 | Export | Kind | Description |
 | --- | --- | --- |

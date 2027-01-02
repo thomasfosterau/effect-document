@@ -7,20 +7,21 @@ import * as Effect from "effect/Effect";
 import {
   type Block,
   blocksToText,
-  bytes,
-  collectDiagnostics,
-  type Content,
-  contentToText,
   document,
   emph,
-  type FeaturesOf,
   header,
   para,
   str,
   strong,
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  collectDiagnostics,
+  type Content,
+  contentToText,
   text,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Io";
 import { Rtf, makeRtfReader, makeRtfWriter, type RtfWriterOptions } from "../../src/rtf/index.ts";
 
 type RtfF = FeaturesOf<typeof Rtf>;

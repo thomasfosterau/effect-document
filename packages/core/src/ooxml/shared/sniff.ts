@@ -6,7 +6,7 @@
 
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { type Content, contentToBytes, type Sniff } from "../../index.ts";
+import { type Content, contentToBytes, type Sniff } from "../../io/index.ts";
 import { OpcReader } from "./opc.ts";
 
 /** What one OOXML format's main part looks like. */

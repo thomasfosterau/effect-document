@@ -13,20 +13,22 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import { document } from "../schema/index.ts";
 import {
-  type Content,
   defineProfile,
   type Doc,
-  document,
   type FeaturesOf,
+  type LossSeverity,
+  trustAs,
+} from "../profile/index.ts";
+import {
+  type Content,
   type Format,
   logDiagnostic,
-  type LossSeverity,
   type DocumentParseError,
   makeReader,
   type Reader,
-  trustAs,
-} from "../index.ts";
+} from "../io/index.ts";
 import { BODY_TYPES, makeBodyReader, placedImages } from "./body.ts";
 import type { IworkError } from "./errors.ts";
 import { type Objects, payloadOf } from "./objects.ts";

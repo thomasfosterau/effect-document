@@ -14,8 +14,8 @@ import {
   decodeDocumentResult,
   Document,
   encodeDocumentResult,
-  Profiles,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { Profiles } from "@thomasfosterau/effect-document/Profile";
 import { arbitraryDocument, type Family } from "../arbitrary.ts";
 
 const toJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));

@@ -4,7 +4,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
-import { blocksToText, bytes } from "@thomasfosterau/effect-document";
+import { blocksToText } from "@thomasfosterau/effect-document/Document";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import {
   OcrEngine,
   type OcrEngineShape,

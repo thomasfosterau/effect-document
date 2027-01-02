@@ -50,12 +50,6 @@ import {
   Para,
   Placeholder,
   Plain,
-  type FieldMatch,
-  type FieldValues,
-  type NotWithin,
-  type OnlyWithin,
-  type Whole,
-  type Profile,
   type SheetCell,
   sheetRow,
   Slide,
@@ -76,7 +70,15 @@ import {
   Underline,
   Worksheet,
   type Shape,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import {
+  type FieldMatch,
+  type FieldValues,
+  type NotWithin,
+  type OnlyWithin,
+  type Whole,
+  type Profile,
+} from "@thomasfosterau/effect-document/Profile";
 
 /** The first date the generated date cells count from. */
 const EPOCH_1990 = DateTime.makeUnsafe("1990-01-01T00:00:00.000Z");

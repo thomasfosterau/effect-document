@@ -36,21 +36,25 @@ import {
   type SheetCell,
   blocksToText,
   cellToText,
-  collectDiagnostics,
-  contentToText,
   type Document,
   rowEntries,
   rowsOf,
   slide,
   type SlideShow,
   slideShow,
-  text as textContent,
   type Worksheet,
-} from "@thomasfosterau/effect-document";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
-import { makePdfWriter } from "@thomasfosterau/effect-document/pdf";
-import { makeRtfWriter } from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Document";
+import {
+  collectDiagnostics,
+  contentToText,
+  text as textContent,
+} from "@thomasfosterau/effect-document/Io";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
+import { makePdfWriter } from "@thomasfosterau/effect-document/Pdf";
+import { makeRtfWriter } from "@thomasfosterau/effect-document/Rtf";
 import { type AnyWriter, type Family, type WrittenSample, writeSamples } from "../samples.ts";
 
 /** The external tools, each with the arguments that print its version. */

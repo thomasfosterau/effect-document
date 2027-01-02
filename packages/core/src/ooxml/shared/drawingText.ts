@@ -12,7 +12,7 @@ import {
   Strong,
   type Target,
   Underline,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { findChild, getAttr, type XmlElement } from "./xml.ts";
 
 /** The marks a run carries, which the schema keeps: bold, italic, underline, strike. */

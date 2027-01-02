@@ -686,7 +686,7 @@ const plainText = (sections: ReadonlyArray<Section>, value: string): string => {
  *
  * @example
  * ```ts
- * import { numberFormatter } from "@thomasfosterau/effect-document"
+ * import { numberFormatter } from "@thomasfosterau/effect-document/Document"
  *
  * numberFormatter("0.0%")(0.256) // "25.6%"
  * numberFormatter("#,##0.00;(#,##0.00)")(-1234.5) // "(1,234.50)"
@@ -719,7 +719,7 @@ const dateFormat = (date: Date): string => {
  *
  * @example
  * ```ts
- * import { displayText, Style, styledCell } from "@thomasfosterau/effect-document"
+ * import { displayText, Style, styledCell } from "@thomasfosterau/effect-document/Document"
  * import * as Option from "effect/Option"
  *
  * displayText(styledCell(0.256, Style.make({ numberFormat: Option.some("0.0%") }))) // "25.6%"

@@ -4,9 +4,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
 import { expect } from "vite-plus/test";
-import { bytes, contentToText, text } from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import { bytes, contentToText, text } from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import { makePdfReader, makePdfWriter, PdfReaderOptions } from "../../src/pdf/index.ts";
 
 /** The names and attributes of the spans `effect` makes, in the order they start. */

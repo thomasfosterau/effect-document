@@ -5,7 +5,7 @@ import {
   type Shape,
   TableShape,
   TextBox,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
 
 /** A shape without its geometry, which the writer gives a shape that has none. */
 export const unplaced = (shape: Shape): Shape =>

@@ -26,24 +26,28 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import {
   type Block,
-  type BlockOf,
-  bytes,
-  type Content,
-  type Diagnostic,
-  type Doc,
   type Inline,
-  type InlineOf,
   inlinesToText,
-  isNodeIn,
-  logDiagnostics,
-  makeWriter,
-  DocumentWriteError,
-  type Writer,
   type Meta,
   type BulletList,
   type CodeBlock,
   type OrderedList,
-} from "../index.ts";
+} from "../schema/index.ts";
+import {
+  type BlockOf,
+  type Diagnostic,
+  type Doc,
+  type InlineOf,
+  isNodeIn,
+} from "../profile/index.ts";
+import {
+  bytes,
+  type Content,
+  logDiagnostics,
+  makeWriter,
+  DocumentWriteError,
+  type Writer,
+} from "../io/index.ts";
 import {
   type PdfDict,
   type PdfDictEntries,
@@ -60,7 +64,14 @@ import { PdfBuilder, fileId, flateStream } from "./cos/serialize.ts";
 import { FontSet, type FontStyle, PdfFonts, num } from "./fonts/set.ts";
 import { hasCjk, mayBreakBetween } from "./text/cjk.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
-import { checked, NonNegative, optionOf, Positive, setting, settingOr } from "../io/settings.ts";
+import {
+  checked,
+  limitSetting,
+  optionOf,
+  sizeSetting,
+  setting,
+  settingOr,
+} from "../io/settings.ts";
 
 /** Page sizes in points. */
 export const PAGE_SIZES = {
@@ -70,19 +81,19 @@ export const PAGE_SIZES = {
   a5: [419.53, 595.28],
 } as const;
 
+/** A page's width or height. */
+const Side = Schema.Finite.check(Schema.isGreaterThan(0));
+
 /** Options for the PDF writer. */
 export const PdfWriterOptions = Schema.Struct({
   /** Page size: a named size or `[width, height]` in points (default `a4`). */
   pageSize: setting(
-    Schema.Union([
-      Schema.Literals(["a4", "letter", "legal", "a5"]),
-      Schema.Tuple([Positive, Positive]),
-    ]),
+    Schema.Union([Schema.Literals(["a4", "letter", "legal", "a5"]), Schema.Tuple([Side, Side])]),
   ),
   /** Page margin in points (default 72, one inch). */
-  margin: setting(NonNegative),
+  margin: limitSetting,
   /** Body font size in points (default 11). */
-  fontSize: setting(Positive),
+  fontSize: sizeSetting,
   /** Flate-compress page content (default true). */
   compress: setting(Schema.Boolean),
   /**

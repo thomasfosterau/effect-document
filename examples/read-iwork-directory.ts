@@ -22,12 +22,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Record from "effect/Record";
 import { zipSync, unzipSync } from "fflate";
-import { blocksToText, bytes, type Content } from "@thomasfosterau/effect-document";
-import {
-  type BundleLimits,
-  openBundleDirectory,
-} from "@thomasfosterau/effect-document/iwork/codec";
-import * as Keynote from "@thomasfosterau/effect-document/iwork/keynote";
+import { Document, Io } from "@thomasfosterau/effect-document";
+import { type BundleLimits, openBundleDirectory } from "@thomasfosterau/effect-document/IworkCodec";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
 
 /**
  * Open a folder bundle and repackage its components as the zipped `Content`
@@ -35,8 +32,8 @@ import * as Keynote from "@thomasfosterau/effect-document/iwork/keynote";
  * readers use nothing else.
  */
 const directoryContent = (path: string, limits: BundleLimits) =>
-  Effect.map(openBundleDirectory(path, { limits: Option.some(limits) }), (bundle): Content =>
-    bytes(zipSync(bundle.components, { level: 0 })),
+  Effect.map(openBundleDirectory(path, { limits: Option.some(limits) }), (bundle): Io.Content =>
+    Io.bytes(zipSync(bundle.components, { level: 0 })),
   );
 
 /** Write a zipped package out as a folder bundle, entry by entry. */
@@ -73,7 +70,7 @@ const program = Effect.fn("readIworkDirectory")(function* () {
   const doc = yield* Keynote.makeKeynoteReader({ limits: Option.some(limits) }).read(input);
 
   yield* Console.log(`Read ${deck.slice(tmp.length + 1)} from a directory:`);
-  yield* Console.log(blocksToText(doc.blocks));
+  yield* Console.log(Document.blocksToText(doc.blocks));
 });
 
 await Effect.runPromise(program().pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)));

@@ -24,8 +24,8 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { pipe } from "effect/Function";
-import { DocumentParseError, SourcePosition } from "../index.ts";
-import { NonNegative, optionOf, setting, settingOr } from "../io/settings.ts";
+import { DocumentParseError, SourcePosition } from "../io/index.ts";
+import { limitSetting, optionOf, setting, settingOr } from "../io/settings.ts";
 import { StandardDialect, type CsvDialect } from "./dialect.ts";
 import { fastPlan, fastPrefix, fastScan, type RecordPrefix } from "./fast.ts";
 
@@ -52,7 +52,7 @@ export const CsvScanOptions = Schema.Struct({
    * and are counted without regard to quoting, so the skipped lines need not be
    * valid CSV.
    */
-  skipRows: setting(NonNegative),
+  skipRows: limitSetting,
   filterEmpty: setting(Schema.Boolean),
   /** Trim whitespace around fields. Whitespace inside quotes is kept. */
   trimWhitespace: setting(Schema.Boolean),

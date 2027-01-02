@@ -23,23 +23,18 @@ import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { type Block, document, DEFAULT_MAX_NESTING_DEPTH, type Meta } from "../schema/index.ts";
+import { type Doc, type Diagnostic, trustAs } from "../profile/index.ts";
 import {
-  type Block,
   type Content,
-  type Doc,
-  document,
-  DEFAULT_MAX_NESTING_DEPTH,
-  type Diagnostic,
   limitNestingDepth,
   logDiagnostics,
-  type Meta,
   DocumentParseError,
   SourcePosition,
   type ParseErrorCode,
   makeReader,
   type Reader,
-  trustAs,
-} from "../index.ts";
+} from "../io/index.ts";
 import { describeCause } from "./describe.ts";
 import { PdfFile } from "./cos/file.ts";
 import { PdfSyntaxError } from "./cos/parser.ts";
@@ -54,7 +49,7 @@ import { readStructure } from "./text/structure.ts";
 import { readOutline } from "./text/outline.ts";
 import { OcrEngine, type OcrEngineShape, ocrGlyphs, toOcrImage } from "./ocr.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
-import { checked, NonNegative, optionOf, setting, settingOr } from "../io/settings.ts";
+import { checked, limitSetting, optionOf, setting, settingOr } from "../io/settings.ts";
 
 /** PDF bytes from content; text is taken one byte per character (Latin-1). */
 export const pdfBytes = (input: Content): Uint8Array =>
@@ -218,7 +213,7 @@ export const PdfReaderOptions = Schema.Struct({
    * failing with a `"LimitExceeded"` DocumentParseError. Defaults to
    * `DEFAULT_MAX_NESTING_DEPTH` (128).
    */
-  maxDepth: setting(NonNegative),
+  maxDepth: limitSetting,
   /**
    * The OCR engine for pages that paint images but have no text layer: each
    * image such a page paints is recognised, in painting order, and the words

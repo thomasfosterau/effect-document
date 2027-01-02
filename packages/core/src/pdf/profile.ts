@@ -1,5 +1,5 @@
 /**
- * The PDF profile: the prose subset the `/pdf` subpath reads and writes - headings,
+ * The PDF profile: the prose subset the `/Pdf` entry reads and writes - headings,
  * paragraphs, bullet/ordered lists, code blocks, block quotes and rules, with
  * bold/italic/underline/strikeout runs, inline code and links.
  *
@@ -10,7 +10,7 @@
  */
 
 import * as Option from "effect/Option";
-import { defineProfile, type FeaturesOf } from "../index.ts";
+import { defineProfile, type FeaturesOf } from "../profile/index.ts";
 
 /** The features the PDF profile allows, as a list. */
 export const pdfFeatures = [

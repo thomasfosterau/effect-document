@@ -3,7 +3,7 @@
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { contentToText, type Sniffer } from "../index.ts";
+import { contentToText, type Sniffer } from "../io/index.ts";
 import { isPandocJson, isReadableVersion } from "./reader.ts";
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
