@@ -92,7 +92,7 @@ const FORMATS: ReadonlyArray<string> = Record.keys(READERS);
 const isFormat = (extension: string): extension is Format => FORMATS.includes(extension);
 
 /** The formats no pinned corpus has files of yet. A corpus that adds one takes it off this list. */
-const WITHOUT_CORPUS: ReadonlyArray<Format> = ["rtf", "pages", "key"];
+const WITHOUT_CORPUS: ReadonlyArray<Format> = ["pages", "key"];
 
 const WITH_CORPUS = Record.keys(READERS).filter((format) => !WITHOUT_CORPUS.includes(format));
 

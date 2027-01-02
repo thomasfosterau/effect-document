@@ -250,9 +250,19 @@ describe("RTF reader: character decoding", () => {
     }),
   );
 
+  it.effect("the DOS code pages of \\pc and \\pca are decoded", () =>
+    Effect.gen(function* () {
+      expect(yield* readText("{\\rtf1\\pc \\'80\\'f1\\'f2~\\'ff\\par}")).toBe("Ç±≥~\u00a0");
+      expect(yield* readText("{\\rtf1\\pca \\'80\\'f2\\'f3\\par}")).toBe("Ç‗¾");
+      expect(
+        yield* readText("{\\rtf1{\\fonttbl{\\f0\\fcharset254 Terminal;}}\\f0 \\'e1\\par}"),
+      ).toBe("ß");
+    }),
+  );
+
   it.effect("an unsupported code page decodes as cp1252", () =>
     Effect.gen(function* () {
-      expect(yield* readText("{\\rtf1\\pc \\'93q\\'94\\par}")).toBe("“q”");
+      expect(yield* readText("{\\rtf1\\ansicpg720 \\'93q\\'94\\par}")).toBe("“q”");
     }),
   );
 
@@ -448,6 +458,89 @@ describe("RTF reader: lexer and robustness", () => {
   );
 });
 
+const readBlocks = (body: string) =>
+  Effect.map(makeRtfReader().read(text(`{\\rtf1 ${body}}`)), ({ blocks }) =>
+    blocks.map((block) => blocksToText([block])),
+  );
+const shapeOf = (content: string) =>
+  `{\\shp{\\*\\shpinst\\shpleft0{\\sp{\\sn shapeType}{\\sv 202}}{\\shptxt ${content}}}` +
+  "{\\shprslt{\\*\\do{\\dptxbxtext again\\par}}}}";
+
+describe("RTF reader: text boxes", () => {
+  it.effect("go after the paragraph they are anchored in, which keeps its own properties", () =>
+    Effect.gen(function* () {
+      const { blocks } = yield* makeRtfReader().read(
+        text(
+          `{\\rtf1\\pard\\outlinelevel0{\\b a${shapeOf("\\pard one\\par two")}b}\\par\\pard c\\par}`,
+        ),
+      );
+      expect(blocks).toEqual([
+        header(1, [strong([str("a")]), strong([str("b")])]),
+        para([str("one")]),
+        para([str("two")]),
+        para([str("c")]),
+      ]);
+    }),
+  );
+
+  it.effect("in Word 6 drawings, groups of shapes, other text boxes and table cells are read", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* readBlocks("a{\\*\\do\\dptxbx{\\dptxbxtext\\pard box\\par}\\dpx0}\\par"),
+      ).toEqual(["a", "box"]);
+      expect(
+        yield* readBlocks(
+          `{\\shpgrp{\\*\\shpinst${shapeOf("one\\par")}${shapeOf("two\\par")}}}\\par`,
+        ),
+      ).toEqual(["one", "two"]);
+      expect(yield* readBlocks(`a${shapeOf(`one${shapeOf("inner")}\\par two`)}\\par`)).toEqual([
+        "a",
+        "one",
+        "inner",
+        "two",
+      ]);
+      const [table, ...others] = (yield* makeRtfReader().read(
+        text(
+          `{\\rtf1\\trowd\\cellx1000\\cellx2000\\intbl a${shapeOf("box\\par")}\\cell b\\cell\\row\\pard}`,
+        ),
+      )).blocks;
+      assert(Predicate.isTagged(table, "Table"));
+      expect(table.body[0]?.cells.map(({ content }) => content)).toEqual([
+        [para([str("a")]), para([str("box")])],
+        [para([str("b")])],
+      ]);
+      expect(others).toEqual([]);
+    }),
+  );
+
+  it.effect("are left out where the text around them is, and end where the source does", () =>
+    Effect.gen(function* () {
+      expect(yield* readBlocks(`{\\header ${shapeOf("no")}}{\\v ${shapeOf("no")}}a\\par`)).toEqual([
+        "a",
+      ]);
+      const { blocks } = yield* makeRtfReader().read(
+        text("{\\rtf1 a{\\shp{\\*\\shpinst{\\shptxt one\\par two"),
+      );
+      expect(blocksToText(blocks)).toBe("a\none\ntwo");
+    }),
+  );
+});
+
+describe("RTF reader: destinations", () => {
+  it.effect("\\* before a character style starts none", () =>
+    Effect.gen(function* () {
+      expect(yield* readText("{\\rtf1{\\i0\\*\\cs7 shown}{\\*\\other hidden}\\par}")).toBe("shown");
+    }),
+  );
+
+  it.effect("\\upr gives its Unicode text", () =>
+    Effect.gen(function* () {
+      expect(yield* readText("{\\rtf1{\\upr{a?}{\\*\\ud{a\\u945 ?}}}b\\par}")).toBe("aαb");
+      expect(yield* readText("{\\rtf1{\\header{\\upr{a}{\\*\\ud{a}}}}b\\par}")).toBe("b");
+    }),
+  );
+});
+
 const skippedDetails = (body: string) =>
   Effect.map(collectDiagnostics(makeRtfReader().read(text(`{\\rtf1 ${body}}`))), ([, found]) =>
     found.map((data) => [data.code, data.detail]),
@@ -466,6 +559,17 @@ describe("RTF content the reader leaves out", () => {
         ["rtf.contentSkipped", "footnotes are not read: 2 left out"],
         ["rtf.contentSkipped", "pictures are not read: 1 left out"],
       ]);
+    }),
+  );
+
+  it.effect("counts the shapes without text, a group of them once", () =>
+    Effect.gen(function* () {
+      const line = "{\\shp{\\*\\shpinst{\\sp{\\sn shapeType}{\\sv 20}}}}";
+      expect(
+        yield* skippedDetails(
+          `${line}{\\shpgrp{\\*\\shpinst${line}${line}}}{\\shp{\\*\\shpinst{\\shptxt a}}}\\par`,
+        ),
+      ).toEqual([["rtf.contentSkipped", "shapes are not read: 2 left out"]]);
     }),
   );
 

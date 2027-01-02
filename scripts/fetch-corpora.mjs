@@ -15,7 +15,12 @@ const manifest = JSON.parse(readFileSync(join(root, "corpora.json"), "utf8"));
 const wanted = new Set(process.argv.slice(2));
 
 const git = (cwd, ...args) =>
-  execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "inherit"] });
+  execFileSync("git", args, {
+    cwd,
+    stdio: ["ignore", "pipe", "inherit"],
+    // `ls-files` of a large repository is many megabytes
+    maxBuffer: 256 * 1024 * 1024,
+  });
 
 const unknown = [...wanted].filter((id) => !manifest.corpora.some((current) => current.id === id));
 if (unknown.length > 0) {
