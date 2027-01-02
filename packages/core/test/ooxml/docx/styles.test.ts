@@ -8,10 +8,14 @@ import {
   blocksToText,
   bulletList,
   document,
+  emph,
+  Link,
   OrderedList,
   para,
   plainText,
   str,
+  Strikeout,
+  strong,
 } from "@thomasfosterau/effect-document/Document";
 import { trustAs } from "@thomasfosterau/effect-document/Profile";
 import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
@@ -77,6 +81,71 @@ const startsOf = (blocks: ReadonlyArray<Block>) =>
   blocks.flatMap((block) =>
     Predicate.isTagged(block, "OrderedList") ? [Option.getOrElse(block.start, () => 1)] : [],
   );
+
+/** A run with properties of its own, in a character style (none for ""). */
+const run = (text: string, styleId = "", rPr = "") =>
+  `<w:r><w:rPr>${styleId === "" ? "" : `<w:rStyle w:val="${styleId}"/>`}${rPr}</w:rPr><w:t>${text}</w:t></w:r>`;
+const textStyle = (type: string, id: string, name: string, rPr: string, basedOn = "") =>
+  `<w:style w:type="${type}" w:styleId="${id}"><w:name w:val="${name}"/>` +
+  `${basedOn === "" ? "" : `<w:basedOn w:val="${basedOn}"/>`}<w:rPr>${rPr}</w:rPr></w:style>`;
+
+/** A part of a field, in a run of hidden text. */
+const hiddenField = (type: string) =>
+  `<w:r><w:rPr><w:vanish/></w:rPr><w:fldChar w:fldCharType="${type}"/></w:r>`;
+
+describe("DOCX character styles", () => {
+  it.effect("mark the text in them, under what a run says itself", () =>
+    Effect.gen(function* () {
+      const back = yield* read(
+        `<w:p>${run("a", "Strong")}${run("b", "Both")}${run("c", "Both", '<w:b w:val="0"/>')}` +
+          `${run("d", "Loop")}${run("e", "Link")}${run("f", "", "<w:dstrike/><w:strike w:val='0'/>")}</w:p>`,
+        textStyle("character", "Strong", "Strong", "<w:b/>") +
+          textStyle("character", "Both", "Both", "<w:i/>", "Strong") +
+          textStyle("character", "Loop", "Loop", "<w:i/>", "Loop") +
+          // the line under a link is not the author's
+          textStyle("character", "Link", "Hyperlink", '<w:u w:val="single"/>'),
+      );
+      expect(back.blocks).toEqual([
+        para([
+          strong([str("a")]),
+          strong([emph([str("b")])]),
+          emph([str("c")]),
+          emph([str("d")]),
+          str("e"),
+          new Strikeout({ content: [str("f")] }),
+        ]),
+      ]);
+    }),
+  );
+
+  it.effect("leave out hidden text, and say so", () =>
+    Effect.gen(function* () {
+      const link = `<w:r><w:rPr><w:vanish/></w:rPr><w:instrText>HYPERLINK "https://a.test"</w:instrText></w:r>`;
+      const [back, notes] = yield* collectDiagnostics(
+        read(
+          paragraph("form", "Form") +
+            `<w:p>${run("a")}${run("hidden", "", "<w:vanish/>")}${run("shown", "", '<w:vanish w:val="0"/>')}</w:p>` +
+            // a field whose marks alone are hidden is still a link
+            `<w:p>${hiddenField("begin")}${link}${hiddenField("separate")}${run("link")}${hiddenField("end")}</w:p>`,
+          textStyle("paragraph", "Form", "HTML Top of Form", "<w:vanish/>"),
+        ),
+      );
+      expect(back.blocks).toEqual([
+        para([]),
+        para([str("a"), str("shown")]),
+        para([
+          new Link({
+            content: [str("link")],
+            target: { url: "https://a.test", title: Option.none() },
+          }),
+        ]),
+      ]);
+      expect(notes.map(({ code, detail }) => [code, detail])).toEqual([
+        ["docx.contentSkipped", "pieces of hidden text are not read: 2 left out"],
+      ]);
+    }),
+  );
+});
 
 describe("DOCX headings", () => {
   it.effect("are found by name or outline level, whatever the language of the style's id", () =>
