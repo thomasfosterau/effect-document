@@ -538,7 +538,10 @@ describe("DOCX correctness", () => {
         `<w:num w:numId="9"><w:abstractNumId w:val="7"/></w:num>`;
       const back = yield* read(numbered9("i", 0) + numbered9("dot", 1), numbering);
       expect(back.blocks).toEqual([
-        orderedList([[plainText("i"), bulletList([[plainText("dot")]])]]),
+        new OrderedList({
+          numberStyle: Option.some("lower-roman"),
+          items: [[plainText("i"), bulletList([[plainText("dot")]])]],
+        }),
       ]);
     }),
   );
