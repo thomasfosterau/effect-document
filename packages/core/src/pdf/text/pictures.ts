@@ -3,9 +3,10 @@
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import { Image, type Inline, Link, Para, str } from "../../schema/index.ts";
+import { Attributes, Image, type Inline, Link, Para, Span, str } from "../../schema/index.ts";
 import { sizeAttributes } from "../../io/pictures.ts";
 import type { PageImage, TextGlyph } from "./extract.ts";
+import type { Anchor } from "./linkTargets.ts";
 
 /** English Metric Units in a point. */
 const EMU_PER_POINT = 12_700;
@@ -23,6 +24,8 @@ export interface Picture {
   /** What a link over it opens. */
   readonly link: Option.Option<string>;
   readonly mcid: PageImage["mcid"];
+  /** The targets of links that begin at it, once they are found. */
+  readonly anchors?: ReadonlyArray<Anchor>;
 }
 
 /** What an image covers of its page. */
@@ -42,8 +45,17 @@ export const sizeOfImage = ({ matrix }: Pick<PageImage, "matrix">): Picture["siz
   Math.hypot(matrix[2], matrix[3]),
 ];
 
-/** A picture with its alternate text, in its link if it has one. */
-const pictureInline = (picture: Picture, alt = ""): Inline => {
+/** The ids of the places that links lead to, before what is there. */
+export const anchorSpans = (anchors: ReadonlyArray<Anchor> = []): ReadonlyArray<Inline> =>
+  anchors
+    .filter(({ isLinked }) => isLinked)
+    .map(
+      ({ id }) =>
+        new Span({ attr: Option.some(Attributes.make({ id: Option.some(id) })), content: [] }),
+    );
+
+/** A picture with its alternate text, in its link if it has one, after the ids of its place. */
+const pictureInlines = (picture: Picture, alt = ""): ReadonlyArray<Inline> => {
   const image = new Image({
     attr: Option.some(
       sizeAttributes([picture.size[0] * EMU_PER_POINT, picture.size[1] * EMU_PER_POINT]),
@@ -51,10 +63,13 @@ const pictureInline = (picture: Picture, alt = ""): Inline => {
     alt: alt === "" ? [] : [str(alt)],
     target: { url: picture.url },
   });
-  return Option.match(picture.link, {
-    onNone: () => image,
-    onSome: (url) => new Link({ content: [image], target: { url } }),
-  });
+  return [
+    ...anchorSpans(picture.anchors),
+    Option.match(picture.link, {
+      onNone: () => image,
+      onSome: (url) => new Link({ content: [image], target: { url } }),
+    }),
+  ];
 };
 
 /** Where something in a line starts or ends, and how high it is there. */
@@ -92,7 +107,7 @@ export const picturePart = (picture: Picture, alt?: string): Part => {
   const [left, bottom, right, top] = picture.rect;
   const edge = { page: picture.page, bottom, top, space: Number.POSITIVE_INFINITY };
   return {
-    inlines: [pictureInline(picture, alt)],
+    inlines: pictureInlines(picture, alt),
     start: { ...edge, x: left },
     end: { ...edge, x: right },
   };
@@ -137,8 +152,8 @@ export const pictureBlocks = (pictures: ReadonlyArray<Picture>): ReadonlyArray<P
   return rows.map(
     (row) =>
       new Para({
-        content: Array.sortWith(row, ({ rect }) => rect[0], Order.Number).map((picture) =>
-          pictureInline(picture),
+        content: Array.sortWith(row, ({ rect }) => rect[0], Order.Number).flatMap((picture) =>
+          pictureInlines(picture),
         ),
       }),
   );

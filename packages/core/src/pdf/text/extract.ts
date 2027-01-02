@@ -16,7 +16,6 @@ import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
 import * as Result from "effect/Result";
-import * as Match from "effect/Match";
 import * as Predicate from "effect/Predicate";
 import type { PdfFile, PdfPage } from "../cos/file.ts";
 import {
@@ -35,6 +34,8 @@ import { type Appearance, isAnnotationMcid, appearancesOf, withValues } from "./
 import { decodeTextString } from "./encodings.ts";
 import { type PdfFont, sharedFont } from "./font.ts";
 import { type IsHidden, readLayers } from "./layers.ts";
+import { type Anchor, type LinkTarget, LinkTargets } from "./linkTargets.ts";
+import { apply, IDENTITY, type Matrix, mul, pageMatrix } from "./matrix.ts";
 
 /** A shown glyph, positioned on the page (origin bottom-left, y up). */
 export interface TextGlyph {
@@ -64,13 +65,18 @@ export interface TextGlyph {
   readonly mcid: Option.Option<number>;
   /** Whether the glyph is shown inside an `/Artifact` sequence (page furniture, not content). */
   readonly artifact: boolean;
+  /** The targets of links that begin at the glyph, once they are found: few glyphs have any. */
+  readonly anchors?: ReadonlyArray<Anchor>;
 }
 
-/** A URI link annotation. */
+/** A link annotation: to an address, or to a place in the file or another one. */
 export interface PageLink {
   /** `[x0, y0, x1, y1]` in the same space as the glyphs. */
   readonly rect: readonly [number, number, number, number];
+  /** The address; for a link into this file `#` and the id of its target. */
   readonly url: string;
+  /** Where in this file it leads. */
+  readonly target: Option.Option<LinkTarget>;
 }
 
 /**
@@ -116,8 +122,6 @@ export interface ShownText {
 
 const SHOWN: ShownText = { annotations: true, hiddenLayers: false };
 
-type Matrix = readonly [number, number, number, number, number, number];
-
 /** Which marked content glyphs are shown in: the innermost MCID, and whether any enclosing sequence is an artifact or on a hidden layer. */
 interface Marking {
   readonly mcid: Option.Option<number>;
@@ -140,23 +144,6 @@ const enter = (
   hidden: outer.hidden || hidden,
 });
 
-const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
-
-/** `m1 × m2`: apply m1, then m2. */
-const mul = (m1: Matrix, m2: Matrix): Matrix => [
-  m1[0] * m2[0] + m1[1] * m2[2],
-  m1[0] * m2[1] + m1[1] * m2[3],
-  m1[2] * m2[0] + m1[3] * m2[2],
-  m1[2] * m2[1] + m1[3] * m2[3],
-  m1[4] * m2[0] + m1[5] * m2[2] + m2[4],
-  m1[4] * m2[1] + m1[5] * m2[3] + m2[5],
-];
-
-const apply = (matrix: Matrix, xValue: number, yValue: number): [number, number] => [
-  matrix[0] * xValue + matrix[2] * yValue + matrix[4],
-  matrix[1] * xValue + matrix[3] * yValue + matrix[5],
-];
-
 const toMatrix = (operands: ReadonlyArray<PdfObject>): Option.Option<Matrix> => {
   const [first, second, third, fourth, entry, field] = operands;
   return Predicate.isNumber(first) &&
@@ -167,40 +154,6 @@ const toMatrix = (operands: ReadonlyArray<PdfObject>): Option.Option<Matrix> => 
     Predicate.isNumber(field)
     ? Option.some([first, second, third, fourth, entry, field])
     : Option.none();
-};
-
-/** The matrix taking user space to an upright page with its origin at the bottom-left. */
-const pageMatrix = (page: PdfPage): { matrix: Matrix; width: number; height: number } => {
-  const [x0, y0, x1, y1] = page.mediaBox;
-  const difference = x1 - x0;
-  const secondDifference = y1 - y0;
-  const origin: Matrix = [1, 0, 0, 1, -x0, -y0];
-  return Match.value(page.rotate).pipe(
-    Match.when(90, () => {
-      return {
-        matrix: mul(origin, [0, -1, 1, 0, 0, difference]),
-        width: secondDifference,
-        height: difference,
-      };
-    }),
-    Match.when(180, () => {
-      return {
-        matrix: mul(origin, [-1, 0, 0, -1, difference, secondDifference]),
-        width: difference,
-        height: secondDifference,
-      };
-    }),
-    Match.when(270, () => {
-      return {
-        matrix: mul(origin, [0, 1, -1, 0, secondDifference, 0]),
-        width: secondDifference,
-        height: difference,
-      };
-    }),
-    Match.orElse(() => {
-      return { matrix: origin, width: difference, height: secondDifference };
-    }),
-  );
 };
 
 interface TextState {
@@ -267,13 +220,15 @@ export const extractPageText = (file: PdfFile, page: PdfPage, shown: ShownText =
     new RepeatedWork(file.limits.maxRepeatedWork),
     shown,
     shown.hiddenLayers ? () => false : readLayers(file),
+    new LinkTargets(file),
   );
 
 /** Extract the positioned text of every page, which share one `maxRepeatedWork`. */
 export const extractText = (file: PdfFile, shown: ShownText = SHOWN): PageText[] => {
   const work = new RepeatedWork(file.limits.maxRepeatedWork);
   const isHidden: IsHidden = shown.hiddenLayers ? () => false : readLayers(file);
-  return file.pages().map((page) => pageText(file, page, work, shown, isHidden));
+  const targets = new LinkTargets(file);
+  return file.pages().map((page) => pageText(file, page, work, shown, isHidden, targets));
 };
 
 const pageText = (
@@ -282,6 +237,7 @@ const pageText = (
   work: RepeatedWork,
   shown: ShownText,
   isHidden: IsHidden,
+  targets: LinkTargets,
 ): PageText => {
   const { matrix: base, width, height } = pageMatrix(page);
   const glyphs: TextGlyph[] = [];
@@ -658,7 +614,7 @@ const pageText = (
     width,
     height,
     glyphs: [...withValues(glyphs, values), ...others],
-    links: linksOf(file, page, base),
+    links: linksOf(file, page, base, targets),
     images,
     lostGlyphs: lost.length,
     hiddenGlyphs,
@@ -752,25 +708,17 @@ const rectOf = (file: PdfFile, annot: PdfDict, base: Matrix): Option.Option<Page
     ] as const);
   });
 
-/** The address a link annotation opens; none for any other annotation or action. */
-const urlOf = (file: PdfFile, annot: PdfDict): Option.Option<string> => {
-  if (!Option.contains(file.lookupName(annot, "Subtype"), "Link")) return Option.none();
-  return file.lookupDict(annot, "A").pipe(
-    Option.filter((action) => Option.contains(file.lookupName(action, "S"), "URI")),
-    Option.map((action) => file.lookup(action, "URI")),
-    Option.filter(isString),
-    Option.map((uri) => decodeTextString(uri.bytes)),
-  );
-};
-
-const linksOf = (file: PdfFile, page: PdfPage, base: Matrix): PageLink[] =>
+const linksOf = (file: PdfFile, page: PdfPage, base: Matrix, targets: LinkTargets): PageLink[] =>
   Option.match(file.lookupArray(page.dict, "Annots"), {
     onNone: () => [],
     onSome: (annots) =>
       annots.items.flatMap((item) =>
         Option.toArray(
           Option.flatMap(dictOf(file.resolve(item)), (annot) =>
-            Option.all({ rect: rectOf(file, annot, base), url: urlOf(file, annot) }),
+            Option.zipWith(rectOf(file, annot, base), targets.linkOf(annot), (rect, link) => ({
+              rect,
+              ...link,
+            })),
           ),
         ),
       ),

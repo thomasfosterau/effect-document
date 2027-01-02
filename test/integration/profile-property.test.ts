@@ -225,6 +225,34 @@ const pictureAddresses = (normal: Normal): Normal =>
       : normalBlock,
   );
 
+const isSpan = (mark: string): boolean => mark.startsWith("span:");
+
+/**
+ * PDF names a place, not the text from there on: a span's id is found again if
+ * a link leads there, before the text, and one at the start of a heading is the heading's.
+ */
+const spansAsPlaces = (normal: Normal): Normal =>
+  mapBlocks(normal, (normalBlock) => {
+    if (!Predicate.isTagged(normalBlock, "Para") && !Predicate.isTagged(normalBlock, "Header"))
+      return normalBlock;
+    const first = marksOf(normalBlock.text[0] ?? { _tag: "Space" }).find(isSpan);
+    const text = normalizeTokens(
+      normalBlock.text.map((token) =>
+        Predicate.isTagged(token, "Word") || Predicate.isTagged(token, "Code")
+          ? {
+              ...token,
+              marks: marksOf(token)
+                .filter((mark) => !isSpan(mark))
+                .join("|"),
+            }
+          : token,
+      ),
+    );
+    return Predicate.isTagged(normalBlock, "Header") && normalBlock.id === ""
+      ? { ...normalBlock, id: first?.slice("span:".length) ?? "", text }
+      : { ...normalBlock, text };
+  });
+
 const CASES: ReadonlyArray<Case> = [
   // CSV carries a type per column, not per cell.
   { format: Csv.format, family: "sheet", options: { columnTyped: true }, runs: 100 },
@@ -262,7 +290,7 @@ const CASES: ReadonlyArray<Case> = [
     format: Pdf.format,
     family: "prose",
     options: { embedsPictures: true },
-    limits: [{ erase: pictureAddresses }],
+    limits: [{ erase: pictureAddresses }, { erase: spansAsPlaces }],
     // The writer tags its output and the reader takes the structure from the
     // tags, so headings keep their levels, paragraphs and lists their
     // breaks, list items their paragraphs, and a line's trailing hyphen its

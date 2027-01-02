@@ -45,6 +45,7 @@ import { PdfEncryptedError } from "./cos/encrypted.ts";
 import { isString, latin1ToBytes, type PdfDict } from "./cos/objects.ts";
 import { readPdfDate } from "./dates.ts";
 import { decodeTextString } from "./text/encodings.ts";
+import { withAnchors } from "./text/anchors.ts";
 import { isAnnotationMcid } from "./text/annotations.ts";
 import { type PageText, type ShownText, type TextGlyph, extractText } from "./text/extract.ts";
 import type { Picture } from "./text/pictures.ts";
@@ -420,7 +421,10 @@ export const readBlocks = (
           file,
           file.pages().map((page) => page.ref),
         ),
-        (tree) => structureBlocks(pages, tree, pictures),
+        (tree) => {
+          const shown = withAnchors(file, { pages, pictures });
+          return structureBlocks(shown.pages, tree, shown.pictures);
+        },
       ),
     ),
   ).pipe(
@@ -428,12 +432,13 @@ export const readBlocks = (
     Option.map((blocks) => ({ blocks, furniture: [] })),
     Option.getOrElse(() => {
       const content = skipFurniture ? withoutFurniture(pages) : { pages, texts: [] };
+      const shown = withAnchors(file, { pages: content.pages, pictures });
       const outline = Result.getOrElse(
         attemptRepairable(() => readOutline(file)),
         () => [],
       );
       return {
-        blocks: layoutBlocks(content.pages, outline, order, pictures),
+        blocks: layoutBlocks(shown.pages, outline, order, shown.pictures),
         furniture: content.texts,
       };
     }),

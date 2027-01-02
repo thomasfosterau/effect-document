@@ -26,6 +26,7 @@ import * as Array from "effect/Array";
 import * as HashSet from "effect/HashSet";
 import * as Order from "effect/Order";
 import {
+  Attributes,
   type Block,
   BlockQuote,
   BulletList,
@@ -48,7 +49,9 @@ import { inColumns } from "./columns.ts";
 import { centreOf, type LaidGlyph, type LaidPage, turned } from "./direction.ts";
 import { isAnnotationMcid } from "./annotations.ts";
 import type { PageLink, PageText } from "./extract.ts";
+import type { Anchor } from "./linkTargets.ts";
 import {
+  anchorSpans,
   edgeOfGlyph,
   meets,
   type Part,
@@ -72,6 +75,8 @@ interface Run {
   italic: boolean;
   mono: boolean;
   url: string | undefined;
+  /** The targets of links that begin where it does. */
+  anchors: ReadonlyArray<Anchor> | undefined;
 }
 
 /** A line of text. */
@@ -130,7 +135,7 @@ const linkFinder = ({ links, height }: LaidPage): ((glyph: LaidGlyph) => string 
   };
 };
 
-const sameStyle = (run: Run, second: Omit<Run, "text">): boolean =>
+const sameStyle = (run: Run, second: Omit<Run, "text" | "anchors">): boolean =>
   run.bold === second.bold &&
   run.italic === second.italic &&
   run.mono === second.mono &&
@@ -235,8 +240,10 @@ const buildLines = (page: LaidPage, pageIndex: number, wide = Number.POSITIVE_IN
       mono: glyph.monospace,
       url: urlOf(glyph),
     };
+    const { anchors } = glyph;
     const lastRun = currentLine.runs[currentLine.runs.length - 1];
-    if (lastRun !== undefined && sameStyle(lastRun, style)) lastRun.text += text;
+    if (lastRun !== undefined && anchors === undefined && sameStyle(lastRun, style))
+      lastRun.text += text;
     else if (lastRun !== undefined && isBlank(text, printable)) lastRun.text += text; // spaces don't start a new style
     else {
       // a leading space at a style boundary stays with the plainer side
@@ -244,7 +251,7 @@ const buildLines = (page: LaidPage, pageIndex: number, wide = Number.POSITIVE_IN
         lastRun.text += " ";
         text = text.slice(1);
       }
-      currentLine.runs.push({ text, ...style });
+      currentLine.runs.push({ text, ...style, anchors });
     }
 
     const visible = visibleLength(text, printable);
@@ -322,23 +329,47 @@ const styled = (run: Run, text: string): Inline => {
   return node;
 };
 
-/** Inlines for a sequence of runs: styling, links, and merged neighbours. */
-const runsToInlines = (runs: ReadonlyArray<Run>, inCode = false): Inline[] => {
-  // merge neighbouring runs that render identically
+/** Runs with the neighbours that render identically as one, and only the anchors that links lead to. */
+const mergeRuns = (runs: ReadonlyArray<Run>, inCode: boolean): ReadonlyArray<Run> => {
   const merged: Run[] = [];
   for (const value of runs) {
-    const run = inCode ? { ...value, mono: false } : value;
+    const anchors = value.anchors?.filter(({ isLinked }) => isLinked);
+    const run = { ...value, mono: value.mono && !inCode, anchors: anchors?.[0] && anchors };
     const prev = merged[merged.length - 1];
-    if (prev !== undefined && sameStyle(prev, run)) prev.text += run.text;
-    else merged.push({ ...run });
+    if (prev !== undefined && run.anchors === undefined && sameStyle(prev, run))
+      prev.text += run.text;
+    else merged.push(run);
   }
+  return merged;
+};
+
+/** Inlines with text that is side by side as one. */
+const mergeText = (inlines: ReadonlyArray<Inline>): Inline[] => {
+  const result: Inline[] = [];
+  for (const inline of inlines) {
+    const prev = result[result.length - 1];
+    if (Predicate.isTagged(inline, "Str") && prev?._tag === "Str")
+      result[result.length - 1] = str(prev.text + inline.text);
+    else result.push(inline);
+  }
+  return result;
+};
+
+/** Inlines for a sequence of runs: styling, links, and merged neighbours. */
+const runsToInlines = (runs: ReadonlyArray<Run>, inCode = false): Inline[] => {
+  const merged = mergeRuns(runs, inCode);
   const out: Inline[] = [];
   let index = 0;
   while (index < merged.length) {
-    const url = merged[index]!.url;
+    const { url, anchors } = merged[index]!;
+    out.push(...anchorSpans(anchors));
     if (url !== undefined) {
       const content: Inline[] = [];
-      while (index < merged.length && merged[index]!.url === url) {
+      while (
+        index < merged.length &&
+        merged[index]!.url === url &&
+        (Array.isReadonlyArrayEmpty(content) || merged[index]!.anchors === undefined)
+      ) {
         content.push(styled(merged[index]!, merged[index]!.text));
         index++;
       }
@@ -356,15 +387,7 @@ const runsToInlines = (runs: ReadonlyArray<Run>, inCode = false): Inline[] => {
       if (match[3] !== "") out.push(str(match[3]!));
     }
   }
-  // merge adjacent Strs
-  const result: Inline[] = [];
-  for (const inline of out) {
-    const prev = result[result.length - 1];
-    if (Predicate.isTagged(inline, "Str") && prev?._tag === "Str")
-      result[result.length - 1] = str(prev.text + inline.text);
-    else result.push(inline);
-  }
-  return result;
+  return mergeText(out);
 };
 
 /**
@@ -400,6 +423,29 @@ const linesToInlines = (
   });
   return out;
 };
+
+/** What a heading is made of: its id, the first of the targets at its start, and its lines without it. */
+interface TitleLines {
+  readonly id: Option.Option<string>;
+  readonly lines: ReadonlyArray<Line>;
+}
+
+const titleLines = (lines: ReadonlyArray<Line>): TitleLines => {
+  const [line, ...rest] = lines;
+  const [run, ...runs] = line?.runs ?? [];
+  const anchors = run?.anchors ?? [];
+  // those that links lead to come first
+  const [first] = anchors;
+  if (line === undefined || run === undefined || first === undefined)
+    return { id: Option.none(), lines };
+  return {
+    id: Option.some(first.id),
+    lines: [{ ...line, runs: [{ ...run, anchors: anchors.slice(1) }, ...runs] }, ...rest],
+  };
+};
+
+const idOf = (id: Option.Option<string>): Option.Option<Attributes> =>
+  Option.map(id, () => Attributes.make({ id }));
 
 /** Lines without what makes them bold. */
 const unbolded = (lines: ReadonlyArray<Line>): ReadonlyArray<Line> =>
@@ -444,13 +490,17 @@ const markerOf = (line: { readonly text: string }): Option.Option<Marker> => {
 const dropChars = (runs: ReadonlyArray<Run>, count: number): Run[] => {
   const out: Run[] = [];
   let left = count;
+  // a target that begins at the dropped characters begins at the text after them
+  let anchors: Array<Anchor> = [];
   for (const run of runs) {
+    anchors.push(...(run.anchors ?? []));
     if (left >= run.text.length) {
       left -= run.text.length;
       continue;
     }
-    out.push({ ...run, text: run.text.slice(left) });
+    out.push({ ...run, text: run.text.slice(left), anchors: anchors[0] && anchors });
     left = 0;
+    anchors = [];
   }
   return out;
 };
@@ -694,9 +744,10 @@ export const layoutBlocks = (
       const title = outlineTitle(group.map((left) => left.text).join(" "));
       const item = outline.find((outlineItem) => outlineItem.title === title);
       const level = item === undefined ? levelOf(line.size) : Math.min(6, item.depth);
+      const { id, lines: own } = titleLines(allBold ? unbolded(group) : group);
       runs.push({
         lines: group,
-        blocks: [new Header({ level, content: linesToInlines(allBold ? unbolded(group) : group) })],
+        blocks: [new Header({ level, attr: idOf(id), content: linesToInlines(own) })],
       });
       continue;
     }
@@ -1086,8 +1137,32 @@ export const structureBlocks = (
     const marked = contentOf(elem);
     // a heading is set bold throughout as its look, not as emphasis
     const allBold = linesOf(marked).every((line) => line.runs.every((run) => run.bold));
-    const content = inlinesOf(marked, allBold ? unbolded : undefined);
-    return Array.isReadonlyArrayEmpty(content) ? [] : [new Header({ level, content })];
+    const [start] = marked;
+    // a heading that starts with a picture has the picture's id
+    const [pictured] =
+      start === undefined ? [] : (shown.pictures.get(contentKey(start.page, start.mcid)) ?? []);
+    let id = Option.map(Option.fromUndefinedOr(pictured?.anchors?.[0]), (anchor) => anchor.id);
+    let isFirst = pictured === undefined;
+    const content = inlinesOf(marked, (lines) => {
+      const own = allBold ? unbolded(lines) : lines;
+      if (!isFirst) return own;
+      isFirst = false;
+      const title = titleLines(own);
+      id = title.id;
+      return title.lines;
+    });
+    const [first, ...rest] = content;
+    const isOwnId =
+      first !== undefined &&
+      Predicate.isTagged(first, "Span") &&
+      Option.isSome(id) &&
+      Option.contains(
+        Option.flatMap(first.attr, (attr) => attr.id),
+        id.value,
+      );
+    return first === undefined
+      ? []
+      : [new Header({ level, attr: idOf(id), content: isOwnId ? rest : content })];
   };
 
   const list = (elem: StructElement): Block[] => {
@@ -1097,19 +1172,18 @@ export const structureBlocks = (
       if (!isElement(kid)) return;
       if (kid.type === "LI") {
         const label = kid.kids.find((key) => isElement(key) && key.type === "Lbl");
-        labels.push(
-          label === undefined
-            ? ""
-            : linesOf(contentOf(label))
-                .map((line) => line.text)
-                .join(" "),
+        const labelLines = label === undefined ? [] : linesOf(contentOf(label));
+        labels.push(labelLines.map((line) => line.text).join(" "));
+        // a link to the label leads to the item
+        const ids = labelLines.flatMap(({ runs }) =>
+          runs.flatMap(({ anchors }) => anchorSpans(anchors)),
         );
         const body = blocksOf({ ...kid, kids: kid.kids.filter((key) => key !== label) });
         // an item's first paragraph is a tight one, as the layout reader reads it
         const [first, ...rest] = body;
         items.push(
           first !== undefined && Predicate.isTagged(first, "Para")
-            ? [new Plain({ content: first.content }), ...rest]
+            ? [new Plain({ content: [...ids, ...first.content] }), ...rest]
             : body,
         );
       } else {

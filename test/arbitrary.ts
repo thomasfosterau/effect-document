@@ -400,7 +400,7 @@ const block = (ctx: Ctx, depth: number): Arbitrary.Arbitrary<Block> => {
           Arbitrary.all([
             numberChoices(ctx, "block.header", "level", int(1, 6)),
             inlines(inside(ctx, "block.header"), 2),
-            int(0, 9),
+            int(0, 999_999),
           ]),
           // an id on some headings, where the profile allows one
           ([level, content, node]): Block =>
