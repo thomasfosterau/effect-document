@@ -1,13 +1,13 @@
 /**
  * The DOCX profile: a rich prose subset of the schema - headings, paragraphs,
  * ordered/bullet lists and tables, with the common inline formatting plus
- * links, plus code blocks (a `Code`-styled paragraph). A table keeps its
+ * links, plus block quotes, rules and code. A table keeps its
  * merged cells, widths, alignment, head and caption; its foot reads back as
  * body rows. A cell keeps its shading, borders, vertical alignment and wrapping. (No spreadsheets or slides.)
  *
  * Following the profile policy, it holds only what survives
- * `read(write(doc))`. The writer also renders block quotes, divs and line
- * blocks (flattened), rules, inline code and quotations (as marks), but
+ * `read(write(doc))`. The writer also renders divs and line blocks
+ * (flattened) and quotations (as marks), but
  * they don't read back as such, so converting to DOCX narrows them with a
  * loss report until they round-trip.
  */
@@ -22,7 +22,11 @@ export const docxFeatures = [
   "block.header",
   "block.bulletList",
   "block.orderedList",
+  // paragraphs in the `Code` or `Quote` style, or a content control around
+  // what those can't tell apart; an empty paragraph with a line under it
   "block.codeBlock",
+  "block.blockQuote",
+  "block.horizontalRule",
   "block.table",
   // a paragraph of pictures with a caption paragraph; any other is flattened
   // to its paragraphs, with a diagnostic
@@ -38,6 +42,7 @@ export const docxFeatures = [
   "inline.superscript",
   "inline.subscript",
   "inline.smallCaps",
+  "inline.code",
   "inline.link",
   // a picture, its file in the media bag, or linked; its alternate text is plain
   "inline.image",

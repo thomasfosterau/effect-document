@@ -5,8 +5,8 @@
  * bold/italic/underline/strike/super/sub/small-caps, headings via paragraph
  * styles, hyperlinks (with relationships), bullet/ordered lists (via a small
  * numbering part: one numbering instance per list, so each ordered list restarts at
- * its `start`; nested lists by `w:ilvl`), code blocks and tables. A styles
- * part defines the Heading1-6, Code, Caption, Hyperlink and TableGrid styles it refers to.
+ * its `start`; nested lists by `w:ilvl`), quotes, rules, code and tables. A styles
+ * part defines the Heading1-6, Code, VerbatimChar, Quote, Caption, Hyperlink and TableGrid styles it refers to.
  */
 
 import * as Context from "effect/Context";
@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import {
   type Attributes,
   type Block,
+  type BlockQuote,
   EMU_PER_INCH,
   type Figure,
   type Image,
@@ -70,6 +71,7 @@ import { Docx, type DocxFeature } from "./profile.ts";
 import { DRAWING_NAMESPACES, drawingXml } from "./pictureParts.ts";
 import { hasOtherAttributes } from "../../io/pictures.ts";
 import { PictureFiles } from "../shared/media.ts";
+import { controlXml } from "./controls.ts";
 import { cellStyleXml, hasUnwrittenStyle, styleOf } from "./cellStyle.ts";
 import { TEXT_WIDTH } from "./tables.ts";
 import { checked, setting, settingOr } from "../../io/settings.ts";
@@ -112,6 +114,8 @@ interface Place {
   /** The style of a paragraph that has none of its own: a note's, or a caption's. */
   readonly style?: string;
 }
+/** The style of a quote's paragraphs. */
+const QUOTE = "Quote";
 const FLOW: Place = { indent: 0, align: "" };
 const IN_NOTE: Place = { ...FLOW, style: "FootnoteText" };
 
@@ -139,6 +143,8 @@ interface Fmt {
   strike?: boolean;
   vert?: "superscript" | "subscript";
   caps?: boolean;
+  /** Code, whose character style takes the place of a link's: a run has one. */
+  code?: boolean;
 }
 
 /** A relationship of the text or the notes: a link's address, or a picture's file or address. */
@@ -224,7 +230,8 @@ const idOf = (node: { readonly attr: Option.Option<Attributes> }): Option.Option
 const rPr = (fmt: Fmt): string => {
   const parts: string[] = [];
   // w:rStyle comes first in w:rPr (CT_RPr's sequence)
-  if (fmt.link) parts.push('<w:rStyle w:val="Hyperlink"/>');
+  if (fmt.code) parts.push('<w:rStyle w:val="VerbatimChar"/>');
+  else if (fmt.link) parts.push('<w:rStyle w:val="Hyperlink"/>');
   if (fmt.b) parts.push("<w:b/>");
   if (fmt.i) parts.push("<w:i/>");
   if (fmt.u) parts.push('<w:u w:val="single"/>');
@@ -309,6 +316,7 @@ const docxInline = (inlineOf: InlineOf<DocxFeature>, fmt: Fmt, rel: RelCollector
       inlineRuns(superscript.content, { ...fmt, vert: "superscript" }, rel),
     Subscript: (subscript) => inlineRuns(subscript.content, { ...fmt, vert: "subscript" }, rel),
     SmallCaps: (smallCaps) => inlineRuns(smallCaps.content, { ...fmt, caps: true }, rel),
+    Code: (code) => run(code.text, { ...fmt, code: true }),
     Link: (link) => hyperlinkRuns(link, fmt, rel),
     Image: (image) => imageRuns(image, fmt, rel),
     Note: (note) =>
@@ -320,15 +328,11 @@ const docxInline = (inlineOf: InlineOf<DocxFeature>, fmt: Fmt, rel: RelCollector
 
 /**
  * An inline outside the DOCX profile, in a document handed over with
- * `trustAs`: inline code as a plain run and quotations in quotation marks
- * (neither reads back as such); anything else is dropped.
+ * `trustAs`: quotations in quotation marks (which don't read back as such);
+ * anything else is dropped.
  */
 const otherInline = (inline: Inline, fmt: Fmt, rel: RelCollector): string =>
-  Predicate.isTagged(inline, "Code")
-    ? run(inline.text, fmt)
-    : Predicate.isTagged(inline, "Quoted")
-      ? quotedRuns(inline, fmt, rel)
-      : "";
+  Predicate.isTagged(inline, "Quoted") ? quotedRuns(inline, fmt, rel) : "";
 
 const inlineToRuns = (inline: Inline, fmt: Fmt, rel: RelCollector): string =>
   isNodeIn(Docx, inline) ? docxInline(inline, fmt, rel) : otherInline(inline, fmt, rel);
@@ -384,14 +388,10 @@ const renderList = (
       );
       return (
         listParagraph(lead, numId, ilvl, rel, align) +
-        (Option.isSome(lead) ? rest : item)
-          .map((block) =>
-            renderBlock(block, rel, Math.min(ilvl + 1, MAX_ILVL), {
-              indent: levelIndent(ilvl),
-              align,
-            }),
-          )
-          .join("")
+        renderBlocks(Option.isSome(lead) ? rest : item, rel, Math.min(ilvl + 1, MAX_ILVL), {
+          indent: levelIndent(ilvl),
+          align,
+        })
       );
     })
     .join("");
@@ -463,6 +463,9 @@ const rowXml = (
   return xml === "" ? EMPTY_CELL : xml;
 };
 
+/** Whether a cell or a note needs a paragraph after these blocks: Word wants one at its end, outside any control. */
+const needsParagraph = (xml: string): boolean => xml === "" || /<\/w:(?:tbl|sdt)>$/.test(xml);
+
 /** A cell's blocks, aligned as it or its column is. A cell must end with a paragraph. */
 const cellContent = (
   { cell, column }: PlacedCell,
@@ -477,10 +480,8 @@ const cellContent = (
       jcOf(columns[column]?.align ?? Option.none()),
   };
   if (hasUnwrittenStyle(cell)) rel.unstyled += 1;
-  const inner = cell.content.map((block) => renderBlock(block, rel, 0, place)).join("");
-  return inner === "" || inner.endsWith("</w:tbl>")
-    ? `${inner}<w:p>${pPrXml("", place)}</w:p>`
-    : inner;
+  const inner = renderBlocks(cell.content, rel, 0, place);
+  return needsParagraph(inner) ? `${inner}<w:p>${pPrXml("", place)}</w:p>` : inner;
 };
 
 const renderTable = (table: Table, rel: RelCollector, indent: number): string => {
@@ -546,14 +547,14 @@ const NOTE_MARK =
 /** A note's blocks, its number in the first if that is a paragraph, or else in one of its own. */
 const noteXml = ({ content }: Note, rel: RelCollector): string => {
   const [first] = content;
-  const inner = content.map((block) => renderBlock(block, rel, 0, IN_NOTE)).join("");
+  const inner = renderBlocks(content, rel, 0, IN_NOTE);
   const leads =
     first !== undefined &&
     (Predicate.isTagged(first, "Para") || Predicate.isTagged(first, "Plain"));
   const own = leads ? inner : `<w:p>${pPrXml("FootnoteText", FLOW)}</w:p>${inner}`;
   const xml = own.replace("</w:pPr>", () => `</w:pPr>${NOTE_MARK}`);
   // a note must end with a paragraph, as a cell must
-  return apart(xml.endsWith("</w:tbl>") ? `${xml}<w:p/>` : xml);
+  return apart(needsParagraph(xml) ? `${xml}<w:p/>` : xml);
 };
 
 /** A figure is its content with its caption's paragraphs under it, in the `Caption` style. */
@@ -571,10 +572,30 @@ const renderFigure = (
     picture.content.every((inline) => Predicate.isTagged(inline, "Image"));
   if (!isPicture || Array.isReadonlyArrayNonEmpty(rest) || caption.length !== 1) rel.flattened += 1;
   return (
-    content.map((block) => renderBlock(block, rel, ilvl, place)).join("") +
+    renderBlocks(content, rel, ilvl, place) +
     caption.map((block) => renderBlock(block, rel, ilvl, { ...place, style: "Caption" })).join("")
   );
 };
+
+/** Whether a quote is paragraphs alone, which their style is enough to tell. */
+const isPlainQuote = ({ content }: BlockQuote): boolean =>
+  Array.isReadonlyArrayNonEmpty(content) &&
+  content.every((block) => Predicate.isTagged(block, "Para") || Predicate.isTagged(block, "Plain"));
+
+/** A quote's paragraphs in their style, or whatever it holds in a control. */
+const renderQuote = (quote: BlockQuote, rel: RelCollector, ilvl: number, place: Place): string =>
+  isPlainQuote(quote) && place.style !== QUOTE
+    ? renderBlocks(quote.content, rel, ilvl, { ...place, style: QUOTE })
+    : controlXml(
+        "quote",
+        place.indent,
+        renderBlocks(quote.content, rel, 0, { indent: 0, align: place.align, style: QUOTE }) ||
+          "<w:p/>",
+      );
+
+/** A rule: an empty paragraph with a line under it. */
+const ruleXml = (place: Place): string =>
+  `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>${placeXml(place)}</w:pPr></w:p>`;
 
 /**
  * A block of the DOCX profile; `ilvl` is the list level a nested list here
@@ -605,21 +626,20 @@ const docxBlock = (
       ),
     CodeBlock: (codeBlock) =>
       `<w:p>${pPrXml("Code", place)}<w:r>${runContent(codeBlock.text)}</w:r></w:p>`,
+    BlockQuote: (quote) => renderQuote(quote, rel, ilvl, place),
+    HorizontalRule: () => ruleXml(place),
     Table: (table) => renderTable(table, rel, place.indent),
     Figure: (figure) => renderFigure(figure, rel, ilvl, place),
   });
 
 /**
  * A block outside the DOCX profile, in a document handed over with
- * `trustAs`: a rule as a bordered empty paragraph, block quotes and divs
- * flattened into their content, a line block as one paragraph per line
- * (none of which reads back as such); anything else is dropped.
+ * `trustAs`: divs flattened into their content, a line block as one paragraph
+ * per line (neither of which reads back as such); anything else is dropped.
  */
 const otherBlock = (block: Block, rel: RelCollector, ilvl: number, place: Place): string => {
-  if (Predicate.isTagged(block, "HorizontalRule")) {
-    return `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>${placeXml(place)}</w:pPr></w:p>`;
-  } else if (Predicate.isTagged(block, "BlockQuote") || Predicate.isTagged(block, "Div")) {
-    return block.content.map((item) => renderBlock(item, rel, ilvl, place)).join("");
+  if (Predicate.isTagged(block, "Div")) {
+    return renderBlocks(block.content, rel, ilvl, place);
   } else if (Predicate.isTagged(block, "LineBlock")) {
     return block.lines
       .map((line) => `<w:p>${pPrXml("", place)}${inlineRuns(line, {}, rel)}</w:p>`)
@@ -631,6 +651,28 @@ const otherBlock = (block: Block, rel: RelCollector, ilvl: number, place: Place)
 /** `ilvl`: the list level a nested list here would take (0 outside lists). */
 const renderBlock = (block: Block, rel: RelCollector, ilvl: number, place = FLOW): string =>
   isNodeIn(Docx, block) ? docxBlock(block, rel, ilvl, place) : otherBlock(block, rel, ilvl, place);
+
+/** The kind of control that keeps a block apart from one of its own kind before it. */
+const CONTROLS = { BlockQuote: "quote", CodeBlock: "code" } as const;
+
+/** Blocks one after another: a quote or a code block after one of its kind is in a control, or they would read as one. */
+const renderBlocks = (
+  blocks: ReadonlyArray<Block>,
+  rel: RelCollector,
+  ilvl: number,
+  place = FLOW,
+): string =>
+  blocks
+    .map((block, index) => {
+      const tag = block._tag;
+      if ((tag !== "BlockQuote" && tag !== "CodeBlock") || blocks[index - 1]?._tag !== tag)
+        return renderBlock(block, rel, ilvl, place);
+      const xml = renderBlock(block, rel, 0, { ...place, indent: 0 });
+      return xml.startsWith("<w:sdt>")
+        ? renderBlock(block, rel, ilvl, place)
+        : controlXml(CONTROLS[tag], place.indent, xml);
+    })
+    .join("");
 
 // ============================================================================
 // Package parts
@@ -738,6 +780,11 @@ const stylesXml = (): string =>
   [1, 2, 3, 4, 5, 6].map(headingStyle).join("") +
   `<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/>` +
   `<w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/></w:rPr></w:style>` +
+  // as in Word: set in from both sides, and in italics, which are its look and no emphasis
+  `<w:style w:type="paragraph" w:styleId="${QUOTE}"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/>` +
+  `<w:pPr><w:ind w:left="720" w:right="720"/></w:pPr><w:rPr><w:i/></w:rPr></w:style>` +
+  `<w:style w:type="character" w:styleId="VerbatimChar"><w:name w:val="Verbatim Char"/>` +
+  `<w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/></w:rPr></w:style>` +
   `<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/>` +
   `<w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>` +
   `<w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/>` +
@@ -879,7 +926,7 @@ export const makeDocxWriter = (given: DocxWriterOptions = {}): Writer<DocxFeatur
     const rel = new RelCollector(Option.getOrElse(doc.resources, () => ({})));
     return Effect.try({
       try: () => {
-        const body = doc.blocks.map((block) => renderBlock(block, rel, 0)).join("");
+        const body = renderBlocks(doc.blocks, rel, 0);
         const files = {
           "[Content_Types].xml": contentTypesXml(rel),
           "_rels/.rels": rootRelsXml(),

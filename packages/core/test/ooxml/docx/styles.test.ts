@@ -5,10 +5,14 @@ import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Block,
+  BlockQuote,
+  Code,
+  CodeBlock,
   blocksToText,
   bulletList,
   document,
   emph,
+  HorizontalRule,
   Link,
   OrderedList,
   para,
@@ -321,6 +325,91 @@ describe("DOCX lists", () => {
       expect(strFromU8(unzipSync(out.bytes)["word/numbering.xml"]!)).toContain(
         `<w:lvlOverride w:ilvl="1"><w:startOverride w:val="3"/>`,
       );
+    }),
+  );
+});
+
+const code = (text: string) => new CodeBlock({ text });
+const quote = (...content: ReadonlyArray<Block>) => new BlockQuote({ content });
+const words = (text: string) => para([str(text)]);
+
+/** A run in the character style `id`. */
+const coded = (text: string, id: string) =>
+  `<w:r><w:rPr><w:rStyle w:val="${id}"/></w:rPr><w:t>${text}</w:t></w:r>`;
+/** The lines at these sides of a paragraph. */
+const border = (...sides: ReadonlyArray<string>) =>
+  `<w:pBdr>${sides.map((side) => `<w:${side} w:val="single"/>`).join("")}</w:pBdr>`;
+const empty = (pPr: string) => `<w:p><w:pPr>${pPr}</w:pPr></w:p>`;
+
+describe("quotes, rules and code", () => {
+  it.effect("a quote and code are found by their style's name, whatever its id", () =>
+    Effect.gen(function* () {
+      const styles =
+        style("Zitat", "Quote") +
+        style("Mine", "My own", "", "Zitat") +
+        style("HTML", "HTML Preformatted") +
+        `<w:style w:type="character" w:styleId="VC"><w:name w:val="Verbatim Char"/></w:style>` +
+        `<w:style w:type="character" w:styleId="Kw"><w:name w:val="KeywordTok"/><w:basedOn w:val="VC"/><w:rPr><w:b/></w:rPr></w:style>`;
+      const { blocks } = yield* read(
+        paragraph("one", "Zitat") +
+          paragraph("two", "Mine") +
+          paragraph("between") +
+          paragraph("if x:", "HTML") +
+          paragraph("", "HTML") +
+          paragraph("  y", "HTML") +
+          // Word splits a run where it was edited
+          `<w:p>${coded("re", "VC")}${coded("turn", "Kw")}</w:p>`,
+        styles,
+      );
+      expect(blocks).toEqual([
+        quote(words("one"), words("two")),
+        words("between"),
+        code("if x:\n\n  y"),
+        para([new Code({ text: "return" })]),
+      ]);
+    }),
+  );
+
+  it.effect("a line across the page is a rule, and a box or a line under text is not", () =>
+    Effect.gen(function* () {
+      const shape = `<w:p><w:r><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" o:hr="t"/></w:pict></w:r></w:p>`;
+      const body = [
+        empty(border("bottom")),
+        shape,
+        empty(border("top", "left", "bottom", "right")),
+        empty(`<w:pBdr><w:bottom w:val="none"/></w:pBdr>`),
+        paragraph("a", "", border("bottom")),
+      ];
+      const [{ blocks }, diagnostics] = yield* collectDiagnostics(read(body.join(""), ""));
+      expect(blocks).toEqual([
+        new HorizontalRule({}),
+        new HorizontalRule({}),
+        para([]),
+        para([]),
+        words("a"),
+      ]);
+      expect(diagnostics).toEqual([]);
+    }),
+  );
+
+  it.effect.each<readonly [string, ReadonlyArray<Block>]>([
+    ["quotes one after another", [quote(words("a"), words("b")), quote(words("c"))]],
+    ["a quote in a quote", [quote(words("a"), quote(words("b")), words("c"))]],
+    ["a quote of other blocks", [quote(bulletList([[plainText("a")]]), code("b"))]],
+    ["code blocks one after another", [code("a"), code("b"), code("c\nd"), code("e")]],
+    [
+      "quotes and code in a list",
+      [
+        bulletList([
+          [plainText("a"), quote(words("b")), quote(code("c")), code("d"), code("e")],
+          [plainText("f"), new HorizontalRule({})],
+        ]),
+      ],
+    ],
+  ])("the writer keeps %s", ([, blocks]) =>
+    Effect.gen(function* () {
+      const out = yield* makeDocxWriter().write(trustAs<DocxFeature>(document(blocks)));
+      expect((yield* makeDocxReader().read(out)).blocks).toEqual(blocks);
     }),
   );
 });
