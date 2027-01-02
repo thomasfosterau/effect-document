@@ -50,6 +50,7 @@ No format is on the root entry, so importing it loads none of them.
 | `/Rtf` | RTF |
 | `/Pdf` (also `/PdfCos`) | PDF, on a self-contained PDF object layer |
 | `/Pandoc` | Pandoc's JSON document model |
+| `/PandocCli` | Every format the `pandoc` program knows, by running it, and Pandoc JSON filters |
 | `/Pages`, `/Numbers`, `/Keynote` (also `/IworkCodec`) | Experimental, read-only Keynote, Pages and Numbers |
 | `/Markdown` | Markdown as GitHub renders it, and CommonMark; also their typed syntax tree |
 | `/Encoding` | Text encoding detection and strict decoding |

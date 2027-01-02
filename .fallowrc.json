@@ -9,6 +9,7 @@
     "packages/core/src/csv/index.ts",
     "packages/core/src/rtf/index.ts",
     "packages/core/src/pandoc/index.ts",
+    "packages/core/src/pandoc/cli.ts",
     "packages/core/src/encoding/index.ts",
     "packages/core/src/markdown/index.ts",
     "packages/core/src/ooxml/index.ts",

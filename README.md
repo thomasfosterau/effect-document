@@ -30,7 +30,7 @@ A writer for `Doc<CsvFeature>` won't compile against a document that may hold fe
 
 | Package | Entries |
 | --- | --- |
-| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/Csv`, `/Xlsx`, `/Docx`, `/Pptx`, `/Rtf`, `/Pdf`, `/Pandoc`, `/Pages`, `/Numbers`, `/Keynote` (the last three read-only), `/Markdown`, `/Encoding` |
+| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/Csv`, `/Xlsx`, `/Docx`, `/Pptx`, `/Rtf`, `/Pdf`, `/Pandoc`, `/PandocCli`, `/Pages`, `/Numbers`, `/Keynote` (the last three read-only), `/Markdown`, `/Encoding` |
 
 The [feature support matrix](packages/core/docs/formats.md) shows what each format reads and writes; runnable programs are in [`examples/`](examples).
 

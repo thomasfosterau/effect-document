@@ -1,6 +1,6 @@
 # Formats
 
-Each format is a subpath of this package, kept off the root barrel. The CSV, RTF, Markdown, Office and iWork entries are written on [`@thomasfosterau/effect-parse`](https://www.npmjs.com/package/@thomasfosterau/effect-parse), an optional peer you install to use them; the Office, PDF and iWork entries load [fflate](https://www.npmjs.com/package/fflate) (ZIP and DEFLATE), a dependency. The root entry and `/Pandoc` load neither.
+Each format is a subpath of this package, kept off the root barrel. The CSV, RTF, Markdown, Office and iWork entries are written on [`@thomasfosterau/effect-parse`](https://www.npmjs.com/package/@thomasfosterau/effect-parse), an optional peer you install to use them; the Office, PDF and iWork entries load [fflate](https://www.npmjs.com/package/fflate) (ZIP and DEFLATE), a dependency. The root entry and `/Pandoc` load neither. Through [`/PandocCli`](pandoc.md#running-pandoc-pandoccli), the `pandoc` program adds every format it knows.
 
 ## Feature support
 

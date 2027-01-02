@@ -19,6 +19,7 @@ export const options: PackageConfigOptions = {
     Csv: "src/csv/index.ts",
     Rtf: "src/rtf/index.ts",
     Pandoc: "src/pandoc/index.ts",
+    PandocCli: "src/pandoc/cli.ts",
     Encoding: "src/encoding/index.ts",
     Markdown: "src/markdown/index.ts",
     Xlsx: "src/ooxml/xlsx/index.ts",

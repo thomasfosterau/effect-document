@@ -1,6 +1,6 @@
-# Pandoc JSON (`/Pandoc`)
+# Pandoc (`/Pandoc`, `/PandocCli`)
 
-[Pandoc](https://pandoc.org)'s document model in its JSON form, which `pandoc -t json` writes and `pandoc -f json` reads: a reader and a writer for the `Pandoc` profile, which is every prose block and inline with ids, classes and key/value attributes. Through the `pandoc` program it connects this package to every format Pandoc converts (Markdown, HTML, LaTeX, EPUB, Org, Typst and so on). It needs no peer dependency, and doesn't run `pandoc` itself.
+[Pandoc](https://pandoc.org)'s document model in its JSON form, which `pandoc -t json` writes and `pandoc -f json` reads: a reader and a writer for the `Pandoc` profile, which is every prose block and inline with ids, classes and key/value attributes. Through the `pandoc` program it connects this package to every format Pandoc converts (Markdown, HTML, LaTeX, EPUB, Org, Typst and so on). It needs no peer dependency, and doesn't run `pandoc` itself: [`/PandocCli`](#running-pandoc-pandoccli) does.
 
 ## Usage
 
@@ -40,6 +40,43 @@ Nodes with the same name map one to one: `Str`, `Emph`, `Para`, `LineBlock`, `Di
 
 Each name in brackets is a diagnostic, with the code `pandoc-json.<name>`, that `convert` puts in its loss report. Worksheets, slides, comments and styling are outside the profile, so `convert` reports what it narrows them to.
 
+## Running `pandoc` (`/PandocCli`)
+
+`pandocFormat` makes a format of any name that `pandoc --list-input-formats` or `--list-output-formats` prints, for use with `convert` like the built-in ones. It needs `pandoc` 2.15 or later installed, and your platform's process spawner (`NodeServices.layer` from `@effect/platform-node` on Node.js).
+
+```ts
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import { Io } from "@thomasfosterau/effect-document";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import { pandocFormat } from "@thomasfosterau/effect-document/PandocCli";
+
+const program = Effect.gen(function* () {
+  const rst = yield* pandocFormat("rst");
+  return yield* Io.convert({ from: rst, to: Docx.format, input: Io.text("*hi*") });
+}).pipe(Effect.timeout("30 seconds"));
+
+Effect.runPromise(Effect.provide(program, NodeServices.layer));
+```
+
+- **Sandbox.** `pandoc` runs with `--sandbox`, in which a document can't make it read other files or the network, as an RST `include` otherwise does. Turn `sandbox` off only for documents you trust. Some builds of `pandoc` can't write DOCX, PPTX or EPUB in the sandbox.
+- **Names.** A name that isn't a format name, such as the path of a Lua reader, throws a `SchemaError`. `readArguments` and `writeArguments` are passed on unchecked, so never build them from someone else's input.
+- **Losses.** What `pandoc` says it left out is a `pandoc.skipped` diagnostic and its warnings are `pandoc.warning`, both in `convert`'s loss report. The JSON carries no files, so images inside a DOCX, ODT or EPUB read through `pandoc` are left out, and so are a document's own resources on the way out. Use this package's own reader or writer where it has one.
+- **Failures.** The `cause` of the `DocumentParseError` or `DocumentWriteError` is a `PandocProcessError`, with the exit code and what `pandoc` printed. There is no time limit: add `Effect.timeout`, which also stops the process.
+
+`runPandocFilter` runs a [JSON filter](https://pandoc.org/filters.html) over a document, without `pandoc`. The filter is a program with all the rights of yours. To run a Lua filter, pass `--lua-filter=…` in `readArguments` or `writeArguments`.
+
+```ts
+import * as Option from "effect/Option";
+import { runPandocFilter } from "@thomasfosterau/effect-document/PandocCli";
+
+const filtered = runPandocFilter(doc, {
+  program: "python3",
+  args: Option.some(["filter.py"]),
+  target: Option.some("html"),
+});
+```
+
 ## API reference
 
 ### `@thomasfosterau/effect-document/Pandoc`
@@ -61,3 +98,14 @@ Each name in brackets is a diagnostic, with the code `pandoc-json.<name>`, that 
 | `PandocTable`, `PandocTableBody`, `PandocTableEnd`, `PandocRow`, `PandocCell`, `PandocColSpec`, `PandocCaption`, `PandocAlignment`, `PandocListAttributes`, `PandocCitationMode` | type | The parts of the nodes above. |
 | `PandocNode`, `PandocConstant` | type | A node with and without arguments. |
 | `PandocInlines`, `PandocBlocks`, `PandocWrapper` | type | Runs of nodes, and the inlines that only wrap others. |
+
+### `@thomasfosterau/effect-document/PandocCli`
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `pandocFormat` | function | A format read and written by the `pandoc` program (id `pandoc:<name>`). |
+| `PandocFormatName` | schema and type | The name of a format, with any extensions: `markdown-smart`. |
+| `PandocFormatOptions` | schema and type | `program`, `sandbox`, `standalone`, `readArguments` and `writeArguments`. |
+| `runPandocFilter` | function | Run a Pandoc JSON filter over a document. |
+| `PandocFilter` | schema and type | A filter: its `program`, its `args`, and the `target` format it is told. |
+| `PandocProcessError` | class | A program that could not be run or that failed: `program`, `exitCode`, `stderr`, `cause`. |

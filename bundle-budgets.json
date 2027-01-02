@@ -31,6 +31,10 @@
     "gzip": 22800,
     "unused": 19000
   },
+  "@thomasfosterau/effect-document/PandocCli": {
+    "gzip": 23100,
+    "unused": 18300
+  },
   "@thomasfosterau/effect-document/Encoding": {
     "gzip": 2400,
     "unused": 2700

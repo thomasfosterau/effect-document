@@ -80,6 +80,10 @@
       "types": "./dist/Pandoc.d.ts",
       "default": "./dist/Pandoc.js"
     },
+    "./PandocCli": {
+      "types": "./dist/PandocCli.d.ts",
+      "default": "./dist/PandocCli.js"
+    },
     "./Encoding": {
       "types": "./dist/Encoding.d.ts",
       "default": "./dist/Encoding.js"
