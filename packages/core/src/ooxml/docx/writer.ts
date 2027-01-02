@@ -53,8 +53,8 @@ import {
   DocumentWriteError,
   type Writer,
 } from "../../io/index.ts";
+import { metadataDiagnostics } from "../../io/metaDates.ts";
 import {
-  metadataDiagnostics,
   NS_CONTENT_TYPES,
   NS_PKG_REL,
   NS_REL_DOC,

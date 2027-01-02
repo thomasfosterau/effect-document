@@ -46,8 +46,8 @@ import {
   logDiagnostics,
   type Writer,
 } from "../../io/index.ts";
+import { metadataDiagnostics } from "../../io/metaDates.ts";
 import {
-  metadataDiagnostics,
   NS_PKG_REL,
   NS_REL_DOC,
   propsParts,

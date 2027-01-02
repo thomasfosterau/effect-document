@@ -8,9 +8,8 @@ import * as Array from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
-import type { Diagnostic } from "../profile/index.ts";
+import { metaDate, metaText } from "../io/metaDates.ts";
 import type { Meta } from "../schema/index.ts";
 
 /** The groups of text in `\info`, in the order written, and the keys they are for. */
@@ -138,28 +137,22 @@ export class InfoReader {
 // Writing
 // ============================================================================
 
-const stringOf = (meta: Meta, key: string): Option.Option<string> =>
-  Option.filter(
-    Option.filter(Option.fromUndefinedOr(meta[key]), Predicate.isString),
-    (text) => text.trim() !== "",
-  );
-
-/** A year, a month, a day, or a day's time with its zone, as the formats write them. */
-const WRITTEN_TIME = /^\d{4}(-\d\d(-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d))?)?)?$/;
-
 /** The control words of a time: none if `text` is not one. */
 const timeWords = (text: string): Option.Option<string> =>
-  Option.map(
-    Option.flatMap(Option.fromNullOr(WRITTEN_TIME.exec(text)), (match) =>
-      Option.map(DateTime.make(text), (time) => [match, DateTime.toPartsUtc(time)] as const),
-    ),
-    ([[, month, day, clock, seconds], parts]) =>
+  Option.map(Option.all([metaDate(text), DateTime.make(text)]), ([date, time]) => {
+    const parts = DateTime.toPartsUtc(time);
+    const clock = Option.match(date.time, {
+      onNone: () => "",
+      onSome: ({ second }) =>
+        `\\hr${parts.hour}\\min${parts.minute}${Option.isSome(second) ? `\\sec${parts.second}` : ""}`,
+    });
+    return (
       `\\yr${parts.year}` +
-      (month === undefined ? "" : `\\mo${parts.month}`) +
-      (day === undefined ? "" : `\\dy${parts.day}`) +
-      (clock === undefined ? "" : `\\hr${parts.hour}\\min${parts.minute}`) +
-      (seconds === undefined ? "" : `\\sec${parts.second}`),
-  );
+      (Option.isSome(date.month) ? `\\mo${parts.month}` : "") +
+      (Option.isSome(date.day) ? `\\dy${parts.day}` : "") +
+      clock
+    );
+  });
 
 /** Text in `\info`, where a new line is the character: LibreOffice passes over `\line` there. */
 const infoText = (text: string, escape: (text: string) => string): string =>
@@ -170,44 +163,27 @@ const infoText = (text: string, escape: (text: string) => string): string =>
 
 /** The `\*\generator` and `\info` groups for `meta`, as far as there is any of what they hold. */
 export const renderInfo = (meta: Meta, escape: (text: string) => string, eol: string): string => {
-  const generator = Option.match(stringOf(meta, "creator"), {
+  const generator = Option.match(metaText(meta, "creator"), {
     onNone: () => "",
     onSome: (name) => `{\\*\\generator ${escape(name.replaceAll(";", ","))};}${eol}`,
   });
   const info = [
     ...TEXTS.flatMap(([word, key]) =>
       Option.toArray(
-        Option.map(stringOf(meta, key), (text) => `{\\${word} ${infoText(text, escape)}}`),
+        Option.map(metaText(meta, key), (text) => `{\\${word} ${infoText(text, escape)}}`),
       ),
     ),
     ...TIMES.flatMap(([word, key]) =>
       Option.toArray(
-        Option.map(Option.flatMap(stringOf(meta, key), timeWords), (time) => `{\\${word}${time}}`),
+        Option.map(Option.flatMap(metaText(meta, key), timeWords), (time) => `{\\${word}${time}}`),
       ),
     ),
     ...Option.toArray(
       Option.map(
-        Option.filter(stringOf(meta, "revision"), (text) => /^\d{1,9}$/.test(text)),
+        Option.filter(metaText(meta, "revision"), (text) => /^\d{1,9}$/.test(text)),
         (text) => `\\version${Number(text)}`,
       ),
     ),
   ].join("");
   return `${generator}${info === "" ? "" : `{\\info${info}}${eol}`}`;
 };
-
-/** The times of `meta` that are not written, as they are none. */
-export const infoDiagnostics = (meta: Meta): ReadonlyArray<Diagnostic> =>
-  TIMES.flatMap(([, key]) =>
-    Option.exists(stringOf(meta, key), (text) => Option.isNone(timeWords(text)))
-      ? [
-          {
-            format: "rtf",
-            stage: "write",
-            code: "rtf.metadataSkipped",
-            severity: "dropped-content",
-            path: ["meta", key],
-            detail: `meta.${key} is not a date (YYYY, YYYY-MM, YYYY-MM-DD or a date-time with a zone): not written`,
-          } as const,
-        ]
-      : [],
-  );

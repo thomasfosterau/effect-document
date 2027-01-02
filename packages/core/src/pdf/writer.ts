@@ -63,6 +63,8 @@ import {
 import { PdfBuilder, fileId, flateStream } from "./cos/serialize.ts";
 import { FontSet, type FontStyle, PdfFonts, num } from "./fonts/set.ts";
 import { hasCjk, mayBreakBetween } from "./text/cjk.ts";
+import { metadataDiagnostics, metaText } from "../io/metaDates.ts";
+import { writePdfDate } from "./dates.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
 import {
   checked,
@@ -778,6 +780,12 @@ const metaString = (meta: Meta, ...keys: ReadonlyArray<string>): PdfDictEntries[
   return Predicate.isString(text) ? pdfTextString(text) : undefined;
 };
 
+/** `meta[key]` as a PDF date, if it is a date. */
+const metaDateString = (meta: Meta, key: string): PdfDictEntries[string] =>
+  Option.getOrUndefined(
+    Option.map(Option.flatMap(metaText(meta, key), writePdfDate), (date) => pdfTextString(date)),
+  );
+
 /** The metadata as JSON text, a stable input to the file identifier. */
 const MetaJson = Schema.fromJsonString(Schema.Unknown);
 
@@ -1017,7 +1025,10 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
       Author: metaString(meta, "author"),
       Subject: metaString(meta, "subject"),
       Keywords: metaString(meta, "keywords"),
+      Creator: metaString(meta, "creator"),
       Producer: pdfTextString("effect-document"),
+      CreationDate: metaDateString(meta, "created"),
+      ModDate: metaDateString(meta, "modified"),
     }),
   );
   const seed = latin1ToBytes(
@@ -1089,7 +1100,10 @@ export const makePdfWriter = (given: PdfWriterOptions = {}): Writer<PdfFeature> 
         }),
     }).pipe(
       Effect.flatMap(({ data, fonts }) =>
-        Effect.as(logDiagnostics(fontDiagnostics(fonts)), bytes(data)),
+        Effect.as(
+          logDiagnostics([...fontDiagnostics(fonts), ...metadataDiagnostics("pdf", doc.meta)]),
+          bytes(data),
+        ),
       ),
     );
   return makeWriter("pdf", Pdf, write);
