@@ -46,9 +46,9 @@ export interface FontProgram {
   readonly subset: (glyphs: ReadonlySet<number>) => Uint8Array;
 }
 
-type Tables = ReadonlyMap<string, Uint8Array>;
+export type Tables = ReadonlyMap<string, Uint8Array>;
 
-const viewOf = (bytes: Uint8Array): DataView =>
+export const viewOf = (bytes: Uint8Array): DataView =>
   new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 const fail = (reason: string): never => {
@@ -64,7 +64,7 @@ const tagAt = (bytes: Uint8Array, at: number): string =>
   String.fromCharCode(...bytes.subarray(at, at + 4));
 
 /** The font's tables by tag; a collection's are those of its first font. */
-const readTables = (file: Uint8Array): Tables => {
+export const readTables = (file: Uint8Array): Tables => {
   const view = viewOf(file);
   const start = view.getUint32(0) === COLLECTION ? view.getUint32(12) : 0;
   const version = view.getUint32(start);

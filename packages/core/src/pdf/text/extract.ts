@@ -89,6 +89,8 @@ export interface PageText {
   readonly links: ReadonlyArray<PageLink>;
   /** The images the page paints, in painting order. */
   readonly images: ReadonlyArray<PageImage>;
+  /** How many glyphs the page shows that the file gives no way to know the text of. */
+  readonly lostGlyphs: number;
 }
 
 type Matrix = readonly [number, number, number, number, number, number];
@@ -232,6 +234,8 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
   const { matrix: base, width, height } = pageMatrix(page);
   const glyphs: TextGlyph[] = [];
   const images: PageImage[] = [];
+  /** Where in `glyphs` the ones whose text is lost are. */
+  const lost: number[] = [];
 
   const fontFor = (resources: PdfDict, name: string): Option.Option<PdfFont> =>
     Option.map(
@@ -306,6 +310,7 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
         const yValue = t1 * 0 + t3 * 0 + t5;
         const ex = t0 * glyph.width + t2 * 0 + t4;
         const ey = t1 * glyph.width + t3 * 0 + t5;
+        if (glyph.lost) lost.push(glyphs.length);
         glyphs.push({
           text: glyph.text,
           x: sum,
@@ -514,6 +519,7 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
           // (which then reaches as far as they do along its line, so no gap shows after it)
           const first = glyphs[popResult.start]!;
           let end = first.x + first.width;
+          while ((lost.at(-1) ?? -1) >= popResult.start) lost.pop();
           for (let index = popResult.start + 1; index < glyphs.length; index++) {
             const glyph = glyphs[index]!;
             if (Math.abs(glyph.y - first.y) < first.size * 0.5)
@@ -541,7 +547,14 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
   };
 
   run(contentOf(file, page), page.resources, base, 0, new Set());
-  return { width, height, glyphs, links: linksOf(file, page, base), images };
+  return {
+    width,
+    height,
+    glyphs,
+    links: linksOf(file, page, base),
+    images,
+    lostGlyphs: lost.length,
+  };
 };
 
 /** A form's operations, and what painting it once costs, in operators and characters. */

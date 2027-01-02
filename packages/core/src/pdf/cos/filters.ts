@@ -103,6 +103,22 @@ const inflateWithin = (data: Uint8Array, limit: number): Uint8Array => {
   return sink.bytes();
 };
 
+/** How much damaged deflate data is inflated at a time, as the last step it fails in is lost. */
+const SALVAGE_STEP = 256;
+
+/** What can be inflated of raw deflate data that is cut short or damaged; fails when that is nothing. */
+const salvage = (data: Uint8Array, limit: number): Result.Result<Uint8Array, unknown> => {
+  const sink = new ByteSink("FlateDecode", limit);
+  const inflate = new Inflate((chunk) => sink.append(chunk));
+  const result = attemptRepairable(() => {
+    for (let at = 0; at < data.length; at += SALVAGE_STEP)
+      inflate.push(data.subarray(at, at + SALVAGE_STEP));
+  });
+  const bytes = sink.bytes();
+  if (bytes[0] !== undefined) return Result.succeed(bytes);
+  return Result.fail(Result.isFailure(result) ? result.failure : "no data");
+};
+
 const flateDecode = (data: Uint8Array, limit: number): Uint8Array => {
   // data too short to pass the limit, whatever it holds, is inflated in one go
   const short = data.length * MAX_DEFLATE_RATIO <= limit;
@@ -112,6 +128,7 @@ const flateDecode = (data: Uint8Array, limit: number): Uint8Array => {
   return attemptRepairable(() => (short ? unzlibSync(data) : inflate(data.subarray(2)))).pipe(
     Result.orElse(() => attemptRepairable(() => inflate(data.subarray(2)))),
     Result.orElse(() => attemptRepairable(() => inflate(data))),
+    Result.orElse(() => salvage(data.subarray(2), limit)),
     Result.getOrThrowWith(
       (cause) =>
         new PdfFilterError({ filter: "FlateDecode", reason: `corrupt data (${String(cause)})` }),
