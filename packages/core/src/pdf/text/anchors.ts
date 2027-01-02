@@ -39,16 +39,64 @@ const byHeight: Order.Order<Candidate> = Order.mapInput(
 /** How far below its top a picture counts as being, in points, as a line of text has its baseline. */
 const PICTURE_DROP = 8;
 
+/** How far apart the baselines of a line's parts may be, in the size of the text: the lines of a paragraph are further. */
+const SAME_LINE = 0.8;
+
+/** Whether a glyph goes on in the line of the one before it, if perhaps as a superscript or a subscript. */
+const goesOn = (glyph: TextGlyph, before: TextGlyph): boolean =>
+  glyph.x >= before.x &&
+  Math.abs(glyph.y - before.y) < Math.max(glyph.size, before.size) * SAME_LINE;
+
+/** A line that a target may begin in: its glyphs, and the baseline of the largest. */
+interface TargetLine {
+  readonly glyphs: Array.NonEmptyReadonlyArray<TextGlyph>;
+  readonly height: number;
+  readonly size: number;
+}
+
+const linesOf = (glyphs: ReadonlyArray<TextGlyph>): ReadonlyArray<TargetLine> => {
+  const lines: Array<Array.NonEmptyArray<TextGlyph>> = [];
+  for (const glyph of glyphs) {
+    const line = lines.at(-1);
+    if (line !== undefined && goesOn(glyph, Array.lastNonEmpty(line))) line.push(glyph);
+    else lines.push([glyph]);
+  }
+  return lines.map((line) => {
+    const { y: height, size } = line.reduce((found, glyph) =>
+      glyph.size > found.size ? glyph : found,
+    );
+    return { glyphs: line, height, size };
+  });
+};
+
+/** Whether a picture stands in a line, beside its text. */
+const standsIn =
+  ({ rect: [left, bottom, right] }: Picture) =>
+  ({ glyphs, height, size }: TargetLine): boolean =>
+    Math.abs(bottom - height) < size * SAME_LINE &&
+    left < Array.lastNonEmpty(glyphs).x + size * 3 &&
+    right > glyphs[0].x - size * 2;
+
+/** What a page shows, each part as high as its line, so that the first is the nearest to a place at its start. */
 const candidatesOf = (
   glyphs: ReadonlyArray<TextGlyph>,
   pictures: ReadonlyArray<Picture>,
-): ReadonlyArray<Candidate> => [
-  ...glyphs.filter(isContent).map((glyph) => ({ item: glyph, left: glyph.x, height: glyph.y })),
-  ...pictures.map((picture) => {
-    const [left, bottom, , top] = picture.rect;
-    return { item: picture, left, height: Math.max(bottom, top - PICTURE_DROP) };
-  }),
-];
+): ReadonlyArray<Candidate> => {
+  const lines = linesOf(glyphs.filter(isContent));
+  return [
+    ...lines.flatMap((line) =>
+      line.glyphs.map((glyph) => ({ item: glyph, left: glyph.x, height: line.height })),
+    ),
+    ...pictures.map((picture) => {
+      const [left, bottom, , top] = picture.rect;
+      const height = Option.match(Array.findFirst(lines, standsIn(picture)), {
+        onNone: () => Math.max(bottom, top - PICTURE_DROP),
+        onSome: (line) => line.height,
+      });
+      return { item: picture, left, height };
+    }),
+  ];
+};
 
 /**
  * What finds the start of a target: the text or the picture nearest to it of

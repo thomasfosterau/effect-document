@@ -1,11 +1,11 @@
 /**
  * The PDF profile: the prose subset the `/Pdf` entry reads and writes - headings,
  * paragraphs, bullet/ordered lists, tables, code blocks, block quotes and rules, with
- * bold/italic/underline/strikeout runs, inline code and links.
+ * bold/italic/underline/strikeout runs, superscripts, subscripts, inline code and links.
  *
  * Writing renders all of it. Reading recovers what survives on the page:
  * headings (by font size), paragraphs, lists, code blocks, bold, italic,
- * inline code, links and pictures, and tables where the file is tagged; underlines, strikeouts, quotes and rules are only
+ * superscripts, subscripts, inline code, links and pictures, and tables where the file is tagged; underlines, strikeouts, quotes and rules are only
  * drawn lines and come back as plain text (or not at all).
  */
 
@@ -33,6 +33,8 @@ export const pdfFeatures = [
   "inline.strong",
   "inline.underline",
   "inline.strikeout",
+  "inline.superscript",
+  "inline.subscript",
   "inline.code",
   "inline.link",
   // where a link within the document leads: a heading's id, or that of an
@@ -75,6 +77,8 @@ export const PdfWrite = defineProfile(
     "inline.softBreak",
     "inline.emph",
     "inline.strong",
+    "inline.superscript",
+    "inline.subscript",
     "inline.code",
     "inline.link",
     "inline.span",
