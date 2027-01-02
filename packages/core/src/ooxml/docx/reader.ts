@@ -102,13 +102,15 @@ import { childInt, childVal, leftIndent, Numbering } from "./numbering.ts";
 import { outlineLevel, ParagraphStyles } from "./paragraphStyles.ts";
 import { isOn, type TextMarks, TextStyles } from "./textMarks.ts";
 import { diagramsRead } from "../shared/diagrams.ts";
-import { checked, limitSetting, setting, settingOr } from "../../io/settings.ts";
+import { checked, limitSetting, optionOf, setting, settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the DOCX reader: zip resource limits and the nesting-depth limit. */
 export const DocxReaderOptions = Schema.Struct({
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
   limits: setting(OpcLimits),
+  /** The password of a protected file. */
+  password: setting(Schema.RedactedFromValue(Schema.String)),
   /**
    * The deepest nesting (e.g. tables and text boxes inside one another) the reader accepts before
    * failing with a `"LimitExceeded"` DocumentParseError. Defaults to
@@ -1218,7 +1220,11 @@ export const makeDocxReader = (given: DocxReaderOptions = {}): Reader<DocxFeatur
   const read = (input: Content): Effect.Effect<Doc<DocxFeature>, DocumentParseError> =>
     Effect.try({
       try: () => {
-        const pkg = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
+        const pkg = new OpcReader(
+          contentToBytes(input),
+          settingOr(options.limits, {}),
+          optionOf(options.password),
+        );
         const docPath = pkg.rootTarget("/officeDocument", "word/document.xml");
         pkg.expectMainPart(docPath, "docx", MAIN_CONTENT_TYPES);
         const root = requiredXml(pkg, docPath, "document");

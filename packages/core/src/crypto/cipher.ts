@@ -1,7 +1,7 @@
 /**
- * The digests and ciphers PDF's standard security handler names: MD5, SHA-2,
- * RC4 and AES in CBC mode. Written out, as the object layer is synchronous and
- * runs in browsers, whose own are not. Only for reading protected files: none
+ * The digests and ciphers that password-protected PDF and Office files name:
+ * MD5, SHA-1, SHA-2, RC4 and AES in CBC mode. Written out, as the readers are
+ * synchronous here and run in browsers, whose own are not. Only for reading protected files: none
  * of this resists timing attacks.
  */
 
@@ -25,11 +25,10 @@ const padded = (message: Uint8Array, block: 64 | 128, littleEndian: boolean): Da
   out.set(message);
   out[message.length] = 0x80;
   const view = new DataView(out.buffer);
-  view.setBigUint64(
-    littleEndian ? size - lengthSize : size - 8,
-    BigInt(message.length) * 8n,
-    littleEndian,
-  );
+  const bits = message.length * 8;
+  const at = littleEndian ? size - lengthSize : size - 8;
+  view.setUint32(littleEndian ? at : at + 4, bits, littleEndian);
+  view.setUint32(littleEndian ? at + 4 : at, bits / 2 ** 32, littleEndian);
   return view;
 };
 
@@ -93,6 +92,51 @@ export const md5 = (message: Uint8Array): Uint8Array => {
   return new Uint8Array(out.buffer);
 };
 
+/** A word of 32 bits rotated to the right. */
+const rotate32 = (word: number, by: number): number => (word >>> by) | (word << (32 - by));
+
+// ============================================================================
+// SHA-1 (FIPS 180-4)
+// ============================================================================
+
+const SHA1_ROUNDS = [0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xca62c1d6] as const;
+
+export const sha1 = (message: Uint8Array): Uint8Array => {
+  const view = padded(message, 64, false);
+  const state = new Int32Array([0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]);
+  const words = new Int32Array(80);
+  for (let at = 0; at < view.byteLength; at += 64) {
+    for (let step = 0; step < 16; step++) words[step] = view.getInt32(at + step * 4);
+    for (let step = 16; step < 80; step++)
+      words[step] = rotate32(
+        words[step - 3]! ^ words[step - 8]! ^ words[step - 14]! ^ words[step - 16]!,
+        31,
+      );
+    let [s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0] = state;
+    for (let step = 0; step < 80; step++) {
+      const quarter = Math.floor(step / 20);
+      const mixed =
+        quarter === 0
+          ? (s1 & s2) | (~s1 & s3)
+          : quarter === 2
+            ? (s1 & s2) | (s1 & s3) | (s2 & s3)
+            : s1 ^ s2 ^ s3;
+      const next = (rotate32(s0, 27) + mixed + s4 + SHA1_ROUNDS[quarter]! + words[step]!) | 0;
+      s4 = s3;
+      s3 = s2;
+      s2 = rotate32(s1, 2);
+      s1 = s0;
+      s0 = next;
+    }
+    [s0, s1, s2, s3, s4].forEach((word, index) => {
+      state[index]! += word;
+    });
+  }
+  const out = new DataView(new ArrayBuffer(20));
+  state.forEach((word, index) => out.setInt32(index * 4, word));
+  return new Uint8Array(out.buffer);
+};
+
 // ============================================================================
 // SHA-2 (FIPS 180-4)
 // ============================================================================
@@ -122,12 +166,19 @@ const firstPrimes = (count: number): ReadonlyArray<bigint> => {
 const highHalves = (words: ReadonlyArray<bigint>): Int32Array =>
   Int32Array.from(words, (word) => Number(word >> 32n));
 
+/** The high and the low half of each word. */
+const halves = (words: ReadonlyArray<bigint>): Int32Array => {
+  const out = new DataView(new ArrayBuffer(words.length * 8));
+  words.forEach((word, index) => out.setBigUint64(index * 8, word));
+  return Int32Array.from({ length: words.length * 2 }, (_, index) => out.getInt32(index * 4));
+};
+
 /** The constants of SHA-2: of its rounds, and where SHA-512 and SHA-384 start. SHA-256's are the high halves. */
 interface Sha2Constants {
-  readonly rounds: ReadonlyArray<bigint>;
   readonly rounds256: Int32Array;
-  readonly start512: ReadonlyArray<bigint>;
-  readonly start384: ReadonlyArray<bigint>;
+  readonly rounds512: Int32Array;
+  readonly start512: Int32Array;
+  readonly start384: Int32Array;
   readonly start256: Int32Array;
 }
 
@@ -136,16 +187,13 @@ const constants = once((): Sha2Constants => {
   const rounds = primes.map((prime) => rootBits(prime, 3n));
   const start512 = primes.slice(0, 8).map((prime) => rootBits(prime, 2n));
   return {
-    rounds,
     rounds256: highHalves(rounds.slice(0, 64)),
-    start512,
-    start384: primes.slice(8, 16).map((prime) => rootBits(prime, 2n)),
+    rounds512: halves(rounds),
+    start512: halves(start512),
+    start384: halves(primes.slice(8, 16).map((prime) => rootBits(prime, 2n))),
     start256: highHalves(start512),
   };
 });
-
-/** A word of 32 bits rotated to the right. */
-const rotate32 = (word: number, by: number): number => (word >>> by) | (word << (32 - by));
 
 export const sha256 = (message: Uint8Array): Uint8Array => {
   const { rounds256, start256 } = constants();
@@ -186,48 +234,103 @@ export const sha256 = (message: Uint8Array): Uint8Array => {
   return new Uint8Array(out.buffer);
 };
 
-const rotate64 = (word: bigint, by: bigint): bigint =>
-  ((word >> by) | (word << (64n - by))) & MASK_64;
+/** What a sum of low halves, each at least zero, carries over. */
+const carried = (low: number): number => (low / 2 ** 32) | 0;
 
-const sha512From = (
-  message: Uint8Array,
-  start: ReadonlyArray<bigint>,
-  size: number,
-): Uint8Array => {
-  const { rounds } = constants();
+/** The words of a block after its first 16, in place. */
+const expand512 = (words: Int32Array): void => {
+  for (let at = 32; at < 160; at += 2) {
+    const oldHigh = words[at - 30]!;
+    const oldLow = words[at - 29]!;
+    const newHigh = words[at - 4]!;
+    const newLow = words[at - 3]!;
+    const firstHigh =
+      ((oldHigh >>> 1) | (oldLow << 31)) ^ ((oldHigh >>> 8) | (oldLow << 24)) ^ (oldHigh >>> 7);
+    const firstLow =
+      ((oldLow >>> 1) | (oldHigh << 31)) ^
+      ((oldLow >>> 8) | (oldHigh << 24)) ^
+      ((oldLow >>> 7) | (oldHigh << 25));
+    const secondHigh =
+      ((newHigh >>> 19) | (newLow << 13)) ^ ((newLow >>> 29) | (newHigh << 3)) ^ (newHigh >>> 6);
+    const secondLow =
+      ((newLow >>> 19) | (newHigh << 13)) ^
+      ((newHigh >>> 29) | (newLow << 3)) ^
+      ((newLow >>> 6) | (newHigh << 26));
+    const low =
+      (firstLow >>> 0) + (secondLow >>> 0) + (words[at - 31]! >>> 0) + (words[at - 13]! >>> 0);
+    words[at] = firstHigh + secondHigh + words[at - 32]! + words[at - 14]! + carried(low);
+    words[at + 1] = low;
+  }
+};
+
+/** SHA-512 over halves of words, as numbers are many times faster than `BigInt`s: an Office file's key takes 100,000 digests. */
+const sha512From = (message: Uint8Array, start: Int32Array, size: number): Uint8Array => {
+  const rounds = constants().rounds512;
   const view = padded(message, 128, false);
-  let state = start;
-  const words = new BigUint64Array(80);
+  const state = start.slice();
+  const words = new Int32Array(160);
+  // the eight working words, each its high and its low half: the first of them is at `step`, going down
+  const work = new Int32Array(160 + 16);
   for (let at = 0; at < view.byteLength; at += 128) {
-    for (let step = 0; step < 16; step++) words[step] = view.getBigUint64(at + step * 8);
-    for (let step = 16; step < 80; step++) {
-      const older = words[step - 15]!;
-      const newer = words[step - 2]!;
-      const first = rotate64(older, 1n) ^ rotate64(older, 8n) ^ (older >> 7n);
-      const second = rotate64(newer, 19n) ^ rotate64(newer, 61n) ^ (newer >> 6n);
-      words[step] = words[step - 16]! + first + words[step - 7]! + second;
+    for (let index = 0; index < 32; index++) words[index] = view.getInt32(at + index * 4);
+    expand512(words);
+    work.set(state, 160);
+    // a round moves each word one place on, which going down in `work` is for free
+    for (let step = 0; step < 160; step += 2) {
+      const first = 160 - step;
+      const fifth = first + 8;
+      const aHigh = work[first]!;
+      const aLow = work[first + 1]!;
+      const eHigh = work[fifth]!;
+      const eLow = work[fifth + 1]!;
+      const sumHigh =
+        ((eHigh >>> 14) | (eLow << 18)) ^
+        ((eHigh >>> 18) | (eLow << 14)) ^
+        ((eLow >>> 9) | (eHigh << 23));
+      const sumLow =
+        ((eLow >>> 14) | (eHigh << 18)) ^
+        ((eLow >>> 18) | (eHigh << 14)) ^
+        ((eHigh >>> 9) | (eLow << 23));
+      const choiceHigh = (eHigh & work[fifth + 2]!) ^ (~eHigh & work[fifth + 4]!);
+      const choiceLow = (eLow & work[fifth + 3]!) ^ (~eLow & work[fifth + 5]!);
+      const oneLow =
+        (work[fifth + 7]! >>> 0) +
+        (sumLow >>> 0) +
+        (choiceLow >>> 0) +
+        (rounds[step + 1]! >>> 0) +
+        (words[step + 1]! >>> 0);
+      const oneHigh =
+        (work[fifth + 6]! + sumHigh + choiceHigh + rounds[step]! + words[step]! + carried(oneLow)) |
+        0;
+      const spreadHigh =
+        ((aHigh >>> 28) | (aLow << 4)) ^
+        ((aLow >>> 2) | (aHigh << 30)) ^
+        ((aLow >>> 7) | (aHigh << 25));
+      const spreadLow =
+        ((aLow >>> 28) | (aHigh << 4)) ^
+        ((aHigh >>> 2) | (aLow << 30)) ^
+        ((aHigh >>> 7) | (aLow << 25));
+      const bHigh = work[first + 2]!;
+      const bLow = work[first + 3]!;
+      const cHigh = work[first + 4]!;
+      const cLow = work[first + 5]!;
+      const mostHigh = (aHigh & bHigh) ^ (aHigh & cHigh) ^ (bHigh & cHigh);
+      const mostLow = (aLow & bLow) ^ (aLow & cLow) ^ (bLow & cLow);
+      const newELow = (work[fifth - 1]! >>> 0) + (oneLow >>> 0);
+      work[fifth - 2] = work[fifth - 2]! + oneHigh + carried(newELow);
+      work[fifth - 1] = newELow;
+      const newALow = (oneLow >>> 0) + (spreadLow >>> 0) + (mostLow >>> 0);
+      work[first - 2] = oneHigh + spreadHigh + mostHigh + carried(newALow);
+      work[first - 1] = newALow;
     }
-    let [s0 = 0n, s1 = 0n, s2 = 0n, s3 = 0n, s4 = 0n, s5 = 0n, s6 = 0n, s7 = 0n] = state;
-    for (let step = 0; step < 80; step++) {
-      const choice = (s4 & s5) ^ (~s4 & MASK_64 & s6);
-      const high = rotate64(s4, 14n) ^ rotate64(s4, 18n) ^ rotate64(s4, 41n);
-      const first = s7 + high + choice + rounds[step]! + words[step]!;
-      const low = rotate64(s0, 28n) ^ rotate64(s0, 34n) ^ rotate64(s0, 39n);
-      const second = low + ((s0 & s1) ^ (s0 & s2) ^ (s1 & s2));
-      s7 = s6;
-      s6 = s5;
-      s5 = s4;
-      s4 = (s3 + first) & MASK_64;
-      s3 = s2;
-      s2 = s1;
-      s1 = s0;
-      s0 = (first + second) & MASK_64;
+    for (let index = 0; index < 16; index += 2) {
+      const low = (state[index + 1]! >>> 0) + (work[index + 1]! >>> 0);
+      state[index] = state[index]! + work[index]! + carried(low);
+      state[index + 1] = low;
     }
-    const added = [s0, s1, s2, s3, s4, s5, s6, s7];
-    state = state.map((word, index) => (word + added[index]!) & MASK_64);
   }
   const out = new DataView(new ArrayBuffer(64));
-  state.forEach((word, index) => out.setBigUint64(index * 8, word));
+  state.forEach((word, index) => out.setInt32(index * 4, word));
   return new Uint8Array(out.buffer, 0, size);
 };
 
@@ -311,7 +414,7 @@ const tables = once((): AesTables => {
   return { box, inverse, unmix };
 });
 
-/** The round keys of a key of 16 or 32 bytes, as big-endian words. */
+/** The round keys of a key of 16, 24 or 32 bytes, as big-endian words. */
 const expandKey = (key: Uint8Array, box: Uint8Array): Int32Array => {
   const keyWords = key.length / 4;
   const view = new DataView(key.buffer, key.byteOffset, key.length);

@@ -8,7 +8,16 @@ import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
-import { aesCbcDecrypt, aesCbcEncrypt, md5, once, rc4, sha256, sha384, sha512 } from "./cipher.ts";
+import {
+  aesCbcDecrypt,
+  aesCbcEncrypt,
+  md5,
+  once,
+  rc4,
+  sha256,
+  sha384,
+  sha512,
+} from "../../crypto/cipher.ts";
 import { concatBytes } from "./bytes.ts";
 import {
   type PdfDict,

@@ -36,7 +36,7 @@ export type SourcePosition = typeof SourcePosition.Type;
  * - `WrongFormat`: a valid container or file of another format (a DOCX read
  *   as XLSX, a zip that isn't iWork, text that isn't RTF);
  * - `MissingPart`: a part the format requires is absent or unresolvable;
- * - `Encrypted`: password-protected input, which only the PDF reader decrypts, given the password;
+ * - `Encrypted`: password-protected input, which the PDF, DOCX, XLSX and PPTX readers decrypt, given the password;
  * - `MalformedXml`: an XML part that doesn't parse (`position` has the part,
  *   line and column);
  * - `MalformedBinary`: a binary structure that doesn't decode (a PDF object,
@@ -44,7 +44,7 @@ export type SourcePosition = typeof SourcePosition.Type;
  * - `MalformedText`: a text format's syntax (a CSV quote, an RTF control);
  * - `LimitExceeded`: the input breaks a configured resource limit (nesting
  *   depth, cells, zip sizes) rather than being malformed;
- * - `Unsupported`: well-formed input in a variant no reader handles (iWork '09).
+ * - `Unsupported`: well-formed input in a variant no reader handles (iWork '09, Office 97 to 2003).
  */
 export const ParseErrorCode = Schema.Literals([
   "InvalidContainer",

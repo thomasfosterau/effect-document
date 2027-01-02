@@ -88,6 +88,10 @@
         ]
       },
       {
+        "name": "crypto",
+        "patterns": ["packages/core/src/crypto/**", "packages/core/test/crypto/**"]
+      },
+      {
         "name": "csv",
         "patterns": ["packages/core/src/csv/**", "packages/core/test/csv/**"]
       },
@@ -126,6 +130,10 @@
         "allow": []
       },
       {
+        "from": "crypto",
+        "allow": []
+      },
+      {
         "from": "csv",
         "allow": ["core"]
       },
@@ -135,11 +143,11 @@
       },
       {
         "from": "ooxml",
-        "allow": ["core"]
+        "allow": ["core", "crypto"]
       },
       {
         "from": "pdf",
-        "allow": ["core"]
+        "allow": ["core", "crypto"]
       },
       {
         "from": "rtf",

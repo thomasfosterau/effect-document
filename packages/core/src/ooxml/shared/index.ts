@@ -5,6 +5,7 @@
 
 export * from "./xml.ts";
 export * from "./opc.ts";
+export * from "./opcError.ts";
 export * from "./errors.ts";
 export * from "../../io/lists.ts";
 export * from "./props.ts";

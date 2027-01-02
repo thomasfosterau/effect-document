@@ -47,6 +47,8 @@ const program = Effect.gen(function* () {
 
 Every option is an `Option`: `makeXlsxReader({ maxRows: Option.some(100) })`, and one left out keeps its default.
 
+A password-protected file is read with `password: Option.some(Redacted.make(…))`, and otherwise refused with the code `Encrypted`. That covers what Office has written since 2007, in all three formats; files protected for the holders of certificates, or with RC4, are refused. A file that Office protects only from changes, with a password it knows itself, opens without one. Getting from a password to the key takes Office's 100,000 digests, about a second. What is read is not checked against the file's own integrity code, and the writers don't protect files. A `.xls`, `.doc` or `.ppt` file of Office 97 to 2003 is refused with the code `Unsupported`.
+
 Every reader takes a `limits` option against zip bombs: `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed part read (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `none` keeps its default. Parts are inflated only when read, after their declared size is checked, so a zip bomb fails with a `DocumentParseError` whose `code` is `"LimitExceeded"`. The names, defaults and messages are the same as the iWork readers' `limits`.
 
 The XLSX entry also exports its A1-notation helpers (`parseA1`, `parseA1Range`, `toA1`, `indexToCol`, `colToIndex`) and the SpreadsheetML cell codec.

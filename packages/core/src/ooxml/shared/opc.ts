@@ -10,11 +10,15 @@ import * as Schema from "effect/Schema";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Redacted from "effect/Redacted";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import type { ParseError as XmlSyntaxError } from "@thomasfosterau/effect-parse";
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { findChildren, getAttr, parseXmlResult, tokenizerError, type XmlElement } from "./xml.ts";
+import { isCompoundFile } from "./compoundFile.ts";
+import { decryptPackage } from "./encryption.ts";
+import { OpcError } from "./opcError.ts";
 import { limitSetting, settingOr } from "../../io/settings.ts";
 
 /** A resolved relationship from a `.rels` file. */
@@ -100,29 +104,6 @@ const resolveLimits = (limits: OpcLimits): ResolvedOpcLimits => ({
 });
 
 /**
- * Why a package can't be read: a broken limit, the wrong kind, a missing part,
- * not a zip at all, or a Compound File Binary container in its place
- * (`Encrypted`: a password-protected OOXML package, or a legacy binary Office
- * file).
- */
-export type OpcErrorKind =
-  | "LimitExceeded"
-  | "WrongPackageType"
-  | "MissingPart"
-  | "InvalidContainer"
-  | "Encrypted";
-
-/** A package that breaks a resource limit, isn't the expected kind of package, or isn't a zip. */
-export class OpcError extends Error {
-  readonly kind: OpcErrorKind;
-
-  constructor(kind: OpcErrorKind, message: string) {
-    super(message);
-    this.kind = kind;
-  }
-}
-
-/**
  * A part whose XML is malformed, with the parser's positioned error; its
  * `cause` is effect-xml's tagged error when the tokenizer found the fault.
  */
@@ -171,9 +152,6 @@ interface Entry {
   readonly originalSize: number;
 }
 
-/** The signature of a Compound File Binary (OLE2) container. */
-const CFB_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-
 /** The end-of-central-directory signature, `PK\x05\x06`. */
 const EOCD_SIGNATURE = [0x50, 0x4b, 0x05, 0x06];
 
@@ -186,20 +164,10 @@ const signatureAt = (bytes: Uint8Array, at: number, sig: ReadonlyArray<number>):
 
 /**
  * What is wrong with a would-be package before unzipping it, if anything
- * fflate would only report as "invalid zip data": a Compound File
- * Binary container (Office keeps an encrypted OOXML package in one, and the
- * legacy `.xls` / `.doc` / `.ppt` are one), or a zip whose end-of-central-
+ * fflate would only report as "invalid zip data": a zip whose end-of-central-
  * directory record is missing (a truncated or streamed archive).
  */
 const containerProblem = (data: Uint8Array): Option.Option<OpcError> => {
-  if (signatureAt(data, 0, CFB_SIGNATURE)) {
-    return Option.some(
-      new OpcError(
-        "Encrypted",
-        "a Compound File Binary container, not a zip: an encrypted (password-protected) Office package, or a legacy binary .xls, .doc or .ppt file",
-      ),
-    );
-  }
   const tail = data.subarray(Math.max(0, data.length - EOCD_SEARCH));
   const hasEnd = tail.some((_, index) => signatureAt(tail, index, EOCD_SIGNATURE));
   return signatureAt(data, 0, [0x50, 0x4b]) && !hasEnd
@@ -234,7 +202,13 @@ export class OpcReader {
 
   private readonly data: Uint8Array;
 
-  constructor(data: Uint8Array, limits: OpcLimits = {}) {
+  /** `password` opens a protected package. */
+  constructor(
+    source: Uint8Array,
+    limits: OpcLimits = {},
+    password: Option.Option<Redacted.Redacted> = Option.none(),
+  ) {
+    const data = isCompoundFile(source) ? decryptPackage(source, password) : source;
     this.data = data;
     this.limits = resolveLimits(limits);
     const notZip = containerProblem(data);

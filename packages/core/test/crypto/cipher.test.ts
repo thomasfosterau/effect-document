@@ -6,10 +6,11 @@ import {
   aesCbcEncrypt,
   md5,
   rc4,
+  sha1,
   sha256,
   sha384,
   sha512,
-} from "../../src/pdf/cos/cipher.ts";
+} from "../../src/crypto/cipher.ts";
 
 const some = (length: number, seed: number): Uint8Array =>
   Uint8Array.from({ length }, (_, index) => ((index + 1) * (seed * 2 + 7) * 31) >> 3);
@@ -21,9 +22,10 @@ const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 // every length about a block's end, where the padding goes on to another block
 const LENGTHS = [0, 1, 55, 56, 63, 64, 65, 111, 112, 119, 127, 128, 129, 1000];
 
-describe("the ciphers of PDF's security handler", () => {
+describe("the ciphers of protected files", () => {
   it.each([
     ["md5", md5],
+    ["sha1", sha1],
     ["sha256", sha256],
     ["sha384", sha384],
     ["sha512", sha512],
@@ -36,7 +38,7 @@ describe("the ciphers of PDF's security handler", () => {
     }
   });
 
-  it.each([16, 32])("AES with a key of %i bytes agrees with node's", (size) => {
+  it.each([16, 24, 32])("AES with a key of %i bytes agrees with node's", (size) => {
     const key = some(size, 3);
     const iv = some(16, 5);
     const data = some(16 * 40, 9);
