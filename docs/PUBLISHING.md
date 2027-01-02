@@ -6,9 +6,12 @@ Releases use [Changesets](https://github.com/changesets/changesets) and npm [tru
 
 1. A change that affects the published package carries a changeset (`vp exec changeset`).
 2. On `trunk`, the Release workflow opens or updates the "chore: version packages" PR (`pnpm run version`: `changeset version`, then `vp fmt` on the changelogs and a lockfile refresh). `.changeset/config.json` sets `"format": false` because Changesets would otherwise call Vite+'s IDE-only `oxfmt` shim, which fails outside an editor.
-3. Merging that PR lets the `publish` job, in the `release` environment, run `vp run release`: the build and `vp run check:dist` on that commit, then `vp pm publish -r --access public --no-git-checks -- --ignore-scripts` (pnpm skips versions already on npm and does the OIDC exchange itself), then `changeset git-tag`, which tags each untagged version and reports the tags to the action, which pushes them and creates GitHub releases. A failed publish stops before tagging. There is no publish script.
+3. Merging that PR runs three jobs:
+   - **Build** (`contents: read`, no `id-token`) installs with `--ignore-scripts` and no cache, runs `vp run check:dist` (which builds), and packs the tarballs and a `publish-plan.json` holding their SHA-256 with `changesets/action/pack`. It fails unless the commit is the merge of the "chore: version packages" PR.
+   - **Publish** (the `release` environment, `id-token: write`) installs nothing and restores no cache. It downloads the tarballs into a fresh directory, checks each against its SHA-256, name and version ([verify-release-artifact.ts](../scripts/verify-release-artifact.ts)), and publishes those files with `vp pm publish --ignore-scripts`, skipping versions already on npm. pnpm does the OIDC exchange itself.
+   - **Tag** (`contents: write`, no `id-token`) runs only after that succeeds: `changeset git-tag` tags each untagged version, and the action pushes the tags and creates the GitHub releases.
 
-`vp run release:dry-run` runs the same checks and lists what `vp pm publish` would publish, without publishing or tagging. The consumer pack check (`vp run check:pack`) runs in CI, not in the release: it installs registry packages, which must not run in the job that holds `id-token: write`.
+`vp run release:dry-run` builds, runs `check:dist` and lists what would be published, without publishing or tagging. The consumer pack check (`vp run check:pack`) runs in CI only, not in the release, because it installs registry packages. `vp run release` is for the first publish by hand.
 
 ## One-time setup
 

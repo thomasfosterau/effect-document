@@ -105,7 +105,11 @@ export default defineConfig({
     overrides: [
       // Run by Node and Vite themselves, outside any Effect runtime.
       {
-        files: ["scripts/bundle-budgets.ts", "scripts/pure-calls.ts"],
+        files: [
+          "scripts/bundle-budgets.ts",
+          "scripts/pure-calls.ts",
+          "scripts/verify-release-artifact.ts",
+        ],
         rules: {
           "effect/avoid-direct-json": "off",
           "effect/avoid-native-fetch": "off",
@@ -334,22 +338,23 @@ export default defineConfig({
         dependsOn: ["@thomasfosterau/effect-document#build"],
         cache: false,
       },
-      // The publish job's script (.github/workflows/release.yml), after the
-      // offline dist check on the same commit: pnpm publishes each
-      // public package whose version isn't on npm yet, under OIDC trusted
-      // publishing; then `changeset git-tag` tags each untagged version and
-      // reports the tags to `changesets/action` through `CHANGESETS_OUTPUT`,
-      // which pushes them and creates the GitHub releases. A failed publish
-      // stops before tagging; a re-run publishes only what is missing.
-      // Uncached, so it sees the job's full environment. Never `check:pack`:
-      // its consumer install fetches registry code, which must not run in the
-      // job that holds `id-token: write`; CI runs it.
+      // The by-hand release, for a first publish (docs/PUBLISHING.md): pnpm
+      // publishes each public package whose version isn't on npm yet, then
+      // `changeset git-tag` tags it. CI publishes through the split build,
+      // publish and tag jobs of .github/workflows/release.yml instead.
       release: {
         command: [
           "vp pm publish -r --access public --no-git-checks -- --ignore-scripts",
           "changeset git-tag",
         ],
         dependsOn: ["check:dist"],
+        cache: false,
+      },
+      // The release workflow's `tag` job: tags each untagged version and reports
+      // the tags to `changesets/action`, which pushes them and creates the
+      // GitHub releases.
+      "release:tag": {
+        command: "changeset git-tag",
         cache: false,
       },
       // What `release` would publish, without publishing or tagging.
