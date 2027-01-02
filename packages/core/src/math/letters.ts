@@ -72,3 +72,35 @@ export const plainLetter = (char: string): Option.Option<MathSymbol> => {
     ),
   );
 };
+
+/** The place of a letter in an alphabet of this length, as Unicode orders them. */
+const placeOf = (letter: string): readonly [start: number, length: number, place: number] => {
+  const code = letter.codePointAt(0) ?? 0;
+  if (/^[A-Z]$/.test(letter)) return [0x1d400, 52, code - 0x41];
+  if (/^[a-z]$/.test(letter)) return [0x1d400, 52, code - 0x61 + 26];
+  if (/^\d$/.test(letter)) return [0x1d7ce, 10, code - 0x30];
+  if (/^[Α-Ω]$/.test(letter)) return [0x1d6a8, 58, code - 0x391];
+  if (/^[α-ω]$/.test(letter)) return [0x1d6a8, 58, code - 0x3b1 + 26];
+  return [0x1d6a8, 58, GREEK_VARIANTS.indexOf(letter) + 51];
+};
+
+/** The character for a letter or digit in a style, or the letter itself where Unicode has none. */
+export const styledLetter = (letter: string, style: MathStyle): string => {
+  const old = Array.findFirst(
+    HashMap.toEntries(OLDER),
+    ([, known]) => known.text === letter && known.style === style,
+  );
+  if (Option.isSome(old)) return old.value[0];
+  const [start, length, place] = placeOf(letter);
+  const alphabets = length === 52 ? LATIN : length === 58 ? GREEK : DIGITS;
+  const index = alphabets.indexOf(style);
+  if (index < 0 || place < 0 || place >= length) return letter;
+  const styled = String.fromCodePoint(start + index * length + place);
+  // some of the places are empty
+  return Option.exists(
+    plainLetter(styled),
+    (found) => found.text === letter && found.style === style,
+  )
+    ? styled
+    : letter;
+};

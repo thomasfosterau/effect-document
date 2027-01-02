@@ -1,11 +1,11 @@
-/** Office Math as a tree: the same elements are XML in DOCX and PPTX, and groups in RTF. */
+/** An equation in a format as a tree: Office Math, which is XML in DOCX and PPTX and groups in RTF, or MathML. */
 
 import * as Option from "effect/Option";
 
 export interface MathElement {
   /** Its name, without the prefix it has in XML (`m:`) or RTF (`\m`). */
   readonly name: string;
-  /** A property's value is its `val`, with or without a prefix. */
+  /** A property's value in Office Math is its `val`, with or without a prefix. */
   readonly attrs: Readonly<Record<string, string>>;
   readonly children: ReadonlyArray<MathElement>;
   readonly text: string;

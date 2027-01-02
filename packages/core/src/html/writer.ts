@@ -47,6 +47,8 @@ import { logDiagnostics, makeWriter, text as textContent, type Writer } from "..
 import { metadataDiagnostics, metaText } from "../io/metaDates.ts";
 import { pictureContent } from "../io/pictures.ts";
 import { checked, optionOf, setting, settingOr } from "../io/settings.ts";
+import type { MathElement } from "../math/element.ts";
+import { mathmlOf } from "../math/writeMathml.ts";
 import { ADDRESS_ATTRIBUTE, attributeOf, JSON_ATTRIBUTE } from "./attributes.ts";
 import { META_NAMES, MATH_ENDS } from "./conventions.ts";
 import { Html, type HtmlFeature } from "./profile.ts";
@@ -57,6 +59,11 @@ export const HtmlWriterOptions = Schema.Struct({
   fragment: setting(Schema.Boolean),
   /** A style sheet for the page. */
   css: setting(Schema.String),
+  /**
+   * How equations are written: as MathML, which browsers show, with their TeX
+   * in it, or as TeX alone, for a script such as MathJax to show. Default `"mathml"`.
+   */
+  math: setting(Schema.Literals(["mathml", "tex"])),
   /**
    * Write raw HTML, `javascript:` addresses, and `style` and event attributes
    * as they are. Only for a document you trust: they can run scripts in the
@@ -108,6 +115,12 @@ const isUnsafeAddress = (url: string): boolean =>
 const cssLength = (value: string): Option.Option<string> =>
   /^\d*\.?\d+(?:in|cm|mm|pt|pc|px|%)$/.test(value) ? Option.some(value) : Option.none();
 
+/** The markup of an equation. */
+const mathml = ({ name, attrs, children, text }: MathElement): string =>
+  `<${name}${Object.entries(attrs)
+    .map(([key, value]) => attribute(key, value))
+    .join("")}>${escapeText(text)}${children.map(mathml).join("")}</${name}>`;
+
 /** What of an attribute's keys a caller takes itself. */
 type Taken = ReadonlyArray<string>;
 
@@ -121,6 +134,7 @@ const valueText = (value: AttrValue): Option.Option<string> =>
 class HtmlRenderer {
   private readonly resources: Resources;
   private readonly isUnsafe: boolean;
+  private readonly isMathml: boolean;
   private readonly notes: Array<Note> = [];
   /** How many of the notes have their text written. */
   private written = 0;
@@ -132,9 +146,10 @@ class HtmlRenderer {
   raw = 0;
   addresses = 0;
 
-  constructor(resources: Resources, isUnsafe: boolean) {
+  constructor(resources: Resources, isUnsafe: boolean, isMathml: boolean) {
     this.resources = resources;
     this.isUnsafe = isUnsafe;
+    this.isMathml = isMathml;
   }
 
   // -- attributes ------------------------------------------------------------
@@ -311,7 +326,11 @@ class HtmlRenderer {
         this.shown(
           `<code${this.attributes("code", attr)}${/^\s|\s$/.test(text) || PRESERVED.test(text) ? PRE_WRAP : ""}>${escapeText(text)}</code>`,
         ),
-      Math: ({ mathType, text }) => {
+      Math: (equation) => {
+        // a reader of MathML takes the space off the ends of its TeX
+        if (this.isMathml && equation.text !== "" && equation.text.trim() === equation.text)
+          return this.shown(mathml(mathmlOf(equation)));
+        const { mathType, text } = equation;
         const [open, close] = MATH_ENDS[mathType];
         return this.shown(
           `<span class="math ${mathType}">${escapeText(open + text + close)}</span>`,
@@ -621,6 +640,7 @@ export const makeHtmlWriter = (given: HtmlWriterOptions = {}): Writer<HtmlFeatur
       const renderer = new HtmlRenderer(
         Option.getOrElse(doc.resources, () => ({})),
         settingOr(options.unsafe, false),
+        settingOr(options.math, "mathml") === "mathml",
       );
       const body = renderer.blocks(doc.blocks);
       const content = body + renderer.footnotes();

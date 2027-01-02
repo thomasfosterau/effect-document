@@ -5,6 +5,7 @@
  */
 
 import type * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 
 /** How a letter is set. `normal` is the look of TeX's own letters: slanted, and digits upright. */
 export type MathStyle =
@@ -124,3 +125,10 @@ const LETTER = /^\p{L}\u0338?$/u;
 
 /** Whether a symbol is a letter, which has styles; a sign is the same in most. */
 export const isLetter = (text: string): boolean => LETTER.test(text);
+
+/** Whether a node is the name of a function, on its own or with scripts. */
+export const isFunction = (node: MathNode): boolean =>
+  Predicate.isTagged(node, "Operator") ||
+  (Predicate.isTagged(node, "Scripts") &&
+    node.base.length === 1 &&
+    node.base.every(Predicate.isTagged("Operator")));

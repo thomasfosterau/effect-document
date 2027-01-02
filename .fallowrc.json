@@ -180,7 +180,7 @@
       },
       {
         "from": "html",
-        "allow": ["core"]
+        "allow": ["core", "math"]
       }
     ]
   },

@@ -6,6 +6,7 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
+  isFunction,
   MAX_MATH_DEPTH,
   type MathAccent,
   type MathFence,
@@ -21,7 +22,7 @@ import {
 import { FUNCTIONS, INTEGRALS, LARGE, markOf, RELATIONS } from "./symbols.ts";
 import { readTex } from "./readTex.ts";
 import type { Math as Equation } from "../schema/index.ts";
-import { element, type MathElement, valued } from "./office.ts";
+import { element, type MathElement, valued } from "./element.ts";
 
 type Elements = ReadonlyArray<MathElement>;
 
@@ -91,13 +92,6 @@ const largeOf = (node: MathNode): Option.Option<string> => {
     ? Option.some(only.text)
     : Option.none();
 };
-
-/** Whether a node is a function's name, on its own or with something under or over it. */
-const isFunction = (node: MathNode): boolean =>
-  Predicate.isTagged(node, "Operator") ||
-  (Predicate.isTagged(node, "Scripts") &&
-    node.base.length === 1 &&
-    node.base.every(Predicate.isTagged("Operator")));
 
 /** Whether a function's name is not a usual one, so that only its place says that it is one. */
 const isNamed = (node: MathNode): boolean =>
