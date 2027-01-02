@@ -6,7 +6,8 @@
  * become `\pard ... \par`; headings use the `heading N` styles (`\sN` with
  * `\outlinelevel`), and repeat the style's bold, larger look inline for
  * readers that ignore styles. A table's caption is a paragraph above it in the
- * `caption` style. Character formatting is emitted with localized
+ * `caption` style. A list's items have its number in the list tables (`\lsN`)
+ * and its level; the other blocks of an item are indented to it. Character formatting is emitted with localized
  * groups (`{\b ...}`), which keeps the on/off bookkeeping trivial.
  */
 
@@ -18,7 +19,16 @@ import * as Predicate from "effect/Predicate";
 import * as Match from "effect/Match";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { type Block, type Inline, type Table } from "../schema/index.ts";
+import type {
+  Block,
+  BulletList,
+  Header,
+  Inline,
+  OrderedList,
+  Para,
+  Plain,
+  Table,
+} from "../schema/index.ts";
 import {
   type BlockOf,
   type Diagnostic,
@@ -35,6 +45,7 @@ import {
   type Writer,
 } from "../io/index.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
+import { ListTablesWriter } from "./listWriter.ts";
 import { renderTable } from "./tableWriter.ts";
 import {
   checked,
@@ -124,52 +135,123 @@ interface Layout {
   readonly bodySize: number;
   readonly eol: string;
   readonly textWidth: number;
+  /** The lists written so far, whose tables go in the header. */
+  readonly lists: ListTablesWriter;
 }
 
-/** Where a paragraph is: the tables it is in, its alignment word, and what ends it. */
+/** Where a paragraph is: the tables and lists it is in, its alignment word, and what ends it. */
 interface Place {
   readonly depth: number;
+  /** The level of a list here, and the indent of the list item this is in. */
+  readonly level: number;
+  readonly indent: number;
   readonly align: string;
   readonly end: string;
 }
 
-/** The start of a paragraph: `\pard`, the tables it is in and its alignment. */
-const paragraphStart = ({ depth, align }: Omit<Place, "end">): string =>
-  `\\pard${depth > 0 ? "\\intbl" : ""}${depth > 1 ? `\\itap${depth}` : ""}${align}`;
+/** The start of a paragraph: `\pard`, the tables it is in, its alignment, and its indent or what `item` says. */
+const paragraphStart = (
+  { depth, align, indent }: Omit<Place, "end">,
+  item = indent > 0 ? `\\li${indent}` : "",
+): string =>
+  `\\pard${depth > 0 ? "\\intbl" : ""}${depth > 1 ? `\\itap${depth}` : ""}${align}${item}`;
 
 const captionOf = (block: Table): ReadonlyArray<Inline> =>
   Option.getOrElse(block.caption, () => []);
 
+/** A heading's paragraph, begun by `start`. */
+const headingParagraph = (start: string, header: Header, end: string, layout: Layout): string =>
+  `${start}${headingStyle(header.level)} ${renderInlines(header.content)}\\b0\\fs${layout.bodySize}${end}${layout.eol}`;
+
+const renderTableBlock = (table: Table, place: Place, layout: Layout): string => {
+  const caption = captionOf(table);
+  const depth = place.depth + 1;
+  return (
+    (Array.isReadonlyArrayEmpty(caption)
+      ? ""
+      : `${paragraphStart(place)}\\s${CAPTION}\\keepn ${renderInlines(caption)}\\par${layout.eol}`) +
+    renderTable(table, {
+      depth,
+      left: place.indent,
+      textWidth: layout.textWidth,
+      eol: layout.eol,
+      content: (blocks, align, mark) =>
+        renderBlocks(blocks, { depth, level: 0, indent: 0, align, end: mark }, layout),
+    })
+  );
+};
+
+/**
+ * One item of a list: its first paragraph, empty when it starts with another
+ * block, is the numbered one, and its other blocks are indented to it.
+ */
+const renderItem = (
+  item: ReadonlyArray<Block>,
+  start: string,
+  place: Place,
+  layout: Layout,
+): string => {
+  const known = item.filter((block) => isNodeIn(Rtf, block));
+  const lead = Option.filter(
+    Option.fromUndefinedOr(known[0]),
+    (block): block is Para | Plain | Header =>
+      Predicate.isTagged(block, "Para") ||
+      Predicate.isTagged(block, "Plain") ||
+      Predicate.isTagged(block, "Header"),
+  );
+  const rest = Option.isSome(lead) ? known.slice(1) : known;
+  const end = Array.isReadonlyArrayEmpty(rest) ? place.end : "\\par";
+  const first = Option.match(lead, {
+    onNone: () => `${start}${end}${layout.eol}`,
+    onSome: (block) =>
+      Predicate.isTagged(block, "Header")
+        ? headingParagraph(start, block, end, layout)
+        : `${start} ${renderInlines(block.content)}${end}${layout.eol}`,
+  });
+  return first + (Array.isReadonlyArrayEmpty(rest) ? "" : renderBlocks(rest, place, layout));
+};
+
+const renderList = (list: BulletList | OrderedList, place: Place, layout: Layout): string => {
+  const { indent, label, words } = layout.lists.add(list, place.level);
+  const start = paragraphStart(place, words);
+  return list.items
+    .map((item, index) =>
+      renderItem(
+        item,
+        `{\\listtext\\pard\\plain ${label(index)}\\tab}${start}`,
+        {
+          ...place,
+          level: place.level + 1,
+          indent,
+          end: index === list.items.length - 1 ? place.end : "\\par",
+        },
+        layout,
+      ),
+    )
+    .join("");
+};
+
 const renderBlock = (rtfBlock: RtfBlock, place: Place, layout: Layout): string => {
-  const { bodySize, eol } = layout;
-  const start = paragraphStart(place);
   const para = (part: { readonly content: ReadonlyArray<Inline> }) =>
-    `${start} ${renderInlines(part.content)}${place.end}${eol}`;
+    `${paragraphStart(place)} ${renderInlines(part.content)}${place.end}${layout.eol}`;
+  const list = (part: BulletList | OrderedList) => renderList(part, place, layout);
   return Match.valueTags(rtfBlock, {
     Para: para,
     Plain: para,
-    Header: (h) =>
-      `${start}${headingStyle(h.level)} ${renderInlines(h.content)}\\b0\\fs${bodySize}${place.end}${eol}`,
-    Table: (table) => {
-      const caption = captionOf(table);
-      const depth = place.depth + 1;
-      return (
-        (Array.isReadonlyArrayEmpty(caption)
-          ? ""
-          : `${start}\\s${CAPTION}\\keepn ${renderInlines(caption)}\\par${eol}`) +
-        renderTable(table, {
-          depth,
-          textWidth: layout.textWidth,
-          eol,
-          content: (blocks, align, mark) =>
-            renderBlocks(blocks, { depth, align, end: mark }, layout),
-        })
-      );
-    },
+    Header: (header) => headingParagraph(paragraphStart(place), header, place.end, layout),
+    BulletList: list,
+    OrderedList: list,
+    Table: (table) => renderTableBlock(table, place, layout),
   });
 };
 
-const isTable = Predicate.isTagged("Table");
+/** Whether the last thing in `block` is a table, which one right after it would join. */
+const endsWithTable = (block: Block): boolean => {
+  if (!Predicate.isTagged(block, "BulletList") && !Predicate.isTagged(block, "OrderedList"))
+    return Predicate.isTagged(block, "Table");
+  const last = block.items.at(-1)?.at(-1);
+  return last !== undefined && endsWithTable(last);
+};
 
 /**
  * Blocks in order, the last ended by `place.end` and the others by `\par`. An
@@ -179,13 +261,17 @@ const renderBlocks = (blocks: ReadonlyArray<Block>, place: Place, layout: Layout
   const known = blocks.filter((block) => isNodeIn(Rtf, block));
   const empty = (end: string) => `${paragraphStart(place)}${end}${layout.eol}`;
   const out = known.map((block, index) => {
-    const end = index === known.length - 1 ? place.end : "\\par";
+    const before = known[index - 1];
     const joins =
-      isTable(block) && isTable(known[index - 1]) && Array.isReadonlyArrayEmpty(captionOf(block));
+      Predicate.isTagged(block, "Table") &&
+      before !== undefined &&
+      endsWithTable(before) &&
+      Array.isReadonlyArrayEmpty(captionOf(block));
+    const end = index === known.length - 1 ? place.end : "\\par";
     return `${joins ? empty("\\par") : ""}${renderBlock(block, { ...place, end }, layout)}`;
   });
   const last = known.at(-1);
-  const ended = place.depth === 0 || (last !== undefined && !isTable(last));
+  const ended = place.depth === 0 || (last !== undefined && !Predicate.isTagged(last, "Table"));
   return `${out.join("")}${ended ? "" : empty(place.end)}`;
 };
 
@@ -193,7 +279,7 @@ const renderBlocks = (blocks: ReadonlyArray<Block>, place: Place, layout: Layout
 const fontName = (name: string): string => escapeRtf(name.replaceAll(";", ""));
 
 /** The RTF header: code page, fonts, colours, styles and page setup. */
-const renderHeader = (options: RtfWriterOptions, bodySize: number, eol: string): string => {
+const renderHeader = (options: RtfWriterOptions, { bodySize, eol, lists }: Layout): string => {
   const fonts =
     `{\\fonttbl{\\f0\\fswiss\\fcharset0 ${fontName(settingOr(options.font, "Helvetica"))};}` +
     `{\\f1\\fmodern\\fcharset0 Courier New;}}`;
@@ -218,7 +304,7 @@ const renderHeader = (options: RtfWriterOptions, bodySize: number, eol: string):
     )
     .join("");
   return (
-    `{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1${eol}${fonts}${eol}{\\colortbl;}${eol}${styles}${eol}` +
+    `{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1${eol}${fonts}${eol}{\\colortbl;}${eol}${styles}${eol}${lists.render(eol)}` +
     `${page}\\f0\\fs${bodySize}${eol}`
   );
 };
@@ -232,15 +318,24 @@ const textWidthOf = (options: RtfWriterOptions): number => {
   return width > 0 ? width : 8640;
 };
 
+/** The blocks in a list's items or a table's cells. */
+const innerBlocks = (block: Block): ReadonlyArray<Block> => {
+  if (Predicate.isTagged(block, "BulletList") || Predicate.isTagged(block, "OrderedList"))
+    return block.items.flat();
+  return Predicate.isTagged(block, "Table")
+    ? [...block.head, ...block.body, ...block.foot].flatMap((row) =>
+        row.cells.flatMap((cell) => cell.content),
+      )
+    : [];
+};
+
 /** The tables, however deep, whose foot is written as body rows. */
 const footDiagnostics = (blocks: ReadonlyArray<Block>): ReadonlyArray<Diagnostic> => {
   const pending = [...blocks];
   let feet = 0;
   for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
-    if (!Predicate.isTagged(block, "Table")) continue;
-    if (Array.isReadonlyArrayNonEmpty(block.foot)) feet += 1;
-    for (const row of [...block.head, ...block.body, ...block.foot])
-      for (const cell of row.cells) for (const inner of cell.content) pending.push(inner);
+    if (Predicate.isTagged(block, "Table") && Array.isReadonlyArrayNonEmpty(block.foot)) feet += 1;
+    for (const inner of innerBlocks(block)) pending.push(inner);
   }
   return feet === 0
     ? []
@@ -264,12 +359,10 @@ export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> 
   const textWidth = textWidthOf(options);
   const write = (doc: Doc<RtfFeature>): Effect.Effect<Content, DocumentWriteError> =>
     Effect.sync(() => {
-      const body = renderBlocks(
-        doc.blocks,
-        { depth: 0, align: "", end: "\\par" },
-        { bodySize, eol, textWidth },
-      );
-      return text(`${renderHeader(options, bodySize, eol)}${body}}`);
+      const layout: Layout = { bodySize, eol, textWidth, lists: new ListTablesWriter() };
+      const place = { depth: 0, level: 0, indent: 0, align: "", end: "\\par" };
+      const body = renderBlocks(doc.blocks, place, layout);
+      return text(`${renderHeader(options, layout)}${body}}`);
     }).pipe(Effect.tap(() => logDiagnostics(footDiagnostics(doc.blocks))));
   return makeWriter("rtf", Rtf, write);
 };

@@ -68,11 +68,8 @@ describe("DOCX -> RTF (narrowing)", () => {
         input: yield* docxBytes(),
       });
       const features = loss.entries.map((entry) => entry.feature);
-      expect(features).toEqual(
-        expect.arrayContaining(["inline.link", "block.bulletList", "block.orderedList"]),
-      );
-      // RTF has tables
-      expect(features).not.toContain("block.table");
+      // RTF has lists and tables
+      expect(new Set(features)).toEqual(new Set(["inline.link"]));
       // the rendered RTF still carries the text content
       const rtf = contentToText(content);
       expect(rtf).toContain("Report");

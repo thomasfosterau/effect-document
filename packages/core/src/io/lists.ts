@@ -1,5 +1,5 @@
 /**
- * Grouping list paragraphs into nested lists, shared by the DOCX, PPTX
+ * Grouping list paragraphs into nested lists, shared by the DOCX, PPTX, RTF
  * and Pages readers: each format stores a list as a run of paragraphs, each with a
  * level, and an item's later blocks as unnumbered paragraphs (or tables)
  * indented to the item's level.
@@ -139,5 +139,44 @@ export class ListStack {
     if (current === undefined || current.level < entry.level) {
       this.open.push({ ...entry, items: [[lead]] });
     } else current.items.push([lead]);
+  }
+}
+
+/** An item to number: its list, the definition that one shares with others, and where its level starts. */
+interface Counted {
+  readonly definition: string;
+  readonly list: string;
+  readonly level: number;
+  readonly start: number;
+  /** Where the list itself starts its level, whatever its definition has counted to. */
+  readonly override: Option.Option<number>;
+}
+
+/**
+ * The numbers of list items as Word counts them, over a whole document: an
+ * item goes on from the last one of the same definition, whatever is between
+ * them, unless its list starts over.
+ */
+export class ListCounters {
+  /** The last number given at each level of each definition. */
+  private readonly counters = new Map<string, Map<number, number>>();
+  /** The levels of the lists that have started, which start over only once. */
+  private readonly started = new Set<string>();
+
+  /** The number of the next item at a level, which is then the last: call it once an item, in order. */
+  next({ definition, list, level, start, override }: Counted): number {
+    const counters = this.counters.get(definition) ?? new Map<number, number>();
+    this.counters.set(definition, counters);
+    const key = `${list} ${level}`;
+    const last = counters.get(level);
+    const startsOver = last === undefined || (Option.isSome(override) && !this.started.has(key));
+    const value = startsOver ? Option.getOrElse(override, () => start) : last + 1;
+    this.started.add(key);
+    counters.set(level, value);
+    // the levels under it start over
+    globalThis.Array.from(counters.keys())
+      .filter((other) => other > level)
+      .forEach((other) => counters.delete(other));
+    return value;
   }
 }

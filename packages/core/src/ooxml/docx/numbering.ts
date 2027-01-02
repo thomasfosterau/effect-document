@@ -7,6 +7,7 @@
 
 import * as Option from "effect/Option";
 import type { ListNumberDelim, ListNumberStyle } from "../../schema/index.ts";
+import { ListCounters } from "../../io/lists.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
 const intAttr = (el: XmlElement, name: string): Option.Option<number> =>
@@ -105,10 +106,7 @@ export class Numbering {
   private readonly isDefined: boolean;
   private readonly definitions: ReadonlyMap<string, Levels>;
   private readonly instances: ReadonlyMap<string, Instance>;
-  /** The last number given at each level of each definition. */
-  private readonly counters = new Map<string, Map<number, number>>();
-  /** The levels of the lists that have started, which start over only once. */
-  private readonly started = new Set<string>();
+  private readonly counters = new ListCounters();
 
   constructor(part: Option.Option<XmlElement>) {
     this.isDefined = Option.isSome(part);
@@ -181,24 +179,16 @@ export class Numbering {
   /** The number of the next item at a level, which is then the last: call it once an item, in order. */
   next(numId: string, ilvl: number): number {
     const instance = this.instances.get(numId);
-    // lists of one definition go on counting together
-    const key = instance?.abstractId ?? `num ${numId}`;
-    const counters = this.counters.get(key) ?? new Map<number, number>();
-    this.counters.set(key, counters);
-    const level = `${numId} ${ilvl}`;
-    const override = instance?.starts.get(ilvl);
-    const last = counters.get(ilvl);
-    const startsOver = last === undefined || (override !== undefined && !this.started.has(level));
-    const value = startsOver
-      ? (override ??
-        Option.match(this.level(numId, ilvl), { onNone: () => 1, onSome: (known) => known.start }))
-      : last + 1;
-    this.started.add(level);
-    counters.set(ilvl, value);
-    // the levels under it start over
-    Array.from(counters.keys())
-      .filter((other) => other > ilvl)
-      .forEach((other) => counters.delete(other));
-    return value;
+    return this.counters.next({
+      // lists of one definition go on counting together
+      definition: instance?.abstractId ?? `num ${numId}`,
+      list: numId,
+      level: ilvl,
+      start: Option.match(this.level(numId, ilvl), {
+        onNone: () => 1,
+        onSome: (known) => known.start,
+      }),
+      override: Option.fromUndefinedOr(instance?.starts.get(ilvl)),
+    });
   }
 }

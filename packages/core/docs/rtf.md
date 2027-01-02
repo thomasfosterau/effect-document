@@ -1,6 +1,6 @@
 # RTF (`/Rtf`)
 
-Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings and tables with bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, pictures, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, footnotes, comments, pictures, embedded objects, shapes without text, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
+Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, pictures, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, footnotes, comments, pictures, embedded objects, shapes without text, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
 
 ## Usage
 
@@ -17,7 +17,13 @@ const program = Effect.gen(function* () {
 });
 ```
 
-Headings are written as bold, larger paragraphs (RTF has no semantic headings). Because a heading is bold, bold inside one can't be told apart from it: the `Rtf` profile keeps `Strong` out of headings, so `convert` unwraps it there and reports the loss. Use `Rtf.format` with `convert` to move between RTF and the other formats: DOCX → RTF reports the links and lists it has to drop.
+Headings are written as bold, larger paragraphs (RTF has no semantic headings). Because a heading is bold, bold inside one can't be told apart from it: the `Rtf` profile keeps `Strong` out of headings, so `convert` unwraps it there and reports the loss. Use `Rtf.format` with `convert` to move between RTF and the other formats: DOCX → RTF reports the links it has to drop.
+
+## Lists
+
+The reader makes lists of the paragraphs Word, LibreOffice and TextEdit number through the list tables (`\ls`, `\ilvl`), and of those WordPad and Word 6 number one by one (`\pn`). It keeps the nesting, the start, and the style and punctuation of the numbers; a list that goes on after other text starts at its next number. A paragraph or table indented to an item continues it. Other number formats (Chinese or Hebrew numerals, `1.1`) are read as ordered lists without a `numberStyle`. A heading that its style numbers stays a heading.
+
+The writer gives each list its own numbering, and each item its number as text too (`\listtext`), for readers without lists. Lists nest nine levels deep, as in Word; deeper ones are written at the ninth.
 
 ## Tables
 
