@@ -36,7 +36,8 @@ import * as Markdown from "@thomasfosterau/effect-document/Markdown";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 import * as Rtf from "@thomasfosterau/effect-document/Rtf";
-import { arbitraryDocument, type Family, type ShapeOptions } from "../arbitrary.ts";
+import { arbitraryDocument, type ShapeOptions } from "../arbitrary.ts";
+import type { Family } from "../samples.ts";
 import {
   mapBlockLists,
   mapBlocks,
@@ -209,6 +210,21 @@ const flatThreads = (normal: Normal): Normal =>
       : normalBlock,
   );
 
+/** Where a picture's file is: PDF has its pixels, and the reader makes a file of its own of them. */
+const pictureAddresses = (normal: Normal): Normal =>
+  mapBlocks(normal, (normalBlock) =>
+    Predicate.isTagged(normalBlock, "Para") || Predicate.isTagged(normalBlock, "Header")
+      ? {
+          ...normalBlock,
+          text: normalBlock.text.map((token) =>
+            Predicate.isTagged(token, "Word")
+              ? { ...token, text: token.text.replace(/<Image \S+/g, "<Image") }
+              : token,
+          ),
+        }
+      : normalBlock,
+  );
+
 const CASES: ReadonlyArray<Case> = [
   // CSV carries a type per column, not per cell.
   { format: Csv.format, family: "sheet", options: { columnTyped: true }, runs: 100 },
@@ -245,6 +261,8 @@ const CASES: ReadonlyArray<Case> = [
   {
     format: Pdf.format,
     family: "prose",
+    options: { embedsPictures: true },
+    limits: [{ erase: pictureAddresses }],
     // The writer tags its output and the reader takes the structure from the
     // tags, so headings keep their levels, paragraphs and lists their
     // breaks, list items their paragraphs, and a line's trailing hyphen its

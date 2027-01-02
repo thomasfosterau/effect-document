@@ -81,6 +81,10 @@ const repeated = (painted: ReadonlyArray<Painted>): ((one: Painted) => boolean) 
   return (one) => (places.get(one.image.stream)?.get(placeOf(one))?.size ?? 0) >= REPEATS;
 };
 
+/** Whether the tags of a tagged file have an image, and so it is no decoration. */
+const isContent = ({ image }: Painted): boolean =>
+  Option.exists(image.mcid, (mcid) => !isAnnotationMcid(mcid));
+
 /** The images of the page rather than of its text. */
 const decorations = (painted: ReadonlyArray<Painted>): ((one: Painted) => boolean) => {
   const isRepeated = repeated(painted);
@@ -90,7 +94,8 @@ const decorations = (painted: ReadonlyArray<Painted>): ((one: Painted) => boolea
     lengths.set(page, length);
     return length >= TEXT;
   };
-  return (one) => isSmall(one) || isRepeated(one) || (coversPage(one) && hasText(one.page));
+  return (one) =>
+    !isContent(one) && (isSmall(one) || isRepeated(one) || (coversPage(one) && hasText(one.page)));
 };
 
 /** The address of a link over the middle of an image. */

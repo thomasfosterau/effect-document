@@ -81,6 +81,10 @@ import { type Content, type DocumentWriteError } from "@thomasfosterau/effect-do
 
 const callback = (text: string) => new Str({ text });
 
+/** The address of a picture of one pixel, which has its file in it. */
+export const PICTURE =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNwAAAAQgBBKTf07wAAAABJRU5ErkJggg==";
+
 /** An inline sample for each inline feature. */
 const INLINE: Partial<Record<Feature, Inline>> = {
   "inline.str": callback("x"),
@@ -103,7 +107,7 @@ const INLINE: Partial<Record<Feature, Inline>> = {
   "inline.math": new Math({ mathType: "inline", text: "x" }),
   "inline.rawInline": new RawInline({ format: "html", text: "<wbr>" }),
   "inline.link": new Link({ content: [callback("x")], target: { url: "https://example.com/" } }),
-  "inline.image": new Image({ alt: [callback("x")], target: { url: "x.png" } }),
+  "inline.image": new Image({ alt: [callback("x")], target: { url: PICTURE } }),
   "inline.note": new Note({ content: [para([callback("x")])] }),
   // a span says something through its id
   "inline.span": new Span({
@@ -129,7 +133,7 @@ const BLOCK: Partial<Record<Feature, Block>> = {
   "block.horizontalRule": new HorizontalRule(),
   "block.figure": new Figure({
     caption: [para([callback("c")])],
-    content: [para([new Image({ alt: [callback("x")], target: { url: "x.png" } })])],
+    content: [para([new Image({ alt: [callback("x")], target: { url: PICTURE } })])],
   }),
   "block.div": new Div({ content: [para([callback("x")])] }),
   "block.table": table({ rows: [[[para([callback("a")])], [para([callback("b")])]]] }),

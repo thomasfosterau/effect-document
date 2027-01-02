@@ -48,7 +48,15 @@ import { inColumns } from "./columns.ts";
 import { centreOf, type LaidGlyph, type LaidPage, turned } from "./direction.ts";
 import { isAnnotationMcid } from "./annotations.ts";
 import type { PageLink, PageText } from "./extract.ts";
-import { type Picture, pictureBlocks, pictureInline, placePictures } from "./pictures.ts";
+import {
+  edgeOfGlyph,
+  meets,
+  type Part,
+  type Picture,
+  pictureBlocks,
+  picturePart,
+  placePictures,
+} from "./pictures.ts";
 import type { MarkedContent, StructElement } from "./structure.ts";
 import { tableBlocks } from "./table.ts";
 import { type OutlineItem, outlineTitle } from "./outline.ts";
@@ -989,9 +997,11 @@ export const structureBlocks = (
       if (Option.isSome(glyph.mcid) && runOwned) covered++;
     });
   });
-  if (visible === 0 || covered < visible * TREE_COVERAGE) return Option.none();
-
   const shown = picturesByContent(pictures, owned);
+  // pages of pictures alone are in order too, if the tree has them
+  const hasContent = visible > 0 || shown.loose.length < pictures.length;
+  if (!hasContent || covered < visible * TREE_COVERAGE) return Option.none();
+
   loose.push(...shown.loose);
   const alts = altTexts(tree);
 
@@ -1016,11 +1026,22 @@ export const structureBlocks = (
     content: ReadonlyArray<MarkedContent>,
     look: (lines: ReadonlyArray<Line>) => ReadonlyArray<Line> = (lines) => lines,
   ): ReadonlyArray<Inline> => {
-    const parts: Array<ReadonlyArray<Inline>> = [];
+    const parts: Array<Part> = [];
     let text: Array<MarkedContent> = [];
     const flush = (): void => {
-      parts.push(linesToInlines(look(linesOf(text)), "tagged"));
+      const inlines = linesToInlines(look(linesOf(text)), "tagged");
+      const ink = text
+        .flatMap(({ page, mcid }) => byContent[contentKey(page, mcid)] ?? [])
+        .filter((glyph) => glyph.text.trim() !== "");
+      const page = text[0]?.page ?? 0;
       text = [];
+      const [first, last] = [ink[0], ink.at(-1)];
+      if (Array.isReadonlyArrayEmpty(inlines) || first === undefined || last === undefined) return;
+      parts.push({
+        inlines,
+        start: edgeOfGlyph(page, first, 0),
+        end: edgeOfGlyph(page, last, last.width),
+      });
     };
     content.forEach((marked) => {
       text.push(marked);
@@ -1028,10 +1049,16 @@ export const structureBlocks = (
       const own = shown.pictures.get(key);
       if (own === undefined) return;
       flush();
-      parts.push(...own.map((picture) => [pictureInline(picture, alts.get(key))]));
+      parts.push(...own.map((picture) => picturePart(picture, alts.get(key))));
     });
     flush();
-    return Array.intersperse(parts.filter(Array.isReadonlyArrayNonEmpty), [new SoftBreak()]).flat();
+    const out: Inline[] = [];
+    parts.forEach(({ inlines, start }, index) => {
+      const before = parts[index - 1];
+      if (before !== undefined && !meets(before.end, start)) out.push(new SoftBreak());
+      out.push(...inlines);
+    });
+    return out;
   };
 
   /** The blocks of a container: inline content between its block elements becomes paragraphs. */

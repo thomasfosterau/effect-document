@@ -50,7 +50,7 @@ The engine is called once for each image a textless page paints, in painting ord
 
 A table gets columns as wide as its `colSpecs` say, or as their text needs; one too wide for the page is set in smaller text, down to half the usual size, and then breaks its words. A row stays on one page if it takes no more than half of it, and the table's head is shown again on each page, as decoration that a reader skips. Columns' widths are not read back, and an untagged file's tables are read as lines of text.
 
-Pictures are not written yet: an image is written as its alternate text, which a `pdf.imagesAsText` diagnostic reports.
+**Pictures** are drawn in the line they are in, standing on its baseline, from a file in the document's media bag or a `data:` address. JPEG and JPEG 2000 files go in as they are, and PNGs without loss, transparency included. Their `width` and `height` set their size, or else the file's own size does, at 96 pixels to the inch if it records no resolution; one too large for the page or its column of a table is made smaller. The alternate text is in the tags (`/Figure` with `/Alt`). Other pictures, such as a GIF, an SVG or one that the document only has a web address for, are written as their alternate text, which a `pdf.imagesAsText` diagnostic reports: nothing is fetched. A file used many times is written once.
 
 **Fonts** for other text are yours to supply, as the bytes of TrueType or OpenType files (`.ttf`, `.otf`, or the first font of a `.ttc`); none is bundled:
 

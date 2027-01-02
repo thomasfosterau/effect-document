@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import { type Family, PICTURE } from "./samples.ts";
 import {
   Attributes,
   type Block,
@@ -190,7 +191,7 @@ const inlines = (
       );
     }
   }
-  // a linked picture: a file would be in the document's media bag
+  // a linked picture, or one with its file: the media bag is the document's, not the inline's
   if (has("inline.image")) {
     segments.push(
       Arbitrary.map(
@@ -198,7 +199,10 @@ const inlines = (
         ([alt, path]): Inline =>
           new Image({
             alt: [new Str({ text: alt })],
-            target: { url: `https://example.com/${path}.png` },
+            target: {
+              url:
+                ctx.options.embedsPictures === true ? PICTURE : `https://example.com/${path}.png`,
+            },
           }),
       ),
     );
@@ -544,6 +548,8 @@ export interface ShapeOptions {
    * type from all of its values).
    */
   readonly columnTyped?: boolean;
+  /** `true`: pictures have their files in their addresses, for formats that have no linked ones. */
+  readonly embedsPictures?: boolean;
 }
 
 /** `value` when `set`, else none. */
@@ -754,9 +760,6 @@ const slideShowOf = (ctx: Ctx): Arbitrary.Arbitrary<Block> => {
 
 /** A document of `blocks` with no metadata. */
 const documentOf = (content: ReadonlyArray<Block>) => new Document({ meta: {}, blocks: content });
-
-/** The kind of document a format holds. */
-export type Family = "prose" | "sheet" | "deck";
 
 /**
  * Arbitrary documents of the given family that use only the profile's

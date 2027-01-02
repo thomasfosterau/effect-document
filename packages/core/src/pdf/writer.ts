@@ -10,7 +10,8 @@ import * as Option from "effect/Option";
  * block quotes are indented, rules are drawn, and a table's rows are set in
  * columns with lines around their cells. Bold/italic runs switch to
  * the matching Helvetica face, inline code to Courier; underline and
- * strikeout are drawn as lines; links get a URI link annotation.
+ * strikeout are drawn as lines; links get a URI link annotation. A picture is set
+ * in its line as one large character.
  *
  * Text uses the standard 14 fonts with WinAnsiEncoding unless the `fonts`
  * option supplies font files, which are embedded with the glyphs used; a
@@ -33,10 +34,10 @@ import {
   type BulletList,
   type CodeBlock,
   type OrderedList,
+  type Resources,
 } from "../schema/index.ts";
 import {
   type BlockOf,
-  collectFeatures,
   type Diagnostic,
   type Doc,
   type InlineOf,
@@ -63,6 +64,7 @@ import {
 } from "./cos/objects.ts";
 import { PdfBuilder, fileId, flateStream } from "./cos/serialize.ts";
 import { FontSet, type FontStyle, PdfFonts, num } from "./fonts/set.ts";
+import { PictureSet, type SetPicture } from "./pictureSet.ts";
 import { hasCjk, mayBreakBetween } from "./text/cjk.ts";
 import {
   type Extent,
@@ -124,7 +126,12 @@ interface Style extends FontStyle {
   readonly underline: boolean;
   readonly strike: boolean;
   readonly url: Option.Option<string>;
+  /** The picture that the text, one {@link PICTURE}, stands for. */
+  readonly picture: Option.Option<SetPicture>;
 }
+
+/** The character that stands for a picture among the text. */
+const PICTURE = "\ufffc";
 
 const PLAIN: Style = {
   bold: false,
@@ -133,6 +140,7 @@ const PLAIN: Style = {
   underline: false,
   strike: false,
   url: Option.none(),
+  picture: Option.none(),
 };
 
 // ============================================================================
@@ -150,10 +158,16 @@ const HARD_BREAK: unique symbol = Symbol("hardBreak");
 /** Styled text pieces and the hard line breaks between them. */
 type Pieces = Array<Piece | typeof HARD_BREAK>;
 
+/** What styled text is flattened with: the style around it, and the document's pictures. */
+interface Flattening {
+  readonly style: Style;
+  readonly pictures: PictureSet;
+}
+
 /** Flatten inlines into styled text pieces. */
-const flatten = (inlines: ReadonlyArray<Inline>, style: Style, out: Pieces = []): Pieces => {
+const flatten = (inlines: ReadonlyArray<Inline>, around: Flattening, out: Pieces = []): Pieces => {
   // inlines outside the PDF profile (narrowing removes them first) are dropped
-  for (const inline of inlines) if (isNodeIn(Pdf, inline)) flattenInline(inline, style, out);
+  for (const inline of inlines) if (isNodeIn(Pdf, inline)) flattenInline(inline, around, out);
   return out;
 };
 
@@ -162,20 +176,37 @@ const flatten = (inlines: ReadonlyArray<Inline>, style: Style, out: Pieces = [])
  * profile's inlines, so a feature added to it without a rendering here is a
  * compile error.
  */
-const flattenInline = (inlineOf: InlineOf<PdfFeature>, style: Style, out: Pieces): void =>
+const flattenInline = (
+  inlineOf: InlineOf<PdfFeature>,
+  { style, pictures }: Flattening,
+  out: Pieces,
+): void => {
+  const within = (content: ReadonlyArray<Inline>, more: Partial<Style>): void =>
+    void flatten(content, { style: { ...style, ...more }, pictures }, out);
   Match.valueTags(inlineOf, {
     Str: (str) => void out.push({ text: str.text, style }),
     Space: () => void out.push({ text: " ", style }),
     SoftBreak: () => void out.push({ text: " ", style }),
     LineBreak: () => void out.push(HARD_BREAK),
-    Emph: (emph) => void flatten(emph.content, { ...style, italic: true }, out),
-    Strong: (strong) => void flatten(strong.content, { ...style, bold: true }, out),
-    Underline: (underline) => void flatten(underline.content, { ...style, underline: true }, out),
-    Strikeout: (strikeout) => void flatten(strikeout.content, { ...style, strike: true }, out),
+    Emph: (emph) => within(emph.content, { italic: true }),
+    Strong: (strong) => within(strong.content, { bold: true }),
+    Underline: (underline) => within(underline.content, { underline: true }),
+    Strikeout: (strikeout) => within(strikeout.content, { strike: true }),
     Code: (code) => void out.push({ text: code.text, style: { ...style, mono: true } }),
-    Link: (link) =>
-      void flatten(link.content, { ...style, url: Option.some(link.target.url) }, out),
-    Image: (image) => void flatten(image.alt, style, out),
+    Link: (link) => within(link.content, { url: Option.some(link.target.url) }),
+    Image: (image) => {
+      const picture = pictures.get(image);
+      if (Option.isNone(picture)) within(image.alt, {});
+      else out.push({ text: PICTURE, style: { ...style, picture } });
+    },
+  });
+};
+
+/** How wide text, or the picture it stands for, is. */
+const widthOf = (fonts: FontSet, text: string, style: Style, size: number): number =>
+  Option.match(style.picture, {
+    onNone: () => (fonts.widthOf(text, style) * size) / 1000,
+    onSome: ({ width }) => width,
   });
 
 /** A positioned run of text on a line. */
@@ -217,6 +248,10 @@ const breakable = (word: string): ReadonlyArray<string> => {
   return parts;
 };
 
+/** Whether a line may end between two words that no space parts: before and after a picture, and in CJK text. */
+const mayBreak = (before: string, after: string): boolean =>
+  before === PICTURE || after === PICTURE || mayBreakBetween(before, after);
+
 const tokenize = (pieces: Readonly<Pieces>): ReadonlyArray<Token | typeof HARD_BREAK> => {
   const tokens: Array<Token | typeof HARD_BREAK> = [];
   let before = "";
@@ -239,7 +274,7 @@ const tokenize = (pieces: Readonly<Pieces>): ReadonlyArray<Token | typeof HARD_B
         continue;
       }
       breakable(part).forEach((text, index) => {
-        const breakBefore = index > 0 || (before !== "" && mayBreakBetween(before, text));
+        const breakBefore = index > 0 || (before !== "" && mayBreak(before, text));
         tokens.push({ text, style: piece.style, space: false, breakBefore });
       });
       before = part;
@@ -259,14 +294,34 @@ const fitting = (
   let width = 0;
   let end = 0;
   for (const ch of text) {
-    width += fonts.widthOf(ch, style);
-    const fits = (width * size) / 1000 <= room;
+    width += widthOf(fonts, ch, style, size);
+    const fits = width <= room;
     if (!fits && end > 0) return [end, true];
     end += ch.length;
     if (!fits) return [end, false];
   }
   return [end, true];
 };
+
+/** A word, or a picture made no wider than a line. */
+const fitted = (token: Token, maxWidth: number): Token =>
+  Option.match(token.style.picture, {
+    onNone: () => token,
+    onSome: (picture) =>
+      picture.width <= maxWidth
+        ? token
+        : {
+            ...token,
+            style: {
+              ...token.style,
+              picture: Option.some({
+                ...picture,
+                width: maxWidth,
+                height: (picture.height * maxWidth) / picture.width,
+              }),
+            },
+          },
+  });
 
 /** Break styled pieces into lines no wider than `maxWidth`. */
 const breakLines = (
@@ -275,9 +330,8 @@ const breakLines = (
   size: number,
   maxWidth: number,
 ): LaidLine[] => {
-  const measure = (text: string, style: Style): number =>
-    (fonts.widthOf(text, style) * size) / 1000;
-  const toks = tokenize(pieces);
+  const measure = (text: string, style: Style): number => widthOf(fonts, text, style, size);
+  const toks = tokenize(pieces).map((tok) => (tok === HARD_BREAK ? tok : fitted(tok, maxWidth)));
 
   const lines: LaidLine[] = [];
   let segs: Segment[] = [];
@@ -380,6 +434,8 @@ interface StructNode {
   readonly id: number;
   readonly type: string;
   readonly attributes: Option.Option<PdfObject>;
+  /** What a picture shows, in words; empty for none. */
+  readonly alt: string;
   readonly kids: Array<StructKid>;
 }
 
@@ -389,19 +445,37 @@ type StructKid =
   | { readonly _tag: "Content"; readonly page: number; readonly mcid: number }
   | { readonly _tag: "Annot"; readonly page: number; readonly link: number };
 
+interface PageLink {
+  readonly rect: readonly [number, number, number, number];
+  readonly url: string;
+  /** The `Link` structure element the annotation belongs to. */
+  readonly owner: StructNode;
+}
+
 interface PageOut {
   /** The page's index, which is also its `/StructParents` key. */
   readonly index: number;
   readonly ops: string[];
-  readonly links: Array<{
-    rect: [number, number, number, number];
-    url: string;
-    /** The `Link` structure element the annotation belongs to. */
-    owner: StructNode;
-  }>;
+  readonly links: Array<PageLink>;
   /** The structure element each marked-content id on the page belongs to, by id. */
   readonly mcids: Array<StructNode>;
 }
+
+/** How high above its top a line's baseline is, in text of a size. */
+const baselineOf = (size: number, lineHeight: number): number =>
+  size * 0.75 + (lineHeight - size) / 2;
+
+/** How high a line is: as its text, or as the tallest of its pictures with what text has under its baseline. */
+const heightOfLine = ({ segments }: LaidLine, size: number, lineHeight: number): number =>
+  segments.reduce(
+    (height, { style }) =>
+      Option.match(style.picture, {
+        onNone: () => height,
+        onSome: (picture) =>
+          Math.max(height, picture.height + lineHeight - baselineOf(size, lineHeight)),
+      }),
+    lineHeight,
+  );
 
 const LINK_COLOUR = "0 0 0.6";
 
@@ -428,7 +502,13 @@ class Typesetter implements TableSheet {
   /** The headings, in order, for the outline. */
   readonly headings: OutlineEntry[] = [];
   /** The structure tree's root element. */
-  readonly root: StructNode = { id: 0, type: "Document", attributes: Option.none(), kids: [] };
+  readonly root: StructNode = {
+    id: 0,
+    type: "Document",
+    attributes: Option.none(),
+    alt: "",
+    kids: [],
+  };
   /** How many structure elements there are, the root included. */
   elements = 1;
   /** The open structure elements, outermost first. */
@@ -449,9 +529,21 @@ class Typesetter implements TableSheet {
   readonly margin: number;
   body: number;
   readonly fonts: FontSet;
+  readonly pictures: PictureSet;
 
-  constructor(width: number, height: number, margin: number, body: number, fonts: FontSet) {
+  constructor(
+    [width, height]: readonly [number, number],
+    margin: number,
+    body: number,
+    fonts: FontSet,
+    resources: Resources,
+  ) {
     this.fonts = fonts;
+    this.pictures = new PictureSet(resources, [
+      width - 2 * margin,
+      // with room for what text has under its baseline
+      height - 2 * margin - body,
+    ]);
     this.width = width;
     this.height = height;
     this.margin = margin;
@@ -468,6 +560,11 @@ class Typesetter implements TableSheet {
     this.page = this.pages[index] ?? { index, ops: [], links: [], mcids: [] };
     if (index === this.pages.length) this.pages.push(this.page);
     this.y = this.top;
+  }
+
+  /** Inlines as pieces of text in a style. */
+  pieces(inlines: ReadonlyArray<Inline>, style: Style = PLAIN): Pieces {
+    return flatten(inlines, { style, pictures: this.pictures });
   }
 
   goTo(at: Position): void {
@@ -506,13 +603,14 @@ class Typesetter implements TableSheet {
   }
 
   /** Open a structure element inside the current one; its content follows until {@link end}. */
-  begin(type: string, attributes?: PdfObject): void {
+  begin(type: string, attributes?: PdfObject, alt = ""): void {
     this.endMarked();
     if (this.isDecoration) return;
     const node: StructNode = {
       id: this.elements++,
       type,
       attributes: Option.fromUndefinedOr(attributes),
+      alt,
       kids: [],
     };
     this.current.kids.push({ _tag: "Node", node });
@@ -580,12 +678,12 @@ class Typesetter implements TableSheet {
     lineHeight: number,
     marker?: { text: string; x: number; body: ReadonlyArray<string> },
   ): Anchor {
-    const ascent = size * 0.75;
     let anchor: Anchor = { page: this.page.index, top: this.y };
     lines.forEach((line, index) => {
-      this.need(lineHeight);
+      const height = heightOfLine(line, size, lineHeight);
+      this.need(height);
       if (index === 0) anchor = { page: this.page.index, top: this.y };
-      const baseline = this.y - ascent - (lineHeight - size) / 2;
+      const baseline = this.y - height + lineHeight - baselineOf(size, lineHeight);
       if (index === 0 && marker !== undefined) {
         this.begin("Lbl");
         this.text(marker.text, PLAIN, size, this.margin + marker.x, baseline);
@@ -595,12 +693,47 @@ class Typesetter implements TableSheet {
       for (const seg of line.segments) {
         const link = Option.isSome(seg.style.url);
         if (link) this.begin("Link");
-        this.text(seg.text, seg.style, size, this.margin + left + seg.x, baseline, seg.width);
+        const at = this.margin + left + seg.x;
+        if (Option.isSome(seg.style.picture))
+          this.picture(seg.style.picture.value, seg.style.url, at, baseline);
+        else this.text(seg.text, seg.style, size, at, baseline, seg.width);
         if (link) this.end();
       }
-      this.y -= lineHeight;
+      this.y -= height;
     });
     return anchor;
+  }
+
+  /** Makes what the open `Link` element shows in `rect` open `url`, if there is one. */
+  private link(url: Option.Option<string>, rect: PageLink["rect"]): void {
+    if (Option.isNone(url) || this.isDecoration) return;
+    const owner = this.current;
+    owner.kids.push({ _tag: "Annot", page: this.page.index, link: this.page.links.length });
+    this.page.links.push({ rect, url: url.value, owner });
+  }
+
+  /** A picture from its lower left corner, as a `Figure` with its alternate text. */
+  private picture(
+    { name, width, height, alt }: SetPicture,
+    url: Option.Option<string>,
+    left: number,
+    bottom: number,
+  ): void {
+    const box = [left, bottom, left + width, bottom + height] as const;
+    this.begin(
+      "Figure",
+      pdfDict({
+        O: pdfName("Layout"),
+        BBox: pdfArray(box.map((side) => Math.round(side * 100) / 100)),
+      }),
+      alt,
+    );
+    this.beginMarked();
+    this.page.ops.push(
+      `q ${num(width)} 0 0 ${num(height)} ${num(left)} ${num(bottom)} cm /${name} Do Q`,
+    );
+    this.end();
+    this.link(url, box);
   }
 
   private text(
@@ -619,15 +752,12 @@ class Typesetter implements TableSheet {
     ops.push(...this.fonts.show(text, style, size, xValue, yValue, colour));
     if (Option.isSome(colour)) ops.push("0 g");
     const currentWidth = width ?? (this.fonts.widthOf(text, style) * size) / 1000;
-    if (Option.isSome(style.url) && !this.isDecoration) {
-      const owner = this.current;
-      owner.kids.push({ _tag: "Annot", page: this.page.index, link: this.page.links.length });
-      this.page.links.push({
-        rect: [xValue, yValue - size * 0.22, xValue + currentWidth, yValue + size * 0.8],
-        url: style.url.value,
-        owner,
-      });
-    }
+    this.link(style.url, [
+      xValue,
+      yValue - size * 0.22,
+      xValue + currentWidth,
+      yValue + size * 0.8,
+    ]);
     const rule = (dy: number): void => {
       this.artifact(
         `${num(size / 18)} w ${num(xValue)} ${num(yValue + dy)} m ${num(xValue + currentWidth)} ${num(yValue + dy)} l S`,
@@ -679,14 +809,19 @@ const QUOTE_INDENT = 24;
 /** The height of a line of text, as a part of its size. */
 const LINE_HEIGHT = 1.35;
 
+/** How narrow a picture is made for a table's column at most, in points, if it is wider. */
+const SMALL_PICTURE = 72;
+
 /** The longest word and the longest line of styled text. */
 const textExtent = (fonts: FontSet, pieces: Readonly<Pieces>, size: number): Extent => {
   let [min, max, word, line] = [0, 0, 0, 0];
   for (const token of tokenize(pieces)) {
     if (token === HARD_BREAK) [word, line] = [0, 0];
     else {
-      const width = (fonts.widthOf(token.text, token.style) * size) / 1000;
-      word = token.space ? 0 : token.breakBefore ? width : word + width;
+      const width = widthOf(fonts, token.text, token.style, size);
+      // a picture is made smaller before it is given more room
+      const narrowest = Option.isSome(token.style.picture) ? Math.min(width, SMALL_PICTURE) : width;
+      word = token.space ? 0 : token.breakBefore ? narrowest : word + narrowest;
       line += width;
       min = Math.max(min, word);
       max = Math.max(max, line);
@@ -711,7 +846,7 @@ const blocksExtent = (ts: Typesetter, blocks: ReadonlyArray<Block>): Extent =>
 
 const blockExtent = (ts: Typesetter, blockOf: BlockOf<PdfFeature>): Extent => {
   const text = (content: ReadonlyArray<Inline>, style = PLAIN, size = ts.body): Extent =>
-    textExtent(ts.fonts, flatten(content, style), size);
+    textExtent(ts.fonts, ts.pieces(content, style), size);
   const list = ({ items }: BulletList | OrderedList): Extent =>
     stacked(
       items.map((item) => blocksExtent(ts, item)),
@@ -745,7 +880,7 @@ const blockExtent = (ts: Typesetter, blockOf: BlockOf<PdfFeature>): Extent => {
 const tableContent = (ts: Typesetter): TableContent => ({
   blocks: (blocks, left) => layoutBlocks(ts, blocks, left, true),
   caption: (inlines, left) => {
-    const lines = breakLines(ts.fonts, flatten(inlines, PLAIN), ts.body, ts.textWidth(left));
+    const lines = breakLines(ts.fonts, ts.pieces(inlines), ts.body, ts.textWidth(left));
     ts.lines(lines, left, ts.body, ts.body * LINE_HEIGHT);
     ts.space(ts.body * 0.4);
   },
@@ -756,14 +891,17 @@ const tableContent = (ts: Typesetter): TableContent => ({
         blocks.map((block) =>
           Predicate.isTagged(block, "Para") || Predicate.isTagged(block, "Plain")
             ? Option.some(
-                breakLines(ts.fonts, flatten(block.content, PLAIN), ts.body, width).length,
+                breakLines(ts.fonts, ts.pieces(block.content), ts.body, width).reduce(
+                  (total, line) => total + heightOfLine(line, ts.body, ts.body * LINE_HEIGHT),
+                  0,
+                ),
               )
             : Option.none(),
         ),
       ),
-      (counts) =>
-        counts.reduce((total, count) => total + count * ts.body * LINE_HEIGHT, 0) +
-        Math.max(0, counts.length - 1) * ts.body * 0.8,
+      (heights) =>
+        heights.reduce((total, height) => total + height, 0) +
+        Math.max(0, heights.length - 1) * ts.body * 0.8,
     ),
 });
 
@@ -835,7 +973,7 @@ const layoutList = (
     ts.begin("LI");
     item.forEach((child, code) => {
       if (code === 0 && (Predicate.isTagged(child, "Plain") || Predicate.isTagged(child, "Para"))) {
-        const lines = breakLines(ts.fonts, flatten(child.content, PLAIN), body, textWidth - indent);
+        const lines = breakLines(ts.fonts, ts.pieces(child.content), body, textWidth - indent);
         ts.lines(lines, left + indent, body, body * 1.35, {
           text: marker,
           x: left + 4,
@@ -887,7 +1025,7 @@ const layoutBlock = (
   const textWidth = ts.textWidth(left);
   const paragraph = (part: { readonly content: ReadonlyArray<Inline> }, isPara: boolean): void => {
     const lines = aligned(
-      breakLines(ts.fonts, flatten(part.content, PLAIN), body, textWidth),
+      breakLines(ts.fonts, ts.pieces(part.content), body, textWidth),
       textWidth,
       ts.align,
     );
@@ -904,7 +1042,7 @@ const layoutBlock = (
       ts.space(size * 0.6);
       const lines = breakLines(
         ts.fonts,
-        flatten(h.content, { ...PLAIN, bold: true }),
+        ts.pieces(h.content, { ...PLAIN, bold: true }),
         size,
         textWidth,
       );
@@ -995,6 +1133,7 @@ const writeStructure = (
         Pg: ownPage === undefined ? undefined : pages[ownPage],
         K: pdfArray(kids),
         A: Option.getOrUndefined(node.attributes),
+        Alt: node.alt === "" ? undefined : pdfTextString(node.alt),
       }),
     );
     node.kids.forEach((kid) => {
@@ -1089,10 +1228,11 @@ const writeOutline = (
   return Option.some(root);
 };
 
-/** A rendered PDF, and the fonts it is set in, which know what they could not show. */
+/** A rendered PDF, and the fonts and pictures it is set in, which know what they could not show. */
 interface Rendered {
   readonly data: Uint8Array;
   readonly fonts: FontSet;
+  readonly pictures: PictureSet;
 }
 
 const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
@@ -1101,11 +1241,11 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   const compress = settingOr(options.compress, true);
   const fonts = new FontSet(optionOf(options.fonts));
   const ts = new Typesetter(
-    width,
-    height,
+    [width, height],
     settingOr(options.margin, 72),
     settingOr(options.fontSize, 11),
     fonts,
+    Option.getOrElse(doc.resources, () => ({})),
   );
   layoutBlocks(ts, doc.blocks, 0);
   ts.endMarked();
@@ -1115,7 +1255,8 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
   const pagesRef = pdf.alloc();
   const resources = pdfDict({
     Font: fonts.write(pdf),
-    ProcSet: pdfArray([pdfName("PDF"), pdfName("Text")]),
+    XObject: ts.pictures.write(pdf),
+    ProcSet: pdfArray(["PDF", "Text", "ImageB", "ImageC", "ImageI"].map((set) => pdfName(set))),
   });
 
   const treeRef = pdf.alloc();
@@ -1201,14 +1342,16 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
     }),
   );
   const seed = latin1ToBytes(
-    Schema.encodeSync(MetaJson)(meta) + ts.pages.map((page) => page.ops.join("")).join(""),
+    Schema.encodeSync(MetaJson)(meta) +
+      ts.pages.map((page) => page.ops.join("")).join("") +
+      ts.pictures.ids,
   );
   const data = pdf.build({
     root: catalogRef,
     info: Option.some(info),
     extra: Option.some({ ID: fileId(seed) }),
   });
-  return { data, fonts };
+  return { data, fonts, pictures: ts.pictures };
 };
 
 /** Render a PDF-profile document to PDF bytes. */
@@ -1255,21 +1398,6 @@ const fontDiagnostics = (fonts: FontSet): ReadonlyArray<Diagnostic> => {
   return diagnostics;
 };
 
-/** What a document with pictures loses, as they are not written yet. */
-const pictureDiagnostics = (doc: Doc<PdfFeature>): ReadonlyArray<Diagnostic> =>
-  collectFeatures(doc).has("inline.image")
-    ? [
-        {
-          format: "pdf",
-          stage: "write",
-          code: "pdf.imagesAsText",
-          severity: "dropped-content",
-          path: [],
-          detail: "images written as their alternate text",
-        },
-      ]
-    : [];
-
 /** Create a PDF Writer. */
 export const makePdfWriter = (given: PdfWriterOptions = {}): Writer<PdfFeature> => {
   const options = checked(PdfWriterOptions, given);
@@ -1283,11 +1411,11 @@ export const makePdfWriter = (given: PdfWriterOptions = {}): Writer<PdfFeature> 
           cause,
         }),
     }).pipe(
-      Effect.flatMap(({ data, fonts }) =>
+      Effect.flatMap(({ data, fonts, pictures }) =>
         Effect.as(
           logDiagnostics([
             ...fontDiagnostics(fonts),
-            ...pictureDiagnostics(doc),
+            ...pictures.diagnostics,
             ...metadataDiagnostics("pdf", doc.meta),
           ]),
           bytes(data),

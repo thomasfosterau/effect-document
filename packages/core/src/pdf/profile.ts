@@ -3,7 +3,7 @@
  * paragraphs, bullet/ordered lists, tables, code blocks, block quotes and rules, with
  * bold/italic/underline/strikeout runs, inline code and links.
  *
- * Writing renders all of it but pictures, which are only read. Reading recovers what survives on the page:
+ * Writing renders all of it. Reading recovers what survives on the page:
  * headings (by font size), paragraphs, lists, code blocks, bold, italic,
  * inline code, links and pictures, and tables where the file is tagged; underlines, strikeouts, quotes and rules are only
  * drawn lines and come back as plain text (or not at all).
@@ -35,10 +35,10 @@ export const pdfFeatures = [
   "inline.strikeout",
   "inline.code",
   "inline.link",
-  // read, and not written yet
   "inline.image",
   // their width and height
   "attr.keyValue.image",
+  // the pictures' files
   "doc.resources",
 ] as const;
 
@@ -72,6 +72,9 @@ export const PdfWrite = defineProfile(
     "inline.strong",
     "inline.code",
     "inline.link",
+    "inline.image",
+    "attr.keyValue.image",
+    "doc.resources",
   ] as const,
   {
     // Headings are set in bold, so the reader takes bold in a heading as the

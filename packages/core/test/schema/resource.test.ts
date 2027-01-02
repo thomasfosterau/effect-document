@@ -250,6 +250,16 @@ describe("imageInfo", () => {
     );
   });
 
+  test("reads the size in a JPEG 2000's header box", () => {
+    const signature = [0, 0, 0, 12, ...bytesOf("jP  "), 13, 10, 0x87, 10];
+    const boxes = [0, 0, 0, 20, ...bytesOf("ftypjp2 "), 0, 0, 0, 0, ...bytesOf("jp2 ")];
+    const header = [0, 0, 0, 45, ...bytesOf("jp2h"), 0, 0, 0, 22, ...bytesOf("ihdr")];
+    const file = new Uint8Array([...signature, ...boxes, ...header, 0, 0, 0, 20, 0, 0, 1, 10]);
+    expect(
+      Option.map(imageInfo(file), (item) => [item.mediaType, item.width, item.height]),
+    ).toEqual(Option.some(["image/jp2", 266, 20]));
+  });
+
   test("reads an SVG's width and height in CSS pixels, or its viewBox", () => {
     expect(
       svgSize(

@@ -1,6 +1,6 @@
 /**
  * Image metadata from file headers: the media type, pixel size and,
- * where the file records it, resolution of a PNG, JPEG, GIF or SVG, so a
+ * where the file records it, resolution of a PNG, JPEG, JPEG 2000, GIF or SVG, so a
  * writer can size an image (DOCX and PPTX need extents in EMUs) without an
  * image codec. Pure functions over bytes; nothing is decoded but the header.
  */
@@ -16,7 +16,7 @@ export interface Dpi {
 
 /** What an image's header says about it. */
 export interface ImageInfo {
-  /** `image/png`, `image/jpeg`, `image/gif` or `image/svg+xml`. */
+  /** `image/png`, `image/jpeg`, `image/jp2`, `image/gif` or `image/svg+xml`. */
   readonly mediaType: string;
   /** Width in pixels (for SVG, CSS pixels: 96 to the inch). */
   readonly width: number;
@@ -150,6 +150,16 @@ const jpegFrame = (
 const jpeg = (bytes: Uint8Array): Option.Option<ImageInfo> =>
   jpegFrame(bytes, 2, Option.none(), MAX_JPEG_MARKERS);
 
+/** How many bytes of a JPEG 2000 are searched for the box with its size, its second or third. */
+const JP2_SAMPLE_BYTES = 256;
+
+const jp2 = (bytes: Uint8Array): Option.Option<ImageInfo> => {
+  const at = ascii(bytes, 0, JP2_SAMPLE_BYTES).indexOf("ihdr");
+  return at === -1
+    ? Option.none()
+    : sized("image/jp2", u32be(bytes, at + 8), u32be(bytes, at + 4), Option.none());
+};
+
 /** How many bytes of an SVG are searched for its root element. */
 const SVG_SAMPLE_BYTES = 4096;
 
@@ -204,12 +214,13 @@ const svg = (bytes: Uint8Array): Option.Option<ImageInfo> => {
 
 /**
  * What an image's header says: its media type, its size in pixels and,
- * when recorded, its resolution. `None` for content that isn't a PNG, JPEG,
- * GIF or SVG with a readable size. Never throws.
+ * when recorded, its resolution (not a JPEG 2000's). `None` for content that
+ * isn't a PNG, JPEG, JPEG 2000, GIF or SVG with a readable size. Never throws.
  */
 export const imageInfo = (bytes: Uint8Array): Option.Option<ImageInfo> => {
   if (PNG_SIGNATURE.every((value, index) => bytes[index] === value)) return png(bytes);
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return jpeg(bytes);
+  if (ascii(bytes, 4, 4) === "jP  ") return jp2(bytes);
   const magic = ascii(bytes, 0, 6);
   if (magic === "GIF87a" || magic === "GIF89a") return gif(bytes);
   return svg(bytes);

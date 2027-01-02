@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import { Image, type Inline, Link, Para, str } from "../../schema/index.ts";
 import { sizeAttributes } from "../../io/pictures.ts";
-import type { PageImage } from "./extract.ts";
+import type { PageImage, TextGlyph } from "./extract.ts";
 
 /** English Metric Units in a point. */
 const EMU_PER_POINT = 12_700;
@@ -43,7 +43,7 @@ export const sizeOfImage = ({ matrix }: Pick<PageImage, "matrix">): Picture["siz
 ];
 
 /** A picture with its alternate text, in its link if it has one. */
-export const pictureInline = (picture: Picture, alt = ""): Inline => {
+const pictureInline = (picture: Picture, alt = ""): Inline => {
   const image = new Image({
     attr: Option.some(
       sizeAttributes([picture.size[0] * EMU_PER_POINT, picture.size[1] * EMU_PER_POINT]),
@@ -55,6 +55,62 @@ export const pictureInline = (picture: Picture, alt = ""): Inline => {
     onNone: () => image,
     onSome: (url) => new Link({ content: [image], target: { url } }),
   });
+};
+
+/** Where something in a line starts or ends, and how high it is there. */
+interface Edge {
+  readonly page: number;
+  readonly x: number;
+  readonly bottom: number;
+  readonly top: number;
+  /** How far from it something else is that has a space before it. */
+  readonly space: number;
+}
+
+/** Text or a picture within a paragraph. */
+export interface Part {
+  readonly inlines: ReadonlyArray<Inline>;
+  readonly start: Edge;
+  readonly end: Edge;
+}
+
+/** The start of a glyph, or its end, which is its width away. */
+export const edgeOfGlyph = (
+  page: number,
+  glyph: Pick<TextGlyph, "x" | "y" | "size">,
+  away: number,
+): Edge => ({
+  page,
+  x: glyph.x + away,
+  bottom: glyph.y,
+  top: glyph.y + glyph.size * 0.7,
+  space: glyph.size * 0.15,
+});
+
+/** A picture, with its alternate text, as a part of a paragraph. */
+export const picturePart = (picture: Picture, alt?: string): Part => {
+  const [left, bottom, right, top] = picture.rect;
+  const edge = { page: picture.page, bottom, top, space: Number.POSITIVE_INFINITY };
+  return {
+    inlines: [pictureInline(picture, alt)],
+    start: { ...edge, x: left },
+    end: { ...edge, x: right },
+  };
+};
+
+/** The space between two pictures, in points, when there is one. */
+const PICTURE_SPACE = 1.5;
+
+/** Whether what starts at `start` goes on right where `end` is, without a space or a new line between. */
+export const meets = (end: Edge, start: Edge): boolean => {
+  const gap = start.x - end.x;
+  const space = Math.min(end.space, start.space);
+  return (
+    end.page === start.page &&
+    start.bottom <= end.top &&
+    end.bottom <= start.top &&
+    Math.abs(gap) < (Number.isFinite(space) ? space : PICTURE_SPACE)
+  );
 };
 
 /** Top to bottom, and left to right. */
