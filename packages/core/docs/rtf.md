@@ -33,6 +33,8 @@ Links are written underlined, so an underline inside a link reads as its look: t
 
 ## Footnotes
 
+The document's properties (`\info`) are in `Document.meta`, with the keys DOCX uses: `title`, `subject`, `author`, `keywords`, `description`, `lastModifiedBy`, `category`, `revision`, `created` and `modified`, and `creator` for the program that wrote the file. RTF's times have no zone and are taken as UTC. Other metadata is not written, and a `created` or `modified` that is not a date is left out with an `rtf.metadataSkipped` diagnostic.
+
 A footnote is a `Note` where its number is in the text, and holds any of the blocks the profile has. An endnote is read as one too, with an `rtf.endnotes` diagnostic, and a footnote in a footnote goes after the paragraph it is in, as Word has none.
 
 ## Pictures
