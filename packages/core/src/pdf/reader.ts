@@ -6,7 +6,7 @@
  * lists, code blocks and quotes from the structure tree of a tagged PDF (see
  * `text/structure`), or else infers them from the layout (see `text/layout`);
  * inline styling always comes from the fonts. The document information dictionary becomes the metadata
- * (`title`, `author`, `subject`, `keywords`, `creator`, `producer`).
+ * (`title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified`).
  *
  * Encrypted files are refused. A page that paints images but has no text
  * layer (a scan) yields no text unless the reader is given an OCR engine (see
@@ -40,7 +40,8 @@ import { PdfFile } from "./cos/file.ts";
 import { PdfSyntaxError } from "./cos/parser.ts";
 import { attemptRepairable, PdfFilterError, PdfLimits } from "./cos/limits.ts";
 import { PdfEncryptedError } from "./cos/serialize.ts";
-import { isString, latin1ToBytes } from "./cos/objects.ts";
+import { isString, latin1ToBytes, type PdfDict } from "./cos/objects.ts";
+import { readPdfDate } from "./dates.ts";
 import { decodeTextString } from "./text/encodings.ts";
 import { type PageText, extractText } from "./text/extract.ts";
 import { withoutRotatedText } from "./text/direction.ts";
@@ -65,21 +66,32 @@ const META_KEYS = [
   ["Producer", "producer"],
 ] as const;
 
-/** The document information dictionary as metadata. */
+const DATE_META_KEYS = [
+  ["CreationDate", "created"],
+  ["ModDate", "modified"],
+] as const;
+
+/** A text string of `dict`, trimmed; empty when there is none. */
+const textAt = (file: PdfFile, dict: PdfDict, key: string): string =>
+  Option.match(Option.liftPredicate(file.lookup(dict, key), isString), {
+    onNone: () => "",
+    onSome: (pdfString) => decodeTextString(pdfString.bytes).trim(),
+  });
+
+/** The document information dictionary, and the language of the text, as metadata. */
 export const readMeta = (file: PdfFile): Meta => {
-  const info = file.info;
-  return Record.fromEntries(
-    META_KEYS.flatMap(([key, name]) => {
-      const text = Option.match(
-        Option.filter(
-          Option.map(info, (pdfDict) => file.lookup(pdfDict, key)),
-          isString,
-        ),
-        { onNone: () => "", onSome: (pdfString) => decodeTextString(pdfString.bytes).trim() },
-      );
-      return text === "" ? [] : [[name, text] as const];
-    }),
+  const info = Option.toArray(file.info);
+  const texts = info.flatMap((dict) =>
+    META_KEYS.map(([key, name]) => [name, textAt(file, dict, key)] as const),
   );
+  const dates = info.flatMap((dict) =>
+    DATE_META_KEYS.map(
+      ([key, name]) =>
+        [name, Option.getOrElse(readPdfDate(textAt(file, dict, key)), () => "")] as const,
+    ),
+  );
+  const lang = ["lang", textAt(file, file.catalog, "Lang")] as const;
+  return Record.fromEntries([...texts, ...dates, lang].filter(([, text]) => text !== ""));
 };
 
 /**

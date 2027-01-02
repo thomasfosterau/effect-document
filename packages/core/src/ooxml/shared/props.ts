@@ -12,11 +12,11 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import type { Meta } from "../../schema/index.ts";
 import type { Diagnostic } from "../../profile/index.ts";
+import { invalidDates, metaText } from "../../io/metaDates.ts";
 import { XML_DECL, type OpcReader } from "./opc.ts";
 import { escapeXml, type XmlElement } from "./xml.ts";
 
@@ -73,32 +73,13 @@ const CORE_FIELDS: ReadonlyArray<CoreField> = [
   field("modified", NS_DCTERMS, "dcterms", "modified", true),
 ];
 
-const W3CDTF =
-  /^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01])(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?)?)?$/;
-
-/** Whether `s` is a W3CDTF date: `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, or a date with `Thh:mm[:ss[.s]]` and `Z` or `±hh:mm`. */
-const isW3cdtf = (text: string): boolean => W3CDTF.test(text);
-
-/** `meta[key]` when it is a non-empty string. */
-const stringOf = (meta: Meta, key: string): Option.Option<string> => {
-  const value = meta[key];
-  return Predicate.isString(value) && value !== "" ? Option.some(value) : Option.none();
-};
-
-/** The date keys of `meta` that hold a string but not a W3CDTF date: not written. */
-const invalidDates = (meta: Meta): ReadonlyArray<string> =>
-  CORE_FIELDS.filter(
-    (coreField) =>
-      coreField.date && Option.exists(stringOf(meta, coreField.key), (value) => !isW3cdtf(value)),
-  ).map((coreField) => coreField.key);
-
 /**
  * The core-properties part (`docProps/core.xml`) for `meta`: each string value
  * under the keys `title`, `subject`, `author`, `keywords`, `description`,
  * `lastModifiedBy`, `revision`, `category`, `contentStatus`, `lang`, `created`
  * and `modified`. Other keys, and values that aren't non-empty strings, are
  * left out; `created` / `modified` are written only when they are valid W3CDTF
- * (see {@link metadataDiagnostics}). With no such key the part is empty.
+ * (`metadataDiagnostics` reports the others). With no such key the part is empty.
  */
 export const corePropsXml = (meta: Meta): string => {
   const skipped = invalidDates(meta);
@@ -107,7 +88,7 @@ export const corePropsXml = (meta: Meta): string => {
       ? []
       : Array.fromOption(
           Option.map(
-            stringOf(meta, coreField.key),
+            metaText(meta, coreField.key),
             (value) =>
               `<${coreField.prefix}:${coreField.name}${coreField.date ? ' xsi:type="dcterms:W3CDTF"' : ""}>${escapeXml(value)}</${coreField.prefix}:${coreField.name}>`,
           ),
@@ -129,7 +110,7 @@ export const corePropsXml = (meta: Meta): string => {
 export const appPropsXml = (meta: Meta): string =>
   XML_DECL +
   `<Properties xmlns="${NS_APP}">` +
-  `<Application>${escapeXml(Option.getOrElse(stringOf(meta, "creator"), () => DEFAULT_APPLICATION))}</Application>` +
+  `<Application>${escapeXml(Option.getOrElse(metaText(meta, "creator"), () => DEFAULT_APPLICATION))}</Application>` +
   `</Properties>`;
 
 /** The two property parts of a package we write, by path. */
@@ -145,21 +126,6 @@ export const PROPS_CONTENT_TYPES =
 export const propsRelationships = (coreId: string, appId: string): string =>
   `<Relationship Id="${coreId}" Type="${REL_CORE_PROPS}" Target="${CORE_PATH}"/>` +
   `<Relationship Id="${appId}" Type="${REL_APP_PROPS}" Target="${APP_PATH}"/>`;
-
-/**
- * The diagnostics a writer reports once after writing `meta`: one
- * `<format>.metadataSkipped` (`dropped-content`, at `["meta", key]`) for each
- * `created` / `modified` value that is not a W3CDTF date and so was not written.
- */
-export const metadataDiagnostics = (format: string, meta: Meta): ReadonlyArray<Diagnostic> =>
-  invalidDates(meta).map((key): Diagnostic => ({
-    format,
-    stage: "write",
-    code: `${format}.metadataSkipped`,
-    severity: "dropped-content",
-    path: ["meta", key],
-    detail: `meta.${key} is not a W3CDTF date (YYYY, YYYY-MM, YYYY-MM-DD or a date-time with a zone): not written`,
-  }));
 
 // ============================================================================
 // Reading

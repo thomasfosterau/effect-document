@@ -53,7 +53,8 @@ import { drawnSize, hasOtherAttributes, pictureContent } from "../io/pictures.ts
 import { inlinesToText } from "../schema/index.ts";
 import { EMU_PER_TWIP, pictureGroup } from "./pictures.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
-import { infoDiagnostics, renderInfo } from "./info.ts";
+import { metadataDiagnostics } from "../io/metaDates.ts";
+import { renderInfo } from "./info.ts";
 import { ListTablesWriter } from "./listWriter.ts";
 import { renderTable } from "./tableWriter.ts";
 import {
@@ -491,7 +492,7 @@ export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> 
       const body = renderBlocks(doc.blocks, FLOW, layout);
       const content = text(`${renderHeader(options, layout, doc.meta)}${body}}`);
       return Effect.as(
-        logDiagnostics([...writeDiagnostics(layout), ...infoDiagnostics(doc.meta)]),
+        logDiagnostics([...writeDiagnostics(layout), ...metadataDiagnostics("rtf", doc.meta)]),
         content,
       );
     });

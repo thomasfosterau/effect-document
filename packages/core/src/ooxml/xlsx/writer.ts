@@ -37,6 +37,7 @@ import {
   DocumentWriteError,
   type Writer,
 } from "../../io/index.ts";
+import { metadataDiagnostics } from "../../io/metaDates.ts";
 import { dateWidth } from "./dates.ts";
 import { type SheetRenames, sheetRenames } from "./formula.ts";
 import { Xlsx, type XlsxFeature } from "./profile.ts";
@@ -50,7 +51,6 @@ import {
 } from "./cellTypes.ts";
 import { type CellHyperlink, cellHyperlink, hyperlinksXml, REL_HYPERLINK } from "./hyperlinks.ts";
 import {
-  metadataDiagnostics,
   NS_CONTENT_TYPES,
   NS_PKG_REL,
   NS_REL_DOC,
