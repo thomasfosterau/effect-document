@@ -64,6 +64,7 @@ try {
       `effect@${catalogVersion("effect")}`,
       `@types/node@${catalogVersion("@types/node")}`,
       `@thomasfosterau/effect-parse@${catalogVersion("@thomasfosterau/effect-parse")}`,
+      `@thomasfosterau/effect-xml@${catalogVersion("@thomasfosterau/effect-xml")}`,
       ...tarballs,
     ],
     consumer,

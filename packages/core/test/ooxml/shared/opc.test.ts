@@ -114,6 +114,13 @@ describe("OpcReader", () => {
     );
     expect(result.success.part).toBe("p.xml");
     expect(result.success.failure.position).toEqual({ line: 2, column: 4 });
+    expect(result.success.cause).toBeUndefined();
+  });
+
+  test("a fault in the markup itself keeps effect-xml's tagged error as its cause", () => {
+    const pkg = new OpcReader(zip({ "p.xml": "<a>&e;</a>" }));
+    const result = Result.flip(Result.try(() => pkg.xml("p.xml")));
+    expect(Result.getOrUndefined(result)).toMatchObject({ cause: { _tag: "InvalidEntity" } });
   });
 
   test("the zip timestamp is the DOS epoch in local fields, whatever the zone", () => {

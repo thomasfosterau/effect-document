@@ -19,7 +19,7 @@ import * as Predicate from "effect/Predicate";
 import { CellBlank, type PlainCell, type SheetCell } from "../../schema/index.ts";
 import { parseA1 } from "./a1.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
-import { type ScannedContent, unescapeXml } from "../shared/xml.ts";
+import { isPlainValue, type ScannedContent, unescapeXml } from "../shared/xml.ts";
 import {
   place,
   plainOrCell,
@@ -130,11 +130,32 @@ const isDuplicate = (scan: Scan, start: number, end: number): boolean => {
 };
 
 /**
+ * Keep where the value of the attribute named from `start` to `end` is, up to
+ * `close`, if it is `r`, `t` or `s`: false if that one holds an entity.
+ */
+const keepAttribute = (scan: Scan, start: number, end: number, close: number): boolean => {
+  const { xml } = scan;
+  const from = end + 2;
+  if (isName(xml, start, end, "r")) {
+    scan.rStart = from;
+    scan.rEnd = close;
+  } else if (isName(xml, start, end, "t")) {
+    scan.tStart = from;
+    scan.tEnd = close;
+  } else if (isName(xml, start, end, "s")) {
+    scan.sStart = from;
+    scan.sEnd = close;
+  } else return true;
+  return !hasEntity(xml, from, close);
+};
+
+/**
  * Read the attributes of the start tag whose name ends at `position`, keeping where
  * `r`, `t` and `s` are (`scan.rStart` …), and set `scan.p` past the tag: false for
  * anything the XML layer's fast scanner leaves to the parser (a prefixed or
  * unusual name, `xmlns`, spaces around `=`, a duplicate, an entity in `r`,
- * `t` or `s`, which the scan would have to decode).
+ * `t` or `s`, which the scan would have to decode, or a value that is not
+ * read as written: see `isPlainValue`).
  */
 const startTag = (scan: Scan, position: number): boolean => {
   const { xml } = scan;
@@ -166,25 +187,12 @@ const startTag = (scan: Scan, position: number): boolean => {
     if (
       close === NONE ||
       isName(xml, innerIndex, end, "xmlns") ||
-      isDuplicate(scan, innerIndex, end)
+      isDuplicate(scan, innerIndex, end) ||
+      !isPlainValue(xml, end + 2, close)
     )
       return false;
     scan.names.push(innerIndex, end);
-    const isR = isName(xml, innerIndex, end, "r");
-    if (isR || isName(xml, innerIndex, end, "t")) {
-      if (hasEntity(xml, end + 2, close)) return false;
-      if (isR) {
-        scan.rStart = end + 2;
-        scan.rEnd = close;
-      } else {
-        scan.tStart = end + 2;
-        scan.tEnd = close;
-      }
-    } else if (isName(xml, innerIndex, end, "s")) {
-      if (hasEntity(xml, end + 2, close)) return false;
-      scan.sStart = end + 2;
-      scan.sEnd = close;
-    }
+    if (!keepAttribute(scan, innerIndex, end, close)) return false;
     innerIndex = close + 1;
   }
 };

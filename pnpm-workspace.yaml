@@ -27,6 +27,8 @@ catalog:
   "@thomasfosterau/effect-ext": ^0.18.1
   # The parser combinators; consumers get it as an optional peer (below).
   "@thomasfosterau/effect-parse": ^0.11.1
+  # The XML tokenizer; consumers get it as an optional peer (below).
+  "@thomasfosterau/effect-xml": ^0.9.1
   "@types/node": ^26.6.11
   # Benchmark baselines (bench/ only): maintained libraries, each released
   # within the last two years.
@@ -73,6 +75,8 @@ catalogs:
   peers:
     # Optional: reached only from `/csv`, `/rtf`, `/Markdown`, `/ooxml*` and `/iwork*`.
     "@thomasfosterau/effect-parse": ^0.11.0
+    # Optional: reached only from `/Xlsx`, `/Docx`, `/Pptx` and the deprecated `/ooxml*`.
+    "@thomasfosterau/effect-xml": ^0.9.1
     effect: ^4.2.0
 
 overrides:
