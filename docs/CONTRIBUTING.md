@@ -57,7 +57,7 @@ Run `vp run ci`, or the gates one at a time:
 5. `vp run -r build && vp run check:dist && vp run bundle:budgets && vp run examples`
 6. `vp run check:pack` and `pnpm audit --audit-level high` (network)
 
-Say in the PR body which gates couldn't run. CI ([ci.yml](../.github/workflows/ci.yml)) runs `vp run ci` on Node `lts`, and `vp run ci:node` (the unit, integration and corpus suites, the build and its checks) on `latest`; the `lts` leg also uploads the `coverage/` map that `test:coverage` writes as an artifact and runs `vp exec fallow audit --base origin/trunk` against it, the CI counterpart of the pre-commit fallow gate. The dev container builds only when its inputs change. Workflows pin each action to a full commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot updates both. `uvx zizmor --offline .github` audits the workflows.
+Say in the PR body which gates couldn't run. CI ([ci.yml](../.github/workflows/ci.yml)) runs `vp run ci` on Node `lts`, and `vp run ci:node` (the unit, integration and corpus suites, the build and its checks) on `latest`; the `lts` leg also uploads the `coverage/` map that `test:coverage` writes as an artifact and runs `vp exec fallow audit --base origin/trunk` against it, the CI counterpart of the pre-commit fallow gate. The dev container builds only when its inputs change. Workflows pin each action to a full commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot updates both. The `zizmor` job audits the workflows; `uvx zizmor --offline .github` is the same check locally.
 
 ## Changesets
 
