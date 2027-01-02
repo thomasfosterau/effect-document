@@ -232,7 +232,7 @@ describe("narrow: comments", () => {
     );
     const { document: out, loss } = narrow(doc, noNotes);
     expect(loss.entries.map((entry) => [entry.feature, entry.action, entry.path])).toEqual([
-      ["inline.note", "dropped", [0, "B1", "content", 0, 0]],
+      ["inline.note", "converted", [0, "B1", "content", 0, 0]],
     ]);
     expect(noNotes.is(out)).toBe(true);
     expect(narrow(doc, Profiles.Spreadsheet).loss.isLossless).toBe(true);
@@ -263,7 +263,7 @@ describe("narrow: comments", () => {
     ]);
   });
 
-  test("a target without notes then drops the table-cell note, as it drops any note", () => {
+  test("a target without notes then puts the table-cell note at the end, as any note", () => {
     const doc = document([sheetWith([noteAt(0, 0, ["first"])])]);
     const noNotes = defineProfile(
       "table-without-notes",
@@ -273,7 +273,7 @@ describe("narrow: comments", () => {
     expect(loss.entries.map((entry) => [entry.feature, entry.action])).toEqual([
       ["review.comments", "converted"],
       ["sheet.worksheet", "converted"],
-      ["inline.note", "dropped"],
+      ["inline.note", "converted"],
     ]);
   });
 

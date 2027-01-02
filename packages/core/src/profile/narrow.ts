@@ -45,9 +45,11 @@ import {
   Emph,
   Figure,
   Header,
+  HorizontalRule,
   Image,
   type Inline,
   LineBlock,
+  LineBreak,
   Link,
   MergeRange,
   Math,
@@ -97,6 +99,7 @@ import {
   keyValueFeatureOf,
   styleFeatureOf,
   TAG_FEATURE,
+  ALL_FEATURES,
 } from "../schema/feature.ts";
 import { type Doc, type NotWithin, type Profile, trustAs } from "./profile.ts";
 import {
@@ -220,11 +223,13 @@ const columnLetters = (col: number): string => {
 /** A worksheet cell's A1 address, from its 0-based column and row. */
 const cellAddress = (col: number, row: number): string => `${columnLetters(col)}${row + 1}`;
 
+/** The notes of a target without any, for the end of the document: each one's narrowed blocks, in order. */
+type NoteList = Array<ReadonlyArray<Block>>;
+
 interface Ctx {
   readonly allowed: ReadonlySet<Feature>;
-  /** What is allowed outside any node, and why the rest is not. */
-  readonly outside: {
-    readonly allowed: ReadonlySet<Feature>;
+  /** What is allowed outside any node, why the rest is not, and the rules there. */
+  readonly outside: Pick<Ctx, "allowed" | "rules" | "onlyWithin" | "fieldValues"> & {
     readonly reasons: ReadonlyMap<Feature, string>;
   };
   readonly rec: Recorder;
@@ -238,6 +243,8 @@ interface Ctx {
   readonly profile: ReadonlySet<Feature>;
   /** The target profile's `whole` rules. */
   readonly whole: ReadonlyArray<Whole>;
+  /** Where the notes go that can't stay; none puts a note's text where the note is. */
+  readonly notes: Option.Option<NoteList>;
 }
 
 /**
@@ -382,6 +389,67 @@ const textual =
 /** Kept as it is: every profile has these. */
 const always = (inline: Inline): Inline[] => [inline];
 
+/** A note as its text in brackets. What is not a paragraph of it is plain text. */
+const noteInPlace = (note: Note, ctx: Ctx): Inline[] => {
+  ctx.rec.convert("inline.note", "note converted to text in brackets");
+  const content = note.content.flatMap((block, index) => {
+    const isText = Predicate.isTagged(block, "Para") || Predicate.isTagged(block, "Plain");
+    const inlines = isText ? narrowInlines(block.content, at(ctx, index)) : lineInlines(block);
+    return index === 0 ? inlines : [new Space({}), ...inlines];
+  });
+  return [new Space({}), new Str({ text: "[" }), ...content, new Str({ text: "]" })];
+};
+
+/** The text of a block on one line. */
+const lineInlines = (block: Block): Inline[] => [
+  new Str({ text: blocksToText([block]).replaceAll(/\s*\n\s*/g, " ") }),
+];
+
+/** A note as its number, its blocks added to `notes`. */
+const noteAtEnd = (note: Note, notes: NoteList, ctx: Ctx): Inline[] => {
+  // its place first: a note inside it comes after it
+  const index = notes.push([]) - 1;
+  ctx.rec.convert("inline.note", "note moved to the end of the document");
+  const outside: Ctx = {
+    ...ctx,
+    allowed: ctx.outside.allowed,
+    rules: ctx.outside.rules,
+    onlyWithin: ctx.outside.onlyWithin,
+    fieldValues: ctx.outside.fieldValues,
+    rec: ctx.rec.outside(ctx.outside.reasons),
+  };
+  notes[index] = narrowBlocks(note.content, outside);
+  return [new Str({ text: noteMark(index) })];
+};
+
+const noteMark = (index: number): string => `[${index + 1}]`;
+
+/** The notes moved to the end of the document: after a rule, each starting with its number. */
+const notesSection = (notes: NoteList, ctx: Ctx): Block[] => [
+  ...(ctx.allowed.has("block.horizontalRule") && Array.isReadonlyArrayNonEmpty(notes)
+    ? [new HorizontalRule({})]
+    : []),
+  ...notes.flatMap((blocks, index) =>
+    withLead([new Str({ text: noteMark(index) }), new Space({})], blocks),
+  ),
+];
+
+/** `blocks` with `lead` at the start of their first paragraph, or as a paragraph before them. */
+const withLead = (lead: ReadonlyArray<Inline>, blocks: ReadonlyArray<Block>): Block[] => {
+  const [first, ...rest] = blocks;
+  return first !== undefined &&
+    (Predicate.isTagged(first, "Para") || Predicate.isTagged(first, "Plain"))
+    ? [new Para({ content: [...lead, ...first.content] }), ...rest]
+    : [new Para({ content: lead }), ...blocks];
+};
+
+/** Text as inlines, its lines kept apart. */
+const textLines = (text: string): Inline[] =>
+  Array.intersperse(
+    text.split("\n").map((line): Inline => new Str({ text: line })),
+    new LineBreak({}),
+  );
+
 const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
   Str: always,
   Space: always,
@@ -508,8 +576,10 @@ const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
   Note: (note, ctx) => {
     if (ctx.allowed.has("inline.note"))
       return [new Note({ content: narrowBlocks(note.content, insideNote(note, ctx)) })];
-    ctx.rec.drop("inline.note", "note dropped");
-    return [];
+    return Option.match(ctx.notes, {
+      onNone: () => noteInPlace(note, ctx),
+      onSome: (notes) => noteAtEnd(note, notes, ctx),
+    });
   },
 };
 
@@ -1206,6 +1276,19 @@ const narrowTable = (table: Table, ctx: Ctx): Table =>
     foot: table.foot.map((tableRow, index) => narrowTableRow(tableRow, at(at(ctx, "foot"), index))),
   });
 
+const EVERYTHING_BUT_NOTES: ReadonlySet<Feature> = new Set(
+  ALL_FEATURES.filter((feature) => feature !== "inline.note"),
+);
+
+/** The context for a table about to become plain text, which has no place for the text of a note. */
+const notesOnly = (ctx: Ctx): Ctx => ({
+  ...ctx,
+  allowed: EVERYTHING_BUT_NOTES,
+  rules: [],
+  onlyWithin: [],
+  fieldValues: [],
+});
+
 // ---- blocks ---------------------------------------------------------------
 
 const blockFeature = (tag: Block["_tag"]): Feature => TAG_FEATURE[tag];
@@ -1234,7 +1317,13 @@ const FALLBACK: TagHandlers<Block, [Feature, Ctx], Block[]> = {
   Header: (header, feature, ctx) => {
     const inner = narrowInlines(header.content, ctx);
     ctx.rec.convert(feature, "heading converted to a paragraph");
-    return narrowBlock(new Para({ content: inner }), ctx);
+    // (not bold within bold: a heading's text may be all strong)
+    const isBold = inner.length === 1 && Array.every(inner, Predicate.isTagged("Strong"));
+    const content =
+      ctx.allowed.has("inline.strong") && Array.isReadonlyArrayNonEmpty(inner) && !isBold
+        ? [new Strong({ content: inner })]
+        : inner;
+    return narrowBlock(new Para({ content }), ctx);
   },
   BlockQuote: (blockQuote, feature, ctx) => {
     ctx.rec.convert(feature, `${blockQuote._tag} unwrapped to its contents`);
@@ -1268,17 +1357,25 @@ const FALLBACK: TagHandlers<Block, [Feature, Ctx], Block[]> = {
   },
   LineBlock: (lineBlock, feature, ctx) => {
     ctx.rec.convert(feature, "line block converted to a paragraph");
-    return narrowBlock(new Para({ content: lineBlock.lines.flat() }), ctx);
+    return narrowBlock(
+      new Para({
+        content: lineBlock.lines.flatMap((line, index) =>
+          index === 0 ? line : [new LineBreak({}), ...line],
+        ),
+      }),
+      ctx,
+    );
   },
   CodeBlock: (codeBlock, feature, ctx) => {
     ctx.rec.convert(feature, `${codeBlock._tag} converted to a paragraph`);
-    return narrowBlock(new Para({ content: [new Str({ text: codeBlock.text })] }), ctx);
+    return narrowBlock(new Para({ content: textLines(codeBlock.text) }), ctx);
   },
   RawBlock: (rawBlock, feature, ctx) => {
     ctx.rec.convert(feature, `${rawBlock._tag} converted to a paragraph`);
-    return narrowBlock(new Para({ content: [new Str({ text: rawBlock.text })] }), ctx);
+    return narrowBlock(new Para({ content: textLines(rawBlock.text) }), ctx);
   },
-  Table: (table, feature, ctx) => {
+  Table: (original, feature, ctx) => {
+    const table = narrowTable(original, notesOnly(ctx));
     if (ctx.allowed.has("sheet.worksheet")) return tableToWorksheet(table, ctx);
     const rows = tableText(table);
     ctx.rec.convert(
@@ -1350,6 +1447,9 @@ const rowParagraphs = (rows: ReadonlyArray<ReadonlyArray<string>>, ctx: Ctx): Bl
     narrowBlock(new Para({ content: [new Str({ text: cells.join("\t") })] }), at(ctx, index)),
   );
 
+/** The context for a sheet or a deck, whose notes don't go below it. */
+const notesInPlace = (ctx: Ctx): Ctx => ({ ...ctx, notes: Option.none() });
+
 /** Narrow the contents of a block the profile has. */
 const KEEP: TagHandlers<Block, [Ctx], Block[]> = {
   Plain: (plain, ctx) => [new Plain({ content: narrowInlines(plain.content, ctx) })],
@@ -1390,8 +1490,8 @@ const KEEP: TagHandlers<Block, [Ctx], Block[]> = {
     }),
   ],
   Table: (table, ctx) => [narrowTable(table, ctx)],
-  Worksheet: (worksheet, ctx) => [narrowWorksheet(worksheet, ctx)],
-  SlideShow: (slideShow, ctx) => [narrowSlideShow(slideShow, ctx)],
+  Worksheet: (worksheet, ctx) => [narrowWorksheet(worksheet, notesInPlace(ctx))],
+  SlideShow: (slideShow, ctx) => [narrowSlideShow(slideShow, notesInPlace(ctx))],
   DefinitionList: (definitionList, ctx) => [
     new DefinitionList({
       attr: narrowAttr(definitionList.attr, "DefinitionList", ctx),
@@ -1449,15 +1549,27 @@ export const narrow = <To extends Feature>(doc: Document, to: Profile<To>): Narr
         ),
       );
   const reasons = new Map(confined.map((onlyWithin) => [onlyWithin.feature, onlyWithin.reason]));
+  const notes: NoteList = [];
   const ctx: Ctx = {
     allowed,
-    outside: { allowed, reasons },
+    outside: {
+      allowed,
+      reasons,
+      rules: to.notWithin,
+      onlyWithin: to.onlyWithin,
+      fieldValues: to.fieldValues,
+    },
     rec: new Recorder(undefined, reasons),
     rules: to.notWithin,
     onlyWithin: to.onlyWithin,
     fieldValues: to.fieldValues,
     profile: to.features,
     whole: to.whole,
+    // a target with notes lacks them only in some nodes, and a second list would be confusing
+    notes:
+      !to.features.has("inline.note") && allowed.has("block.para")
+        ? Option.some(notes)
+        : Option.none(),
   };
   let blocks = [...doc.blocks];
 
@@ -1475,7 +1587,8 @@ export const narrow = <To extends Feature>(doc: Document, to: Profile<To>): Narr
     ctx.rec.drop("sheet.multiple", `kept first of ${worksheets.length} worksheets`);
   }
 
-  const narrowed = narrowBlocks(blocks, ctx);
+  const body = narrowBlocks(blocks, ctx);
+  const narrowed = [...body, ...notesSection(notes, ctx)];
   // `narrowBlocks` rebuilt every node through the `ctx.allowed` check, so the
   // tree uses only the target profile's features.
   const document = trustAs<To>(

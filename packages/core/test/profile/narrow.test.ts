@@ -17,7 +17,11 @@ import {
   DefinitionList,
   Emph,
   Header,
+  type Block,
+  HorizontalRule,
   type Inline,
+  LineBreak,
+  LineBlock,
   Link,
   Note,
   Placeholder,
@@ -29,6 +33,8 @@ import {
   strong,
   sheetRow,
   slide,
+  table as proseTable,
+  Space,
   slideShow,
   textBox,
   worksheet,
@@ -429,8 +435,16 @@ describe("narrow: structural rules (notWithin)", () => {
     const nested = new Note({ content: [para([str("c"), new Note({ content: [bold] })])] });
     const { document: out, loss } = narrow(document([header(1, [nested])]), WithNotes);
     expect(WithNotes.is(document([header(1, [nested])]))).toBe(false);
-    expect(out.blocks).toEqual([header(1, [new Note({ content: [para([str("c")])] })])]);
-    expect(loss.entries.map(({ detail }) => detail)).toEqual(["note dropped: notes have no notes"]);
+    expect(out.blocks).toEqual([
+      header(1, [
+        new Note({
+          content: [para([str("c"), new Space({}), str("["), strong([str("b")]), str("]")])],
+        }),
+      ]),
+    ]);
+    expect(loss.entries.map(({ detail }) => detail)).toEqual([
+      "note converted to text in brackets: notes have no notes",
+    ]);
   });
 
   test("unwraps one inside an inline, whichever the inline is", () => {
@@ -568,6 +582,78 @@ describe("narrow: structural rules (onlyWithin, fieldValues)", () => {
       expect(error.unsupported).toEqual(["block.header"]);
     }),
   );
+});
+
+const ref = (...content: ReadonlyArray<Inline>) => new Note({ content: [para(content)] });
+
+describe("narrow: content a target has no node for keeps its text", () => {
+  const Plain = defineProfile("plain", [
+    "block.para",
+    "block.horizontalRule",
+    "inline.str",
+    "inline.space",
+    "inline.lineBreak",
+    "inline.strong",
+  ]);
+  const only = (block: Block) => narrow(document([block]), Plain).document.blocks;
+
+  test("notes go to the end of the document, numbered in the order they are met", () => {
+    const doc = document([
+      para([str("a"), ref(str("first"), ref(strong([str("inner")]))), ref(str("last"))]),
+      para([str("b")]),
+    ]);
+    const { document: out, loss } = narrow(doc, Plain);
+    expect(out.blocks).toEqual([
+      para([str("a"), str("[1]"), str("[3]")]),
+      para([str("b")]),
+      new HorizontalRule({}),
+      para([str("[1]"), new Space({}), str("first"), str("[2]")]),
+      para([str("[2]"), new Space({}), strong([str("inner")])]),
+      para([str("[3]"), new Space({}), str("last")]),
+    ]);
+    expect(Plain.is(out)).toBe(true);
+    expect(loss.entries.map(({ path, severity }) => [path, severity])).toEqual([
+      [[0, 1], "converted"],
+      [[0, 1, 0, 1], "converted"],
+      [[0, 2], "converted"],
+    ]);
+  });
+
+  test("a note whose first block is no paragraph has its number before it", () => {
+    const note = new Note({ content: [new HorizontalRule({}), para([str("n")])] });
+    expect(only(para([note])).slice(2)).toEqual([
+      para([str("[1]"), new Space({})]),
+      new HorizontalRule({}),
+      para([str("n")]),
+    ]);
+  });
+
+  test("the notes in a table that becomes text are kept", () => {
+    const noted = proseTable({ rows: [[[para([str("a"), ref(str("n"))])]]] });
+    expect(blocksToText(only(noted))).toBe("a[1]\n\n[1] n");
+    const { document: sheet, loss } = narrow(document([noted]), Profiles.Csv);
+    expect(blocksToText(sheet.blocks)).toBe("a [n]");
+    expect(loss.entries[0]?.path).toEqual([0, "body", 0, 0, 0, 1]);
+  });
+
+  test("the notes of a slide stay on it, each a text in brackets", () => {
+    const rows = new CodeBlock({ text: "x\n  y" });
+    const show = slideShow([
+      slide([textBox([para([str("a"), new Note({ content: [para([str("b")]), rows] })])])]),
+    ]);
+    const Deck = defineProfile("deck", ["deck.slideShow", "shape.textBox", "block.para"]);
+    expect(blocksToText(narrow(document([show]), Deck).document.blocks)).toBe("a [b x y]");
+  });
+  test("lines stay apart", () => {
+    const lines = para([str("a"), new LineBreak({}), str("b")]);
+    expect(only(new LineBlock({ lines: [[str("a")], [str("b")]] }))).toEqual([lines]);
+    expect(only(new CodeBlock({ text: "a\nb" }))).toEqual([lines]);
+  });
+
+  test("a heading is a bold paragraph, and bold once", () => {
+    expect(only(header(2, [str("a")]))).toEqual([para([strong([str("a")])])]);
+    expect(only(header(2, [strong([str("a")])]))).toEqual([para([strong([str("a")])])]);
+  });
 });
 
 describe("per-node id facets", () => {
