@@ -14,21 +14,23 @@ import { textEncodingOf } from "./textEncoding.ts";
 const REPLACEMENT = "\uFFFD";
 
 /** Whether all of `bytes` is text in `encoding`. */
-const isValid = (bytes: Uint8Array, encoding: string): boolean =>
+export const isTextIn = (bytes: Uint8Array, encoding: string): boolean =>
   Result.isSuccess(Result.try(() => new TextDecoder(encoding, { fatal: true }).decode(bytes)));
 
 /**
- * The diagnostic for `text`, decoded from `content` or its start, when some of
+ * The diagnostic for `text`, decoded from `content` or its start (from `encoding`,
+ * or the one its byte order mark says), when some of
  * the bytes can't be read. A U+FFFD that the content itself has is not one.
  */
 export const undecodable = (
   format: string,
   content: Content,
   text: string,
+  encoding?: string,
 ): Option.Option<Diagnostic> => {
   if (Predicate.isTagged(content, "Text") || !text.includes(REPLACEMENT)) return Option.none();
-  const encoding = textEncodingOf(content.bytes);
-  if (isValid(content.bytes, encoding)) return Option.none();
+  const used = encoding ?? textEncodingOf(content.bytes);
+  if (isTextIn(content.bytes, used)) return Option.none();
   const count = text.split(REPLACEMENT).length - 1;
   return Option.some({
     format,
@@ -36,7 +38,7 @@ export const undecodable = (
     code: `${format}.undecodableText`,
     severity: "dropped-content",
     path: [],
-    detail: `${count} character(s) are not valid ${encoding.toUpperCase()} and are read as U+FFFD: text in another encoding has to be decoded first`,
+    detail: `${count} character(s) are not valid ${used.toUpperCase()} and are read as U+FFFD: text in another encoding has to be decoded first`,
   });
 };
 

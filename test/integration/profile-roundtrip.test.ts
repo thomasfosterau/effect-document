@@ -30,6 +30,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 import * as Rtf from "@thomasfosterau/effect-document/Rtf";
@@ -62,6 +63,7 @@ export const FORMATS: ReadonlyArray<readonly [Format<any, any>, Family]> = [
   [Pandoc.format, "prose"],
   [Markdown.format, "prose"],
   [Markdown.commonmarkFormat, "prose"],
+  [Html.format, "prose"],
 ];
 
 describe("write profiles round-trip", () => {

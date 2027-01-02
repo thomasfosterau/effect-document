@@ -12,6 +12,7 @@
     "packages/core/src/pandoc/cli.ts",
     "packages/core/src/encoding/index.ts",
     "packages/core/src/markdown/index.ts",
+    "packages/core/src/html/index.ts",
     "packages/core/src/ooxml/index.ts",
     "packages/core/src/ooxml/xlsx/index.ts",
     "packages/core/src/ooxml/docx/index.ts",
@@ -126,6 +127,10 @@
       {
         "name": "markdown",
         "patterns": ["packages/core/src/markdown/**", "packages/core/test/markdown/**"]
+      },
+      {
+        "name": "html",
+        "patterns": ["packages/core/src/html/**", "packages/core/test/html/**"]
       }
     ],
     "rules": [
@@ -171,6 +176,10 @@
       },
       {
         "from": "markdown",
+        "allow": ["core"]
+      },
+      {
+        "from": "html",
         "allow": ["core"]
       }
     ]
