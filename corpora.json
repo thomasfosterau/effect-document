@@ -52,6 +52,42 @@
       "paths": ["test/pdfs/*.pdf"],
       "licence": "Apache-2.0 (the repository); the test PDFs are gathered from many sources with their own terms",
       "vendorable": false
+    },
+    {
+      "id": "libreoffice",
+      "repository": "https://github.com/LibreOffice/core",
+      "commit": "4d3980bd272db9f224e2dcd2e72463c50223b9fe",
+      "paths": [
+        "sw/qa/extras/rtfimport/data/*.rtf",
+        "sw/qa/extras/rtfexport/data/*.rtf",
+        "sw/qa/core/data/rtf/pass/*.rtf"
+      ],
+      "licence": "MPL-2.0 (the repository); the files come from bug reports",
+      "vendorable": false
+    },
+    {
+      "id": "apache-tika",
+      "repository": "https://github.com/apache/tika",
+      "commit": "547ce4af36acac6006c4112351d575ead0a45595",
+      "paths": ["**/test-documents/*.rtf"],
+      "licence": "Apache-2.0",
+      "vendorable": true
+    },
+    {
+      "id": "striprtf",
+      "repository": "https://github.com/joshy/striprtf",
+      "commit": "3bf7d94328f54381b68ca38fe8a296e496d27232",
+      "paths": ["tests/**/*.rtf", "tests/**/*.txt"],
+      "licence": "BSD-3-Clause",
+      "vendorable": true
+    },
+    {
+      "id": "rtf.js",
+      "repository": "https://github.com/tbluemel/rtf.js",
+      "commit": "85fddf55b2f262bfd450769120c18c9ccef1f21c",
+      "paths": ["**/*.rtf"],
+      "licence": "MIT",
+      "vendorable": true
     }
   ]
 }

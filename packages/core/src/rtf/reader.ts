@@ -6,7 +6,8 @@
  * character formatting through groups (`{ }`), turns `\par` into paragraphs
  * and formatted text into runs (Str wrapped in Emph/Strong/Underline/
  * Strikeout), and skips destination groups it doesn't model (font/colour
- * tables, footnotes, field instructions, `\*` destinations). Cells and rows go
+ * tables, footnotes, field instructions, `\*` destinations). The text of a text
+ * box goes after the paragraph the box is anchored in. Cells and rows go
  * through a `TableStack`, which makes tables of them. From the
  * stylesheet it reads only which paragraph styles are headings, so `\sN` and
  * `\outlinelevelN` paragraphs become `Header`s.
@@ -50,6 +51,7 @@ import {
 import { skippedContent } from "../io/skipped.ts";
 import { limitNestingDepth } from "../io/reader.ts";
 import { DEFAULT_MAX_NESTING_DEPTH } from "../schema/depth.ts";
+import { CHARSET_CODE_PAGES, decoderFor, isLeadByte, latin1 } from "./codePages.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import type { Align } from "./table.ts";
 import { TableStack } from "./tableStack.ts";
@@ -77,6 +79,26 @@ interface State extends Fmt {
   styleDef: Option.Option<number>;
   /** Inside `\nesttableprops`, whose words describe a nested table's row though it has no text. */
   nestedRow: boolean;
+  /** The shape the group is in, until its text box starts. */
+  shape: Option.Option<Shape>;
+  /** Inside a shown `\upr`, whose `\ud` group has the text in Unicode. */
+  unicodeTwin: boolean;
+}
+
+/** A shape, and whether it has a text box. */
+interface Shape {
+  hasText: boolean;
+}
+
+/** What is being read where a text box starts, to go on with after it. */
+interface Anchor {
+  /** How many groups deep the text box is. */
+  readonly depth: number;
+  readonly para: Array<Inline>;
+  readonly props: ParagraphProperties;
+  readonly tables: TableStack;
+  /** The blocks of the text boxes the paragraph already has. */
+  readonly boxed: Array<Block>;
 }
 
 /** The properties of a paragraph, which hold until `\pard`. */
@@ -178,9 +200,7 @@ const DESTINATIONS = new Set([
   "object",
   "objdata",
   "nonshppict",
-  "shp",
   "shpinst",
-  "shprslt",
   // field instructions (the result, `\fldrslt`, is the visible text)
   "fldinst",
   // list numbering text, which is regenerated from the list definition
@@ -222,10 +242,12 @@ const SKIPPED_CONTENT = HashMap.make(
   // the picture, whose `nonshppict` twin is for older readers
   ["shppict", "pictures"],
   ["object", "embedded objects"],
-  ["shp", "shapes"],
   ["moMath", "equations"],
   ["moMathPara", "equations"],
 );
+
+/** The style words that may follow `\*` without starting a destination: `{\*\cs7 text}` is text. */
+const STYLE_WORDS: ReadonlyArray<string> = ["cs", "ds", "ts"];
 
 /** Control words that stand for a single character. */
 const SPECIAL_CHARACTERS = HashMap.fromIterable<string, string>(
@@ -256,128 +278,6 @@ const SYMBOL_TEXT = HashMap.make(
   ["-", "\u00ad"], // optional (soft) hyphen
   ["_", "\u2011"], // non-breaking hyphen
 );
-
-// ============================================================================
-// Code pages
-// ============================================================================
-
-/** `\fcharsetN` -> Windows code page. Charsets 1 (default) and 2 (symbol) use the document's. */
-const CHARSET_CODE_PAGES = HashMap.make(
-  [0, 1252],
-  [77, 10000],
-  [128, 932],
-  [129, 949],
-  [134, 936],
-  [136, 950],
-  [161, 1253],
-  [162, 1254],
-  [163, 1258],
-  [177, 1255],
-  [178, 1256],
-  [186, 1257],
-  [204, 1251],
-  [222, 874],
-  [238, 1250],
-);
-
-/** A Windows code page's WHATWG encoding label, or none if unsupported. */
-const codePageLabel = (cp: number): Option.Option<string> => {
-  if (cp === 874) {
-    return Option.some("windows-874");
-  } else if (cp === 932) {
-    return Option.some("shift_jis");
-  } else if (cp === 936) {
-    return Option.some("gbk");
-  } else if (cp === 949) {
-    return Option.some("euc-kr");
-  } else if (cp === 950) {
-    return Option.some("big5");
-  } else if (cp === 10000) {
-    return Option.some("macintosh");
-  } else if (cp === 10007) {
-    return Option.some("x-mac-cyrillic");
-  } else if (cp === 20866) {
-    return Option.some("koi8-r");
-  } else if (cp === 21866) {
-    return Option.some("koi8-u");
-  } else if (cp === 54936) {
-    return Option.some("gb18030");
-  } else if (cp === 65001) {
-    return Option.some("utf-8");
-  }
-  if (cp >= 1250 && cp <= 1258) return Option.some(`windows-${cp}`);
-  if (cp >= 28592 && cp <= 28606) return Option.some(`iso-8859-${cp - 28590}`);
-  return Option.none();
-};
-
-/** Decodes a run of bytes in one code page. */
-type Decode = (bytes: Uint8Array) => string;
-
-/**
- * cp1252's 0x80–0x9F, per the WHATWG `windows-1252` index (the five bytes
- * cp1252 leaves undefined, 0x81, 0x8D, 0x8F, 0x90 and 0x9D, map to the C1
- * control of the same value). Every other byte is its Latin-1 code point.
- */
-const CP1252_C1 =
-  "\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f" +
-  "\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178";
-
-/**
- * Decodes cp1252 by table rather than through `TextDecoder`: Node 22's
- * `TextDecoder("windows-1252")` decodes 0x80–0x9F as Latin-1 C1 controls
- * (`\u0093` for a left double quote) instead of the cp1252 characters, and the
- * packages support Node 22.
- */
-const decodeCp1252: Decode = (bytes) =>
-  globalThis.Array.from(bytes, (byte) =>
-    byte >= 0x80 && byte <= 0x9f ? CP1252_C1.charAt(byte - 0x80) : String.fromCharCode(byte),
-  ).join("");
-
-const decoders = new Map<number, Decode>();
-
-/** A decoder for a code page; unsupported ones (437, 850, ...) decode as cp1252. */
-const decoderFor = (cp: number): Decode => {
-  let decoder = decoders.get(cp);
-  if (decoder === undefined) {
-    const label = Option.getOrElse(codePageLabel(cp), () => "windows-1252");
-    decoder =
-      label === "windows-1252"
-        ? decodeCp1252
-        : Result.getOrElse(
-            Result.map(
-              // any WHATWG encoding label is accepted at runtime (and an
-              // unknown one throws, which falls back to cp1252 below)
-              Result.try(() => new TextDecoder(label)),
-              (textDecoder): Decode =>
-                (bytes) =>
-                  textDecoder.decode(bytes),
-            ),
-            () => decodeCp1252,
-          );
-    decoders.set(cp, decoder);
-  }
-  return decoder;
-};
-
-/** Whether `byte` starts a two-byte character in a double-byte code page. */
-const isLeadByte = (cp: number, byte: number): boolean => {
-  if (cp === 932) {
-    return (byte >= 0x81 && byte <= 0x9f) || (byte >= 0xe0 && byte <= 0xfc);
-  } else if (cp === 936 || cp === 949 || cp === 950 || cp === 54936) {
-    return byte >= 0x81 && byte <= 0xfe;
-  } else {
-    return false;
-  }
-};
-
-/** Bytes as a string of the same char codes: RTF is 7-bit ASCII, so bytes are not UTF-8. */
-const latin1 = (bytes: Uint8Array): string => {
-  let out = "";
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    out += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  }
-  return out;
-};
 
 // ============================================================================
 // Lexer
@@ -489,10 +389,18 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
 
   // the paper's width and margins, in twips, by control word
   const page = { paperw: 12240, margl: 1800, margr: 1800 };
-  const tables = new TableStack(blocks, () => {
+  const textWidth = (): number => {
     const width = page.paperw - page.margl - page.margr;
     return width > 0 ? width : 8640;
-  });
+  };
+  let tables = new TableStack(blocks, textWidth);
+  const shapes: Array<Shape> = [];
+  // the text boxes being read, the innermost last, and the blocks of those
+  // the current paragraph is the anchor of
+  const anchors: Array<Anchor & { readonly blocks: Array<Block> }> = [];
+  let boxed: Array<Block> = [];
+  // whether a `\*` has been read, and the word after it not yet
+  let starred = false;
 
   // code pages: the document's (\ansicpg), and each font's (\fcharset, \cpg)
   let documentCodePage = 1252;
@@ -513,6 +421,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       fontTable: false,
       styleDef: Option.none(),
       nestedRow: false,
+      shape: Option.none(),
+      unicodeTwin: false,
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
@@ -564,8 +474,17 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     if (style !== undefined && styleName(style).toLowerCase() === "caption") tables.caption(block);
     return Option.some(block);
   };
+  /** End the paragraph: its block, if it has any content, and the text boxes anchored in it. */
   const flushPara = (depth = props.depth): void => {
     tables.paragraph(depth, takePara(), props.align);
+    for (const block of boxed) tables.paragraph(depth, Option.some(block), props.align);
+    boxed = [];
+  };
+  /** Whether the paragraph has any content, or the anchor of any. */
+  const hasContent = (): boolean => {
+    flushBytes();
+    flushText();
+    return Array.isReadonlyArrayNonEmpty(para) || Array.isReadonlyArrayNonEmpty(boxed);
   };
   const append = (text: string): void => {
     // a heading style's own bold (repeated inline for readers that ignore styles) isn't Strong
@@ -655,8 +574,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     (state) => {
       if (state.skip) return;
       // a paragraph with no text of its own only gives the cell its alignment
-      const last = takePara();
-      if (Option.isSome(last)) tables.paragraph(depth(), last, props.align);
+      if (hasContent()) flushPara(depth());
       tables.endCell(depth(), props.align);
       if (props.depth === 0) {
         props.depth = 1;
@@ -667,9 +585,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     (depth: () => number): WordHandler =>
     (state) => {
       if (!isRow(state)) return;
-      const last = takePara();
-      if (Option.isSome(last))
-        tables.paragraph(tables.isInRow(depth()) ? depth() : props.depth, last, props.align);
+      if (hasContent()) flushPara(tables.isInRow(depth()) ? depth() : props.depth);
       tables.endRow(depth());
       if (props.impliedDepth) {
         props.depth = 0;
@@ -681,6 +597,43 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     (state, on, count = 0) => {
       if (isRow(state)) tables.define(state.nestedRow ? nestedDepth() : 1, word, count, on);
     };
+  const isInShown = (): boolean => {
+    const outer = stack[stack.length - 2];
+    return outer !== undefined && isShown(outer);
+  };
+  /** A shape (`\shp`, or Word 6's `\do`): only the text of its text box is read. */
+  const startShape: WordHandler = (state) => {
+    state.skip = true;
+    // one of a group of shapes is part of the group
+    if (!isInShown()) return;
+    const shape: Shape = { hasText: false };
+    shapes.push(shape);
+    state.shape = Option.some(shape);
+  };
+  /** The text of a shape's text box, which is read as a document of its own up to the group's end. */
+  const startTextBox: WordHandler = (state) => {
+    if (Option.isNone(state.shape)) return;
+    state.shape.value.hasText = true;
+    Object.assign(state, plainFmt, { skip: false, font: Option.none(), shape: Option.none() });
+    flushText();
+    const box: Array<Block> = [];
+    anchors.push({ depth: stack.length, para, props, tables, boxed, blocks: box });
+    para = [];
+    props = plainParagraph();
+    tables = new TableStack(box, textWidth);
+    boxed = [];
+  };
+  /** End the text boxes the group that has just closed was in, or every one. */
+  const endTextBoxes = (depth: number): void => {
+    for (let anchor = anchors.at(-1); anchor !== undefined; anchor = anchors.at(-1)) {
+      if (anchor.depth <= depth) return;
+      flushPara();
+      tables.end();
+      anchors.pop();
+      ({ para, props, tables } = anchor);
+      boxed = [...anchor.boxed, ...anchor.blocks];
+    }
+  };
   const alignment = (align: Option.Option<Align>): WordHandler =>
     paraProperty(() => {
       props.align = align;
@@ -786,6 +739,24 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       uc: (state, _, count) => {
         if (count !== undefined && count >= 0) state.uc = count;
       },
+      shp: startShape,
+      shpgrp: startShape,
+      do: startShape,
+      shptxt: startTextBox,
+      dptxbxtext: startTextBox,
+      // the shape again, for readers without shapes
+      shprslt: (state) => {
+        state.skip = true;
+        state.shape = Option.none();
+      },
+      upr: (state) => {
+        state.unicodeTwin = !state.skip;
+        state.skip = true;
+      },
+      ud: (state) => {
+        state.skip = !state.unicodeTwin;
+        state.unicodeTwin = false;
+      },
       fonttbl: (state) => {
         state.skip = true;
         state.fontTable = true;
@@ -796,8 +767,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   /** Record a destination whose content is left out, unless the group around it is not shown either. */
   const noteSkipped = (word: string): void => {
     const kind = HashMap.get(SKIPPED_CONTENT, word);
-    const outer = stack[stack.length - 2];
-    if (Option.isSome(kind) && outer !== undefined && isShown(outer)) skipped.push(kind.value);
+    if (Option.isSome(kind) && isInShown()) skipped.push(kind.value);
   };
 
   /** Handle a control word. Returns the number of fallback characters to skip. */
@@ -805,6 +775,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     const on = param !== "0";
     const currentUndefined = param === "" ? undefined : Number(param);
     const state = top();
+    if (starred && !STYLE_WORDS.includes(word)) state.skip = true;
+    starred = false;
     if (Option.isSome(state.styleDef) || word === "stylesheet") {
       styleSheetWord(state, word, on, currentUndefined);
       return 0;
@@ -867,7 +839,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   const symbol = (sym: string): void => {
     const text = HashMap.get(SYMBOL_TEXT, sym);
     if (Option.isSome(text)) pushText(text.value);
-    else if (sym === "*") top().skip = true;
+    else if (sym === "*") starred = true;
     // other control symbols (\| formula, \: index subentry, ...) have no text
   };
 
@@ -886,8 +858,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     flushBytes();
     if (group) flushText();
     if (Predicate.isTagged(token, "Open")) stack.push(cloneState(top()));
-    else if (Predicate.isTagged(token, "Close")) stack.pop();
-    else if (Predicate.isTagged(token, "Word"))
+    else if (Predicate.isTagged(token, "Close")) {
+      stack.pop();
+      endTextBoxes(stack.length);
+    } else if (Predicate.isTagged(token, "Word"))
       fallback = handleControlWord(token.word, token.param);
     else if (Predicate.isTagged(token, "Symbol")) symbol(token.symbol);
     // a Bin token's binary data (pictures, objects) is never text
@@ -904,8 +878,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       if (stack.length === 1) break;
     }
   }
+  endTextBoxes(0);
   flushPara();
   tables.end();
+  for (const { hasText } of shapes) if (!hasText) skipped.push("shapes");
   return { blocks, skipped };
 };
 
