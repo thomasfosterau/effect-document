@@ -32,7 +32,8 @@
     "vite.package.ts",
     "scripts/bench-ab.mjs",
     "scripts/check-dist-imports.mjs",
-    "scripts/fetch-corpora.mjs"
+    "scripts/fetch-corpora.mjs",
+    "scripts/verify-release-artifact.ts"
   ],
   "ignorePatterns": ["**/dist/**", "**/coverage/**"],
   "ignoreDependencies": [

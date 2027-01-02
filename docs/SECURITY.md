@@ -11,7 +11,7 @@ The readers parse files from anywhere and are written to fail, not hang or crash
 ## Supply chain
 
 - Releases use npm [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC); there is no npm token. Provenance is attached once the repository is public.
-- Privileged release jobs install with `--frozen-lockfile --ignore-scripts`, publish with `vp pm publish -- --ignore-scripts` (`vp run release`, after `check:dist` on the same commit; the consumer `check:pack`, which installs from the registry, runs only in CI), and use no dependency cache. Publishing needs approval in the protected `release` environment.
+- The release builds and packs in a job with no publishing rights. The job that can publish to npm installs no dependency, checks each tarball's SHA-256 and publishes with `vp pm publish -- --ignore-scripts`. Release jobs use no dependency cache and install with `--frozen-lockfile --ignore-scripts`; the consumer `check:pack`, which installs from the registry, runs only in CI. Publishing needs approval in the protected `release` environment.
 - Workflows default to `permissions: {}` and pin actions to full commit SHAs.
 - pnpm's `minimumReleaseAge` holds new versions for 24 hours; Dependabot waits a day.
 - [Socket](https://socket.dev) scans dependencies (`socket.yml`), except the private `bench/` package.

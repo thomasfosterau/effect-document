@@ -61,7 +61,7 @@ Say in the PR body which gates couldn't run. CI ([ci.yml](../.github/workflows/c
 
 ## Changesets
 
-Every change to the published package's behaviour or its emitted `.d.ts` (doc comments included, as a `patch`) needs a changeset: `vp exec changeset`. Docs, CI and tooling changes need none. Never version or publish by hand: the Release workflow opens the "chore: version packages" PR and publishes once the owner merges it, with `vp run release` (`check:dist`, then `vp pm publish -r` and `changeset git-tag`; there is no publish script). `vp run release:dry-run` shows what it would publish ([PUBLISHING.md](PUBLISHING.md)).
+Every change to the published package's behaviour or its emitted `.d.ts` (doc comments included, as a `patch`) needs a changeset: `vp exec changeset`. Docs, CI and tooling changes need none. Never version or publish by hand: the Release workflow opens the "chore: version packages" PR and publishes once the owner merges it: one job builds and packs, another checks and publishes the tarballs, a third tags them. `vp run release:dry-run` shows what it would publish ([PUBLISHING.md](PUBLISHING.md)).
 
 ## Dependencies
 
