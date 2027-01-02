@@ -2,9 +2,10 @@
  * The import graph of each entry point, walked through `src/`: which of the
  * package's dependencies a consumer loads by importing that subpath. The core
  * entries reach none of `fflate`, `@thomasfosterau/effect-ext` (only
- * `/Encoding` does) and the optional `@thomasfosterau/effect-parse` peer, so a
- * consumer who uses no format bundles none of them and needs no effect-parse
- * installed; `/Pdf*` needs no effect-parse.
+ * `/Encoding` does) and the optional `@thomasfosterau/effect-parse` and
+ * `@thomasfosterau/effect-xml` peers, so a consumer who uses no format bundles
+ * none of them and needs neither peer installed; `/Pdf*` needs no effect-parse,
+ * and only the OOXML entries need effect-xml.
  * `scripts/check-dist-imports.mjs` checks the same of the built `dist/`.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -112,6 +113,7 @@ layer(ModuleGraph.layer)("module graph", (it) => {
     Effect.gen(function* () {
       const graph = yield* ModuleGraph;
       const parse = "@thomasfosterau/effect-parse";
+      const xml = "@thomasfosterau/effect-xml";
       expect(Object.fromEntries(graph)).toEqual({
         index: [],
         Document: [],
@@ -124,10 +126,10 @@ layer(ModuleGraph.layer)("module graph", (it) => {
         PandocCli: [],
         Encoding: ["@thomasfosterau/effect-ext"],
         Markdown: [parse],
-        ooxml: [parse, "fflate"],
-        Xlsx: [parse, "fflate"],
-        Docx: [parse, "fflate"],
-        Pptx: [parse, "fflate"],
+        ooxml: [parse, xml, "fflate"],
+        Xlsx: [parse, xml, "fflate"],
+        Docx: [parse, xml, "fflate"],
+        Pptx: [parse, xml, "fflate"],
         Pdf: ["fflate"],
         PdfCos: ["fflate"],
         iwork: [parse, "fflate"],

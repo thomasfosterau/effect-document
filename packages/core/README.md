@@ -11,9 +11,10 @@ A type-safe, profile-based universal document schema for [Effect](https://effect
 pnpm add effect @thomasfosterau/effect-document
 # for /csv, /rtf, /ooxml, /iwork or /Markdown:
 pnpm add @thomasfosterau/effect-parse
+pnpm add @thomasfosterau/effect-xml # XLSX, DOCX and PPTX
 ```
 
-`effect` (`^4.2.0`) is a peer dependency; `@thomasfosterau/effect-parse` (`^0.11.0`) is an optional peer, needed only by the formats written on it.
+`effect` (`^4.2.0`) is a peer dependency; `@thomasfosterau/effect-parse` (`^0.11.0`) is an optional peer, needed only by the formats written on it, and `@thomasfosterau/effect-xml` (`^0.9.1`) one needed only by XLSX, DOCX and PPTX.
 
 ## Example
 

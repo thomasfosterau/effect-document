@@ -113,7 +113,7 @@ describe("parseXml", () => {
   test("throws on malformed input", () => {
     expect(() => parseXml("")).toThrow("expected root element");
     expect(() => parseXml("just text")).toThrow("expected root element");
-    expect(() => parseXml("<unclosed")).toThrow("found end of input");
+    expect(() => parseXml("<unclosed")).toThrow("Unexpected end of input");
   });
 
   test("keeps CDATA verbatim and accepts a byte order mark", () => {
@@ -131,7 +131,7 @@ describe("parseXml", () => {
     expect(failure("<a>").message).toContain("closing tag");
     expect(failure('<a x="1>').position).toEqual({ line: 1, column: 9 });
     expect(failure("<a x=1/>").message).toContain("attribute value");
-    expect(failure("<a><!-- x</a>").message).toContain('"-->"');
+    expect(failure("<a><!-- x</a>").message).toContain("Unexpected end of input");
   });
 
   test("rejects content after the root element", () => {
@@ -158,10 +158,18 @@ describe("hardening", () => {
     expect(findAll(root, "a")).toHaveLength(depth - 1);
   });
 
-  test("parseXmlResult never throws, and invalid character references become U+FFFD", () => {
+  test("parseXmlResult never throws, and what XML does not allow fails", () => {
     expect(Result.isFailure(parseXmlResult("<a>".repeat(50_000)))).toBe(true);
-    expect(parseXml("<a>&#99999999;&#xD800;&#65;</a>").text).toBe("��A");
+    for (const text of ["&#99999999;", "&#xD800;", "&#1;", "a & b", "\u0001", "]]>"])
+      expect(Result.isFailure(parseXmlResult(`<a>${text}</a>`)), text).toBe(true);
+    expect(parseXml("<a>&#65;&#x1F600;</a>").text).toBe("A\u{1F600}");
     expect(unescapeXml("&amp;lt;")).toBe("&lt;");
+  });
+
+  test("line ends and attribute values are normalized, as XML requires", () => {
+    const root = parseXml(`<a b="x\ny\tz" c="x&#10;y">1\r\n2\r3</a>`);
+    expect(root.text).toBe("1\n2\n3");
+    expect(root.attrs).toEqual({ b: "x y z", c: "x\ny" });
   });
 
   test("resolves element namespaces, and getAttr prefers the element's own namespace", () => {
@@ -186,9 +194,10 @@ describe("hardening", () => {
     expect(root.children.map((child) => child.text)).toEqual(["fallback", "understood"]);
   });
 
-  test("a DOCTYPE with an internal subset is skipped and its entities never expanded", () => {
-    const root = parseXml(`<!DOCTYPE a [ <!ENTITY e "boom"> <!ELEMENT a ANY> ]><a>&e;</a>`);
-    expect(root.text).toBe("&e;");
+  test("a DOCTYPE with an internal subset is read past, and its entities never expanded", () => {
+    const subset = `<!DOCTYPE a [ <!ENTITY e "boom"> <!ELEMENT a ANY> ]>`;
+    expect(parseXml(`${subset}<a>x</a>`).text).toBe("x");
+    expect(failure(`${subset}<a>&e;</a>`).message).toContain("unknown entity");
   });
 
   test("invalid names and duplicate attributes are rejected", () => {
@@ -248,6 +257,7 @@ describe("the fast content scanner (parseXmlResult with fastContentOf)", () => {
     `<c r="F1" t="b" ><v>1</v></c>`,
     `\n  `,
     `<c r="G1"><v>&#x41;&lt;&#65;</v></c>`,
+    `<c r="H1" t="inlineStr"><is><t>line&#10;break&#13;&#x9;</t></is></c>`,
   ];
   const odd: Array.NonEmptyReadonlyArray<string> = [
     `<!-- a comment -->`,
@@ -264,6 +274,16 @@ describe("the fast content scanner (parseXmlResult with fastContentOf)", () => {
     `<c r="A11"><v>1</c>`,
     `<c r="A12">`,
     `</row>`,
+    `<c r="A13"><v>1\r2</v></c>`,
+    `<c r="A14"><v>&#1;</v></c>`,
+    `<c r="A15"><v>&#xD800;&#x10FFFF;</v></c>`,
+    `<c r="A16"><v>&e;</v></c>`,
+    `<c r="A17"><v>a ]]> b</v></c>`,
+    `<c r="A18" s="1\t2"/>`,
+    `<c r="A19" s="a<b"/>`,
+    `<c r="A20"><v>\u0001</v></c>`,
+    `<c r="A21"><v>a & b</v></c>`,
+    `<c r="A22"><v>\uFFFE</v></c>`,
   ];
   const row = (oddOnes: boolean) =>
     `<row r="${1 + next(9)}"${next(2) === 0 ? ` spans="1:3"` : ""}>` +

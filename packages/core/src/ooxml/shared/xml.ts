@@ -1,25 +1,19 @@
 /**
- * Minimal XML utilities shared by the OOXML formats (xlsx, docx, pptx).
- *
- * OOXML is regular, attribute-driven XML; a small effect-parse grammar handles
- * the subset OOXML uses (elements, attributes, text content, self-closing
- * tags, declarations, comments, CDATA) and reports malformed input with its
- * line and column. The tree is built iteratively, so deep nesting can't
- * overflow the stack, and parsing never throws from `parseXmlResult`.
- *
- * This is not a general XML parser: entities are never declared or expanded
- * (a DOCTYPE's internal subset is skipped). Each element's namespace is
- * resolved into `ns`, but elements are still navigated by their local names
- * (`<w:p>`, `<a:p>` and `<p:sp>` are all "p"); attribute keys keep their
- * prefixes and `getAttr` matches either. Markup Compatibility
- * `mc:AlternateContent` is resolved while parsing: an `mc:Choice` whose
- * required namespaces are understood, otherwise the `mc:Fallback`.
+ * The XML layer of the OOXML formats (XLSX, DOCX, PPTX): effect-xml's strict
+ * tokenizer feeds a tree of elements navigated by local name, so Transitional
+ * and Strict files read alike. Entities are never expanded. Markup
+ * Compatibility (`mc:AlternateContent`) is resolved while parsing.
  */
 
 import * as Array from "effect/Array";
-import { Compiler, Input, ParseError, Parser, Token } from "@thomasfosterau/effect-parse";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import { Input, ParseError } from "@thomasfosterau/effect-parse";
+import * as Limits from "@thomasfosterau/effect-xml/Limits";
+import type { Position } from "@thomasfosterau/effect-xml/Position";
+import * as Sax from "@thomasfosterau/effect-xml/Sax";
+import type { SaxError } from "@thomasfosterau/effect-xml/XmlError";
 
 // ============================================================================
 // Escaping
@@ -102,182 +96,42 @@ const localName = (name: string): string => {
   return colon === -1 ? name : name.substring(colon + 1);
 };
 
-// ---- grammar ---------------------------------------------------------------
+// ---- tokenizing ------------------------------------------------------------
 //
-// The grammar only tokenizes (tags, text, CDATA, comments, declarations); the
-// element tree is built from the tokens on an explicit stack, so nesting depth
-// is limited by memory rather than the call stack.
-
-const space = " \t\r\n";
-const ws = Token.takeWhile(space);
-const ws1 = Token.takeWhile(space, { min: 1 });
-
-const isNameStartCode = (code: number): boolean =>
-  (code >= 97 && code <= 122) ||
-  (code >= 65 && code <= 90) ||
-  code === 95 ||
-  code === 58 ||
-  code >= 0xc0;
-const isNameStart = (ch: string): boolean => isNameStartCode(ch.charCodeAt(0));
-const isNameChar = (ch: string): boolean => {
-  const code = ch.charCodeAt(0);
-  return (
-    isNameStartCode(code) ||
-    (code >= 48 && code <= 57) ||
-    code === 45 ||
-    code === 46 ||
-    code === 0xb7
-  );
-};
-const xmlName = Token.takeWhile(isNameChar, { min: 1 }).pipe(
-  Parser.filter((name) => isNameStart(name[0]!)),
-  Parser.expected("name"),
-);
-
-const quoted = (quote: string) =>
-  Parser.preceded(
-    Token.literal(quote),
-    Parser.cut(Parser.terminated(Token.takeTill(quote), Token.literal(quote))),
-  );
-const attribute = Parser.separatedPair(
-  xmlName,
-  Parser.seq(ws, Token.literal("="), ws),
-  Parser.map(Parser.alt(quoted('"'), quoted("'")), unescapeXml).pipe(
-    Parser.expected("attribute value"),
-  ),
-);
-/** An element's attributes as they are parsed, and the first name given twice, if any. */
-interface AttributesSoFar {
-  readonly attrs: Record<string, string>;
-  duplicate: string | undefined;
-}
+// The element tree is built from the tokenizer's events on an explicit stack,
+// so nesting depth is limited by memory rather than the call stack. Matched
+// tags, unique attributes and a single root are this builder's to check.
 
 /**
- * Take one attribute into the element's: the first repeated name is kept
- * for the failure. `__proto__` is defined as an own property, as
- * `Object.fromEntries` does, never set as the prototype.
+ * No positions per event: a failure asks for its own, which costs nothing
+ * until then. No limits: the package's already bound a part's size, and
+ * nothing here recurses over the nesting.
  */
-const addAttribute = (acc: AttributesSoFar, [name, value]: readonly [string, string]) => {
-  if (Object.hasOwn(acc.attrs, name)) acc.duplicate ??= name;
-  else if (name === "__proto__")
-    Object.defineProperty(acc.attrs, name, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  else acc.attrs[name] = value;
-  return acc;
-};
+const SAX_OPTIONS: Sax.ForEachOptions = { positions: false, limits: Limits.unlimited };
 
 /**
- * An element's attributes, built into its record as they are parsed (no
- * array of pairs per element: this runs once per element of every part,
- * bench/xlsx.bench.ts); a name given twice fails the element.
+ * Take a start tag's attributes into `attrs`: the first name given twice, if
+ * any. `__proto__` is defined as an own property, as `Object.fromEntries`
+ * does, never set as the prototype.
  */
-const attributes = Parser.fold(Parser.preceded(ws1, attribute), {
-  init: (): AttributesSoFar => ({ attrs: {}, duplicate: undefined }),
-  f: addAttribute,
-}).pipe(
-  Parser.filterOrFail(
-    (acc) => acc.duplicate === undefined,
-    (acc) => `duplicate attribute "${acc.duplicate}"`,
-  ),
-  Parser.map((acc): Record<string, string> => acc.attrs),
-);
-
-/** `open ... close`, committed once `open` has matched. */
-const section = (open: string, close: string) =>
-  Parser.preceded(
-    Token.literal(open),
-    Parser.cut(Parser.terminated(Token.takeUntil(close), Token.literal(close))),
-  );
-const comment = section("<!--", "-->").pipe(Parser.expected("comment"));
-const declaration = section("<?", "?>").pipe(Parser.expected("processing instruction"));
-const cdata = section("<![CDATA[", "]]>").pipe(Parser.expected("CDATA section"));
-/** `<!DOCTYPE ...>`, including an internal subset `[...]`; entities are never expanded. */
-const doctype = Parser.preceded(
-  Token.literal("<!"),
-  Parser.cut(
-    Parser.seq(Token.takeTill("[>"), Parser.opt(section("[", "]")), ws, Token.literal(">")),
-  ),
-).pipe(Parser.expected("declaration"));
-const text = Parser.map(Token.takeTill("<", { min: 1 }), unescapeXml).pipe(Parser.expected("text"));
-
-type XmlToken =
-  | {
-      readonly k: "open";
-      readonly name: string;
-      readonly attrs: Record<string, string>;
-      readonly empty: boolean;
-      readonly at: number;
-    }
-  | { readonly k: "close"; readonly name: string; readonly at: number }
-  | { readonly k: "text"; readonly text: string; readonly at: number }
-  | null;
-
-const openTag: Parser.Parser<XmlToken, string> = Parser.preceded(
-  // `</`, `<!` and `<?` are closing tags, comments/CDATA/DOCTYPE and PIs
-  Parser.seq(Token.literal("<"), Parser.not(Token.oneOf("/!?"))),
-  Parser.cut(
-    Parser.map(
-      Parser.seq(
-        Parser.location,
-        xmlName,
-        attributes,
-        ws,
-        Parser.alt(Parser.as(Token.literal("/>"), true), Parser.as(Token.literal(">"), false)).pipe(
-          Parser.expected('">" or "/>"'),
-        ),
-      ),
-      ([at, tag, attrs, , empty]): XmlToken => ({ k: "open", name: tag, attrs, empty, at }),
-    ),
-  ),
-);
-
-const closeTag: Parser.Parser<XmlToken> = Parser.map(
-  Parser.seq(
-    Parser.location,
-    Parser.delimited(
-      Token.literal("</"),
-      Parser.cut(xmlName),
-      Parser.cut(Parser.seq(ws, Token.literal(">"))),
-    ),
-  ),
-  ([at, tag]): XmlToken => ({ k: "close", name: tag, at: at + 2 }),
-).pipe(Parser.expected("closing tag"));
-
-const textToken: Parser.Parser<XmlToken> = Parser.map(
-  Parser.seq(Parser.location, text),
-  ([at, target]): XmlToken => ({ k: "text", text: target, at }),
-);
-
-const cdataToken: Parser.Parser<XmlToken> = Parser.map(
-  Parser.seq(Parser.location, cdata),
-  ([at, target]): XmlToken => ({ k: "text", text: target, at }),
-);
-
-const xmlToken: Parser.Parser<XmlToken, string> = Parser.alt<
-  [
-    Parser.Parser<XmlToken>,
-    Parser.Parser<XmlToken, string>,
-    Parser.Parser<XmlToken>,
-    Parser.Parser<XmlToken>,
-    Parser.Parser<XmlToken>,
-    Parser.Parser<XmlToken>,
-    Parser.Parser<XmlToken>,
-  ]
->(
-  // most frequent first; the `<!`/`<?` forms are only tried after `<name`
-  // and `</name` have been ruled out by their first characters
-  textToken,
-  openTag.pipe(Parser.expected("element")),
-  closeTag,
-  cdataToken,
-  Parser.as(comment, null),
-  Parser.as(declaration, null),
-  Parser.as(doctype, null),
-);
+const takeAttributes = (
+  attributes: ReadonlyArray<Sax.Attribute>,
+  attrs: Record<string, string>,
+): string | undefined => {
+  // oxlint-disable-next-line effect/imperative-loops -- once per attribute of every element: no closure per element
+  for (const { name, value } of attributes) {
+    if (Object.hasOwn(attrs, name)) return name;
+    if (name === "__proto__")
+      Object.defineProperty(attrs, name, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    else attrs[name] = value;
+  }
+  return undefined;
+};
 
 // ---- tree building ---------------------------------------------------------
 
@@ -372,7 +226,6 @@ const needsScope = (attrs: Record<string, string>): boolean => {
 /** Parsed elements' in-scope namespace declarations, for `getAttr`. */
 const elementScopes = new WeakMap<XmlElement, Scope>();
 
-type TokenOf<K extends string> = Extract<NonNullable<XmlToken>, { readonly k: K }>;
 /**
  * A tree-building failure, found as tokens arrive and turned into a
  * `ParseError` against the input once the whole input has tokenized (so a
@@ -396,73 +249,111 @@ const pending = (
 interface Frame {
   readonly el: MutableElement;
   readonly raw: string;
-  readonly at: number;
   readonly scope: Scope;
+  /** Where the element's name starts, when the builder records it (else -1). */
+  readonly at: number;
 }
 
+/** Where the event being read starts, in the tokenized text. */
+type Locate = () => Position;
+
 /**
- * The open elements while tokens arrive, built as each token is parsed (so
- * no token outlives its step); the first failure is kept, and later tokens
- * are only tokenized.
+ * The open elements while events arrive, so that no event outlives its step;
+ * the first failure is kept, and later events are only tokenized. `shift` is
+ * what the tokenized text lacks of the input (a byte order mark). Recording
+ * where each element opens costs a position per element, so that is done only
+ * to report a mismatched closing tag found without it.
  */
 class TreeBuilder {
   root: MutableElement | undefined = undefined;
   readonly stack: Frame[] = [];
   failure: Failure = undefined;
+  /** Whether the first failure is a closing tag that does not match its element. */
+  mismatched = false;
+  private readonly shift: number;
+  private readonly recordOpenings: boolean;
 
-  /** Take one token into the tree, keeping the first failure. */
-  step(token: XmlToken): this {
-    if (token === null || this.failure !== undefined) return this;
-    this.failure =
-      token.k === "text"
-        ? this.text(token)
-        : token.k === "open"
-          ? this.open(token)
-          : this.close(token);
-    return this;
+  constructor(shift: number, recordOpenings: boolean) {
+    this.shift = shift;
+    this.recordOpenings = recordOpenings;
   }
 
-  get top(): Frame | undefined {
+  /** Take one event into the tree, keeping the first failure. */
+  step(event: Sax.SaxEvent, locate: Locate): void {
+    if (this.failure !== undefined) return;
+    // oxlint-disable-next-line effect/prefer-match-over-switch, effect/avoid-direct-tag-checks -- once per event of every part
+    switch (event._tag) {
+      case "StartElement":
+        this.failure = this.open(event, locate);
+        break;
+      case "EndElement":
+        this.failure = this.close(event.name, locate);
+        break;
+      case "Text":
+      case "CData":
+        this.failure = this.text(event.data, locate);
+        break;
+      default:
+      // comments, processing instructions, the declaration and the DOCTYPE are not part of the tree
+    }
+  }
+
+  private get top(): Frame | undefined {
     return this.stack[this.stack.length - 1];
   }
 
-  text(token: TokenOf<"text">): Failure {
+  private at(locate: Locate): number {
+    return locate().offset + this.shift;
+  }
+
+  private text(data: string, locate: Locate): Failure {
     const top = this.top;
-    if (top !== undefined) top.el.text += token.text;
-    else if (token.text.trim() !== "") {
+    if (top !== undefined) top.el.text += data;
+    else if (data.trim() !== "") {
       const what = this.root === undefined ? "root element" : "end of input";
-      return pending(token.at, `expected ${what}`, [what]);
+      return pending(this.at(locate), `expected ${what}`, [what]);
     }
     return undefined;
   }
 
-  open(token: TokenOf<"open">): Failure {
+  private open(
+    event: Extract<Sax.SaxEvent, { readonly _tag: "StartElement" }>,
+    locate: Locate,
+  ): Failure {
     const top = this.top;
     if (top === undefined && this.root !== undefined)
-      return pending(token.at - 1, "expected end of input", ["end of input"]);
-    const scope = withDeclarations(top?.scope ?? BASE_SCOPE, token.attrs);
+      return pending(this.at(locate), "expected end of input", ["end of input"]);
+    const name: string = event.name;
+    const attrs: Record<string, string> = {};
+    const duplicate = takeAttributes(event.attributes, attrs);
+    if (duplicate !== undefined)
+      return pending(this.at(locate), `duplicate attribute "${duplicate}"`);
+    const scope = withDeclarations(top?.scope ?? BASE_SCOPE, attrs);
     const el: MutableElement = {
-      name: localName(token.name),
-      ns: scope.get(prefixOf(token.name)) ?? "",
-      attrs: token.attrs,
+      name: localName(name),
+      ns: scope.get(prefixOf(name)) ?? "",
+      attrs,
       children: [],
       text: "",
     };
     // Scopes are only consulted to disambiguate attributes and resolve
     // mc:Choice requirements, so only the elements that may need one record it.
-    if (el.ns === NS_MCE || needsScope(token.attrs)) elementScopes.set(el, scope);
+    if (el.ns === NS_MCE || needsScope(attrs)) elementScopes.set(el, scope);
     if (top === undefined) this.root = el;
     else top.el.children.push(el);
-    if (!token.empty) this.stack.push({ el, raw: token.name, at: token.at, scope });
+    if (!event.selfClosing)
+      this.stack.push({ el, raw: name, scope, at: this.recordOpenings ? this.at(locate) + 1 : -1 });
     else if (isAlternateContent(el) && top !== undefined) top.el.children.pop();
     return undefined;
   }
 
-  close(token: TokenOf<"close">): Failure {
+  private close(name: string, locate: Locate): Failure {
     const top = this.stack.pop();
-    if (top === undefined) return pending(token.at, `unexpected closing tag </${token.name}>`);
-    if (top.raw !== token.name)
-      return pending(top.at, `closing tag </${token.name}> does not match <${top.raw}>`);
+    if (top === undefined) return pending(this.at(locate), `unexpected closing tag </${name}>`);
+    if (top.raw !== name) {
+      this.mismatched = true;
+      return pending(top.at, `closing tag </${name}> does not match <${top.raw}>`);
+    }
     const parent = this.top;
     // Markup Compatibility: replace the AlternateContent with one branch.
     if (parent !== undefined && isAlternateContent(top.el)) {
@@ -473,7 +364,7 @@ class TreeBuilder {
   }
 
   /** The root element of `input`, or its first failure. */
-  finish(input: string): Result.Result<XmlElement, ParseError.ParseError<string>> {
+  finish(input: string): Result.Result<MutableElement, ParseError.ParseError<string>> {
     const failure = this.failure;
     if (failure !== undefined)
       return Result.fail(failAt(input, failure.offset, failure.description, failure.expected));
@@ -492,19 +383,59 @@ const isAlternateContent = (el: MutableElement): boolean =>
   el.ns === NS_MCE && el.name === "AlternateContent";
 
 /**
- * A whole XML document: an optional BOM, then tokens to the end, each taken
- * into the tree as it is parsed.
+ * The effect-xml error behind each tokenizing failure. The failure type
+ * `ParseError<string>` is public, so the tagged error is kept beside it.
  */
-const xmlTree: Parser.Parser<TreeBuilder, string> = /*#__PURE__*/ Compiler.jit(
-  Parser.delimited(
-    Parser.opt(Token.literal("\ufeff")),
-    Parser.fold(xmlToken, {
-      init: () => new TreeBuilder(),
-      f: (tree: TreeBuilder, token: XmlToken) => tree.step(token),
+const tokenizerErrors = new WeakMap<ParseError.ParseError<string>, SaxError>();
+
+/** The tagged effect-xml error a tokenizing failure came from, if it came from one. */
+export const tokenizerError = (failure: ParseError.ParseError<string>): Option.Option<SaxError> =>
+  Option.fromUndefinedOr(tokenizerErrors.get(failure));
+
+/** A tokenizing failure as a `ParseError` against the input: at its offset, or the end if it has none. */
+const tokenizingFailure = (
+  input: string,
+  shift: number,
+  error: SaxError,
+): ParseError.ParseError<string> => {
+  const position = "position" in error ? error.position : Option.none();
+  const known = Option.isOption(position) ? position : Option.some(position);
+  const failure = failAt(
+    input,
+    Option.match(known, {
+      onNone: () => input.length,
+      onSome: ({ offset }) => Math.min(offset + shift, input.length),
     }),
-    Parser.cut(Parser.eof),
-  ),
-);
+    error.message,
+  );
+  tokenizerErrors.set(failure, error);
+  return failure;
+};
+
+/** A document's tree, or its first failure (a tokenizing one before a structural one). Never throws. */
+const buildTree = (
+  input: string,
+  recordOpenings = false,
+): Result.Result<MutableElement, ParseError.ParseError<string>> => {
+  // a byte order mark belongs to the encoding: the tokenizer would read it as text
+  const shift = input.startsWith("\ufeff") ? 1 : 0;
+  const tree = new TreeBuilder(shift, recordOpenings);
+  // oxlint-disable-next-line effect/effect-run-in-body -- synchronous over a string, inside each reader's own `Effect.try`
+  const tokenized = Effect.runSync(
+    Effect.result(
+      Sax.forEach(
+        input.slice(shift),
+        (event, locate) => {
+          tree.step(event, locate);
+        },
+        SAX_OPTIONS,
+      ),
+    ),
+  );
+  if (Result.isFailure(tokenized))
+    return Result.fail(tokenizingFailure(input, shift, tokenized.failure));
+  return tree.mismatched && !recordOpenings ? buildTree(input, true) : tree.finish(input);
+};
 
 /**
  * Parse an XML document into its root element, or a `ParseError` that points
@@ -523,10 +454,7 @@ export const parseXmlResult = (
 ): Result.Result<XmlElement, ParseError.ParseError<string>> =>
   Option.getOrElse(
     fastContentOf === undefined ? Option.none() : parseWithFastContent(xml, fastContentOf),
-    () => {
-      const tree = Parser.parse(xmlTree, xml);
-      return Result.isSuccess(tree) ? tree.success.finish(xml) : Result.fail(tree.failure);
-    },
+    () => buildTree(xml),
   );
 
 // ---- the fast content scanner -----------------------------------------------
@@ -589,7 +517,13 @@ const fastAttribute = (xml: string, innerIndex: number, attrs: Record<string, st
   if (nameEnd === -1 || xml.charCodeAt(nameEnd) !== 61 || (quote !== 34 && quote !== 39)) return -1;
   const close = xml.indexOf(quote === 34 ? '"' : "'", nameEnd + 2);
   const name = xml.slice(innerIndex, nameEnd);
-  if (close === -1 || name === "xmlns" || Object.hasOwn(attrs, name)) return -1;
+  if (
+    close === -1 ||
+    name === "xmlns" ||
+    Object.hasOwn(attrs, name) ||
+    !isPlainValue(xml, nameEnd + 2, close)
+  )
+    return -1;
   attrs[name] = unescapeXml(xml.slice(nameEnd + 2, close));
   return close + 1;
 };
@@ -706,6 +640,69 @@ export const parseWithScannedContent: <A>(
   scan: (xml: string, from: number) => Option.Option<ScannedContent<A>>,
 ) => Option.Option<ParsedWithScan<A>> = (xml, name, scan) => cutAndParse(xml, name, scan);
 
+// What the scanners do not model of the strict tokenizer is looked for once
+// over the content they read, as they run once per cell; content with any of
+// it goes to the tokenizer, so the tree and every error are its own.
+
+/** A character XML forbids, or a carriage return (line ends are normalized). */
+// oxlint-disable-next-line no-control-regex -- the control characters XML forbids are exactly what it looks for
+const CONTROL = /[\0-\x08\x0B\x0C\x0E-\x1F\r\uFFFE\uFFFF]/g;
+
+/** An `&` that starts neither a predefined entity nor a character reference. */
+const BAD_REFERENCE = /&(?!(?:lt|gt|amp|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)/g;
+
+/** A numeric character reference, its digits captured (after `x` for hexadecimal). */
+const CHAR_REF = /&#(x?)([0-9a-fA-F]+);/g;
+
+/** Whether `code` is a character XML 1.0 allows (its `Char` production). */
+const isXmlChar = (code: number): boolean =>
+  code === 0x9 ||
+  code === 0xa ||
+  code === 0xd ||
+  (code >= 0x20 && code <= 0xd7ff) ||
+  (code >= 0xe000 && code <= 0xfffd) ||
+  (code >= 0x10000 && code <= 0x10ffff);
+
+/** Whether `content` holds a reference to a character XML forbids. */
+const hasForbiddenReference = (content: string): boolean =>
+  Array.fromIterable(content.matchAll(CHAR_REF)).some(
+    ([, hex, digits = ""]) => !isXmlChar(Number.parseInt(digits, hex === "x" ? 16 : 10)),
+  );
+
+/** Whether `pattern` (global) matches between `from` and `end`, without a copy of a large part. */
+const matchesWithin = (pattern: RegExp, xml: string, from: number, end: number): boolean => {
+  pattern.lastIndex = from;
+  const found = pattern.exec(xml);
+  return found !== null && found.index < end;
+};
+
+/** Whether `needle` occurs between `from` and `end`. */
+const occursWithin = (needle: string, xml: string, from: number, end: number): boolean => {
+  const at = xml.indexOf(needle, from);
+  return at !== -1 && at < end;
+};
+
+/** Whether the content from `from` to `end` holds anything the scanners do not model. */
+const hasUnmodelled = (xml: string, from: number, end: number): boolean =>
+  matchesWithin(CONTROL, xml, from, end) ||
+  occursWithin("]]>", xml, from, end) ||
+  (occursWithin("&", xml, from, end) &&
+    (matchesWithin(BAD_REFERENCE, xml, from, end) ||
+      (occursWithin("&#", xml, from, end) && hasForbiddenReference(xml.slice(from, end)))));
+
+/**
+ * Whether the tokenizer reads the attribute value from `start` to `end` as it
+ * is written: no `<` (forbidden), and no tab or line feed (read as a space).
+ */
+export const isPlainValue = (xml: string, start: number, end: number): boolean => {
+  // oxlint-disable-next-line effect/imperative-loops -- a character scan, once per attribute of a large part
+  for (let index = start; index < end; index++) {
+    const code = xml.charCodeAt(index);
+    if (code === 60 || code === 9 || code === 10) return false;
+  }
+  return true;
+};
+
 /** {@link parseWithScannedContent}, giving the cut element as the mutable element it is. */
 const cutAndParse = <A>(
   xml: string,
@@ -722,21 +719,20 @@ const cutAndParse = <A>(
   const tag = fastStartTag(xml, start + 1 + name.length);
   if (Option.isNone(tag) || tag.value.empty) return Option.none();
   const scanned = scan(xml, tag.value.end);
-  if (Option.isNone(scanned)) return Option.none();
+  if (Option.isNone(scanned) || hasUnmodelled(xml, tag.value.end, scanned.value.end))
+    return Option.none();
   const closeStart = scanned.value.end - name.length - 3;
-  const tree = Parser.parse(xmlTree, xml.slice(0, tag.value.end) + xml.slice(closeStart));
+  const tree = buildTree(xml.slice(0, tag.value.end) + xml.slice(closeStart));
   if (Result.isFailure(tree)) return Option.none();
-  const root = tree.success.root;
-  const found = root === undefined ? Option.none() : firstNamed(root, name);
+  const root = tree.success;
+  const found = firstNamed(root, name);
   if (Option.isNone(found)) return Option.none();
   const target = found.value;
   // the cut element must be the one scanned: in the namespace the scan gave
   // its children, and still empty
   if (target.ns === NS_MCE || Array.isReadonlyArrayNonEmpty(target.children) || target.text !== "")
     return Option.none();
-  const finished = tree.success.finish(xml);
-  if (Result.isFailure(finished)) return Option.none();
-  return Option.some({ root: finished.success, target, value: scanned.value.value });
+  return Option.some({ root, target, value: scanned.value.value });
 };
 
 /** Give scanned elements, and every element within them, the namespace `ns`. */

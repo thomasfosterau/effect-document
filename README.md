@@ -8,10 +8,10 @@ A universal document schema for [Effect](https://effect.website) 4: one AST span
 ## Install
 
 ```sh
-pnpm add effect @thomasfosterau/effect-document @thomasfosterau/effect-parse
+pnpm add effect @thomasfosterau/effect-document @thomasfosterau/effect-parse @thomasfosterau/effect-xml
 ```
 
-`effect` is a peer; `@thomasfosterau/effect-parse` is an optional peer, needed by the CSV, RTF, Markdown, Office and iWork entries.
+`effect` is a peer; `@thomasfosterau/effect-parse` is an optional peer, needed by the CSV, RTF, Markdown, Office and iWork entries, and `@thomasfosterau/effect-xml` one needed by the Office entries.
 
 ## Usage
 
