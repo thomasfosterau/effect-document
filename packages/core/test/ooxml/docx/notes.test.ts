@@ -9,6 +9,7 @@ import {
   bulletList,
   document,
   link,
+  Image,
   Note,
   para,
   str,
@@ -82,6 +83,17 @@ describe("DOCX notes", () => {
       expect(third).toMatchObject({
         content: [{}, { content: [{ _tag: "Table" }] }, { _tag: "Note" }],
       });
+    }),
+  );
+
+  it.effect("a note that starts with a picture keeps it", () =>
+    Effect.gen(function* () {
+      const picture = new Image({ alt: [str("x")], target: { url: "https://image.example/" } });
+      const blocks = [para([note(para([picture]), para([str("b")]))])];
+      const read = yield* makeDocxReader().read(yield* write(blocks));
+      expect(read.blocks).toMatchObject([
+        { content: [{ content: [{ content: [{ _tag: "Image" }] }, { content: [str("b")] }] }] },
+      ]);
     }),
   );
 

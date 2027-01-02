@@ -862,7 +862,9 @@ const markParagraph = (parent: XmlElement): Option.Option<XmlElement> => {
     next !== undefined &&
     elementsOf(first).some(isNoteMark) &&
     !elementsOf(first).some((el) => el.name !== "r" && isParagraphContent(el)) &&
-    !elementsOf(first).some((el) => el.name === "t" && el.text.trim() !== "")
+    !elementsOf(first).some(
+      (el) => DRAWING_ELEMENTS.includes(el.name) || (el.name === "t" && el.text.trim() !== ""),
+    )
     ? Option.some(first)
     : Option.none();
 };

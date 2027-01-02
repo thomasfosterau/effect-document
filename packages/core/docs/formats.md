@@ -27,7 +27,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `inline.math` | – | – | – | – | – | – | – | RW | RW | – | – | – | – |
 | `inline.rawInline` | – | – | – | – | – | – | – | RW | RW | RW | – | – | – |
 | `inline.link` | – | – | RW | RW | RW | RW | RW | RW | RW | RW | R | R | R |
-| `inline.image` | – | – | – | RW | – | – | – | RW | RW | RW | R | R | – |
+| `inline.image` | – | – | – | RW | – | RW | – | RW | RW | RW | R | R | – |
 | `inline.note` | – | – | – | RW | – | RW | – | RW | RW | – | – | R | – |
 | `inline.span` | – | – | – | RW | – | RW | – | RW | – | – | – | – | – |
 | `block.plain` | – | – | – | RW | RW | RW | RW | RW | RW | RW | R | R | – |
@@ -68,13 +68,13 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `shape.table` | – | – | – | – | RW | – | – | – | – | – | R | – | – |
 | `shape.placeholder` | – | – | – | – | RW | – | – | – | – | – | R | – | – |
 | `shape.geometry` | – | – | – | – | RW | – | – | – | – | – | R | – | – |
-| `doc.resources` | – | – | – | RW | RW | – | – | – | – | – | R | – | – |
+| `doc.resources` | – | – | – | RW | RW | RW | – | – | – | – | R | – | – |
 | `doc.font` | – | – | RW | – | – | – | – | – | – | – | – | – | – |
 | `review.comments` | – | – | RW | – | – | – | – | – | – | – | – | – | – |
 | `review.threads` | – | – | RW | – | – | – | – | – | – | – | – | – | – |
 | `attr.id` | – | – | – | R*W* | – | R*W* | – | RW | – | – | – | – | – |
 | `attr.classes` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
-| `attr.keyValue` | – | – | R | R*W* | R*W* | – | – | RW | – | – | R* | – | – |
+| `attr.keyValue` | – | – | R | R*W* | R*W* | R*W* | – | RW | – | – | R* | – | – |
 | `attr.style` | – | – | – | R*W* | – | – | – | – | – | – | – | – | – |
 
 <!-- feature-matrix:end -->

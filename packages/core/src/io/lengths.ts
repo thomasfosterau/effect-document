@@ -1,7 +1,7 @@
 /** Lengths as an image's `width` and `height` have them (`"2.5in"`), and as English Metric Units. */
 
 import * as Option from "effect/Option";
-import { EMU_PER_INCH } from "../../schema/index.ts";
+import { EMU_PER_INCH } from "../schema/index.ts";
 
 /** English Metric Units in each unit a length may be in. */
 const UNITS = new Map([

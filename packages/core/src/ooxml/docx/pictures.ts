@@ -18,8 +18,9 @@ import {
 } from "../../schema/index.ts";
 import { type Diagram, readDiagram, relsOf } from "../shared/diagrams.ts";
 import { NO_MARKS, paragraphInlines } from "../shared/drawingText.ts";
-import { emuOf } from "../shared/lengths.ts";
-import { filledAttr, MediaReader, sizeAttributes } from "../shared/media.ts";
+import { emuOf } from "../../io/lengths.ts";
+import { sizeAttributes } from "../../io/pictures.ts";
+import { filledAttr, MediaReader } from "../shared/media.ts";
 import type { OpcReader } from "../shared/opc.ts";
 import { findAll, findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 import { CONTENT } from "./tables.ts";

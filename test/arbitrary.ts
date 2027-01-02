@@ -41,6 +41,7 @@ import {
   type Feature,
   Header,
   HorizontalRule,
+  Image,
   type Inline,
   LineBlock,
   LineBreak,
@@ -188,6 +189,19 @@ const inlines = (
         ),
       );
     }
+  }
+  // a linked picture: a file would be in the document's media bag
+  if (has("inline.image")) {
+    segments.push(
+      Arbitrary.map(
+        Arbitrary.all([phrase(2), word]),
+        ([alt, path]): Inline =>
+          new Image({
+            alt: [new Str({ text: alt })],
+            target: { url: `https://example.com/${path}.png` },
+          }),
+      ),
+    );
   }
   if (depth > 0 && has("inline.note")) {
     segments.push(

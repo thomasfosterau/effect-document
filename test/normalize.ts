@@ -10,7 +10,7 @@
  *   adjacent words with the same marks merge, whitespace at the edge of
  *   inline code is a space beside it, code spans separated by a space are one
  *   span, and block edges are trimmed;
- * - a note is a word, its content in normal form, and has no marks but the
+ * - an image is a word, and so is a note, its content in normal form; they have no marks but the
  *   links and spans it is in;
  * - a `Span` is a mark only through its id (one without an id says nothing);
  * - `Plain` reads as `Para` (no writer here distinguishes a tight paragraph);
@@ -44,6 +44,7 @@ import {
   type Shape,
   type Worksheet,
   denseRows,
+  inlinesToText,
 } from "@thomasfosterau/effect-document/Document";
 
 // ============================================================================
@@ -158,6 +159,13 @@ const codeOf = (text: string, marks: string): ReadonlyArray<Token> => [
   ...(/\s$/.test(text) ? [SPACE] : []),
 ];
 
+/** The links and spans among `marks`. */
+const linkMarks = (marks: string): string =>
+  marks
+    .split("|")
+    .filter((mark) => mark.startsWith("link:") || mark.startsWith("span:"))
+    .join("|");
+
 /** A paragraph without text: a note of one alone says nothing, as one without blocks. */
 const isEmptyPara = (block: NormalBlock): boolean =>
   Predicate.isTagged(block, "Para") && Array.isReadonlyArrayEmpty(block.text);
@@ -195,14 +203,18 @@ const tokensOf = (inlines: ReadonlyArray<Inline>, marks: string): ReadonlyArray<
           }),
         ),
       ),
+      Match.tag("Image", ({ alt, target }): ReadonlyArray<Token> => [
+        {
+          _tag: "Word",
+          text: `<Image ${target.url} ${inlinesToText(alt)}>`,
+          marks: linkMarks(marks),
+        },
+      ]),
       Match.tag("Note", ({ content }): ReadonlyArray<Token> => [
         {
           _tag: "Word",
           text: `<Note ${encodeJson(normalizeBlocks(content).filter((block) => !isEmptyPara(block)))}>`,
-          marks: marks
-            .split("|")
-            .filter((mark) => mark.startsWith("link:") || mark.startsWith("span:"))
-            .join("|"),
+          marks: linkMarks(marks),
         },
       ]),
       Match.orElse((node): ReadonlyArray<Token> => [

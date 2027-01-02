@@ -11,7 +11,6 @@ import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
-  addResource,
   type Block,
   cellToText,
   DEFAULT_MAX_DENSE_CELLS,
@@ -28,7 +27,6 @@ import {
   Plain,
   type Resource,
   type Resources,
-  resourceUrl,
   rowEntries,
   type SheetCell,
   SmallCaps,
@@ -43,6 +41,7 @@ import {
   TableRow,
   Underline,
 } from "../schema/index.ts";
+import { MediaBag } from "../io/pictures.ts";
 import { ListStack } from "../io/lists.ts";
 import { codecError } from "./errors.ts";
 import { embedded, embeddedAll, type Objects, payloadOf, referenced } from "./objects.ts";
@@ -424,7 +423,7 @@ export interface BodyReader {
 export const makeBodyReader = ({ objects, readTable, images }: BodySources): BodyReader => {
   const styles = makeStyles(objects);
   const read = new Set<bigint>();
-  let resources: Resources = {};
+  const media = new MediaBag();
   let skipped = 0;
   let depth = 0;
 
@@ -432,15 +431,13 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
     Option.map(
       Option.flatMap(imageData(image), (id) => Option.fromUndefinedOr(images.get(id))),
       (resource) => {
-        const added = addResource(resources, resource);
-        resources = added.resources;
         const alt = getBytes(
           embedded(image, IMAGE.super),
           FIELDS["TSD.DrawableArchive"].accessibility_description,
         );
         return new Image({
           alt: Array.fromOption(alt).map((bytes) => new Str({ text: decodeUtf8(bytes) })),
-          target: { url: resourceUrl(added.id) },
+          target: { url: media.add(resource) },
         });
       },
     );
@@ -649,7 +646,7 @@ export const makeBodyReader = ({ objects, readTable, images }: BodySources): Bod
     table: tableAt,
     image: imageOf,
     cellText,
-    resources: () => resources,
+    resources: () => media.resources,
     skipped: () => skipped,
   };
 };

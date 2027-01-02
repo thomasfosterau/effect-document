@@ -3,7 +3,7 @@
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { Attributes, type Inline, Link, Span, type Target } from "../schema/index.ts";
+import { Attributes, Image, type Inline, Link, Span, type Target } from "../schema/index.ts";
 
 interface Bookmark {
   readonly name: string;
@@ -20,12 +20,29 @@ interface OpenLink {
   start: number;
 }
 
+/** A picture that is not in the document, whose text is what stands for it. */
+interface LinkedPicture {
+  readonly url: string;
+  readonly depth: number;
+  readonly start: number;
+}
+
+/** Whether there is an image in `inlines`, or in a link or span there. */
+const hasImage = (inlines: ReadonlyArray<Inline>): boolean =>
+  inlines.some(
+    (inline) =>
+      Predicate.isTagged(inline, "Image") ||
+      ((Predicate.isTagged(inline, "Link") || Predicate.isTagged(inline, "Span")) &&
+        hasImage(inline.content)),
+  );
+
 /** How many bookmarks may be around one another, well below the nesting a document may have. */
 const MAX_OPEN_BOOKMARKS = 32;
 
 export class ParagraphInlines {
   private inlines: Array<Inline> = [];
   private link = Option.none<OpenLink>();
+  private picture = Option.none<LinkedPicture>();
   private readonly bookmarks: Array<Bookmark> = [];
 
   get isEmpty(): boolean {
@@ -47,8 +64,24 @@ export class ParagraphInlines {
       this.link = Option.some({ target, depth, underlined, start: this.inlines.length });
   }
 
-  /** The groups deeper than `depth` have ended, and with them a link in one. */
+  /** What follows, until the group at `depth` ends, stands for the picture at `url`. */
+  startPicture(url: string, depth: number): void {
+    if (Option.isNone(this.picture))
+      this.picture = Option.some({ url, depth, start: this.inlines.length });
+  }
+
+  /** What stands for a linked picture has ended: it is the picture itself, or its alternate text. */
+  private endPicture({ url, start }: LinkedPicture): void {
+    this.picture = Option.none();
+    const shown = this.inlines.splice(start);
+    if (hasImage(shown)) for (const inline of shown) this.inlines.push(inline);
+    else this.inlines.push(new Image({ alt: shown, target: { url, title: Option.none() } }));
+  }
+
+  /** The groups deeper than `depth` have ended, and with them a link or linked picture in one. */
   endGroups(depth: number): void {
+    if (Option.isSome(this.picture) && this.picture.value.depth > depth)
+      this.endPicture(this.picture.value);
     if (!Option.exists(this.link, (link) => link.depth > depth)) return;
     this.wrapLink();
     this.link = Option.none();
@@ -74,6 +107,7 @@ export class ParagraphInlines {
 
   /** The paragraph's inlines, which are then empty: its bookmarks end with it, and a link goes on in the next. */
   take(): ReadonlyArray<Inline> {
+    if (Option.isSome(this.picture)) this.endPicture(this.picture.value);
     this.wrapLink();
     for (const { name } of this.bookmarks.toReversed()) this.endBookmark(name);
     const inlines = this.inlines;

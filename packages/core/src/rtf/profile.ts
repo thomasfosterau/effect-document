@@ -3,7 +3,7 @@
  * character-level bold / italic / underline / strikeout. A table keeps its
  * merged cells, widths, alignment, head and caption; its foot reads back as
  * body rows. RTF (in this subset)
- * has no classes or images, so converting a richer
+ * has no classes or quotes, so converting a richer
  * document to RTF forces those features to be narrowed away.
  */
 
@@ -34,6 +34,11 @@ export const rtfFeatures = [
   "attr.id.span",
   // a footnote, with any of the blocks above; an endnote is read as one
   "inline.note",
+  // a picture, its file in the media bag, or linked; its alternate text is plain
+  "inline.image",
+  "doc.resources",
+  // its width and height
+  "attr.keyValue.image",
 ] as const;
 
 /**

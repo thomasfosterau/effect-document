@@ -37,3 +37,11 @@ export const hyperlinkField = (instruction: string): Option.Option<Target> =>
     const title = Option.filter(Option.fromUndefinedOr(values.get("o")), (tip) => tip !== "");
     return url === "" ? Option.none() : Option.some({ url, title });
   });
+
+/** The address of the picture an `INCLUDEPICTURE` field shows. */
+export const pictureField = (instruction: string): Option.Option<string> =>
+  Option.flatMap(
+    Option.fromNullOr(/^\s*INCLUDEPICTURE\b([^]*)$/i.exec(instruction)),
+    ([, source]) =>
+      Option.filter(Option.fromUndefinedOr(argumentsOf(source ?? "").get("")), (url) => url !== ""),
+  );

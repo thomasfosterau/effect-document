@@ -6,7 +6,8 @@
 
 import * as Option from "effect/Option";
 import { type Image, inlinesToText } from "../../schema/index.ts";
-import { blipXml, drawnSize, type PictureSource } from "../shared/media.ts";
+import { drawnSize } from "../../io/pictures.ts";
+import { blipXml, type PictureSource } from "../shared/media.ts";
 import { escapeAttr } from "../shared/xml.ts";
 
 const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
