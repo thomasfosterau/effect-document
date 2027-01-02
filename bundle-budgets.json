@@ -60,7 +60,7 @@
     "unused": 15200
   },
   "@thomasfosterau/effect-document/Pdf": {
-    "gzip": 86000,
+    "gzip": 95000,
     "unused": 15500
   },
   "@thomasfosterau/effect-document/PdfCos": {

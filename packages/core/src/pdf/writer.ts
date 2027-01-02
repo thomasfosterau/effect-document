@@ -36,6 +36,7 @@ import {
 } from "../schema/index.ts";
 import {
   type BlockOf,
+  collectFeatures,
   type Diagnostic,
   type Doc,
   type InlineOf,
@@ -174,6 +175,7 @@ const flattenInline = (inlineOf: InlineOf<PdfFeature>, style: Style, out: Pieces
     Code: (code) => void out.push({ text: code.text, style: { ...style, mono: true } }),
     Link: (link) =>
       void flatten(link.content, { ...style, url: Option.some(link.target.url) }, out),
+    Image: (image) => void flatten(image.alt, style, out),
   });
 
 /** A positioned run of text on a line. */
@@ -1253,6 +1255,21 @@ const fontDiagnostics = (fonts: FontSet): ReadonlyArray<Diagnostic> => {
   return diagnostics;
 };
 
+/** What a document with pictures loses, as they are not written yet. */
+const pictureDiagnostics = (doc: Doc<PdfFeature>): ReadonlyArray<Diagnostic> =>
+  collectFeatures(doc).has("inline.image")
+    ? [
+        {
+          format: "pdf",
+          stage: "write",
+          code: "pdf.imagesAsText",
+          severity: "dropped-content",
+          path: [],
+          detail: "images written as their alternate text",
+        },
+      ]
+    : [];
+
 /** Create a PDF Writer. */
 export const makePdfWriter = (given: PdfWriterOptions = {}): Writer<PdfFeature> => {
   const options = checked(PdfWriterOptions, given);
@@ -1268,7 +1285,11 @@ export const makePdfWriter = (given: PdfWriterOptions = {}): Writer<PdfFeature> 
     }).pipe(
       Effect.flatMap(({ data, fonts }) =>
         Effect.as(
-          logDiagnostics([...fontDiagnostics(fonts), ...metadataDiagnostics("pdf", doc.meta)]),
+          logDiagnostics([
+            ...fontDiagnostics(fonts),
+            ...pictureDiagnostics(doc),
+            ...metadataDiagnostics("pdf", doc.meta),
+          ]),
           bytes(data),
         ),
       ),
