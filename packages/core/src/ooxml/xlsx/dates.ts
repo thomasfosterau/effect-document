@@ -4,6 +4,7 @@
  * zone, and are read and written as UTC.
  */
 
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { cell, dateSerial, type SheetCell } from "../../schema/index.ts";
 
@@ -39,17 +40,18 @@ export const dateOfSerial = (serial: number, date1904: boolean): Option.Option<S
     : serial >= 1 && serial < END && Math.floor(serial) !== LEAP_DAY;
   return inRange
     ? Option.some(
-        // oxlint-disable-next-line effect/use-clock-service -- a stored date, never the clock
-        cell.date(new Date(Math.round((days - (date1904 ? UNIX_1904 : UNIX_1900)) * DAY))),
+        cell.date(
+          DateTime.makeUnsafe(Math.round((days - (date1904 ? UNIX_1904 : UNIX_1900)) * DAY)),
+        ),
       )
     : Option.none();
 };
 
 /** The format a date without one of its own is written in: the shortest that shows all of it. */
-export const defaultDateFormat = (date: Date): string =>
-  date.getTime() % DAY === 0
+export const defaultDateFormat = (date: DateTime.Utc): string =>
+  date.epochMilliseconds % DAY === 0
     ? "yyyy\\-mm\\-dd"
-    : date.getTime() % 1000 === 0
+    : date.epochMilliseconds % 1000 === 0
       ? "yyyy\\-mm\\-dd\\ hh:mm:ss"
       : "yyyy\\-mm\\-dd\\ hh:mm:ss.000";
 
@@ -64,5 +66,5 @@ export const dateWidth = (code: string): number =>
     .replace(/d{4}/i, "Wednesday").length + 0.7;
 
 /** A date's serial; none outside the years 1900 to 9999. */
-export const serialOf = (date: Date): Option.Option<number> =>
+export const serialOf = (date: DateTime.Utc): Option.Option<number> =>
   Option.liftPredicate(dateSerial(date), (serial) => serial >= 1 && serial < END);

@@ -3,6 +3,7 @@
  * A date is a number in a cell styled as one (`dates.ts`).
  */
 
+import * as DateTime from "effect/DateTime";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -166,7 +167,7 @@ export const cellToSpreadsheetMl = (
     CellText: (cellText) => shared(cellText.value),
     CellDate: (cellDate) =>
       Option.match(serialOf(cellDate.value), {
-        onNone: () => shared(cellDate.value.toISOString()),
+        onNone: () => shared(DateTime.formatIso(cellDate.value)),
         onSome: (serial) => Option.some({ type: Option.none(), inner: `<v>${serial}</v>` }),
       }),
     CellRichText: (cellRichText) =>

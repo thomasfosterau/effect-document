@@ -22,7 +22,7 @@ import {
   narrow,
 } from "../../src/profile/index.ts";
 
-const day = cell.date(DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-02T00:00:00Z")));
+const day = cell.date(DateTime.makeUnsafe("2026-01-02T00:00:00Z"));
 
 describe("loss report paths, severity and summary", () => {
   test("a cell's entry names its block and A1 address", () => {

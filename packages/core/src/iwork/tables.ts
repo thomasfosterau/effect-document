@@ -5,6 +5,7 @@
  */
 
 import * as Array from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -300,8 +301,7 @@ const richTextAt = (view: DataView, at: number, lists: Lists): RichText | undefi
 /** A stored date's cell; undefined when it is outside what a `Date` holds. */
 const dateCell = (seconds: number): CellValue | undefined => {
   const time = Math.round(EPOCH + seconds * 1000);
-  // oxlint-disable-next-line effect/use-clock-service -- a stored time, not the current one
-  return Math.abs(time) <= MAX_TIME ? cell.date(new Date(time)) : undefined;
+  return Math.abs(time) <= MAX_TIME ? cell.date(DateTime.makeUnsafe(time)) : undefined;
 };
 
 /** A cell's value by its type; undefined when the type is unknown or the value isn't representable. */

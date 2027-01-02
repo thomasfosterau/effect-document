@@ -290,7 +290,7 @@ describe("narrow: comments", () => {
 
   test("cells beside the comments narrow as before", () => {
     const doc = document([
-      withSheetComments(worksheet("S", [[cell.date(DateTime.toDateUtc(DateTime.makeUnsafe(0)))]]), [
+      withSheetComments(worksheet("S", [[cell.date(DateTime.makeUnsafe(0))]]), [
         noteAt(0, 0, ["x"]),
       ]),
     ]);

@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, layer } from "@effect/vitest";
@@ -75,7 +76,7 @@ const plain = (cell: SheetCell): string | number | boolean =>
   Predicate.isTagged(cell, "CellError")
     ? `<${cell.value}>`
     : Predicate.isTagged(cell, "CellDate")
-      ? cell.value.toISOString()
+      ? DateTime.formatIso(cell.value)
       : "value" in cell
         ? cell.value
         : "";

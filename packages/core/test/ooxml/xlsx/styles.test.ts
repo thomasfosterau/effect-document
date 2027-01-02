@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -51,7 +52,7 @@ const bordered = (sides: Parameters<typeof Borders.make>[0]) =>
   styledCell(1, Style.make({ borders: Option.some(Borders.make(sides)) }));
 const filled = (color: string) => styledCell(1, Style.make({ background: Option.some(color) }));
 // oxlint-disable-next-line effect/use-clock-service -- a fixed date
-const DAY = cell.date(new Date("2024-01-02"));
+const DAY = cell.date(DateTime.makeUnsafe("2024-01-02"));
 
 const written = (cells: ReadonlyArray<RowCell>, columns: ReadonlyArray<SheetColumn> = []) =>
   makeXlsxWriter().write(
@@ -349,7 +350,7 @@ describe("XLSX cell styles", () => {
         2,
         bordered({ top: edge("solid", 0.75) }),
         // oxlint-disable-next-line effect/use-clock-service -- a fixed date
-        styledCell(cell.date(new Date("2023-03-15")), format("yyyy")),
+        styledCell(cell.date(DateTime.makeUnsafe("2023-03-15")), format("yyyy")),
         DAY,
       ]);
     }),

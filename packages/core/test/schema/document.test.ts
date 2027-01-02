@@ -97,10 +97,7 @@ describe("JSON round-trip via Schema", () => {
     Effect.gen(function* () {
       const doc = document([
         worksheet("S", [
-          [
-            cell.text("d"),
-            cell.date(DateTime.toDateUtc(DateTime.makeUnsafe("2026-06-26T00:00:00.000Z"))),
-          ],
+          [cell.text("d"), cell.date(DateTime.makeUnsafe("2026-06-26T00:00:00.000Z"))],
         ]),
       ]);
       const encoded = yield* Schema.encodeEffect(Document)(doc);

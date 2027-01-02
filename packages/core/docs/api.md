@@ -104,7 +104,7 @@ The root entry exports each area below but `Encoding` as a namespace (`import { 
 | `CellText` | class | A text cell. |
 | `CellNumber` | class | A numeric cell. |
 | `CellBoolean` | class | A boolean cell. |
-| `CellDate` | class | A date/time cell (a genuine date value, distinct from a number). |
+| `CellDate` | class | A date/time cell: a `DateTime.Utc` whose UTC fields are what the cell shows, as spreadsheet dates have no time zone. |
 | `CellError` | class | An error cell (carries the error literal, e.g. |
 | `CellBlank` | class | An empty cell. |
 | `CellFormula` | class | A formula cell: its expression and what it last came to. |
@@ -179,7 +179,7 @@ The root entry exports each area below but `Encoding` as a namespace (`import { 
 | `cellToText` | function | Collapse a single spreadsheet cell to plain text. |
 | `displayText` | function | The text a spreadsheet displays in a cell, by its number format (`25.6%` for 0.256). |
 | `numberFormatter` | function | A function that shows a number, a date's serial or text in an Excel number format, in US English. |
-| `dateSerial` | function | The number of days a spreadsheet keeps a date as. |
+| `dateSerial` | function | The number of days a spreadsheet keeps a date (a `DateTime.Utc`) as. |
 | `shapeToText` | function | Collapse a single slide shape to plain text. |
 | `blocksToText` | function | Collapse a sequence of blocks to plain text (one line per block). |
 | `SheetExtent` | interface | A worksheet's extent: one past its last row index and one past its last column. |
