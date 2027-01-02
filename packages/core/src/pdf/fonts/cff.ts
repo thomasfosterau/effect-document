@@ -18,7 +18,7 @@ interface Index {
   readonly offsetSize: number;
 }
 
-const readIndex = (view: DataView, at: number): Index => {
+export const readIndex = (view: DataView, at: number): Index => {
   const count = view.getUint16(at);
   if (count === 0) return { offsets: [], end: at + 2, offsetSize: 1 };
   const offsetSize = view.getUint8(at + 2);
@@ -33,13 +33,17 @@ const readIndex = (view: DataView, at: number): Index => {
   return { offsets, end: offsets[count] ?? base, offsetSize };
 };
 
-const CHARSET = 15;
-const CHAR_STRINGS = 17;
+export const CHARSET = 15;
+export const CHAR_STRINGS = 17;
 /** `ROS`, a two-byte operator (12 30): the font selects its glyphs by CID. */
-const CID_KEYED = 1230;
+export const CID_KEYED = 1230;
 
 /** The last operand of each operator of the DICT between two offsets (its only one, for those read here). */
-const readDict = (view: DataView, start: number, end: number): ReadonlyMap<number, number> => {
+export const readDict = (
+  view: DataView,
+  start: number,
+  end: number,
+): ReadonlyMap<number, number> => {
   const entries = new Map<number, number>();
   let operand = 0;
   let at = start;
@@ -63,8 +67,8 @@ const readDict = (view: DataView, start: number, end: number): ReadonlyMap<numbe
   return entries;
 };
 
-/** A CID-keyed font's CIDs by glyph, from its charset. */
-const readCharset = (view: DataView, at: number, glyphs: number): ReadonlyArray<number> => {
+/** What each glyph is, from a charset: its CID in a CID-keyed font, or the string its name is. */
+export const readCharset = (view: DataView, at: number, glyphs: number): ReadonlyArray<number> => {
   const cids = [0];
   const format = view.getUint8(at);
   let next = at + 1;

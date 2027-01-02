@@ -27,7 +27,9 @@ import {
   type Doc,
   document,
   DEFAULT_MAX_NESTING_DEPTH,
+  type Diagnostic,
   limitNestingDepth,
+  logDiagnostics,
   makeReaderTag,
   type Meta,
   ParseError,
@@ -133,6 +135,26 @@ export const openPdf = (
 /** The positioned text of every page. */
 export const readPages = (file: PdfFile): PageText[] => extractText(file);
 
+/** What the pages show that can't be read as text, as one `pdf.unreadableText` diagnostic. */
+const unreadableText = (pages: ReadonlyArray<PageText>): ReadonlyArray<Diagnostic> => {
+  const numbers = pages.flatMap((page, index) => (page.lostGlyphs > 0 ? [index + 1] : []));
+  const count = pages.reduce((total, page) => total + page.lostGlyphs, 0);
+  return count === 0
+    ? []
+    : [
+        {
+          format: "pdf",
+          stage: "read",
+          code: "pdf.unreadableText",
+          severity: "dropped-content",
+          path: [],
+          detail: `characters the file gives no text for: ${count} left out (pages ${numbers
+            .slice(0, 10)
+            .join(", ")}${numbers.length > 10 ? ", …" : ""})`,
+        },
+      ];
+};
+
 /** Whether a page has any visible text. */
 const hasText = (page: PageText): boolean => page.glyphs.some((glyph) => glyph.text.trim() !== "");
 
@@ -209,6 +231,7 @@ export const makePdfReader = (options: PdfReaderOptions = {}): Reader<PdfFeature
     Effect.gen(function* () {
       const file = yield* openPdf(input, settingOr(options.limits, {}));
       const extracted = yield* attempt(() => readPages(file));
+      yield* logDiagnostics(unreadableText(extracted));
       const pages = Option.isNone(ocr)
         ? extracted
         : yield* Effect.forEach(

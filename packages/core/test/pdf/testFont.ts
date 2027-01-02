@@ -29,6 +29,8 @@ export interface TestFontOptions {
   readonly cmap?: "groups" | "segments" | "symbol";
   /** PostScript outlines, whose glyphs have these CIDs, in place of TrueType ones. */
   readonly cids?: ReadonlyArray<number>;
+  /** Glyph names, from glyph 1 on, for a `post` table to give. */
+  readonly names?: ReadonlyArray<string>;
 }
 
 const SQUARE = [
@@ -91,6 +93,41 @@ const cff = (cids: ReadonlyArray<number>): ReadonlyArray<number> => {
   ];
 };
 
+/**
+ * A `CFF` table, not CID-keyed, whose glyph `i + 1` has the name and the code
+ * at `i`; every name goes in the table's own strings.
+ */
+export const namedCff = (glyphs: ReadonlyArray<readonly [name: string, code: number]>) => {
+  const top = (charset: number, encoding: number, charStrings: number) =>
+    index([[...operand(charset), 15, ...operand(encoding), 16, ...operand(charStrings), 17]]);
+  const start = [1, 0, 4, 2, ...index([ascii("Test")])];
+  const strings = index(glyphs.map(([name]) => ascii(name)));
+  const charset = start.length + top(0, 0, 0).length + strings.length;
+  const charsetData = [0, ...glyphs.flatMap((_, position) => u16(391 + position))];
+  const encoding = [0, glyphs.length, ...glyphs.map(([, code]) => code)];
+  return Uint8Array.from([
+    ...start,
+    ...top(charset, charset + charsetData.length, charset + charsetData.length + encoding.length),
+    ...strings,
+    ...charsetData,
+    ...encoding,
+    ...index([[0x0e], ...glyphs.map(() => [0x0e])]),
+  ]);
+};
+
+/** A `post` table: version 2, each name its own string, or version 3, which has none. */
+const post = (names: ReadonlyArray<string> = []): ReadonlyArray<number> =>
+  Array.isReadonlyArrayEmpty(names)
+    ? [...u32(0x30000), ...zeros(28)]
+    : [
+        ...u32(0x20000),
+        ...zeros(28),
+        ...u16(names.length + 1),
+        ...u16(0),
+        ...names.flatMap((_, position) => u16(258 + position)),
+        ...names.flatMap((name) => [name.length, ...ascii(name)]),
+      ];
+
 type Mapping = readonly [cp: number, glyph: number];
 
 /** Format 12: a group for each character. */
@@ -141,7 +178,7 @@ const CMAPS = {
 /** A font file with the given glyphs, after the missing glyph (0). */
 export const testFont = (
   glyphs: ReadonlyArray<TestGlyph>,
-  { name = "Test-Font", fsType = 0, cmap = "groups", cids }: TestFontOptions = {},
+  { name = "Test-Font", fsType = 0, cmap = "groups", cids, names }: TestFontOptions = {},
 ): Uint8Array => {
   const all: ReadonlyArray<TestGlyph> = [{ chars: "", advance: 500 }, ...glyphs];
   const outlines = all.map(({ components }) =>
@@ -174,7 +211,7 @@ export const testFont = (
     ["loca", offsets.flatMap(u32)],
     ["maxp", [...u32(0x10000), ...u16(all.length)]],
     ["name", [...[0, 1, 18, 3, 1, 0x409, 6, name.length, 0].flatMap(u16), ...ascii(name)]],
-    ["post", [...u32(0x30000), ...zeros(28)]],
+    ["post", post(names)],
   ];
   const starts = Array.scan(tables, 12 + tables.length * 16, (at, [, data]) => at + data.length);
   return Uint8Array.from([

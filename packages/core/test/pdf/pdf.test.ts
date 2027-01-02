@@ -45,7 +45,6 @@ import {
 import {
   PdfBuilder,
   PdfFile,
-  type PdfObject,
   bytesToLatin1,
   latin1ToBytes,
   pdfArray,
@@ -55,6 +54,7 @@ import {
   pdfString,
   pdfTextString,
 } from "../../src/pdf/cos/index.ts";
+import { onePage } from "./onePage.ts";
 
 const doc = (blocks: ReadonlyArray<Block>, meta: Meta = {}) =>
   trustAs<PdfFeature>(document(blocks, meta));
@@ -79,29 +79,6 @@ const fixture = (name: string) =>
       yield* path.fromFileUrl(new URL(`./fixtures/${name}`, import.meta.url)),
     );
   });
-
-/** A one-page PDF with the given content stream and resources. */
-const onePage = (
-  content: string,
-  resources: Record<string, PdfObject>,
-  page: Record<string, PdfObject> = {},
-): Uint8Array => {
-  const pdf = new PdfBuilder();
-  const pages = pdf.alloc();
-  const contents = pdf.add(pdfStream(pdfDict(), latin1ToBytes(content)));
-  const pdfRef = pdf.add(
-    pdfDict({
-      Type: pdfName("Page"),
-      Parent: pages,
-      MediaBox: pdfArray([0, 0, 612, 792]),
-      Contents: contents,
-      Resources: pdfDict(resources),
-      ...page,
-    }),
-  );
-  pdf.set(pages, pdfDict({ Type: pdfName("Pages"), Kids: pdfArray([pdfRef]), Count: 1 }));
-  return pdf.build({ root: pdf.add(pdfDict({ Type: pdfName("Catalog"), Pages: pages })) });
-};
 
 const helvetica = pdfDict({
   Type: pdfName("Font"),
