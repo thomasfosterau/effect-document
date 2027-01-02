@@ -52,6 +52,7 @@ import {
   logDiagnostics,
   makeWriter,
   DocumentWriteError,
+  text as textContent,
   type Writer,
 } from "../../io/index.ts";
 import { metadataDiagnostics } from "../../io/metaDates.ts";
@@ -65,8 +66,10 @@ import {
   XML_DECL,
   escapeAttr,
   escapeXml,
+  flatPackage,
   zipParts,
 } from "../shared/index.ts";
+import { MAIN_TYPES } from "./mainPart.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { DRAWING_NAMESPACES, drawingXml } from "./pictureParts.ts";
 import { hasOtherAttributes } from "../../io/pictures.ts";
@@ -79,8 +82,6 @@ import { checked, setting, settingOr } from "../../io/settings.ts";
 
 const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-const CT_DOCUMENT =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
 const CT_NUMBERING = "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 const CT_STYLES = "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml";
 const CT_FOOTNOTES = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
@@ -807,12 +808,12 @@ const stylesXml = (): string =>
   `</w:tblBorders></w:tblPr></w:style>` +
   `</w:styles>`;
 
-const contentTypesXml = (rel: RelCollector): string =>
+const contentTypesXml = (rel: RelCollector, variant: DocxVariant): string =>
   XML_DECL +
   `<Types xmlns="${NS_CONTENT_TYPES}">` +
   `<Default Extension="rels" ContentType="${CT_RELS}"/>` +
   `<Default Extension="xml" ContentType="application/xml"/>` +
-  `<Override PartName="/word/document.xml" ContentType="${CT_DOCUMENT}"/>` +
+  `<Override PartName="/word/document.xml" ContentType="${MAIN_TYPES[variant]}"/>` +
   `<Override PartName="/word/numbering.xml" ContentType="${CT_NUMBERING}"/>` +
   `<Override PartName="/word/styles.xml" ContentType="${CT_STYLES}"/>` +
   rel.pictures.written
@@ -868,9 +869,20 @@ const documentRelsXml = (rel: RelCollector): string =>
 // Writer
 // ============================================================================
 
+const DocxVariant = Schema.Literals(["docx", "dotx"]);
+type DocxVariant = typeof DocxVariant.Type;
+
 /** Options for the DOCX writer. */
 export const DocxWriterOptions = Schema.Struct({
+  /** Zip compression level 0-9 (defaults to 6). */
   compressionLevel: setting(Schema.Literals([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])),
+  /** A document (`"docx"`, the default), or a template that new documents start from (`"dotx"`). */
+  variant: setting(DocxVariant),
+  /**
+   * Write one XML file, which Word calls an "XML Document", in place of a zip
+   * (no by default). The output is text.
+   */
+  flat: setting(Schema.Boolean),
 });
 export type DocxWriterOptions = typeof DocxWriterOptions.Type;
 
@@ -927,13 +939,15 @@ const contentDiagnostics = ({
 export const makeDocxWriter = (given: DocxWriterOptions = {}): Writer<DocxFeature> => {
   const options = checked(DocxWriterOptions, given);
   const level = settingOr(options.compressionLevel, 6);
+  const variant = settingOr(options.variant, "docx");
+  const isFlat = settingOr(options.flat, false);
   const write = (doc: Doc<DocxFeature>): Effect.Effect<Content, DocumentWriteError> => {
     const rel = new RelCollector(Option.getOrElse(doc.resources, () => ({})));
     return Effect.try({
       try: () => {
         const body = renderBlocks(doc.blocks, rel, 0);
         const files = {
-          "[Content_Types].xml": contentTypesXml(rel),
+          "[Content_Types].xml": contentTypesXml(rel, variant),
           "_rels/.rels": rootRelsXml(),
           "word/document.xml": documentXml(body),
           "word/numbering.xml": numberingXml(rel),
@@ -947,7 +961,9 @@ export const makeDocxWriter = (given: DocxWriterOptions = {}): Writer<DocxFeatur
           ),
           ...propsParts(doc.meta),
         };
-        return bytes(zipParts(files, level));
+        return isFlat
+          ? textContent(flatPackage(files, "Word.Document"))
+          : bytes(zipParts(files, level));
       },
       catch: (cause) =>
         new DocumentWriteError({

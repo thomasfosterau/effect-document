@@ -7,6 +7,8 @@
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { type Content, contentToBytes, type Sniff } from "../../io/index.ts";
+import { decodePart } from "./decodePart.ts";
+import { isFlatPackage } from "./flat.ts";
 import { OpcReader } from "./opc.ts";
 
 /** What one OOXML format's main part looks like. */
@@ -23,6 +25,17 @@ export interface OpcSignature {
 const isZip = (bytes: Uint8Array): boolean =>
   bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05);
 
+/** Whether a package that is one XML file has a part of one of the format's types. */
+const sniffFlat = (
+  bytes: Uint8Array,
+  { name, contentTypes }: OpcSignature,
+): Option.Option<Sniff> => {
+  const text = decodePart(bytes);
+  return contentTypes.some((type) => text.includes(type))
+    ? Option.some({ confidence: 0.98, evidence: `Flat OPC with a ${name} main part` })
+    : Option.none();
+};
+
 /**
  * How well `content` matches `signature`: certain when the main part's
  * declared type is one of the format's, likelier than not when the package
@@ -30,6 +43,7 @@ const isZip = (bytes: Uint8Array): boolean =>
  */
 export const sniffOpc = (content: Content, signature: OpcSignature): Option.Option<Sniff> => {
   const bytes = contentToBytes(content);
+  if (isFlatPackage(bytes)) return sniffFlat(bytes, signature);
   if (!isZip(bytes)) return Option.none();
   const verdict = Result.try({
     try: (): Option.Option<Sniff> => {

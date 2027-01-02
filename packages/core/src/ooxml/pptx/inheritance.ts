@@ -23,7 +23,8 @@ import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import type { Diagnostic } from "../../profile/index.ts";
-import { intAttr } from "../shared/attributes.ts";
+import { EMU_PER_INCH } from "../../schema/index.ts";
+import { intAttr, lengthAttr } from "../shared/attributes.ts";
 import { type Box, readBox, treeElements } from "./boxes.ts";
 import { findChild, getAttr, type OpcReader, type XmlElement } from "../shared/index.ts";
 import { type Fmt, NO_MARKS } from "../shared/drawingText.ts";
@@ -106,7 +107,7 @@ const levelOf = (pPr: XmlElement): Level => {
     );
   return {
     bu: buOf(pPr),
-    marL: intAttr("marL", pPr),
+    marL: lengthAttr("marL", EMU_PER_INCH, pPr),
     b: mark("b", (value) => value === "1" || value === "true"),
     i: mark("i", (value) => value === "1" || value === "true"),
     // any underline but `none`, any strike but `noStrike`

@@ -25,6 +25,7 @@ import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import {
   Attributes,
@@ -58,6 +59,7 @@ import {
   OpcReader,
   ooxmlParseError,
   readPackageMeta,
+  macrosIn,
 } from "../shared/index.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 import { parseWithScannedContent } from "../shared/xml.ts";
@@ -81,6 +83,8 @@ import {
   REL_PERSONS,
 } from "./comments.ts";
 
+import { skippedContent } from "../../io/skipped.ts";
+import { MAIN_TYPES } from "./mainPart.ts";
 import { XlsxRead, type XlsxReadFeature } from "./profile.ts";
 import { checked, limitSetting, optionOf, setting, settingOr } from "../../io/settings.ts";
 
@@ -160,12 +164,7 @@ export const XlsxReaderOptions = Schema.Struct({
 export type XlsxReaderOptions = typeof XlsxReaderOptions.Type;
 
 /** Main-part content types of spreadsheet packages (workbook, macro-enabled, template). */
-const WORKBOOK_CONTENT_TYPES = [
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
-  "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
-  "application/vnd.ms-excel.template.macroEnabled.main+xml",
-];
+const WORKBOOK_CONTENT_TYPES: ReadonlyArray<string> = Record.values(MAIN_TYPES);
 
 /** The default {@link XlsxReaderOptions.maxCells}: five million cell positions. */
 export const DEFAULT_MAX_CELLS = 5_000_000;
@@ -565,7 +564,7 @@ export const makeXlsxReader = (given: XlsxReaderOptions = {}): Reader<XlsxReadFe
       );
 
       const { meta, diagnostics } = readPackageMeta(pkg, "xlsx");
-      yield* logDiagnostics(diagnostics);
+      yield* logDiagnostics([...skippedContent("xlsx", macrosIn(relationships)), ...diagnostics]);
 
       const doc = trustAs<XlsxReadFeature>(
         new Document({ meta, blocks: worksheets, font: styles.font }),

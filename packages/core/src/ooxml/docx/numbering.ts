@@ -8,7 +8,11 @@
 import * as Option from "effect/Option";
 import type { ListNumberDelim, ListNumberStyle } from "../../schema/index.ts";
 import { ListCounters } from "../../io/lists.ts";
+import { lengthAttr } from "../shared/attributes.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
+
+/** Twentieths of a point, which Word's lengths are in, to the inch. */
+export const TWIPS_PER_INCH = 1440;
 
 const intAttr = (el: XmlElement, name: string): Option.Option<number> =>
   Option.liftPredicate(Number.parseInt(getAttr(el, name) ?? "", 10), Number.isFinite);
@@ -28,8 +32,10 @@ export const childInt = (el: XmlElement, child: string, name: string): Option.Op
 /** The left indent `el`'s `w:pPr` sets (`w:left`, or `w:start` as Strict and newer Word write it). */
 export const leftIndent = (el: XmlElement): Option.Option<number> => {
   const pPr = findChild(el, "pPr");
-  if (pPr === undefined) return Option.none();
-  return Option.orElse(childInt(pPr, "ind", "left"), () => childInt(pPr, "ind", "start"));
+  const indent = pPr === undefined ? undefined : findChild(pPr, "ind");
+  return Option.orElse(lengthAttr("left", TWIPS_PER_INCH, indent), () =>
+    lengthAttr("start", TWIPS_PER_INCH, indent),
+  );
 };
 
 /** The number formats (`w:numFmt`) a list can say it has; any other ordered one is left unsaid, as decimal is. */

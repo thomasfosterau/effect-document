@@ -7,10 +7,12 @@
  */
 
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import { type Format } from "../../io/index.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { makeDocxReader, sniffDocx, type DocxReaderOptions } from "./reader.ts";
 import { makeDocxWriter, type DocxWriterOptions } from "./writer.ts";
+import { MAIN_TYPES } from "./mainPart.ts";
 import { settingOr } from "../../io/settings.ts";
 
 export * from "./profile.ts";
@@ -30,8 +32,8 @@ export interface DocxFormatOptions {
 export const makeFormat = (options: DocxFormatOptions = {}): Format<DocxFeature> => ({
   id: "docx",
   sniff: Option.some(sniffDocx),
-  extensions: ["docx", "docm", "dotx", "dotm"],
-  mimeTypes: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  extensions: Record.keys(MAIN_TYPES),
+  mimeTypes: Record.values(MAIN_TYPES).map((type) => type.replace(/\.main\+xml$/, "")),
   readProfile: Docx,
   writeProfile: Docx,
   reader: Option.some(makeDocxReader(settingOr(options.reader, {}))),

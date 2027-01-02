@@ -7,6 +7,7 @@
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { identity } from "effect/Function";
+import { MAIN_TYPES } from "./mainPart.ts";
 import type { Frame } from "./frame.ts";
 import { type DeckLayout, type DeckLayouts, layoutList, slotShapes } from "./layouts.ts";
 import type { PictureFiles } from "../shared/media.ts";
@@ -23,8 +24,6 @@ import {
 export const NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main";
 export const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
-const CT_PRESENTATION =
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
 const CT_SLIDE = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
 const CT_SLIDE_MASTER =
   "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml";
@@ -221,6 +220,7 @@ export const contentTypesXml = (
   notes: ReadonlyArray<number>,
   layouts: DeckLayouts,
   files: PictureFiles["written"],
+  variant: keyof typeof MAIN_TYPES,
 ): string => {
   const slides = globalThis.Array.from(
     { length: slideCount },
@@ -232,7 +232,7 @@ export const contentTypesXml = (
     `<Types xmlns="${NS_CONTENT_TYPES}">` +
     `<Default Extension="rels" ContentType="${CT_RELS}"/>` +
     `<Default Extension="xml" ContentType="application/xml"/>` +
-    `<Override PartName="/ppt/presentation.xml" ContentType="${CT_PRESENTATION}"/>` +
+    `<Override PartName="/ppt/presentation.xml" ContentType="${MAIN_TYPES[variant]}"/>` +
     `<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${CT_SLIDE_MASTER}"/>` +
     layoutList(layouts)
       .map(
