@@ -30,6 +30,8 @@ export const rtfFeatures = [
   "inline.subscript",
   "inline.smallCaps",
   "inline.link",
+  // an equation, as TeX
+  "inline.math",
   // a heading's id, kept as a bookmark around it, and any other bookmarked
   // text as a span with an id; ids elsewhere are not kept
   "inline.span",

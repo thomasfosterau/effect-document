@@ -26,6 +26,7 @@ import type {
   Image,
   Inline,
   Link,
+  Math as Equation,
   Meta,
   Note,
   OrderedList,
@@ -51,6 +52,8 @@ import {
 } from "../io/index.ts";
 import { drawnSize, hasOtherAttributes, pictureContent } from "../io/pictures.ts";
 import { inlinesToText } from "../schema/index.ts";
+import { officeEquation } from "../math/writeOffice.ts";
+import { mathRtf } from "./math.ts";
 import { EMU_PER_TWIP, pictureGroup } from "./pictures.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import { metadataDiagnostics } from "../io/metaDates.ts";
@@ -104,6 +107,8 @@ interface Layout {
   readonly lists: ListTablesWriter;
   /** How many tables have a foot, which is written as body rows. */
   feet: number;
+  /** Whether there is an equation, whose font is in the font table. */
+  hasMath: boolean;
   /** The document's media bag, and the images that are not written whole. */
   readonly files: Resources;
   readonly images: { missing: number; unknown: number; attributed: number };
@@ -210,6 +215,16 @@ const renderImage = (image: Image, layout: Layout): string => {
   });
 };
 
+/** The font of equations in the font table, which only a document that has one needs. */
+const MATH_FONT = "{\\f2\\froman\\fcharset0 Cambria Math;}";
+
+const renderMath = (equation: Equation, layout: Layout): string => {
+  layout.hasMath = true;
+  return officeEquation(equation)
+    .map((el) => mathRtf(el, "\\f2", (words) => escapeRtf(words.replaceAll("\n", " "))))
+    .join("");
+};
+
 const renderInline = (rtfInline: RtfInline, layout: Layout): string =>
   Match.valueTags(rtfInline, {
     Str: (str) => escapeRtf(str.text),
@@ -220,6 +235,7 @@ const renderInline = (rtfInline: RtfInline, layout: Layout): string =>
     Strong: (strong) => `{\\b ${renderInlines(strong.content, layout)}}`,
     Underline: (underline) => `{\\ul ${renderInlines(underline.content, layout)}}`,
     Link: (link) => renderLink(link, layout),
+    Math: (equation) => renderMath(equation, layout),
     Image: (image) => renderImage(image, layout),
     Note: (note) => renderNote(note, layout),
     Span: ({ attr, content }) => bookmarked(attr, renderInlines(content, layout)),
@@ -392,12 +408,12 @@ const fontName = (name: string): string => escapeRtf(name.replaceAll(";", ""));
 /** The RTF header: code page, fonts, colours, styles and page setup. */
 const renderHeader = (
   options: RtfWriterOptions,
-  { bodySize, eol, lists }: Layout,
+  { bodySize, eol, lists, hasMath }: Layout,
   meta: Meta,
 ): string => {
   const fonts =
     `{\\fonttbl{\\f0\\fswiss\\fcharset0 ${fontName(settingOr(options.font, "Helvetica"))};}` +
-    `{\\f1\\fmodern\\fcharset0 Courier New;}}`;
+    `{\\f1\\fmodern\\fcharset0 Courier New;}${hasMath ? MATH_FONT : ""}}`;
   const styles =
     `{\\stylesheet{\\s0\\fs${bodySize} Normal;}` +
     HEADING_LEVELS.map(
@@ -486,6 +502,7 @@ export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> 
         textWidth,
         lists: new ListTablesWriter(),
         feet: 0,
+        hasMath: false,
         files: Option.getOrElse(doc.resources, () => ({})),
         images: { missing: 0, unknown: 0, attributed: 0 },
       };

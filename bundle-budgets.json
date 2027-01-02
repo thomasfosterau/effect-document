@@ -24,7 +24,7 @@
     "unused": 83700
   },
   "@thomasfosterau/effect-document/Rtf": {
-    "gzip": 42500,
+    "gzip": 58100,
     "unused": 15200
   },
   "@thomasfosterau/effect-document/Pandoc": {
@@ -56,7 +56,7 @@
     "unused": 15400
   },
   "@thomasfosterau/effect-document/Pptx": {
-    "gzip": 49400,
+    "gzip": 67800,
     "unused": 15200
   },
   "@thomasfosterau/effect-document/Pdf": {

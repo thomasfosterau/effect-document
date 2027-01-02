@@ -1,6 +1,6 @@
 # RTF (`/Rtf`)
 
-Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with links, bookmarks, footnotes, pictures and bold, italic, underlined, struck out, small-caps, superscript and subscript text. Destinations the reader does not model (font and colour tables, stylesheets, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, comments, embedded objects without a picture, shapes without text or a picture, pictures without a file, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
+Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with links, bookmarks, footnotes, pictures, equations and bold, italic, underlined, struck out, small-caps, superscript and subscript text. Destinations the reader does not model (font and colour tables, stylesheets, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, comments, embedded objects without a picture, shapes without text or a picture, pictures without a file) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in. Equations are `Math`, whose text is TeX, as in DOCX (see [Equations](ooxml.md#equations)); an app that knows nothing of RTF's equations shows none.
 
 ## Usage
 

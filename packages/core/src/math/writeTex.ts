@@ -53,7 +53,7 @@ const join = (pieces: ReadonlyArray<string>): string => {
   let isName = false;
   for (const piece of pieces) {
     if (piece === "") continue;
-    out += isName && /^[a-zA-Z]/.test(piece) ? ` ${piece}` : piece;
+    out += isName && /^\p{L}/u.test(piece) ? ` ${piece}` : piece;
     isName = /(?:^|[^\\])(?:\\\\)*\\[a-zA-Z]+$/.test(piece);
   }
   return out;

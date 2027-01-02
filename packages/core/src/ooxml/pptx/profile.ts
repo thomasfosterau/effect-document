@@ -45,6 +45,8 @@ export const pptxFeatures = [
   "inline.underline",
   "inline.strikeout",
   "inline.link",
+  // PowerPoint's own equations, as in DOCX
+  "inline.math",
 ] as const;
 
 /** The placeholder types whose text is a slide's title, which the reader takes as headers. */

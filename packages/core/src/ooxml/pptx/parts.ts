@@ -6,6 +6,7 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
+import { identity } from "effect/Function";
 import type { Frame } from "./frame.ts";
 import { type DeckLayout, type DeckLayouts, layoutList, slotShapes } from "./layouts.ts";
 import type { PictureFiles } from "../shared/media.ts";
@@ -165,23 +166,25 @@ const notesShape = (
   `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${txBody}</p:sp>`;
 
 /** The notes page's shapes, its notes being the paragraphs `paras`. */
-const notesTree = (paras: string): string =>
+const notesTree = (paras: string, withFallback: (shape: string) => string): string =>
   `<p:cSld><p:spTree>` +
   `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
   notesShape(2, "Slide Image", `type="sldImg"`, [1143000, 4114800], "") +
-  notesShape(
-    3,
-    "Notes",
-    `type="body" idx="1"`,
-    [5486400, 3200400],
-    `<p:txBody><a:bodyPr/><a:lstStyle/>${paras}</p:txBody>`,
+  withFallback(
+    notesShape(
+      3,
+      "Notes",
+      `type="body" idx="1"`,
+      [5486400, 3200400],
+      `<p:txBody><a:bodyPr/><a:lstStyle/>${paras}</p:txBody>`,
+    ),
   ) +
   `</p:spTree></p:cSld>`;
 
 export const notesMasterXml = (): string =>
   XML_DECL +
   `<p:notesMaster xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
-  notesTree(`<a:p><a:endParaRPr/></a:p>`) +
+  notesTree(`<a:p><a:endParaRPr/></a:p>`, identity) +
   // PowerPoint's size for notes, whatever that of the slides' text
   `${COLOR_MAP}${textStyle("p:notesStyle", 1200)}</p:notesMaster>`;
 
@@ -191,10 +194,11 @@ export const notesMasterRelsXml = (): string =>
   `<Relationship Id="rId1" Type="${REL_THEME}" Target="../theme/theme2.xml"/>` +
   `</Relationships>`;
 
-export const notesSlideXml = (paras: string): string =>
+/** A notes slide of `paras`, whose shape `withFallback` gives a form without what apps may not know. */
+export const notesSlideXml = (paras: string, withFallback: (shape: string) => string): string =>
   XML_DECL +
   `<p:notes xmlns:p="${NS_P}" xmlns:r="${NS_REL_DOC}" xmlns:a="${NS_A}">` +
-  `${notesTree(paras)}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`;
+  `${notesTree(paras, withFallback)}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`;
 
 /** The relationships of slide `count`'s notes slide. */
 export const notesSlideRelsXml = (count: number, links: string): string =>

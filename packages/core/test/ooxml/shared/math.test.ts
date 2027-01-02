@@ -3,8 +3,9 @@ import * as Schema from "effect/Schema";
 import { describe, expect } from "vite-plus/test";
 import { readTex } from "../../../src/math/readTex.ts";
 import { writeTex } from "../../../src/math/writeTex.ts";
-import { readMath } from "../../../src/ooxml/shared/readMath.ts";
-import { mathXml, NS_MATH } from "../../../src/ooxml/shared/writeMath.ts";
+import { readMath } from "../../../src/math/readOffice.ts";
+import { officeMath } from "../../../src/math/writeOffice.ts";
+import { mathXml, NS_MATH } from "../../../src/ooxml/shared/mathXml.ts";
 import { parseXml } from "../../../src/ooxml/shared/xml.ts";
 
 /** The TeX of Office Math. */
@@ -49,7 +50,10 @@ describe("Office Math", () => {
     },
     ({ shapes }) => {
       const source = shapes.reduce((inner, index) => SHAPES[index]?.(inner) ?? inner, "y");
-      const inner = mathXml(readTex(source), "").replace(/^<m:oMath>|<\/m:oMath>$/g, "");
+      const inner = mathXml(officeMath(readTex(source)), "").replace(
+        /^<m:oMath>|<\/m:oMath>$/g,
+        "",
+      );
       expect(tex(inner)).toBe(writeTex(readTex(source)));
     },
     { arbitrary: { runs: 300 } },
