@@ -353,16 +353,17 @@ const narrowInlines = (inlines: ReadonlyArray<Inline>, ctx: Ctx): Inline[] =>
  * `feature`, else replaced by that content (a `converted` loss).
  */
 const wrapper =
-  <N extends { readonly content: ReadonlyArray<Inline> }>(
+  <N extends Inline & { readonly content: ReadonlyArray<Inline> }>(
     feature: Feature,
     detail: string,
     rebuild: (n: N, content: Inline[], ctx: Ctx) => Inline,
   ) =>
   (value: N, ctx: Ctx): Inline[] => {
-    const inner = narrowInlines(value.content, ctx);
-    if (ctx.allowed.has(feature)) return [rebuild(value, inner, ctx)];
+    if (ctx.allowed.has(feature))
+      return [rebuild(value, narrowInlines(value.content, inside(feature, value, ctx)), ctx)];
+    const content = narrowInlines(value.content, ctx);
     ctx.rec.convert(feature, detail);
-    return inner;
+    return content;
   };
 
 /** A text-bearing inline: kept when the profile has `feature`, else its text as a `Str`. */
@@ -424,9 +425,14 @@ const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
     (_, content) => new SmallCaps({ content }),
   ),
   Quoted: (quoted, ctx) => {
-    const content = narrowInlines(quoted.content, ctx);
     if (ctx.allowed.has("inline.quoted"))
-      return [new Quoted({ quoteType: quoted.quoteType, content })];
+      return [
+        new Quoted({
+          quoteType: quoted.quoteType,
+          content: narrowInlines(quoted.content, inside("inline.quoted", quoted, ctx)),
+        }),
+      ];
+    const content = narrowInlines(quoted.content, ctx);
     ctx.rec.convert("inline.quoted", "Quoted reduced to its text in quotation marks");
     const [open, close] =
       quoted.quoteType === "single" ? ["\u2018", "\u2019"] : ["\u201C", "\u201D"];
@@ -448,7 +454,7 @@ const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
       return [
         new Image({
           attr: narrowAttr(image.attr, "Image", ctx),
-          alt: narrowInlines(image.alt, ctx),
+          alt: narrowInlines(image.alt, inside("inline.image", image, ctx)),
           target: image.target,
         }),
       ];
@@ -481,16 +487,17 @@ const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
       ctx.rec.convert("inline.cite", "Cite reduced to its text");
       return narrowInlines(cite.content, ctx);
     }
+    const within = inside("inline.cite", cite, ctx);
     const citations = cite.citations.map(
       (citation) =>
         new Citation({
           id: citation.id,
           mode: citation.mode,
-          prefix: narrowInlines(citation.prefix, ctx),
-          suffix: narrowInlines(citation.suffix, ctx),
+          prefix: narrowInlines(citation.prefix, within),
+          suffix: narrowInlines(citation.suffix, within),
         }),
     );
-    return [new Cite({ citations, content: narrowInlines(cite.content, ctx) })];
+    return [new Cite({ citations, content: narrowInlines(cite.content, within) })];
   },
   RawInline: (rawInline, ctx) => {
     if (ctx.allowed.has("inline.rawInline"))

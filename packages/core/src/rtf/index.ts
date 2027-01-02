@@ -2,7 +2,7 @@
  * effect-document: rtf
  *
  * A Rich Text Format reader and writer for a small prose subset: paragraphs
- * and headings with bold / italic / underline / strikeout runs.
+ * and headings with bold, italic, underline, strikeout, small-caps, superscript and subscript runs.
  */
 
 import * as Option from "effect/Option";

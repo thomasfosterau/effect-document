@@ -220,6 +220,9 @@ const renderInline = (rtfInline: RtfInline, layout: Layout): string =>
     Image: (image) => renderImage(image, layout),
     Note: (note) => renderNote(note, layout),
     Span: ({ attr, content }) => bookmarked(attr, renderInlines(content, layout)),
+    Superscript: ({ content }) => `{\\super ${renderInlines(content, layout)}}`,
+    Subscript: ({ content }) => `{\\sub ${renderInlines(content, layout)}}`,
+    SmallCaps: ({ content }) => `{\\scaps ${renderInlines(content, layout)}}`,
     Strikeout: (strikeout) => `{\\strike ${renderInlines(strikeout.content, layout)}}`,
   });
 

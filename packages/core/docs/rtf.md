@@ -1,6 +1,6 @@
 # RTF (`/Rtf`)
 
-Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with links, bookmarks, footnotes, pictures and bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, comments, embedded objects without a picture, shapes without text or a picture, pictures without a file, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
+Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with links, bookmarks, footnotes, pictures and bold, italic, underlined, struck out, small-caps, superscript and subscript text. Destinations the reader does not model (font and colour tables, stylesheets, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, comments, embedded objects without a picture, shapes without text or a picture, pictures without a file, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
 
 ## Usage
 
@@ -18,6 +18,12 @@ const program = Effect.gen(function* () {
 ```
 
 Headings are written as bold, larger paragraphs (RTF has no semantic headings). Because a heading is bold, bold inside one can't be told apart from it: the `Rtf` profile keeps `Strong` out of headings, so `convert` unwraps it there and reports the loss. Use `Rtf.format` with `convert` to move between RTF and the other formats, which reports what it has to drop.
+
+## Character formatting
+
+Every kind of underline (double, dotted, wavy and so on) is an `Underline`, and a double strike is a `Strikeout`. Text moved up or down (`\up`, `\dn`) by at least a fifth of its size is superscript or subscript; less only adjusts its position. Text set to show in capitals (`\caps`) is read as it was typed. Italics, small caps and underlines that a heading's style has are the heading's look, as its bold is.
+
+RTF text is superscript or subscript, not both: of one in the other, the inner is kept.
 
 ## Links and bookmarks
 

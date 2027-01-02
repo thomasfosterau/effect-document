@@ -4,8 +4,7 @@
  * An effect-parse lexer splits the source into groups, control words, control
  * symbols, hex escapes, `\bin` data and text; a small interpreter then tracks
  * character formatting through groups (`{ }`), turns `\par` into paragraphs
- * and formatted text into runs (Str wrapped in Emph/Strong/Underline/
- * Strikeout), and skips destination groups it doesn't model (font/colour
+ * and formatted text into runs (Str wrapped in Emph, Strong and so on), and skips destination groups it doesn't model (font/colour
  * tables, field instructions, `\*` destinations). The text of a text
  * box goes after the paragraph the box is anchored in, and that of a footnote in a `Note` there. Cells and rows go
  * through a `TableStack`, which makes tables of them. From the
@@ -32,7 +31,6 @@ import * as Result from "effect/Result";
 import {
   type Block,
   document,
-  Emph,
   Header,
   type Inline,
   LineBreak,
@@ -40,10 +38,6 @@ import {
   Para,
   Plain,
   type Resources,
-  str,
-  Strikeout,
-  Strong,
-  Underline,
 } from "../schema/index.ts";
 import { type Doc, trustAs } from "../profile/index.ts";
 import {
@@ -60,6 +54,16 @@ import { hyperlinkField, pictureField } from "../io/fields.ts";
 import { MediaBag } from "../io/pictures.ts";
 import { limitNestingDepth } from "../io/reader.ts";
 import { DEFAULT_MAX_NESTING_DEPTH } from "../schema/depth.ts";
+import {
+  CHARACTER_WORDS,
+  type CharacterFormat,
+  type Look,
+  lookOf,
+  plainFormat,
+  plainLook,
+  sameLook,
+  styledText,
+} from "./characters.ts";
 import { CHARSET_CODE_PAGES, decoderFor, isLeadByte, latin1 } from "./codePages.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import type { Align } from "./table.ts";
@@ -68,14 +72,7 @@ import { headingParts, ParagraphInlines } from "./inlines.ts";
 import { indentOf, ListTables, ParagraphNumbering } from "./lists.ts";
 import { type Placement, TableStack } from "./tableStack.ts";
 
-interface Fmt {
-  bold: boolean;
-  italic: boolean;
-  underline: boolean;
-  strike: boolean;
-}
-
-interface State extends Fmt {
+interface State extends CharacterFormat {
   /** Inside a destination whose text isn't part of the body. */
   skip: boolean;
   /** `\v` hidden text and `\deleted` revisions: present, but not shown. */
@@ -188,31 +185,14 @@ interface Style {
   list: Option.Option<number>;
   name: string;
   outlineLevel: Option.Option<number>;
-  bold: boolean;
+  format: CharacterFormat;
 }
 
 /** A heading level (1-6) from an outline level (0-8; 9 is body text). */
 const headingLevel = (outlineLevel: number): Option.Option<number> =>
   outlineLevel < 0 || outlineLevel > 8 ? Option.none() : Option.some(Math.min(6, outlineLevel + 1));
 
-const plainFmt: Fmt = { bold: false, italic: false, underline: false, strike: false };
-
 const cloneState = (state: State): State => ({ ...state });
-const fmtEq = (left: Fmt, right: Fmt): boolean =>
-  left.bold === right.bold &&
-  left.italic === right.italic &&
-  left.underline === right.underline &&
-  left.strike === right.strike;
-
-const wrapRun = (text: string, fmt: Fmt): Inline => {
-  // a lone surrogate from an unpaired `\uN` becomes U+FFFD
-  let node: Inline = str(text.toWellFormed());
-  if (fmt.italic) node = new Emph({ content: [node] });
-  if (fmt.bold) node = new Strong({ content: [node] });
-  if (fmt.underline) node = new Underline({ content: [node] });
-  if (fmt.strike) node = new Strikeout({ content: [node] });
-  return node;
-};
 
 /** Destinations whose text never belongs in the body, with or without `\*`. */
 const DESTINATIONS = new Set([
@@ -436,7 +416,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
 
   let para = new ParagraphInlines();
   let pendingText = "";
-  let pendingFmt: Fmt = plainFmt;
+  let pendingLook: Look = plainLook;
 
   // the paper's width and margins, in twips, by control word
   const page = { paperw: 12240, margl: 1800, margr: 1800 };
@@ -476,7 +456,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
 
   const stack: State[] = [
     {
-      ...plainFmt,
+      ...plainFormat,
       skip: false,
       hidden: false,
       deleted: false,
@@ -510,7 +490,12 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     if (style === undefined)
       styles.set(
         count,
-        (style = { list: Option.none(), name: "", outlineLevel: Option.none(), bold: false }),
+        (style = {
+          list: Option.none(),
+          name: "",
+          outlineLevel: Option.none(),
+          format: { ...plainFormat },
+        }),
       );
     return style;
   };
@@ -533,7 +518,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
 
   const flushText = (): void => {
     if (pendingText !== "") {
-      para.push(wrapRun(pendingText, pendingFmt));
+      para.push(styledText(pendingText, pendingLook));
       pendingText = "";
     }
   };
@@ -620,17 +605,12 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     const text = isAfterMark ? raw.replace(/^[ \t]/, "") : raw;
     isAfterMark = false;
     if (text === "") return;
-    // a heading style's own bold (repeated inline for readers that ignore styles) isn't Strong
-    const styleBold = Option.isSome(paraHeading()) && styles.get(props.style)?.bold === true;
-    const state = top();
-    const fmt: Fmt = {
-      bold: state.bold && !styleBold,
-      italic: state.italic,
-      underline: state.underline && !para.isLinkLook,
-      strike: state.strike,
-    };
-    if (pendingText !== "" && !fmtEq(fmt, pendingFmt)) flushText();
-    if (pendingText === "") pendingFmt = fmt;
+    // a heading style's own look (repeated inline for readers that ignore styles) is the heading's
+    const style = Option.isSome(paraHeading()) ? styles.get(props.style) : undefined;
+    const look = lookOf(top(), style?.format ?? plainLook);
+    if (para.isLinkLook) look.underline = false;
+    if (pendingText !== "" && !sameLook(look, pendingLook)) flushText();
+    if (pendingText === "") pendingLook = look;
     pendingText += text;
   };
   const emit = (text: string): void => {
@@ -662,7 +642,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     return index > bytes.length;
   };
 
-  /** A control word inside the stylesheet: style numbers, outline levels and bold. */
+  /** A control word inside the stylesheet: style numbers, outline levels and character formatting. */
   const styleSheetWord = (state: State, word: string, on: boolean, count?: number) => {
     if (word === "stylesheet") {
       state.skip = true;
@@ -674,7 +654,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     else if (word === "outlinelevel")
       styleOf(state.styleDef.value).outlineLevel = Option.some(count ?? 0);
     else if (word === "ls") styleOf(state.styleDef.value).list = Option.fromUndefinedOr(count);
-    else if (word === "b") styleOf(state.styleDef.value).bold = on;
+    else CHARACTER_WORDS[word]?.(styleOf(state.styleDef.value).format, on, count);
   };
 
   /** A control word inside the font table: each font's number and code page. */
@@ -781,7 +761,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   };
   /** Content that the paragraph is the anchor of, which is read as a document of its own up to the group's end. */
   const startAnchored = (state: State, isNote: boolean): void => {
-    Object.assign(state, plainFmt, {
+    Object.assign(state, plainFormat, {
       skip: false,
       font: Option.none(),
       shape: Option.none(),
@@ -971,7 +951,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
         props.outline = Option.some(count);
       }),
       plain: (state) => {
-        Object.assign(state, plainFmt, { hidden: false, deleted: false, font: Option.none() });
+        Object.assign(state, plainFormat, { hidden: false, deleted: false, font: Option.none() });
       },
       line: () => {
         if (!visible()) return;
@@ -980,21 +960,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
         para.push(new LineBreak());
       },
       tab: () => pushText("\t"),
-      b: (state, on) => {
-        state.bold = on;
-      },
-      i: (state, on) => {
-        state.italic = on;
-      },
-      ul: (state, on) => {
-        state.underline = on;
-      },
-      ulnone: (state) => {
-        state.underline = false;
-      },
-      strike: (state, on) => {
-        state.strike = on;
-      },
+      ...CHARACTER_WORDS,
       v: (state, on) => {
         state.hidden = on;
       },

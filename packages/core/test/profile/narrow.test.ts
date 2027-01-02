@@ -15,10 +15,13 @@ import {
   MergeRange,
   DefinitionItem,
   DefinitionList,
+  Emph,
   Header,
+  type Inline,
   Link,
   Note,
   Placeholder,
+  Quoted,
   document,
   header,
   para,
@@ -375,6 +378,10 @@ describe("narrow: a worksheet's look in a prose table", () => {
   });
 });
 
+const quoted = (content: Inline) => new Quoted({ quoteType: "double", content: [content] });
+const linked = (content: Inline) =>
+  new Link({ content: [new Emph({ content: [content] })], target: { url: "u" } });
+
 describe("narrow: structural rules (notWithin)", () => {
   const BoldHeadings = defineProfile(
     "bold-headings",
@@ -424,6 +431,30 @@ describe("narrow: structural rules (notWithin)", () => {
     expect(WithNotes.is(document([header(1, [nested])]))).toBe(false);
     expect(out.blocks).toEqual([header(1, [new Note({ content: [para([str("c")])] })])]);
     expect(loss.entries.map(({ detail }) => detail)).toEqual(["note dropped: notes have no notes"]);
+  });
+
+  test("unwraps one inside an inline, whichever the inline is", () => {
+    const PlainLinks = defineProfile(
+      "plain-links",
+      ["block.para", "inline.str", "inline.strong", "inline.emph", "inline.link", "inline.quoted"],
+      {
+        notWithin: Option.some([
+          { feature: "inline.strong", within: "inline.link", reason: "links are bold" },
+          { feature: "inline.strong", within: "inline.quoted", reason: "quotations are bold" },
+        ]),
+      },
+    );
+    const bold = strong([str("b")]);
+    const { document: out, loss } = narrow(
+      document([para([linked(bold), quoted(bold), bold])]),
+      PlainLinks,
+    );
+    expect(out.blocks).toEqual([para([linked(str("b")), quoted(str("b")), bold])]);
+    expect(loss.entries.map(({ detail }) => detail)).toEqual([
+      "Strong unwrapped to its text: links are bold",
+      "Strong unwrapped to its text: quotations are bold",
+    ]);
+    expect(PlainLinks.is(out)).toBe(true);
   });
 
   test("keeps the feature outside that node", () => {
