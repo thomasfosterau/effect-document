@@ -36,7 +36,7 @@ export type SourcePosition = typeof SourcePosition.Type;
  * - `WrongFormat`: a valid container or file of another format (a DOCX read
  *   as XLSX, a zip that isn't iWork, text that isn't RTF);
  * - `MissingPart`: a part the format requires is absent or unresolvable;
- * - `Encrypted`: password-protected input, which no reader decrypts;
+ * - `Encrypted`: password-protected input, which only the PDF reader decrypts, given the password;
  * - `MalformedXml`: an XML part that doesn't parse (`position` has the part,
  *   line and column);
  * - `MalformedBinary`: a binary structure that doesn't decode (a PDF object,
