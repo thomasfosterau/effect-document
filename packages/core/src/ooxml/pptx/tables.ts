@@ -15,12 +15,13 @@ import {
   TableCell,
   tableGrid,
   TableRow,
+  EMU_PER_INCH,
 } from "../../schema/index.ts";
 import { type CellAlign, commonAlign, ownAlign } from "../shared/aligns.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/index.ts";
 import type { Box } from "./boxes.ts";
 import { type Frame, TEXT_SHARE } from "./frame.ts";
-import { intAttr, isOn } from "../shared/attributes.ts";
+import { intAttr, isOn, lengthAttr } from "../shared/attributes.ts";
 
 const ALIGNS = new Map<string, "left" | "right" | "center">([
   ["l", "left"],
@@ -62,7 +63,7 @@ const widthsOf = (tbl: XmlElement, slideWidth: number): ReadonlyArray<Option.Opt
   const grid = findChild(tbl, "tblGrid");
   const textWidth = slideWidth * TEXT_SHARE;
   const widths = (grid === undefined ? [] : findChildren(grid, "gridCol")).map((col) =>
-    Option.getOrElse(intAttr("w", col), () => 0),
+    Option.getOrElse(lengthAttr("w", EMU_PER_INCH, col), () => 0),
   );
   const usual = Math.floor(textWidth / widths.length);
   return widths.map((width) =>
@@ -74,7 +75,7 @@ const widthsOf = (tbl: XmlElement, slideWidth: number): ReadonlyArray<Option.Opt
 };
 
 const sumOf = (name: string, els: ReadonlyArray<XmlElement>): number =>
-  els.reduce((sum, el) => sum + Option.getOrElse(intAttr(name, el), () => 0), 0);
+  els.reduce((sum, el) => sum + Option.getOrElse(lengthAttr(name, EMU_PER_INCH, el), () => 0), 0);
 
 /** The width and height of an `a:tbl`, in EMU: its columns' and rows', whatever its frame says. */
 export const tableSize = (tbl: XmlElement): readonly [width: number, height: number] => {

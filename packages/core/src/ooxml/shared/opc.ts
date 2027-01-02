@@ -16,8 +16,17 @@ import type { ParseError as XmlSyntaxError } from "@thomasfosterau/effect-parse"
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { findChildren, getAttr, parseXmlResult, tokenizerError, type XmlElement } from "./xml.ts";
+import {
+  type ContentTypes,
+  contentTypesOf,
+  decodePartName,
+  partKey,
+  typeOfPart,
+} from "./contentTypes.ts";
 import { isCompoundFile } from "./compoundFile.ts";
+import { decodePart } from "./decodePart.ts";
 import { decryptPackage } from "./encryption.ts";
+import { type FlatPart, flatParts, isFlatPackage } from "./flat.ts";
 import { OpcError } from "./opcError.ts";
 import { limitSetting, settingOr } from "../../io/settings.ts";
 
@@ -30,13 +39,6 @@ export interface Relationship {
   /** True for `TargetMode="External"` (hyperlink URLs and the like). */
   readonly external: boolean;
 }
-
-/** Percent-decode a part-name URI, leaving malformed escapes as they are. */
-const decodePartName = (text: string): string =>
-  Result.getOrElse(
-    Result.try(() => decodeURIComponent(text)),
-    () => text,
-  );
 
 /** Resolve a relationship target against the base directory of its source part. */
 export const resolveTarget = (baseDir: string, target: string): string => {
@@ -120,33 +122,6 @@ export class XmlPartError extends Error {
   }
 }
 
-/** Decode UTF-16 code units (an unpaired surrogate becomes U+FFFD). */
-const decodeUtf16 = (bytes: Uint8Array, bigEndian: boolean): string => {
-  const units = new Uint16Array(bytes.length >> 1);
-  for (let index = 0; index < units.length; index++) {
-    units[index] = bigEndian
-      ? (bytes[2 * index]! << 8) | bytes[2 * index + 1]!
-      : bytes[2 * index]! | (bytes[2 * index + 1]! << 8);
-  }
-  let out = "";
-  for (let index = 0; index < units.length; index += 8192) {
-    out += String.fromCharCode(...units.subarray(index, index + 8192));
-  }
-  return out.toWellFormed();
-};
-
-/** Decode a part's bytes honouring a BOM or the XML declaration's encoding (UTF-8 or UTF-16). */
-export const decodePart = (bytes: Uint8Array): string => {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
-    return new TextDecoder("utf-8").decode(bytes.subarray(3));
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return decodeUtf16(bytes.subarray(2), false);
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return decodeUtf16(bytes.subarray(2), true);
-  // No BOM: UTF-16 still shows as "<\0?\0" or "\0<\0?".
-  if (bytes[0] === 0x3c && bytes[1] === 0x00) return decodeUtf16(bytes, false);
-  if (bytes[0] === 0x00 && bytes[1] === 0x3c) return decodeUtf16(bytes, true);
-  return new TextDecoder("utf-8").decode(bytes);
-};
-
 interface Entry {
   readonly name: string;
   readonly originalSize: number;
@@ -180,11 +155,6 @@ const containerProblem = (data: Uint8Array): Option.Option<OpcError> => {
     : Option.none();
 };
 
-interface ContentTypes {
-  readonly defaults: ReadonlyMap<string, string>;
-  readonly overrides: ReadonlyMap<string, string>;
-}
-
 /**
  * A read-only view over an OPC package. Parts are inflated lazily, one at a
  * time when first read, within {@link OpcLimits}; part names match
@@ -201,6 +171,8 @@ export class OpcReader {
   private contentTypes: Option.Option<ContentTypes> = Option.none();
 
   private readonly data: Uint8Array;
+  /** The parts of a package that is one XML file, not a zip. */
+  private readonly flat: Option.Option<ReadonlyMap<string, FlatPart>>;
 
   /** `password` opens a protected package. */
   constructor(
@@ -211,6 +183,8 @@ export class OpcReader {
     const data = isCompoundFile(source) ? decryptPackage(source, password) : source;
     this.data = data;
     this.limits = resolveLimits(limits);
+    this.flat = isFlatPackage(data) ? Option.some(this.readFlat(data)) : Option.none();
+    if (Option.isSome(this.flat)) return;
     const notZip = containerProblem(data);
     if (Option.isSome(notZip)) throw notZip.value;
     // List the central directory without inflating anything. fflate reports
@@ -246,9 +220,28 @@ export class OpcReader {
     return [...this.entries.values()].map((entry) => entry.name);
   }
 
-  /** The raw bytes of a part, or none if absent. */
+  /** A flat package's parts, which the input is as large as: nothing in it is inflated. */
+  private readFlat(data: Uint8Array): ReadonlyMap<string, FlatPart> {
+    const { maxEntries, maxTotalSize } = this.limits;
+    if (data.length > maxTotalSize)
+      throw new OpcError("LimitExceeded", `the file exceeds the ${maxTotalSize}-byte total limit`);
+    const root = parseXmlResult(decodePart(data));
+    if (Result.isFailure(root)) throw new XmlPartError("", root.failure);
+    const parts = flatParts(root.success);
+    if (parts.size > maxEntries)
+      throw new OpcError("LimitExceeded", `more than ${maxEntries} parts`);
+    return parts;
+  }
+
+  /** A part of a flat package; none if it is absent, or the package a zip. */
+  private flatPart(path: string): Option.Option<FlatPart> {
+    return Option.flatMap(this.flat, (parts) => Option.fromUndefinedOr(parts.get(partKey(path))));
+  }
+
+  /** The raw bytes of a part, or none if absent, or XML in a flat package. */
   bytes(path: string): Option.Option<Uint8Array> {
-    const key = (path.startsWith("/") ? path.substring(1) : path).toLowerCase();
+    if (Option.isSome(this.flat)) return Option.flatMap(this.flatPart(path), ({ bytes }) => bytes);
+    const key = partKey(path);
     const cached = this.cache.get(key);
     if (cached !== undefined) return Option.some(cached);
     const entry = this.entries.get(key);
@@ -282,9 +275,8 @@ export class OpcReader {
    * already read are skipped; the limits apply as for {@link OpcReader.bytes}.
    */
   prefetch(paths: ReadonlyArray<string>): void {
-    const wanted = MutableHashSet.fromIterable(
-      paths.map((path) => (path.startsWith("/") ? path.substring(1) : path).toLowerCase()),
-    );
+    if (Option.isSome(this.flat)) return;
+    const wanted = MutableHashSet.fromIterable(paths.map(partKey));
     const { maxEntrySize, maxTotalSize } = this.limits;
     const found = unzipSync(this.data, {
       filter: (file) => {
@@ -320,6 +312,8 @@ export class OpcReader {
    * read by the fast scanner (see `parseXmlResult`).
    */
   xml(path: string, fastContentOf?: string): Option.Option<XmlElement> {
+    const flat = Option.flatMap(this.flatPart(path), ({ root }) => root);
+    if (Option.isSome(flat)) return flat;
     return Option.map(this.text(path), (text) => {
       const result = parseXmlResult(text, fastContentOf);
       if (Result.isFailure(result)) throw new XmlPartError(path.replace(/^\//, ""), result.failure);
@@ -367,35 +361,15 @@ export class OpcReader {
    * else the Default for its extension); none if the package declares none.
    */
   contentType(path: string): Option.Option<string> {
-    const types = Option.getOrElse(this.contentTypes, () => this.readContentTypes());
-    this.contentTypes = Option.some(types);
-    const key = (path.startsWith("/") ? path.substring(1) : path).toLowerCase();
-    const ext = key.includes(".") ? key.substring(key.lastIndexOf(".") + 1) : "";
-    return Option.fromUndefinedOr(types.overrides.get(key) ?? types.defaults.get(ext));
-  }
-
-  private readContentTypes(): ContentTypes {
-    const entries = (name: string): ReadonlyArray<XmlElement> =>
+    if (Option.isSome(this.flat)) return Option.map(this.flatPart(path), ({ type }) => type);
+    const types = Option.getOrElse(this.contentTypes, () =>
       Option.match(this.xml("[Content_Types].xml"), {
-        onNone: () => [],
-        onSome: (root) => findChildren(root, name),
-      });
-    return {
-      defaults: new Map(
-        entries("Default").map((entry) => [
-          (getAttr(entry, "Extension") ?? "").toLowerCase(),
-          getAttr(entry, "ContentType") ?? "",
-        ]),
-      ),
-      overrides: new Map(
-        entries("Override").map((entry) => [
-          decodePartName(getAttr(entry, "PartName") ?? "")
-            .replace(/^\//, "")
-            .toLowerCase(),
-          getAttr(entry, "ContentType") ?? "",
-        ]),
-      ),
-    };
+        onNone: () => ({ defaults: new Map(), overrides: new Map() }),
+        onSome: contentTypesOf,
+      }),
+    );
+    this.contentTypes = Option.some(types);
+    return typeOfPart(types, path);
   }
 
   /**
@@ -404,7 +378,7 @@ export class OpcReader {
    * reader). Packages without `[Content_Types].xml` are not checked.
    */
   expectMainPart(path: string, format: string, accepted: ReadonlyArray<string>): void {
-    if (Option.isNone(this.text("[Content_Types].xml"))) return;
+    if (Option.isNone(this.flat) && Option.isNone(this.text("[Content_Types].xml"))) return;
     const type = this.contentType(path);
     if (!Option.exists(type, (text) => accepted.includes(text))) {
       throw new OpcError(
@@ -414,6 +388,10 @@ export class OpcReader {
     }
   }
 }
+
+/** What a reader reports of the macros of the main part whose relationships these are: none is read, or run. */
+export const macrosIn = (rels: ReadonlyArray<Relationship>): ReadonlyArray<string> =>
+  rels.filter((rel) => rel.type.endsWith("/vbaProject")).map(() => "macros");
 
 /**
  * The fixed timestamp written into zips so output is byte-for-byte

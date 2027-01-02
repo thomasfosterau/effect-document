@@ -24,6 +24,7 @@ import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import * as Predicate from "effect/Predicate";
 import {
   Attributes,
@@ -80,7 +81,9 @@ import {
   getAttr,
   ListStack,
   ooxmlParseError,
+  macrosIn,
 } from "../shared/index.ts";
+import { MAIN_TYPES } from "./mainPart.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { CellStyles } from "./cellStyle.ts";
 import { tableLooks, TableStyles } from "./tableStyle.ts";
@@ -98,12 +101,13 @@ import {
   textWidthOf,
 } from "./tables.ts";
 import { type BlockControl, blockControl } from "./controls.ts";
-import { childInt, childVal, leftIndent, Numbering } from "./numbering.ts";
+import { childInt, childVal, leftIndent, Numbering, TWIPS_PER_INCH } from "./numbering.ts";
 import { outlineLevel, ParagraphStyles } from "./paragraphStyles.ts";
 import { isOn, type TextMarks, TextStyles } from "./textMarks.ts";
 import { equationsOf, MATH_ELEMENTS } from "../../math/readOffice.ts";
 import { diagramsRead } from "../shared/diagrams.ts";
 import { checked, limitSetting, optionOf, setting, settingOr } from "../../io/settings.ts";
+import { lengthAttr } from "../shared/attributes.ts";
 import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the DOCX reader: zip resource limits and the nesting-depth limit. */
@@ -122,12 +126,7 @@ export const DocxReaderOptions = Schema.Struct({
 export type DocxReaderOptions = typeof DocxReaderOptions.Type;
 
 /** Main-part content types this reader accepts. */
-const MAIN_CONTENT_TYPES = [
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
-  "application/vnd.ms-word.document.macroEnabled.main+xml",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
-  "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
-];
+const MAIN_CONTENT_TYPES: ReadonlyArray<string> = Record.values(MAIN_TYPES);
 
 const wrap = (node: Inline, marks: TextMarks): Inline => {
   let currentNode = node;
@@ -955,7 +954,7 @@ const markParagraph = (parent: XmlElement): Option.Option<XmlElement> => {
 /** A table's left indent (`w:tblPr/w:tblInd`), if it sets one. */
 const tableIndent = (tbl: XmlElement): Option.Option<number> =>
   Option.flatMap(Option.fromUndefinedOr(findChild(tbl, "tblPr")), (tblPr) =>
-    childInt(tblPr, "tblInd", "w"),
+    lengthAttr("w", TWIPS_PER_INCH, findChild(tblPr, "tblInd")),
   );
 
 /** The fields that number captions, by what Word and LibreOffice call each kind in English. */
@@ -1284,6 +1283,7 @@ export const makeDocxReader = (given: DocxReaderOptions = {}): Reader<DocxFeatur
         const { meta, diagnostics } = readPackageMeta(pkg, "docx");
         const skipped = skippedContent("docx", [
           ...notes.missing,
+          ...macrosIn(docRels),
           ...[...Option.toArray(Option.fromUndefinedOr(body)), ...notes.read].flatMap((el) =>
             skippedKinds(el, drawings),
           ),

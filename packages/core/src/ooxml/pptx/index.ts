@@ -8,10 +8,12 @@
  */
 
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import { type Format } from "../../io/index.ts";
 import { Pptx, type PptxFeature, PptxRead, type PptxReadFeature } from "./profile.ts";
 import { makePptxReader, sniffPptx, type PptxReaderOptions } from "./reader.ts";
 import { makePptxWriter, type PptxWriterOptions } from "./writer.ts";
+import { MAIN_TYPES } from "./mainPart.ts";
 import { settingOr } from "../../io/settings.ts";
 
 export * from "./profile.ts";
@@ -33,8 +35,8 @@ export const makeFormat = (
 ): Format<PptxReadFeature, PptxFeature> => ({
   id: "pptx",
   sniff: Option.some(sniffPptx),
-  extensions: ["pptx", "pptm", "ppsx", "potx"],
-  mimeTypes: ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  extensions: Record.keys(MAIN_TYPES),
+  mimeTypes: Record.values(MAIN_TYPES).map((type) => type.replace(/\.main\+xml$/, "")),
   readProfile: PptxRead,
   writeProfile: Pptx,
   reader: Option.some(makePptxReader(settingOr(options.reader, {}))),

@@ -29,6 +29,7 @@ import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import {
@@ -45,6 +46,7 @@ import {
   TableShape,
   type Target,
   TextBox,
+  EMU_PER_INCH,
 } from "../../schema/index.ts";
 import { type Doc, trustAs } from "../../profile/index.ts";
 import {
@@ -70,6 +72,7 @@ import {
   type ListEntry,
   ListStack,
   ooxmlParseError,
+  macrosIn,
 } from "../shared/index.ts";
 import {
   buOf,
@@ -80,7 +83,7 @@ import {
   type SlideStyles,
 } from "./inheritance.ts";
 import { EMU_PER_POINT, slideSizeOf } from "./frame.ts";
-import { intAttr, isOff } from "../shared/attributes.ts";
+import { intAttr, isOff, lengthAttr } from "../shared/attributes.ts";
 import { type Box, geometryOf, readBox, treeElements, type TreeElement } from "./boxes.ts";
 import { diagramsRead, readDiagram, relsOf } from "../shared/diagrams.ts";
 import { paragraphInlines } from "../shared/drawingText.ts";
@@ -89,6 +92,7 @@ import { readSections } from "./sections.ts";
 import { pictureExtras, readPicture } from "./pictures.ts";
 import { readTable, tableSize } from "./tables.ts";
 import { MediaReader } from "../shared/media.ts";
+import { MAIN_TYPES } from "./mainPart.ts";
 import { PptxRead, type PptxReadFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
 import { checked, optionOf, setting, settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
@@ -115,14 +119,7 @@ const sizeOf = (presentation: XmlElement): Option.Option<SlideSize> => {
 };
 
 /** Main-part content types this reader accepts. */
-const MAIN_CONTENT_TYPES = [
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
-  "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",
-  "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml",
-  "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml",
-  "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml",
-  "application/vnd.ms-powerpoint.template.macroEnabled.main+xml",
-];
+const MAIN_CONTENT_TYPES: ReadonlyArray<string> = Record.values(MAIN_TYPES);
 
 /** The links a text body's runs may have: their own, or that of the shape around them. */
 interface TextLinks {
@@ -188,7 +185,7 @@ const txBodyToBlocks = (
     const inlines = paragraphInlines(child, level.fmt, (click) =>
       click === undefined ? links.shape : links.links.target(click),
     );
-    const own = intAttr("marL", pPr);
+    const own = lengthAttr("marL", EMU_PER_INCH, pPr);
     const marL = Option.isSome(own) ? own : level.marL;
     const item = itemOf(level, lvl, marL, Array.isReadonlyArrayEmpty(inlines), pPr);
     if (Option.isNone(item))
@@ -485,7 +482,7 @@ export const makePptxReader = (given: PptxReaderOptions = {}): Reader<PptxReadFe
         );
         const sections = readSections(pres);
         const slides: Slide[] = [];
-        const skipped: Array<string> = [];
+        const skipped = macrosIn(pkg.rels(presPath)).slice();
         let diagrams = 0;
         for (const sldId of slideEls) {
           // use the relationship id (r:id), not the numeric slide id attribute

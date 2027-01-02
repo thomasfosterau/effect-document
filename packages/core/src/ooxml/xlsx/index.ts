@@ -9,10 +9,12 @@
  */
 
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import { type Format } from "../../io/index.ts";
 import { Xlsx, type XlsxFeature, XlsxRead, type XlsxReadFeature } from "./profile.ts";
 import { makeXlsxReader, sniffXlsx, type XlsxReaderOptions } from "./reader.ts";
 import { makeXlsxWriter, type XlsxWriterOptions } from "./writer.ts";
+import { MAIN_TYPES } from "./mainPart.ts";
 import { settingOr } from "../../io/settings.ts";
 
 export * from "./a1.ts";
@@ -37,8 +39,8 @@ export const makeFormat = (
 ): Format<XlsxReadFeature, XlsxFeature> => ({
   id: "xlsx",
   sniff: Option.some(sniffXlsx),
-  extensions: ["xlsx", "xlsm", "xltx", "xltm"],
-  mimeTypes: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  extensions: Record.keys(MAIN_TYPES),
+  mimeTypes: Record.values(MAIN_TYPES).map((type) => type.replace(/\.main\+xml$/, "")),
   readProfile: XlsxRead,
   writeProfile: Xlsx,
   reader: Option.some(makeXlsxReader(settingOr(options.reader, {}))),

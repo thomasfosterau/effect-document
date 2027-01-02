@@ -8,6 +8,8 @@
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { ColSpec } from "../../schema/index.ts";
+import { lengthAttr } from "../shared/attributes.ts";
+import { TWIPS_PER_INCH } from "./numbering.ts";
 import { type CellAlign, commonAlign } from "../shared/aligns.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
@@ -119,11 +121,15 @@ export const alignOf = (tc: XmlElement): CellAlign => {
     : Option.none();
 };
 
+/** A length of an element, in twentieths of a point. */
+const twips = (name: string, el?: XmlElement): Option.Option<number> =>
+  lengthAttr(name, TWIPS_PER_INCH, el);
+
 /** Whether a cell sets a width (`auto` and 0 leave it to the content). */
 const isSized = (tc: XmlElement): boolean =>
   Option.exists(
     propOf(tc, "tcPr", "tcW"),
-    (el) => getAttr(el, "type") !== "auto" && Number.parseFloat(getAttr(el, "w") ?? "") > 0,
+    (el) => getAttr(el, "type") !== "auto" && Option.exists(twips("w", el), (width) => width > 0),
   );
 
 /**
@@ -153,7 +159,7 @@ export const columnsOf = (
     aligns.set(column, seen);
   });
   const specs = widths.map((col, index) => {
-    const width = Number.parseFloat(getAttr(col, "w") ?? "");
+    const width = Option.getOrElse(twips("w", col), () => 0);
     return new ColSpec({
       align: commonAlign(aligns.get(index) ?? []),
       // a thousandth is finer than Word shows, and coarser than a twentieth of a point
@@ -173,15 +179,15 @@ export const textWidthOf = (body: XmlElement): number => {
   const section = findChild(body, "sectPr");
   const size = section === undefined ? undefined : findChild(section, "pgSz");
   const margins = section === undefined ? undefined : findChild(section, "pgMar");
-  const inches = (side: string, strict: string) =>
-    margins === undefined
-      ? Number.NaN
-      : Number.parseFloat(getAttr(margins, side) ?? getAttr(margins, strict) ?? "");
-  const width =
-    (size === undefined ? Number.NaN : Number.parseFloat(getAttr(size, "w") ?? "")) -
-    inches("left", "start") -
-    inches("right", "end");
-  return width > 0 ? width : TEXT_WIDTH;
+  const width = Option.all([
+    twips("w", size),
+    Option.orElse(twips("left", margins), () => twips("start", margins)),
+    Option.orElse(twips("right", margins), () => twips("end", margins)),
+  ]).pipe(
+    Option.map(([page, left, right]) => page - left - right),
+    Option.filter((left) => left > 0),
+  );
+  return Option.getOrElse(width, () => TEXT_WIDTH);
 };
 
 /** The elements of a body, cell or content control that hold content. */

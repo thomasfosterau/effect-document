@@ -6,9 +6,9 @@
 
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import { ShapeGeometry } from "../../schema/index.ts";
+import { EMU_PER_INCH, ShapeGeometry } from "../../schema/index.ts";
 import { findChild, type XmlElement } from "../shared/index.ts";
-import { intAttr, isOn } from "../shared/attributes.ts";
+import { intAttr, isOn, lengthAttr } from "../shared/attributes.ts";
 import { EMU_PER_POINT } from "./frame.ts";
 
 /** A turn in degrees clockwise, and a flip, made before it. */
@@ -58,7 +58,10 @@ const oriented = (outer: Orientation, inner: Orientation): Orientation => ({
 /** The numbers an element of an `a:xfrm` has as `names`. */
 const pair = (xfrm: XmlElement, name: string, names: readonly [string, string]) => {
   const el = findChild(xfrm, name);
-  return Option.all([intAttr(names[0], el), intAttr(names[1], el)]);
+  return Option.all([
+    lengthAttr(names[0], EMU_PER_INCH, el),
+    lengthAttr(names[1], EMU_PER_INCH, el),
+  ]);
 };
 
 /** The place an `a:xfrm` or `p:xfrm` gives; none when it lacks an offset or an extent. */

@@ -53,6 +53,22 @@ Every reader takes a `limits` option against zip bombs: `maxEntries`, the most z
 
 The XLSX entry also exports its A1-notation helpers (`parseA1`, `parseA1Range`, `toA1`, `indexToCol`, `colToIndex`) and the SpreadsheetML cell codec.
 
+## Templates, shows and single-file XML
+
+The readers take every kind of file that Office saves with these formats: templates (`.xltx`, `.dotx`, `.potx`), slide shows (`.ppsx`), add-ins (`.xlam`), those with macros (`.xlsm`, `.docm`, `.pptm` and so on), and Strict Open XML. Macros are not read, with a `contentSkipped` diagnostic.
+
+The writers' `variant` says what to write: `"xlsx"` or `"xltx"`, `"docx"` or `"dotx"`, and `"pptx"`, `"potx"` or `"ppsx"`.
+
+Word and PowerPoint also save a document as one XML file (Flat OPC, "Word XML Document" in Word's list of types). Both readers take one. With `flat: Option.some(true)` the writers make one, as text.
+
+```ts
+import * as Option from "effect/Option";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+
+const template = Docx.makeDocxWriter({ variant: Option.some("dotx") });
+const singleFile = Docx.makeDocxWriter({ flat: Option.some(true) });
+```
+
 ## Equations
 
 The equations of Word and PowerPoint, and those of RTF, are read as `Math`, whose text is TeX, `display` for those on lines of their own, and TeX is written as their equations. An equation in a slide goes with its TeX as text, for apps that show no equations there. The TeX is that of LaTeX with `amsmath` and `amssymb`: fractions, scripts, roots, sums and integrals, functions, brackets, matrices, `cases` and aligned equations, accents and braces, styles of letters, and the names of signs.
@@ -114,7 +130,7 @@ The root entry exports the three namespaces `Xlsx`, `Docx` and `Pptx`; each subp
 | `sniffXlsx` | const | The XLSX sniffer for `detect`: a zip whose main part is a SpreadsheetML workbook. |
 | `XlsxReader` | class | The reader as a service: `XlsxReader.layer` provides the default one, and `XlsxReader.layerWith(options)` one with options. |
 | `sanitizeSheetNames` | function | Make sheet names Excel accepts, deterministically. |
-| `XlsxWriterOptions` | schema | Options for the XLSX writer. |
+| `XlsxWriterOptions` | schema | Options for the XLSX writer: `compressionLevel` and `variant`. |
 | `makeXlsxWriter` | function | Create an XLSX Writer with the given options baked in. |
 | `XlsxWriter` | class | The writer as a service: `XlsxWriter.layer` provides the default one, and `XlsxWriter.layerWith(options)` one with options. |
 
@@ -133,7 +149,7 @@ The root entry exports the three namespaces `Xlsx`, `Docx` and `Pptx`; each subp
 | `makeDocxReader` | function | Create a DOCX Reader. |
 | `sniffDocx` | const | The DOCX sniffer for `detect`: a zip whose main part is a WordprocessingML document. |
 | `DocxReader` | class | The reader as a service: `DocxReader.layer` provides the default one, and `DocxReader.layerWith(options)` one with options. |
-| `DocxWriterOptions` | schema | Options for the DOCX writer. |
+| `DocxWriterOptions` | schema | Options for the DOCX writer: `compressionLevel`, `variant` and `flat`. |
 | `makeDocxWriter` | function | Create a DOCX Writer. |
 | `DocxWriter` | class | The writer as a service: `DocxWriter.layer` provides the default one, and `DocxWriter.layerWith(options)` one with options. |
 
@@ -155,6 +171,6 @@ The root entry exports the three namespaces `Xlsx`, `Docx` and `Pptx`; each subp
 | `makePptxReader` | function | Create a PPTX Reader. |
 | `sniffPptx` | const | The PPTX sniffer for `detect`: a zip whose main part is a PresentationML presentation. |
 | `PptxReader` | class | The reader as a service: `PptxReader.layer` provides the default one, and `PptxReader.layerWith(options)` one with options. |
-| `PptxWriterOptions` | schema | Options for the PPTX writer. |
+| `PptxWriterOptions` | schema | Options for the PPTX writer: `compressionLevel`, `variant` and `flat`. |
 | `makePptxWriter` | function | Create a PPTX Writer. |
 | `PptxWriter` | class | The writer as a service: `PptxWriter.layer` provides the default one, and `PptxWriter.layerWith(options)` one with options. |

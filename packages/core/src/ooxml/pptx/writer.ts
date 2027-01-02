@@ -45,6 +45,7 @@ import {
   DocumentWriteError,
   logDiagnostics,
   type Writer,
+  text as textContent,
 } from "../../io/index.ts";
 import { metadataDiagnostics } from "../../io/metaDates.ts";
 import {
@@ -55,6 +56,7 @@ import {
   escapeAttr,
   escapeXml,
   zipParts,
+  flatPackage,
 } from "../shared/index.ts";
 import {
   NS_A,
@@ -620,7 +622,18 @@ const changeDiagnostics = ({
 
 /** Options for the PPTX writer. */
 export const PptxWriterOptions = Schema.Struct({
+  /** Zip compression level 0-9 (defaults to 6). */
   compressionLevel: setting(Schema.Literals([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])),
+  /**
+   * A presentation (`"pptx"`, the default), a show, which opens as it is
+   * presented (`"ppsx"`), or a template (`"potx"`).
+   */
+  variant: setting(Schema.Literals(["pptx", "ppsx", "potx"])),
+  /**
+   * Write one XML file, PowerPoint's "XML Presentation", in place of a zip
+   * (no by default). The output is text.
+   */
+  flat: setting(Schema.Boolean),
 });
 export type PptxWriterOptions = typeof PptxWriterOptions.Type;
 
@@ -628,6 +641,8 @@ export type PptxWriterOptions = typeof PptxWriterOptions.Type;
 export const makePptxWriter = (given: PptxWriterOptions = {}): Writer<PptxFeature> => {
   const options = checked(PptxWriterOptions, given);
   const level = settingOr(options.compressionLevel, 6);
+  const variant = settingOr(options.variant, "pptx");
+  const isFlat = settingOr(options.flat, false);
   const write = (doc: Doc<PptxFeature>): Effect.Effect<Content, DocumentWriteError> => {
     const changes: Changes = {
       pictures: new PictureFiles(Option.getOrElse(doc.resources, () => ({}))),
@@ -665,7 +680,7 @@ export const makePptxWriter = (given: PptxWriterOptions = {}): Writer<PptxFeatur
         );
         const pictures = changes.pictures.written;
         const files = {
-          "[Content_Types].xml": contentTypesXml(count, noted, layouts, pictures),
+          "[Content_Types].xml": contentTypesXml(count, noted, layouts, pictures, variant),
           "_rels/.rels": rootRelsXml(),
           "ppt/presentation.xml": presentationXml(slides, hasNotes, frame),
           "ppt/_rels/presentation.xml.rels": presentationRelsXml(count, hasNotes),
@@ -684,7 +699,9 @@ export const makePptxWriter = (given: PptxWriterOptions = {}): Writer<PptxFeatur
           ]),
         };
 
-        return bytes(zipParts(files, level));
+        return isFlat
+          ? textContent(flatPackage(files, "PowerPoint.Show"))
+          : bytes(zipParts(files, level));
       },
       catch: (cause) =>
         new DocumentWriteError({

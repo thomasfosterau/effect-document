@@ -62,6 +62,7 @@ import {
 } from "../shared/index.ts";
 import { escapeAttr } from "../shared/xml.ts";
 import { colsXml, mergeCellsXml } from "./layout.ts";
+import { MAIN_TYPES } from "./mainPart.ts";
 import { cellFormat, StyleSheet } from "./styleSheet.ts";
 import {
   commentPeople,
@@ -83,7 +84,6 @@ import { checked, setting, settingOr } from "../../io/settings.ts";
 
 const NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
-const CT_WORKBOOK = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const CT_WORKSHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
 const CT_SHARED_STRINGS =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml";
@@ -205,6 +205,7 @@ const contentTypesXml = (
   sheetCount: number,
   commentParts: number,
   threadedParts: number,
+  variant: XlsxVariant,
 ): string => {
   const overrides =
     globalThis.Array.from(
@@ -231,7 +232,7 @@ const contentTypesXml = (
     `<Default Extension="rels" ContentType="${CT_RELS}"/>` +
     `<Default Extension="xml" ContentType="application/xml"/>` +
     (commentParts > 0 ? `<Default Extension="vml" ContentType="${CT_VML_DRAWING}"/>` : "") +
-    `<Override PartName="/xl/workbook.xml" ContentType="${CT_WORKBOOK}"/>` +
+    `<Override PartName="/xl/workbook.xml" ContentType="${MAIN_TYPES[variant]}"/>` +
     overrides +
     `<Override PartName="/xl/sharedStrings.xml" ContentType="${CT_SHARED_STRINGS}"/>` +
     `<Override PartName="/xl/styles.xml" ContentType="${CT_STYLES}"/>` +
@@ -502,10 +503,15 @@ const commentsOf = (ws: Worksheet): ReadonlyArray<CellComment> =>
 // Writer
 // ============================================================================
 
+const XlsxVariant = Schema.Literals(["xlsx", "xltx"]);
+type XlsxVariant = typeof XlsxVariant.Type;
+
 /** Options for the XLSX writer. */
 export const XlsxWriterOptions = Schema.Struct({
   /** Zip compression level 0-9 (defaults to 6). */
   compressionLevel: setting(Schema.Literals([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])),
+  /** A workbook (`"xlsx"`, the default), or a template that new workbooks start from (`"xltx"`). */
+  variant: setting(XlsxVariant),
 });
 export type XlsxWriterOptions = typeof XlsxWriterOptions.Type;
 
@@ -513,6 +519,7 @@ export type XlsxWriterOptions = typeof XlsxWriterOptions.Type;
 export const makeXlsxWriter = (given: XlsxWriterOptions = {}): Writer<XlsxFeature> => {
   const options = checked(XlsxWriterOptions, given);
   const level = settingOr(options.compressionLevel, 6);
+  const variant = settingOr(options.variant, "xlsx");
 
   const write = (doc: Doc<XlsxFeature>): Effect.Effect<Content, DocumentWriteError> => {
     const worksheets = doc.blocks.filter((block): block is Worksheet =>
@@ -616,6 +623,7 @@ export const makeXlsxWriter = (given: XlsxWriterOptions = {}): Writer<XlsxFeatur
             worksheets.length,
             commentPart.reduce((total, part) => Math.max(total, part), 0),
             threadedPart.reduce((total, part) => Math.max(total, part), 0),
+            variant,
           ),
           "_rels/.rels": rootRelsXml(),
           ...propsParts(doc.meta),
