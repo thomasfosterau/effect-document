@@ -31,8 +31,10 @@ import {
 } from "../cos/objects.ts";
 import { attemptRepairable, PdfFilterError } from "../cos/limits.ts";
 import { type Operation, parseContentStream } from "../cos/parser.ts";
+import { type Appearance, isAnnotationMcid, appearancesOf, withValues } from "./annotations.ts";
 import { decodeTextString } from "./encodings.ts";
 import { type PdfFont, sharedFont } from "./font.ts";
+import { type IsHidden, readLayers } from "./layers.ts";
 
 /** A shown glyph, positioned on the page (origin bottom-left, y up). */
 export interface TextGlyph {
@@ -56,7 +58,8 @@ export interface TextGlyph {
   readonly vertical: boolean;
   /**
    * The marked-content id (`/MCID`) of the innermost sequence the glyph is
-   * shown in, if any: what ties it to the structure tree of a tagged PDF.
+   * shown in, if any: what ties it to the structure tree of a tagged PDF. That
+   * of the text of an annotation is below zero.
    */
   readonly mcid: Option.Option<number>;
   /** Whether the glyph is shown inside an `/Artifact` sequence (page furniture, not content). */
@@ -95,22 +98,42 @@ export interface PageText {
   readonly images: ReadonlyArray<PageImage>;
   /** How many glyphs the page shows that the file gives no way to know the text of. */
   readonly lostGlyphs: number;
+  /** How many glyphs of the page are left out as they are on a hidden layer. */
+  readonly hiddenGlyphs: number;
 }
+
+/** What is read besides the text that the content of a page shows. */
+export interface ShownText {
+  /** The text annotations show: text boxes, stamps and the values of form fields. */
+  readonly annotations: boolean;
+  /** The text on layers that are hidden when the file is opened. */
+  readonly hiddenLayers: boolean;
+}
+
+const SHOWN: ShownText = { annotations: true, hiddenLayers: false };
 
 type Matrix = readonly [number, number, number, number, number, number];
 
-/** Which marked content glyphs are shown in: the innermost MCID, and whether any enclosing sequence is an artifact. */
+/** Which marked content glyphs are shown in: the innermost MCID, and whether any enclosing sequence is an artifact or on a hidden layer. */
 interface Marking {
   readonly mcid: Option.Option<number>;
   readonly artifact: boolean;
+  readonly hidden: boolean;
 }
 
-const NOT_MARKED: Marking = { mcid: Option.none(), artifact: false };
+const NOT_MARKED: Marking = { mcid: Option.none(), artifact: false, hidden: false };
 
 /** The marking inside a sequence tagged `tag` (with `mcid`, if it has one) opened within `outer`. */
-const enter = (outer: Marking, tag: PdfObject, mcid: Option.Option<number>): Marking => ({
-  mcid: Option.isSome(mcid) ? mcid : outer.mcid,
+const enter = (
+  outer: Marking,
+  tag: PdfObject,
+  mcid: Option.Option<number>,
+  hidden: boolean,
+): Marking => ({
+  // what an annotation shows is its own, however it marks it
+  mcid: Option.isSome(mcid) && !Option.exists(outer.mcid, isAnnotationMcid) ? mcid : outer.mcid,
   artifact: outer.artifact || isName(tag, "Artifact"),
+  hidden: outer.hidden || hidden,
 });
 
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
@@ -233,21 +256,35 @@ class RepeatedWork {
 }
 
 /** Extract the positioned text of one page. */
-export const extractPageText = (file: PdfFile, page: PdfPage): PageText =>
-  pageText(file, page, new RepeatedWork(file.limits.maxRepeatedWork));
+export const extractPageText = (file: PdfFile, page: PdfPage, shown: ShownText = SHOWN): PageText =>
+  pageText(
+    file,
+    page,
+    new RepeatedWork(file.limits.maxRepeatedWork),
+    shown,
+    shown.hiddenLayers ? () => false : readLayers(file),
+  );
 
 /** Extract the positioned text of every page, which share one `maxRepeatedWork`. */
-export const extractText = (file: PdfFile): PageText[] => {
+export const extractText = (file: PdfFile, shown: ShownText = SHOWN): PageText[] => {
   const work = new RepeatedWork(file.limits.maxRepeatedWork);
-  return file.pages().map((page) => pageText(file, page, work));
+  const isHidden: IsHidden = shown.hiddenLayers ? () => false : readLayers(file);
+  return file.pages().map((page) => pageText(file, page, work, shown, isHidden));
 };
 
-const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText => {
+const pageText = (
+  file: PdfFile,
+  page: PdfPage,
+  work: RepeatedWork,
+  shown: ShownText,
+  isHidden: IsHidden,
+): PageText => {
   const { matrix: base, width, height } = pageMatrix(page);
   const glyphs: TextGlyph[] = [];
   const images: PageImage[] = [];
   /** Where in `glyphs` the ones whose text is lost are. */
   const lost: number[] = [];
+  let hiddenGlyphs = 0;
 
   const fontFor = (resources: PdfDict, name: string): Option.Option<PdfFont> =>
     Option.map(
@@ -256,6 +293,19 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
       ),
       (ref) => sharedFont(file, ref),
     );
+
+  /** A property list of the resources, as it is referred to. */
+  const propertyOf = (resources: PdfDict, name: string): PdfObject =>
+    Option.match(file.lookupDict(resources, "Properties"), {
+      onNone: () => null,
+      onSome: ({ entries }) => entries.get(name) ?? null,
+    });
+
+  /** Takes back the glyphs shown since `start`, which are on a hidden layer. */
+  const hide = (start: number): void => {
+    hiddenGlyphs += glyphs.splice(start).length;
+    while ((lost.at(-1) ?? -1) >= start) lost.pop();
+  };
 
   const run = (
     ops: ReadonlyArray<Operation>,
@@ -303,7 +353,8 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
       const s3 = ts.size;
       const rise = ts.rise;
       // the marked content cannot change within one text-showing operator
-      const mark = marking();
+      const { mcid, artifact, hidden } = marking();
+      const start = glyphs.length;
       /* oxlint-disable oxc/erasing-op -- `0 * x` is not 0 for NaN, ±Infinity or -0; the terms are kept so the results stay `mul`'s and `apply`'s exactly */
       for (const glyph of font.decode(bytes)) {
         const p0 = m0 * c0 + m1 * c2;
@@ -339,7 +390,8 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
           upright,
           angle: upright ? 0 : angleOf(d0, d1),
           vertical: font.vertical,
-          ...mark,
+          mcid,
+          artifact,
         });
         const spacing = ts.charSpace + (glyph.wordSpace ? ts.wordSpace : 0);
         if (font.vertical) {
@@ -361,6 +413,7 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
       }
       /* oxlint-enable oxc/erasing-op */
       tm = [m0, m1, m2, m3, m4, m5];
+      if (hidden) hide(start);
     };
 
     const nextLine = (tx: number, ty: number): void => {
@@ -479,18 +532,16 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
           if (Option.isNone(found)) return;
           const xobj = found.value;
           const subtype = file.lookupName(xobj.dict, "Subtype");
-          if (Option.contains(subtype, "Image")) images.push({ matrix: gs.ctm, stream: xobj });
+          const own = marking();
+          const hidden = own.hidden || isHidden(xobj.dict.entries.get("OC"));
+          if (Option.contains(subtype, "Image") && !hidden)
+            images.push({ matrix: gs.ctm, stream: xobj });
           if (!Option.contains(subtype, "Form") || forms.has(xobj)) return;
           const parsed = attemptRepairable(() => formContent(file, xobj));
           if (Result.isFailure(parsed)) return;
           const { operations, cost } = parsed.success;
           work.paint(xobj, cost);
-          const matrix = file.lookupArray(xobj.dict, "Matrix").pipe(
-            Option.flatMap((pdfArray) =>
-              toMatrix(pdfArray.items.map((item) => file.resolve(item))),
-            ),
-            Option.getOrElse(() => IDENTITY),
-          );
+          const matrix = formMatrix(file, xobj);
           forms.add(xobj);
           run(
             operations,
@@ -498,19 +549,19 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
             mul(matrix, gs.ctm),
             depth + 1,
             forms,
-            marking(),
+            { ...own, hidden },
           );
           forms.delete(xobj);
         },
         BI: (operands) => {
           const image = operands[0];
-          if (isStream(image)) images.push({ matrix: gs.ctm, stream: image });
+          if (isStream(image) && !marking().hidden) images.push({ matrix: gs.ctm, stream: image });
         },
         BMC: (operands) => {
           marked.push({
             start: glyphs.length,
             actual: Option.none(),
-            marking: enter(marking(), operands[0] ?? null, Option.none()),
+            marking: enter(marking(), operands[0] ?? null, Option.none(), false),
           });
         },
         BDC: (operands) => {
@@ -530,6 +581,7 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
               marking(),
               tag ?? null,
               Option.flatMap(props, (pdfDict) => file.lookupNumber(pdfDict, "MCID")),
+              isName(tag, "OC") && isName(named) && isHidden(propertyOf(resources, named.name)),
             ),
           });
         },
@@ -575,15 +627,42 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
   };
 
   run(contentOf(file, page), page.resources, base, 0, new Set());
+  /** What an annotation shows, taken from where `run` puts it, after the page's own. */
+  const glyphsOf = ({ form, fit, mcid, isHidden: hidden }: Appearance): TextGlyph[] => {
+    const parsed = attemptRepairable(() => formContent(file, form));
+    if (Result.isFailure(parsed)) return [];
+    const start = glyphs.length;
+    work.paint(form, parsed.success.cost);
+    run(
+      parsed.success.operations,
+      Option.getOrElse(file.lookupDict(form.dict, "Resources"), () => page.resources),
+      mul(mul(formMatrix(file, form), fit), base),
+      1,
+      new Set([form]),
+      { mcid: Option.some(mcid), artifact: false, hidden },
+    );
+    return glyphs.splice(start);
+  };
+  const appearances = shown.annotations ? appearancesOf(file, page, isHidden) : [];
+  const values = appearances.filter(({ isField }) => isField).map(glyphsOf);
+  const others = appearances.filter(({ isField }) => !isField).flatMap(glyphsOf);
   return {
     width,
     height,
-    glyphs,
+    glyphs: [...withValues(glyphs, values), ...others],
     links: linksOf(file, page, base),
     images,
     lostGlyphs: lost.length,
+    hiddenGlyphs,
   };
 };
+
+/** A Form XObject's own `/Matrix`. */
+const formMatrix = (file: PdfFile, form: PdfStream): Matrix =>
+  file.lookupArray(form.dict, "Matrix").pipe(
+    Option.flatMap(({ items }) => toMatrix(items.map((item) => file.resolve(item)))),
+    Option.getOrElse(() => IDENTITY),
+  );
 
 /** A form's operations, and what painting it once costs, in operators and characters. */
 interface FormContent {

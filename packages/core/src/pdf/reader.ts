@@ -44,7 +44,8 @@ import { PdfEncryptedError } from "./cos/encrypted.ts";
 import { isString, latin1ToBytes, type PdfDict } from "./cos/objects.ts";
 import { readPdfDate } from "./dates.ts";
 import { decodeTextString } from "./text/encodings.ts";
-import { type PageText, extractText } from "./text/extract.ts";
+import { isAnnotationMcid } from "./text/annotations.ts";
+import { type PageText, type ShownText, extractText } from "./text/extract.ts";
 import { withoutRotatedText } from "./text/direction.ts";
 import { withoutFurniture } from "./text/furniture.ts";
 import { layoutBlocks, ReadingOrder, structureBlocks } from "./text/layout.ts";
@@ -150,8 +151,34 @@ export const openPdf = (
     ),
   );
 
+/** The numbers of some pages, for a message. */
+const pageList = (numbers: ReadonlyArray<number>): string =>
+  `pages ${numbers.slice(0, 10).join(", ")}${numbers.length > 10 ? ", …" : ""}`;
+
+/** What the reader reads unless told otherwise. */
+const SHOWN: ShownText = { annotations: true, hiddenLayers: false };
+
 /** The positioned text of every page. */
-export const readPages = (file: PdfFile): PageText[] => extractText(file);
+export const readPages = (file: PdfFile, shown: ShownText = SHOWN): PageText[] =>
+  extractText(file, shown);
+
+/** The text of layers that are not shown, as one `pdf.hiddenLayers` diagnostic. */
+const hiddenText = (pages: ReadonlyArray<PageText>): ReadonlyArray<Diagnostic> => {
+  const numbers = pages.flatMap((page, index) => (page.hiddenGlyphs > 0 ? [index + 1] : []));
+  const count = pages.reduce((total, page) => total + page.hiddenGlyphs, 0);
+  return count === 0
+    ? []
+    : [
+        {
+          format: "pdf",
+          stage: "read",
+          code: "pdf.hiddenLayers",
+          severity: "dropped-content",
+          path: [],
+          detail: `characters in layers that are not shown: ${count} left out (${pageList(numbers)})`,
+        },
+      ];
+};
 
 /** What the pages show that can't be read as text, as one `pdf.unreadableText` diagnostic. */
 const unreadableText = (pages: ReadonlyArray<PageText>): ReadonlyArray<Diagnostic> => {
@@ -166,9 +193,7 @@ const unreadableText = (pages: ReadonlyArray<PageText>): ReadonlyArray<Diagnosti
           code: "pdf.unreadableText",
           severity: "dropped-content",
           path: [],
-          detail: `characters the file gives no text for: ${count} left out (pages ${numbers
-            .slice(0, 10)
-            .join(", ")}${numbers.length > 10 ? ", …" : ""})`,
+          detail: `characters the file gives no text for: ${count} left out (${pageList(numbers)})`,
         },
       ];
 };
@@ -192,7 +217,11 @@ const leftOut = (texts: ReadonlyArray<string>): ReadonlyArray<Diagnostic> =>
       ];
 
 /** Whether a page has any visible text. */
-const hasText = (page: PageText): boolean => page.glyphs.some((glyph) => glyph.text.trim() !== "");
+const hasText = (page: PageText): boolean =>
+  // a stamp on a scan is no text of the page's
+  page.glyphs.some(
+    ({ mcid, text }) => text.trim() !== "" && !Option.exists(mcid, isAnnotationMcid),
+  );
 
 /**
  * The 1-based numbers of the pages that paint images but have no text: the
@@ -236,7 +265,7 @@ const recognizePage = (
           ),
       }),
     { concurrency: 1 },
-  ).pipe(Effect.map((glyphs) => ({ ...page, glyphs: glyphs.flat() })));
+  ).pipe(Effect.map((glyphs) => ({ ...page, glyphs: [...glyphs.flat(), ...page.glyphs] })));
 };
 
 const isOcrEngine = (value: unknown): value is OcrEngineShape =>
@@ -288,6 +317,18 @@ export const PdfReaderOptions = Schema.Struct({
    * file says itself what is no content, which is never read.
    */
   pageFurniture: setting(Schema.Literals(["skip", "read"])),
+  /**
+   * What to do with the text of annotations, which is drawn over the page: the
+   * values of form fields, text boxes and stamps. `"read"` it (the default),
+   * or `"skip"` it, for the page alone.
+   */
+  annotations: setting(Schema.Literals(["read", "skip"])),
+  /**
+   * What to do with the text of layers (optional content) that a viewer
+   * doesn't show until they are turned on: `"skip"` it (the default), reported
+   * as a `pdf.hiddenLayers` diagnostic, or `"read"` it with the rest.
+   */
+  hiddenLayers: setting(Schema.Literals(["skip", "read"])),
 });
 export type PdfReaderOptions = typeof PdfReaderOptions.Type;
 
@@ -298,6 +339,10 @@ export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> 
   const order = settingOr(options.readingOrder, "content");
   const skipFurniture = settingOr(options.pageFurniture, "skip") === "skip";
   const skipRotated = settingOr(options.rotatedText, "read") === "skip";
+  const shown: ShownText = {
+    annotations: settingOr(options.annotations, "read") === "read",
+    hiddenLayers: settingOr(options.hiddenLayers, "skip") === "read",
+  };
   const read = (input: Content): Effect.Effect<Doc<PdfFeature>, DocumentParseError> =>
     Effect.gen(function* () {
       const file = yield* openPdf(
@@ -305,8 +350,8 @@ export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> 
         settingOr(options.limits, {}),
         settingOr(options.password, Redacted.make("")),
       );
-      const extracted = yield* attempt(() => readPages(file));
-      yield* logDiagnostics(unreadableText(extracted));
+      const extracted = yield* attempt(() => readPages(file, shown));
+      yield* logDiagnostics([...unreadableText(extracted), ...hiddenText(extracted)]);
       const pages = Option.isNone(ocr)
         ? extracted
         : yield* Effect.forEach(
