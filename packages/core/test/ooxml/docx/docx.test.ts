@@ -22,6 +22,7 @@ import {
   LineBlock,
   Link,
   link,
+  math,
   orderedList,
   para,
   plainText,
@@ -85,6 +86,16 @@ describe("DOCX round-trip", () => {
       assert(block?._tag === "Para");
       expect(Option.isSome(findInline(block.content, "Strong"))).toBe(true);
       expect(Option.isSome(findInline(block.content, "Emph"))).toBe(true);
+    }),
+  );
+
+  it.effect("preserves equations, in the text and on lines of their own", () =>
+    Effect.gen(function* () {
+      const blocks = [
+        para([str("so "), math("x_1+\\frac{1}{2}"), str(" and")]),
+        para([math("\\sum_{i=1}^ni", "display")]),
+      ];
+      expect((yield* roundtrip(blocks)).blocks).toEqual(blocks);
     }),
   );
 

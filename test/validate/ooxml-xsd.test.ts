@@ -33,6 +33,7 @@ import {
   ColSpec,
   document,
   image,
+  math,
   note,
   Picture,
   slide,
@@ -201,6 +202,17 @@ const PICTURES = [
   ]),
 ];
 
+/** An equation with every structure that is written for one. */
+const EQUATION = para([
+  math(
+    String.raw`\frac{a}{b}\sfrac{1}{2}x_1y^2z_1^2{}_a^bc\sum_{i=1}^nx=\int\limits_Dy=\prod z\lim_{x\to0}\sin x` +
+      String.raw`\sqrt[3]{x}\sqrt{y}\left\{x\middle|\frac{1}{2}\right.\begin{pmatrix}1&2\\3\end{pmatrix}\hat{x}` +
+      String.raw`\begin{cases}1&2\end{cases}\begin{aligned}a&=b\\&=c\end{aligned}\underline{x}\overbrace{x}^n\underbrace{x}` +
+      String.raw`\boxed{x}\overset{a}{=}\mathbf{v}\mathbb{R}\mathrm{d}\text{if }\foo{x}`,
+  ),
+  math("x", "display"),
+]);
+
 /** A slide of the same table and pictures. */
 const SHAPES = slideShow([
   slide([
@@ -277,7 +289,9 @@ const partsOf = ({ writer, family }: (typeof WRITERS)[number]) =>
       family === "prose" || family === "deck"
         ? yield* Effect.map(
             writer.write(
-              trustAs(document(family === "deck" ? [SHAPES] : [MERGED_TABLE, ...PICTURES])),
+              trustAs(
+                document(family === "deck" ? [SHAPES] : [MERGED_TABLE, ...PICTURES, EQUATION]),
+              ),
             ),
             (content) =>
               Predicate.isTagged(content, "Bytes")

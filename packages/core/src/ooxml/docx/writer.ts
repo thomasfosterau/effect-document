@@ -71,6 +71,8 @@ import { Docx, type DocxFeature } from "./profile.ts";
 import { DRAWING_NAMESPACES, drawingXml } from "./pictureParts.ts";
 import { hasOtherAttributes } from "../../io/pictures.ts";
 import { PictureFiles } from "../shared/media.ts";
+import { readTex } from "../../math/readTex.ts";
+import { mathXml, NS_MATH } from "../shared/writeMath.ts";
 import { controlXml } from "./controls.ts";
 import { cellStyleXml, hasUnwrittenStyle, styleOf } from "./cellStyle.ts";
 import { TEXT_WIDTH } from "./tables.ts";
@@ -297,6 +299,9 @@ const imageRuns = (image: Image, fmt: Fmt, rel: RelCollector): string => {
   });
 };
 
+/** The font of an equation's runs, which Word needs to be told. */
+const MATH_RUN = '<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>';
+
 /**
  * An inline of the DOCX profile. The table is exhaustive over the profile's
  * inlines, so a feature added to the profile without a rendering here is a
@@ -319,6 +324,12 @@ const docxInline = (inlineOf: InlineOf<DocxFeature>, fmt: Fmt, rel: RelCollector
     Code: (code) => run(code.text, { ...fmt, code: true }),
     Link: (link) => hyperlinkRuns(link, fmt, rel),
     Image: (image) => imageRuns(image, fmt, rel),
+    Math: ({ mathType, text }) => {
+      const equation = mathXml(readTex(text), MATH_RUN);
+      return mathType === "inline" || equation === ""
+        ? equation
+        : `<m:oMathPara>${equation}</m:oMathPara>`;
+    },
     Note: (note) =>
       `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>` +
       `<w:footnoteReference w:id="${rel.addNote(() => noteXml(note, rel))}"/></w:r>`,
@@ -687,7 +698,7 @@ const apart = (xml: string): string => xml.replace(TABLES_TOGETHER, "</w:tbl><w:
 
 const documentXml = (body: string): string =>
   XML_DECL +
-  `<w:document xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}" ${DRAWING_NAMESPACES}>` +
+  `<w:document xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}" xmlns:m="${NS_MATH}" ${DRAWING_NAMESPACES}>` +
   `<w:body>${apart(body)}<w:sectPr/></w:body>` +
   `</w:document>`;
 
@@ -706,7 +717,7 @@ const noteLine = (id: number, type: string): string =>
 /** The notes, after the two lines Word draws between them and the text, which are notes too. */
 const footnotesXml = (rel: RelCollector): string =>
   XML_DECL +
-  `<w:footnotes xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}" ${DRAWING_NAMESPACES}>` +
+  `<w:footnotes xmlns:w="${NS_W}" xmlns:r="${NS_REL_DOC}" xmlns:m="${NS_MATH}" ${DRAWING_NAMESPACES}>` +
   noteLine(-1, "separator") +
   noteLine(0, "continuationSeparator") +
   rel.notes.map((xml, index) => `<w:footnote w:id="${index + 1}">${xml}</w:footnote>`).join("") +

@@ -44,7 +44,7 @@
     "unused": 19400
   },
   "@thomasfosterau/effect-document/ooxml": {
-    "gzip": 94000,
+    "gzip": 116600,
     "unused": 16500
   },
   "@thomasfosterau/effect-document/Xlsx": {
@@ -52,7 +52,7 @@
     "unused": 16300
   },
   "@thomasfosterau/effect-document/Docx": {
-    "gzip": 53400,
+    "gzip": 72000,
     "unused": 15400
   },
   "@thomasfosterau/effect-document/Pptx": {

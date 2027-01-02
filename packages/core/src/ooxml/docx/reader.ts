@@ -41,6 +41,7 @@ import {
   inlinesToText,
   LineBreak,
   Link,
+  Math as Equation,
   Note,
   Para,
   Plain,
@@ -101,6 +102,8 @@ import { type BlockControl, blockControl } from "./controls.ts";
 import { childInt, childVal, leftIndent, Numbering } from "./numbering.ts";
 import { outlineLevel, ParagraphStyles } from "./paragraphStyles.ts";
 import { isOn, type TextMarks, TextStyles } from "./textMarks.ts";
+import { writeTex } from "../../math/writeTex.ts";
+import { readMath } from "../shared/readMath.ts";
 import { diagramsRead } from "../shared/diagrams.ts";
 import { checked, limitSetting, optionOf, setting, settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
@@ -378,6 +381,8 @@ class InlineCollector {
       if (sdtContent !== undefined) this.content(sdtContent);
     } else if (child.name === "hyperlink") this.hyperlink(child);
     else if (child.name === "fldSimple") this.fldSimple(child);
+    else if (MATH_ELEMENTS.includes(child.name))
+      mathOf(child).forEach((equation) => this.push(equation));
     else if (child.name === "bookmarkStart") this.bookmarkStart(child);
     else if (child.name === "bookmarkEnd") this.closeBookmark(getAttr(child, "id"));
     // w:del, w:moveFrom (deleted text), w:pPr, proofing marks: skipped.
@@ -414,6 +419,18 @@ class InlineCollector {
     this.push(new Link({ content, target: target.value }));
   }
 }
+
+/** An equation, and equations on lines of their own. */
+const MATH_ELEMENTS: ReadonlyArray<string> = ["oMath", "oMathPara"];
+
+/** Equations as TeX. */
+const mathOf = (el: XmlElement): ReadonlyArray<Equation> => {
+  const isOwnLine = el.name === "oMathPara";
+  return (isOwnLine ? findChildren(el, "oMath") : [el])
+    .map((equation) => writeTex(readMath(equation)))
+    .filter((text) => text !== "")
+    .map((text) => new Equation({ mathType: isOwnLine ? "display" : "inline", text }));
+};
 
 /** A paragraph's inlines, split into segments at page breaks. */
 const paragraphSegments = (
@@ -1153,6 +1170,8 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth, isQuoted = f
         paragraphs.forEach((sibling) => taken.add(sibling));
         styled(paragraphs, role.value);
       } else if (child.name === "p") single(child);
+      else if (MATH_ELEMENTS.includes(child.name))
+        lists.place(Option.none(), () => [new Para({ content: mathOf(child) })]);
       else if (child.name === "tbl")
         lists.place(tableIndent(child), () =>
           withAnchored([
@@ -1176,7 +1195,6 @@ const SKIPPED_CONTENT = new Map([
   // a drawing, with a fallback for older versions of Word
   ["AlternateContent", "pictures and drawings"],
   ["object", "embedded objects"],
-  ["oMath", "equations"],
   ["ruby", "phonetic guides"],
   ["sym", "symbols"],
   ["altChunk", "imported files"],
