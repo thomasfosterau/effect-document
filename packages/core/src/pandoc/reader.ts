@@ -66,12 +66,14 @@ import { type Doc, trustAs } from "../profile/index.ts";
 import {
   type Content,
   contentToText,
+  text as textContent,
   limitNestingDepth,
   DocumentParseError,
   type ParseErrorCode,
   makeReader,
   type Reader,
 } from "../io/index.ts";
+import { withText } from "../io/decode.ts";
 import { checked, limitSetting, settingOr } from "../io/settings.ts";
 import {
   type PandocAlignment,
@@ -497,7 +499,7 @@ export const makePandocReader = (given: PandocReaderOptions = {}): Reader<Pandoc
     profile: Pandoc,
     readStream: Option.none(),
     read: (content): Effect.Effect<Doc<PandocFeature>, DocumentParseError> =>
-      readPandoc(content, maxDepth),
+      withText(FORMAT, content, (source) => readPandoc(textContent(source), maxDepth)),
   });
 };
 
