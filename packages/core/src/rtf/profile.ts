@@ -1,6 +1,6 @@
 /**
  * The RTF profile: a small prose subset - paragraphs, headings, lists and tables with
- * character-level bold / italic / underline / strikeout. A table keeps its
+ * bold, italic, underlined, struck out, small-caps, superscript and subscript text. A table keeps its
  * merged cells, widths, alignment, head and caption; its foot reads back as
  * body rows. RTF (in this subset)
  * has no classes or quotes, so converting a richer
@@ -26,6 +26,9 @@ export const rtfFeatures = [
   "inline.strong",
   "inline.underline",
   "inline.strikeout",
+  "inline.superscript",
+  "inline.subscript",
+  "inline.smallCaps",
   "inline.link",
   // a heading's id, kept as a bookmark around it, and any other bookmarked
   // text as a span with an id; ids elsewhere are not kept
