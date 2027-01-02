@@ -10,7 +10,8 @@
  * box goes after the paragraph the box is anchored in. Cells and rows go
  * through a `TableStack`, which makes tables of them. From the
  * stylesheet it reads only which paragraph styles are headings, so `\sN` and
- * `\outlinelevelN` paragraphs become `Header`s.
+ * `\outlinelevelN` paragraphs become `Header`s. A paragraph in a list (`\lsN`, or
+ * Word 6's `\pn`) is an item of it.
  *
  * Bytes (`\'hh` escapes, and raw 8-bit bytes in `Bytes` input) are decoded
  * through the code page of the active font's `\fcharset` / `\cpg`, falling
@@ -36,6 +37,7 @@ import {
   type Inline,
   LineBreak,
   Para,
+  Plain,
   str,
   Strikeout,
   Strong,
@@ -51,12 +53,14 @@ import {
   type Reader,
 } from "../io/index.ts";
 import { skippedContent } from "../io/skipped.ts";
+import type { ListEntry } from "../io/lists.ts";
 import { limitNestingDepth } from "../io/reader.ts";
 import { DEFAULT_MAX_NESTING_DEPTH } from "../schema/depth.ts";
 import { CHARSET_CODE_PAGES, decoderFor, isLeadByte, latin1 } from "./codePages.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import type { Align } from "./table.ts";
-import { TableStack } from "./tableStack.ts";
+import { indentOf, ListTables, ParagraphNumbering } from "./lists.ts";
+import { type Placement, TableStack } from "./tableStack.ts";
 
 interface Fmt {
   bold: boolean;
@@ -85,6 +89,10 @@ interface State extends Fmt {
   shape: Option.Option<Shape>;
   /** Inside a shown `\upr`, whose `\ud` group has the text in Unicode. */
   unicodeTwin: boolean;
+  /** Inside the list tables, or the text of a level in them. */
+  listTable: Option.Option<"words" | "text">;
+  /** Inside a paragraph's own numbering (`\pn`), or the text it has around the number. */
+  numbering: Option.Option<"words" | "before" | "after">;
 }
 
 /** A shape, and whether it has a text box. */
@@ -99,8 +107,9 @@ interface Anchor {
   readonly para: Array<Inline>;
   readonly props: ParagraphProperties;
   readonly tables: TableStack;
+  readonly begunItem: Option.Option<ListEntry>;
   /** The blocks of the text boxes the paragraph already has. */
-  readonly boxed: Array<Block>;
+  readonly boxed: ReadonlyArray<Block>;
 }
 
 /** The properties of a paragraph, which hold until `\pard`. */
@@ -109,6 +118,13 @@ interface ParagraphProperties {
   style: number;
   outline: Option.Option<number>;
   align: Option.Option<Align>;
+  /** Its left indent (`\liN`), in twips. */
+  indent: number;
+  /** The list it is in (`\lsN`) and its level there (`\ilvlN`); one no table defines is none. */
+  list: Option.Option<number>;
+  listLevel: number;
+  /** Its own numbering, as Word 6 and RichEdit write it. */
+  numbering: Option.Option<ParagraphNumbering>;
   /** How many tables it is in (`\intbl`, `\itapN`). */
   depth: number;
   /** Whether only a `\cell` before it says it is in a table: true until the row ends. */
@@ -119,12 +135,18 @@ const plainParagraph = (): ParagraphProperties => ({
   style: 0,
   outline: Option.none(),
   align: Option.none(),
+  indent: 0,
+  list: Option.none(),
+  listLevel: 0,
+  numbering: Option.none(),
   depth: 0,
   impliedDepth: false,
 });
 
 /** A paragraph style, as far as headings need it. */
 interface Style {
+  /** The list whose numbers its paragraphs have. */
+  list: Option.Option<number>;
   name: string;
   outlineLevel: Option.Option<number>;
   bold: boolean;
@@ -163,8 +185,6 @@ const DESTINATIONS = new Set([
   "revtbl",
   "pgdsctbl",
   "filetbl",
-  "listtable",
-  "listoverridetable",
   "rsidtbl",
   "generator",
   "xmlnstbl",
@@ -208,9 +228,6 @@ const DESTINATIONS = new Set([
   // list numbering text, which is regenerated from the list definition
   "listtext",
   "pntext",
-  "pn",
-  "pntxta",
-  "pntxtb",
   // what a reader without nested tables shows for the end of a nested row
   "nonesttables",
 ]);
@@ -384,7 +401,6 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   if (!source.startsWith("{\\rtf"))
     fail("Not an RTF document: expected it to start with {\\rtf", "WrongFormat");
 
-  const blocks: Block[] = [];
   let para: Inline[] = [];
   let pendingText = "";
   let pendingFmt: Fmt = plainFmt;
@@ -395,12 +411,15 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     const width = page.paperw - page.margl - page.margr;
     return width > 0 ? width : 8640;
   };
-  let tables = new TableStack(blocks, textWidth);
+  let tables = new TableStack(textWidth);
+  const lists = new ListTables();
+  // the list item the paragraph is the rest of, after a page break in it
+  let begunItem = Option.none<ListEntry>();
   const shapes: Array<Shape> = [];
   // the text boxes being read, the innermost last, and the blocks of those
   // the current paragraph is the anchor of
-  const anchors: Array<Anchor & { readonly blocks: Array<Block> }> = [];
-  let boxed: Array<Block> = [];
+  const anchors: Array<Anchor> = [];
+  let boxed: ReadonlyArray<Block> = [];
   // whether a `\*` has been read, and the word after it not yet
   let starred = false;
 
@@ -425,6 +444,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       nestedRow: false,
       shape: Option.none(),
       unicodeTwin: false,
+      listTable: Option.none(),
+      numbering: Option.none(),
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
@@ -436,7 +457,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   const styleOf = (count: number): Style => {
     let style = styles.get(count);
     if (style === undefined)
-      styles.set(count, (style = { name: "", outlineLevel: Option.none(), bold: false }));
+      styles.set(
+        count,
+        (style = { list: Option.none(), name: "", outlineLevel: Option.none(), bold: false }),
+      );
     return style;
   };
   const styleName = (style: Style): string => style.name.replace(/;\s*$/, "").trim();
@@ -462,27 +486,79 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       pendingText = "";
     }
   };
-  /** The paragraph so far as a block, if it has any content. */
-  const takePara = (): Option.Option<Block> => {
+  /** The paragraph's content so far, which is then empty. */
+  const takeContent = (): ReadonlyArray<Inline> => {
     flushBytes();
     flushText();
-    if (!Array.isReadonlyArrayNonEmpty(para)) return Option.none();
     const content = para;
     para = [];
-    const heading = paraHeading();
-    if (Option.isSome(heading)) return Option.some(new Header({ level: heading.value, content }));
-    const block = new Para({ content });
-    const style = styles.get(props.style);
-    if (style !== undefined && styleName(style).toLowerCase() === "caption") tables.caption(block);
-    return Option.some(block);
+    return content;
   };
-  /** End the paragraph: its block, if it has any content, and the text boxes anchored in it. */
-  const flushPara = (depth = props.depth): void => {
-    tables.paragraph(depth, takePara(), props.align);
-    for (const block of boxed) tables.paragraph(depth, Option.some(block), props.align);
+  const isListed = (): boolean => Option.isSome(props.list) || Option.isSome(props.numbering);
+  /** The paragraph's place in a list, if it is an item of one: call it once a paragraph, as it counts them. */
+  const nextItem = (heading: Option.Option<number>): Option.Option<ListEntry> => {
+    const entry = Option.flatMap(props.list, (list) =>
+      lists.next(list, props.listLevel, props.indent),
+    );
+    if (Option.isNone(entry))
+      return Option.flatMap(props.numbering, (numbering) => numbering.entry(props.indent));
+    // a heading whose style numbers it is no item, though it counts
+    const style = styles.get(props.style);
+    return Option.isSome(heading) &&
+      Option.getOrUndefined(style?.list ?? Option.none()) === Option.getOrUndefined(props.list)
+      ? Option.none()
+      : entry;
+  };
+  /** End a paragraph that is no list item, or go on with one that is. */
+  const placePara = (
+    place: Placement,
+    content: ReadonlyArray<Inline>,
+    heading: Option.Option<number>,
+  ): void => {
+    if (Array.isReadonlyArrayEmpty(content)) {
+      tables.paragraph(place, Option.none());
+      return;
+    }
+    const style = styles.get(props.style);
+    if (Option.isSome(heading))
+      tables.paragraph(place, Option.some(new Header({ level: heading.value, content })));
+    else if (style !== undefined && styleName(style).toLowerCase() === "caption")
+      tables.caption(place, new Para({ content }));
+    else tables.paragraph(place, Option.some(new Para({ content })));
+  };
+  /**
+   * End the paragraph: its block, if it has any content, and the text boxes
+   * anchored in it. At a paragraph's or cell's mark (`isMarked`) a list item
+   * is one even without content.
+   */
+  const flushPara = (depth = props.depth, isMarked = false): void => {
+    const content = takeContent();
+    const heading = paraHeading();
+    const isItem = Option.isNone(begunItem) && (isMarked || Array.isReadonlyArrayNonEmpty(content));
+    const entry = isItem ? nextItem(heading) : Option.none<ListEntry>();
+    const indent = Option.match(
+      Option.orElse(entry, () => begunItem),
+      {
+        onNone: () => indentOf(props.indent),
+        onSome: (item) => item.indent,
+      },
+    );
+    const place: Placement = { depth, align: props.align, indent };
+    if (Option.isNone(entry)) placePara(place, content, heading);
+    else
+      tables.item(
+        place,
+        entry.value,
+        Option.match(heading, {
+          onNone: () => new Plain({ content }),
+          onSome: (level) => new Header({ level, content }),
+        }),
+      );
+    begunItem = isMarked ? Option.none() : Option.orElse(entry, () => begunItem);
+    for (const block of boxed) tables.paragraph(place, Option.some(block));
     boxed = [];
   };
-  /** Whether the paragraph has any content, or the anchor of any. */
+  /** Whether the paragraph has any content, or is the anchor of any. */
   const hasContent = (): boolean => {
     flushBytes();
     flushText();
@@ -538,6 +614,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     else if (Option.isNone(state.styleDef)) return;
     else if (word === "outlinelevel")
       styleOf(state.styleDef.value).outlineLevel = Option.some(count ?? 0);
+    else if (word === "ls") styleOf(state.styleDef.value).list = Option.fromUndefinedOr(count);
     else if (word === "b") styleOf(state.styleDef.value).bold = on;
   };
 
@@ -565,7 +642,29 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     return state.uc;
   };
 
-  const breakPara: WordHandler = (state) => {
+  /** A control word inside the list tables. */
+  const listTableWord = (state: State, word: string, param: string, count?: number): number => {
+    if (word === "u") {
+      if (Option.contains(state.listTable, "text") && count !== undefined)
+        lists.character(count < 0 ? count + 65536 : count);
+      return state.uc;
+    }
+    if (word === "uc") state.uc = Math.max(0, count ?? 1);
+    else if (word === "leveltext") state.listTable = Option.some("text");
+    else if (word === "levelnumbers" || word === "listname") state.listTable = Option.some("words");
+    lists.word(word, param === "" ? 0 : Number(param));
+    return 0;
+  };
+
+  /** A control word inside a paragraph's own numbering. */
+  const numberingWord = (state: State, word: string, count?: number): void => {
+    if (word === "pntxtb") state.numbering = Option.some("before");
+    else if (word === "pntxta") state.numbering = Option.some("after");
+    else if (Option.isSome(props.numbering)) props.numbering.value.word(word, count ?? 0);
+  };
+
+  /** A page, column or section break: a paragraph break at least, as the profile has none of them. */
+  const breakPage: WordHandler = (state) => {
     if (!state.skip) flushPara();
   };
   const isRow = (state: State): boolean => !state.skip || state.nestedRow;
@@ -576,7 +675,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     (state) => {
       if (state.skip) return;
       // a paragraph with no text of its own only gives the cell its alignment
-      if (hasContent()) flushPara(depth());
+      if (hasContent() || isListed()) flushPara(depth(), true);
       tables.endCell(depth(), props.align);
       if (props.depth === 0) {
         props.depth = 1;
@@ -618,11 +717,11 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     state.shape.value.hasText = true;
     Object.assign(state, plainFmt, { skip: false, font: Option.none(), shape: Option.none() });
     flushText();
-    const box: Array<Block> = [];
-    anchors.push({ depth: stack.length, para, props, tables, boxed, blocks: box });
+    anchors.push({ depth: stack.length, para, props, tables, begunItem, boxed });
     para = [];
     props = plainParagraph();
-    tables = new TableStack(box, textWidth);
+    begunItem = Option.none();
+    tables = new TableStack(textWidth);
     boxed = [];
   };
   /** End the text boxes the group that has just closed was in, or every one. */
@@ -630,10 +729,9 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     for (let anchor = anchors.at(-1); anchor !== undefined; anchor = anchors.at(-1)) {
       if (anchor.depth <= depth) return;
       flushPara();
-      tables.end();
+      boxed = [...anchor.boxed, ...tables.end()];
       anchors.pop();
-      ({ para, props, tables } = anchor);
-      boxed = [...anchor.boxed, ...anchor.blocks];
+      ({ para, props, tables, begunItem } = anchor);
     }
   };
   const alignment = (align: Option.Option<Align>): WordHandler =>
@@ -652,11 +750,12 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   /** The body's control words; any other is ignored, or skipped as a destination. */
   const BODY_WORDS = HashMap.fromIterable<string, WordHandler>(
     Record.toEntries<string, WordHandler>({
-      par: breakPara,
-      // no sections or pages in the profile: a paragraph break at least
-      sect: breakPara,
-      page: breakPara,
-      column: breakPara,
+      par: (state) => {
+        if (!state.skip) flushPara(props.depth, true);
+      },
+      sect: breakPage,
+      page: breakPage,
+      column: breakPage,
       cell: cellMark(() => 1),
       nestcell: cellMark(nestedDepth),
       row: rowMark(() => 1),
@@ -688,6 +787,29 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       margr: pageSize("margr"),
       // no section properties are modelled
       sectd: () => {},
+      li: paraProperty((count) => {
+        props.indent = count;
+      }),
+      ls: paraProperty((count) => {
+        props.list = Option.some(count);
+      }),
+      ilvl: paraProperty((count) => {
+        props.listLevel = count;
+      }),
+      pn: (state) => {
+        state.skip = true;
+        if (!isInShown()) return;
+        state.numbering = Option.some("words");
+        props.numbering = Option.some(new ParagraphNumbering());
+      },
+      listtable: (state) => {
+        state.skip = true;
+        state.listTable = Option.some("words");
+      },
+      listoverridetable: (state) => {
+        state.skip = true;
+        state.listTable = Option.some("words");
+      },
       s: paraProperty((count) => {
         props.style = count;
       }),
@@ -787,6 +909,11 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       fontTableWord(word, currentUndefined);
       return 0;
     }
+    if (Option.isSome(state.listTable)) return listTableWord(state, word, param, currentUndefined);
+    if (Option.isSome(state.numbering)) {
+      numberingWord(state, word, currentUndefined);
+      return 0;
+    }
     const special = HashMap.get(SPECIAL_CHARACTERS, word);
     if (Option.isSome(special)) {
       pushText(special.value);
@@ -800,6 +927,19 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     return 0;
   };
 
+  /** Text that is no part of the body: what the list tables or a numbering put around a number. */
+  const skippedText = (text: string): void => {
+    const { listTable, numbering } = top();
+    if (Option.contains(listTable, "text"))
+      for (let index = 0; index < text.length; index++) lists.character(text.charCodeAt(index));
+    else if (
+      Option.isSome(numbering) &&
+      numbering.value !== "words" &&
+      Option.isSome(props.numbering)
+    )
+      props.numbering.value.text(text, numbering.value);
+  };
+
   /** A run of source text (after any `\uN` fallback is skipped). */
   const textRun = (raw: string): void => {
     let text = raw;
@@ -807,6 +947,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     const def = top().styleDef;
     if (Option.isSome(def)) {
       styleOf(def.value).name += text;
+      return;
+    }
+    if (top().skip) {
+      skippedText(text);
       return;
     }
     // a double-byte character's trail byte may be written literally: `\'83e`
@@ -854,7 +998,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       return;
     }
     if (Predicate.isTagged(token, "Hex")) {
-      pushByte(token.byte);
+      if (top().skip) skippedText(String.fromCharCode(token.byte));
+      else pushByte(token.byte);
       return;
     }
     flushBytes();
@@ -882,7 +1027,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   }
   endTextBoxes(0);
   flushPara();
-  tables.end();
+  const blocks = tables.end();
   for (const { hasText } of shapes) if (!hasText) skipped.push("shapes");
   return { blocks, skipped };
 };

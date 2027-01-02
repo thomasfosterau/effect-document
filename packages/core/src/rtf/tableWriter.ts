@@ -14,6 +14,8 @@ import {
 interface TableLayout {
   /** 1 for a table of the document, 2 for one in its cells, and so on. */
   readonly depth: number;
+  /** How far it is indented. */
+  readonly left: number;
   readonly textWidth: number;
   readonly eol: string;
   /** A cell's paragraphs, the last ended by `mark`, each with the alignment word `align`. */
@@ -44,7 +46,7 @@ const mergeWords = ({ column, colSpan, rowSpan }: PlacedCell, at: number, first:
 
 /** A table's rows, without its caption. */
 export const renderTable = (table: Table, layout: TableLayout): string => {
-  const { depth, textWidth, eol, content } = layout;
+  const { depth, left, textWidth, eol, content } = layout;
   const grid = tableGrid(table);
   const count = grid.reduce(
     (most, row) =>
@@ -52,7 +54,7 @@ export const renderTable = (table: Table, layout: TableLayout): string => {
     1,
   );
   const share = Math.max(NARROWEST, Math.round(textWidth / count));
-  let edge = 0;
+  let edge = left;
   const columns = Array.from({ length: count }, (_, index) => {
     const spec = Option.fromUndefinedOr(table.colSpecs[index]);
     const width = Option.filter(
@@ -99,7 +101,7 @@ export const renderTable = (table: Table, layout: TableLayout): string => {
         return content(blocks, align, mark);
       });
       const definition =
-        `\\trowd\\trgaph108\\trleft0${index < table.head.length ? "\\trhdr" : ""}` +
+        `\\trowd\\trgaph108\\trleft${left}${index < table.head.length ? "\\trhdr" : ""}` +
         used
           .map((cell, at) => {
             const merge = Option.match(cell, {

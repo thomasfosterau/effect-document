@@ -36,8 +36,8 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `block.codeBlock` | – | – | – | RW | – | – | RW | RW | RW | RW | – | – | – |
 | `block.rawBlock` | – | – | – | – | – | – | – | RW | RW | RW | – | – | – |
 | `block.blockQuote` | – | – | – | – | – | – | R | RW | RW | RW | – | – | – |
-| `block.orderedList` | – | – | – | RW | RW | – | RW | RW | RW | RW | R | R | – |
-| `block.bulletList` | – | – | – | RW | RW | – | RW | RW | RW | RW | R | R | – |
+| `block.orderedList` | – | – | – | RW | RW | RW | RW | RW | RW | RW | R | R | – |
+| `block.bulletList` | – | – | – | RW | RW | RW | RW | RW | RW | RW | R | R | – |
 | `block.definitionList` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
 | `block.header` | – | – | – | RW | RW | RW | RW | RW | RW | RW | R | R | – |
 | `block.horizontalRule` | – | – | – | – | – | – | R | RW | RW | RW | – | – | – |
