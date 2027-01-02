@@ -49,6 +49,8 @@ export interface StructElement {
   readonly placement: Option.Option<string>;
   /** The layout attribute `/BaselineShift`, where it is not 0: above the line, or below it. */
   readonly baselineShift: Option.Option<number>;
+  /** The layout attribute `/TextDecorationType` (`Underline`, `LineThrough`, …). */
+  readonly decoration: Option.Option<string>;
   /** The alternate text (`/Alt`) of a picture. */
   readonly alt: Option.Option<string>;
   /** What a table's cell (`TH`, `TD`) says of itself. */
@@ -209,6 +211,7 @@ export const readStructure = (
       kids,
       listNumbering: attribute(file, elem, "ListNumbering"),
       placement: attribute(file, elem, "Placement"),
+      decoration: attribute(file, elem, "TextDecorationType"),
       baselineShift: Option.filter(
         attributeWith(file, elem, (dict) => file.lookupNumber(dict, "BaselineShift")),
         Predicate.isTruthy,
@@ -245,6 +248,7 @@ export const readStructure = (
     listNumbering: Option.none(),
     placement: Option.none(),
     baselineShift: Option.none(),
+    decoration: Option.none(),
     alt: Option.none(),
     cell: Option.none(),
   });

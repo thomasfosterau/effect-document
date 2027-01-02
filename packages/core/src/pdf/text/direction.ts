@@ -6,14 +6,20 @@
  */
 import * as Array from "effect/Array";
 import type { PageText, TextGlyph } from "./extract.ts";
+import type { TextLines } from "./rules.ts";
 import type { Script } from "./scripts.ts";
+
+/** What a tagged file says of its text's look: that it is a script, or has lines. */
+export interface TaggedLook extends TextLines {
+  readonly script?: Script;
+}
 
 /** A glyph laid out for reading. */
 export interface LaidGlyph extends TextGlyph {
   /** The glyph as the page shows it, when it was moved. */
   readonly from?: TextGlyph;
-  /** Whether the file's tags make it a superscript or a subscript. */
-  readonly script?: Script;
+  /** What the file's tags say of its look. */
+  readonly tagged?: TaggedLook;
 }
 
 /** A page's text, laid out for reading. */

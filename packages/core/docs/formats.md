@@ -16,8 +16,8 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `inline.lineBreak` | – | – | – | RW | RW | RW | R | RW | RW | RW | R | R | – |
 | `inline.emph` | – | – | RW | RW | RW | RW | RW | RW | RW | RW | R | R | R |
 | `inline.strong` | – | – | RW | RW | RW | RW | RW | RW | RW | RW | R | R | R |
-| `inline.underline` | – | – | RW | RW | RW | RW | R | RW | – | – | R | R | R |
-| `inline.strikeout` | – | – | RW | RW | RW | RW | R | RW | RW | – | R | R | R |
+| `inline.underline` | – | – | RW | RW | RW | RW | RW | RW | – | – | R | R | R |
+| `inline.strikeout` | – | – | RW | RW | RW | RW | RW | RW | RW | – | R | R | R |
 | `inline.superscript` | – | – | RW | RW | – | RW | RW | RW | – | – | R | R | R |
 | `inline.subscript` | – | – | RW | RW | – | RW | RW | RW | – | – | R | R | R |
 | `inline.smallCaps` | – | – | – | RW | – | RW | – | RW | – | – | R | R | R |

@@ -36,6 +36,7 @@ import { type PdfFont, sharedFont } from "./font.ts";
 import { type IsHidden, readLayers } from "./layers.ts";
 import { type Anchor, type LinkTarget, LinkTargets } from "./linkTargets.ts";
 import { apply, IDENTITY, type Matrix, mul, pageMatrix } from "./matrix.ts";
+import { type PageRule, RulePen, type TextLines } from "./rules.ts";
 
 /** A shown glyph, positioned on the page (origin bottom-left, y up). */
 export interface TextGlyph {
@@ -67,6 +68,8 @@ export interface TextGlyph {
   readonly artifact: boolean;
   /** The targets of links that begin at the glyph, once they are found: few glyphs have any. */
   readonly anchors?: ReadonlyArray<Anchor>;
+  /** The lines drawn under it and through it, once they are found. */
+  readonly lines?: TextLines;
 }
 
 /** A link annotation: to an address, or to a place in the file or another one. */
@@ -106,6 +109,8 @@ export interface PageText {
   readonly links: ReadonlyArray<PageLink>;
   /** The images the page paints, in painting order. */
   readonly images: ReadonlyArray<PageImage>;
+  /** The lines it draws from side to side, which may be under text or through it. */
+  readonly rules: ReadonlyArray<PageRule>;
   /** How many glyphs the page shows that the file gives no way to know the text of. */
   readonly lostGlyphs: number;
   /** How many glyphs of the page are left out as they are on a hidden layer. */
@@ -168,10 +173,23 @@ interface TextState {
 
 interface GState {
   ctm: Matrix;
+  lineWidth: number;
+  /** Whether what it paints can't be seen on the page, which is white: what is filled, and what is stroked. */
+  isFillWhite: boolean;
+  isStrokeWhite: boolean;
   text: TextState;
 }
 
 const MAX_FORM_DEPTH = 12;
+
+/** Whether a colour is white, of those in the device's own colour spaces. */
+const isWhite = (components: ReadonlyArray<PdfObject>): boolean => {
+  const isInk = components.length === 4;
+  return (
+    Array.isReadonlyArrayNonEmpty(components) &&
+    components.every((part) => Predicate.isNumber(part) && (isInk ? part < 0.01 : part > 0.99))
+  );
+};
 
 /** Whether text running along `(across, up)` runs left to right along the page's x axis, or nearly. */
 export const isUpright = (across: number, up: number): boolean =>
@@ -242,6 +260,7 @@ const pageText = (
   const { matrix: base, width, height } = pageMatrix(page);
   const glyphs: TextGlyph[] = [];
   const images: PageImage[] = [];
+  const pen = new RulePen();
   /** Where in `glyphs` the ones whose text is lost are. */
   const lost: number[] = [];
   let hiddenGlyphs = 0;
@@ -278,6 +297,9 @@ const pageText = (
   ): void => {
     let gs: GState = {
       ctm: initial,
+      lineWidth: 1,
+      isFillWhite: false,
+      isStrokeWhite: false,
       text: {
         font: Option.none(),
         size: 0,
@@ -380,6 +402,24 @@ const pageText = (
       if (hidden) hide(start);
     };
 
+    /** Paints the path that is drawn, or only ends it. */
+    const paint = (isFilled: boolean, isStroked: boolean) => (): void => {
+      const isSeen = !marking().hidden;
+      pen.paint(
+        {
+          isFilled: isSeen && isFilled && !gs.isFillWhite,
+          isStroked: isSeen && isStroked && !gs.isStrokeWhite,
+        },
+        gs.lineWidth * Math.sqrt(Math.abs(gs.ctm[0] * gs.ctm[3] - gs.ctm[1] * gs.ctm[2])),
+      );
+    };
+    const fillWith: OperatorHandler = (operands) => {
+      gs.isFillWhite = isWhite(operands);
+    };
+    const strokeWith: OperatorHandler = (operands) => {
+      gs.isStrokeWhite = isWhite(operands);
+    };
+
     const nextLine = (tx: number, ty: number): void => {
       tlm = mul([1, 0, 0, 1, tx, ty], tlm);
       tm = tlm;
@@ -389,7 +429,7 @@ const pageText = (
     const operators = HashMap.fromIterable<string, OperatorHandler>(
       Record.toEntries({
         q: () => {
-          stack.push({ ctm: gs.ctm, text: { ...gs.text } });
+          stack.push({ ...gs, text: { ...gs.text } });
         },
         Q: () => {
           gs = stack.pop() ?? gs;
@@ -398,6 +438,49 @@ const pageText = (
           const matrix = toMatrix(operands);
           if (Option.isSome(matrix)) gs = { ...gs, ctm: mul(matrix.value, gs.ctm) };
         },
+        w: (_, callback) => {
+          gs.lineWidth = callback(0);
+        },
+        m: (_, callback) => {
+          pen.move([callback(0), callback(1)], gs.ctm);
+        },
+        l: (_, callback) => {
+          pen.line([callback(0), callback(1)], gs.ctm);
+        },
+        c: () => {
+          pen.curve();
+        },
+        v: () => {
+          pen.curve();
+        },
+        y: () => {
+          pen.curve();
+        },
+        re: (_, callback) => {
+          pen.box([callback(0), callback(1)], callback(2), callback(3), gs.ctm);
+        },
+        S: paint(false, true),
+        s: paint(false, true),
+        f: paint(true, false),
+        F: paint(true, false),
+        "f*": paint(true, false),
+        B: paint(true, true),
+        "B*": paint(true, true),
+        b: paint(true, true),
+        "b*": paint(true, true),
+        n: paint(false, false),
+        g: fillWith,
+        rg: fillWith,
+        k: fillWith,
+        sc: fillWith,
+        scn: fillWith,
+        cs: fillWith,
+        G: strokeWith,
+        RG: strokeWith,
+        K: strokeWith,
+        SC: strokeWith,
+        SCN: strokeWith,
+        CS: strokeWith,
         BT: () => {
           tm = IDENTITY;
           tlm = IDENTITY;
@@ -616,6 +699,7 @@ const pageText = (
     glyphs: [...withValues(glyphs, values), ...others],
     links: linksOf(file, page, base, targets),
     images,
+    rules: pen.rules,
     lostGlyphs: lost.length,
     hiddenGlyphs,
   };

@@ -41,14 +41,16 @@ import {
   Plain,
   SoftBreak,
   str,
+  Strikeout,
   Strong,
   Subscript,
   Superscript,
+  Underline,
 } from "../../schema/index.ts";
 import { hasCjk, meetUnspaced } from "./cjk.ts";
 import { inReadingOrder } from "./bidi.ts";
 import { inColumns } from "./columns.ts";
-import { centreOf, type LaidGlyph, type LaidPage, turned } from "./direction.ts";
+import { centreOf, type LaidGlyph, type LaidPage, type TaggedLook, turned } from "./direction.ts";
 import { isAnnotationMcid } from "./annotations.ts";
 import type { PageLink, PageText } from "./extract.ts";
 import type { Anchor } from "./linkTargets.ts";
@@ -62,7 +64,7 @@ import {
   picturePart,
   placePictures,
 } from "./pictures.ts";
-import { isLevel, type Place, type Script, withScripts } from "./scripts.ts";
+import { isLevel, type Place, withScripts } from "./scripts.ts";
 import type { MarkedContent, StructElement } from "./structure.ts";
 import { tableBlocks } from "./table.ts";
 import { type OutlineItem, outlineTitle } from "./outline.ts";
@@ -83,6 +85,8 @@ interface Run {
   /** The size of its first character, and the height of that one's baseline. */
   readonly size: number;
   readonly up: number;
+  underline: boolean;
+  strike: boolean;
   /** Whether it is a superscript or a subscript. */
   readonly place: Place;
 }
@@ -148,6 +152,8 @@ const sameStyle = (run: Run, second: Omit<Run, "text" | "anchors" | "size" | "up
   run.italic === second.italic &&
   run.mono === second.mono &&
   run.url === second.url &&
+  run.underline === second.underline &&
+  run.strike === second.strike &&
   run.place === second.place;
 
 /** A page whose text all runs from left to right, line by line. */
@@ -243,14 +249,19 @@ const buildLines = (page: LaidPage, pageIndex: number, wide = Number.POSITIVE_IN
     if (continues && glyph.x - lastEnd > SPACE_GAP * Math.min(glyph.size, currentLine.size))
       text = spaced(lastText, text, printable);
 
+    const url = urlOf(glyph);
     const style = {
       bold: glyph.bold,
       italic: glyph.italic,
       mono: glyph.monospace,
-      url: urlOf(glyph),
+      url,
+      // a line under a link is the look of links
+      underline:
+        glyph.tagged?.underline === true || (glyph.lines?.underline === true && url === undefined),
+      strike: glyph.tagged?.strike === true || glyph.lines?.strike === true,
       size: glyph.size,
       up: glyph.y,
-      place: glyph.script ?? ("Baseline" as const),
+      place: glyph.tagged?.script ?? ("Baseline" as const),
     };
     const { anchors } = glyph;
     const lastRun = currentLine.runs[currentLine.runs.length - 1];
@@ -343,6 +354,8 @@ const styled = (run: Run, text: string): Inline => {
   let node: Inline = run.mono ? new Code({ text }) : str(text);
   if (run.italic) node = new Emph({ content: [node] });
   if (run.bold) node = new Strong({ content: [node] });
+  if (run.underline) node = new Underline({ content: [node] });
+  if (run.strike) node = new Strikeout({ content: [node] });
   if (run.place === "Superscript") node = new Superscript({ content: [node] });
   if (run.place === "Subscript") node = new Subscript({ content: [node] });
   return node;
@@ -402,6 +415,8 @@ const runsToInlines = (runs: ReadonlyArray<Run>, inCode = false): Inline[] => {
       !mergedEntry.bold &&
       !mergedEntry.italic &&
       !mergedEntry.mono &&
+      !mergedEntry.underline &&
+      !mergedEntry.strike &&
       mergedEntry.place === "Baseline";
     if (plain || match[2] === "") out.push(str(mergedEntry.text));
     else {
@@ -954,22 +969,36 @@ const altTexts = (tree: StructElement): ReadonlyMap<string, string> => {
   return alts;
 };
 
-/** The marked content that the tags make a script, by how far the innermost element that says so shifts its baseline. */
-const taggedScripts = (tree: StructElement): ReadonlyMap<string, Script> => {
-  const scripts = new Map<string, Script>();
+/** What an element says of the look of its text, if anything. That a link is underlined is the look of links. */
+const lookOf = ({ type, baselineShift, decoration }: StructElement): Option.Option<TaggedLook> => {
+  const look = Option.match(baselineShift, {
+    onNone: (): TaggedLook => ({}),
+    onSome: (shift): TaggedLook => ({ script: shift > 0 ? "Superscript" : "Subscript" }),
+  });
+  if (Option.contains(decoration, "Underline") && type !== "Link")
+    return Option.some({ ...look, underline: true });
+  if (Option.contains(decoration, "LineThrough")) return Option.some({ ...look, strike: true });
+  return Option.as(baselineShift, look);
+};
+
+/** The look of each piece of marked content that the tags give one, from all of the elements around it. */
+const taggedLooks = (tree: StructElement): ReadonlyMap<string, TaggedLook> => {
+  const looks = new Map<string, TaggedLook>();
   const visit = (elem: StructElement): void => {
-    if (Option.isSome(elem.baselineShift)) {
-      const script = elem.baselineShift.value > 0 ? "Superscript" : "Subscript";
-      contentOf(elem).forEach(({ page, mcid }) => scripts.set(contentKey(page, mcid), script));
-    }
+    const own = lookOf(elem);
+    if (Option.isSome(own))
+      contentOf(elem).forEach(({ page, mcid }) => {
+        const key = contentKey(page, mcid);
+        looks.set(key, { ...looks.get(key), ...own.value });
+      });
     elem.kids.filter(isElement).forEach(visit);
   };
   visit(tree);
-  return scripts;
+  return looks;
 };
 
-const inScript = (glyph: LaidGlyph, script: Option.Option<Script>): LaidGlyph =>
-  Option.isNone(script) ? glyph : { ...glyph, script: script.value };
+const withLook = (glyph: LaidGlyph, tagged: Option.Option<TaggedLook>): LaidGlyph =>
+  Option.isNone(tagged) ? glyph : { ...glyph, tagged: tagged.value };
 
 /** Pictures by the marked content they are in. */
 interface ContentPictures {
@@ -1005,6 +1034,7 @@ const paragraphOf = (content: MarkedContent): StructElement => ({
   listNumbering: Option.none(),
   placement: Option.none(),
   baselineShift: Option.none(),
+  decoration: Option.none(),
   alt: Option.none(),
   cell: Option.none(),
 });
@@ -1063,7 +1093,7 @@ export const structureBlocks = (
   const owned = HashSet.fromIterable(
     contentOf(tree).map((markedContent) => contentKey(markedContent.page, markedContent.mcid)),
   );
-  const scripts = taggedScripts(tree);
+  const looks = taggedLooks(tree);
   /** The annotations the tree has no place for, as those added to the file later. */
   const loose: Array<MarkedContent> = [];
   let visible = 0;
@@ -1073,19 +1103,19 @@ export const structureBlocks = (
     let runMcid = -1;
     let run: Array<LaidGlyph> = [];
     let runOwned = false;
-    let script = Option.none<Script>();
+    let look = Option.none<TaggedLook>();
     page.glyphs.forEach((glyph) => {
       if (Option.isSome(glyph.mcid) && glyph.mcid.value !== runMcid) {
         runMcid = glyph.mcid.value;
         const key = contentKey(index, runMcid);
         run = byContent[key] ??= [];
         runOwned = HashSet.has(owned, key);
-        script = Option.fromUndefinedOr(scripts.get(key));
+        look = Option.fromUndefinedOr(looks.get(key));
         if (isAnnotationMcid(runMcid) && !runOwned && Array.isReadonlyArrayEmpty(run))
           loose.push({ _tag: "Content", page: index, mcid: runMcid });
       }
       if (glyph.artifact) return;
-      if (Option.isSome(glyph.mcid)) run.push(inScript(glyph, script));
+      if (Option.isSome(glyph.mcid)) run.push(withLook(glyph, look));
       if (!runOwned && Option.exists(glyph.mcid, isAnnotationMcid)) return;
       if (!glyph.upright || (!isPrintableAscii(glyph.text) && glyph.text.trim() === "")) return;
       visible++;
