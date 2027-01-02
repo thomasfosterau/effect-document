@@ -62,7 +62,10 @@ export const Spreadsheet = defineProfile(
 
 // ---- prose documents ------------------------------------------------------
 
-/** Markdown/Wikitext: common prose with ids & classes, no inline styling. */
+/**
+ * Markdown/Wikitext: common prose with ids & classes, no inline styling. It is
+ * wider than what GitHub or CommonMark read: for those, the profiles of `/Markdown`.
+ */
 export const Markdown = defineProfile("markdown", [
   "block.plain",
   "block.para",

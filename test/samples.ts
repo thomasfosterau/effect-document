@@ -101,7 +101,7 @@ const INLINE: Partial<Record<Feature, Inline>> = {
   }),
   "inline.code": new Code({ text: "x" }),
   "inline.math": new Math({ mathType: "inline", text: "x" }),
-  "inline.rawInline": new RawInline({ format: "html", text: "x" }),
+  "inline.rawInline": new RawInline({ format: "html", text: "<wbr>" }),
   "inline.link": new Link({ content: [callback("x")], target: { url: "https://example.com/" } }),
   "inline.image": new Image({ alt: [callback("x")], target: { url: "x.png" } }),
   "inline.note": new Note({ content: [para([callback("x")])] }),

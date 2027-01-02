@@ -54,7 +54,7 @@
       "@thomasfosterau/effect-document/Rtf": ["./packages/core/src/rtf/index.ts"],
       "@thomasfosterau/effect-document/Pandoc": ["./packages/core/src/pandoc/index.ts"],
       "@thomasfosterau/effect-document/Encoding": ["./packages/core/src/encoding/index.ts"],
-      "@thomasfosterau/effect-document/Markdown": ["./packages/core/src/markdown/Markdown.ts"],
+      "@thomasfosterau/effect-document/Markdown": ["./packages/core/src/markdown/index.ts"],
       "@thomasfosterau/effect-document/Xlsx": ["./packages/core/src/ooxml/xlsx/index.ts"],
       "@thomasfosterau/effect-document/Docx": ["./packages/core/src/ooxml/docx/index.ts"],
       "@thomasfosterau/effect-document/Pptx": ["./packages/core/src/ooxml/pptx/index.ts"],

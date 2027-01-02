@@ -268,15 +268,15 @@ The root entry exports each area below but `Encoding` as a namespace (`import { 
 
 ## `@thomasfosterau/effect-document/Profiles`
 
-| Export         | Kind  | Description                    |
-| -------------- | ----- | ------------------------------ |
-| `csvFeatures`  | const | CSV/TSV.                       |
-| `Csv`          | const | The CSV profile.               |
-| `Spreadsheet`  | const | A full spreadsheet (XLSX/ODS). |
-| `Markdown`     | const | Markdown/Wikitext.             |
-| `Html`         | const | HTML/OOXML/ODF prose.          |
-| `Presentation` | const | Presentations (PPTX/Keynote).  |
-| `Full`         | const | The maximal profile.           |
+| Export         | Kind  | Description                                                         |
+| -------------- | ----- | ------------------------------------------------------------------- |
+| `csvFeatures`  | const | CSV/TSV.                                                            |
+| `Csv`          | const | The CSV profile.                                                    |
+| `Spreadsheet`  | const | A full spreadsheet (XLSX/ODS).                                      |
+| `Markdown`     | const | Markdown/Wikitext, wider than `/Markdown`'s `Gfm` and `CommonMark`. |
+| `Html`         | const | HTML/OOXML/ODF prose.                                               |
+| `Presentation` | const | Presentations (PPTX/Keynote).                                       |
+| `Full`         | const | The maximal profile.                                                |
 
 ## `@thomasfosterau/effect-document/Io`
 

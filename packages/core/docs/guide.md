@@ -171,7 +171,7 @@ const DocxWithoutNotes = withoutFeatures("docx-no-notes", Docx, ["inline.note"] 
 isSubProfile(profileOf(doc), Rtf); // can RTF hold this document losslessly?
 ```
 
-The built-in profiles are `Csv`, `Spreadsheet`, `Markdown`, `Html`, `Presentation` and `Full` (on `Profiles`, or as named exports from `/Profiles`); each format package adds its own (`Docx`, `Pptx`, `Rtf`, `Pdf`, …).
+The built-in profiles are `Csv`, `Spreadsheet`, `Markdown`, `Html`, `Presentation` and `Full` (on `Profiles`, or as named exports from `/Profiles`); each format package adds its own (`Docx`, `Pptx`, `Rtf`, `Pdf`, …). The `Markdown` profile is wider than what GitHub or CommonMark read; theirs are on `/Markdown`.
 
 ## Reading, writing and converting
 

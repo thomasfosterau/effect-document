@@ -51,7 +51,7 @@ No format is on the root entry, so importing it loads none of them.
 | `/Pdf` (also `/PdfCos`) | PDF, on a self-contained PDF object layer |
 | `/Pandoc` | Pandoc's JSON document model |
 | `/Pages`, `/Numbers`, `/Keynote` (also `/IworkCodec`) | Experimental, read-only Keynote, Pages and Numbers |
-| `/Markdown` | Markdown (CommonMark, GitHub's extensions, footnotes and maths) to a typed syntax tree; not yet a format `convert` takes |
+| `/Markdown` | Markdown as GitHub renders it, and CommonMark; also their typed syntax tree |
 | `/Encoding` | Text encoding detection and strict decoding |
 
 The lowercase subpaths (`/csv`, `/ooxml`, `/ooxml/xlsx`, `/pdf/cos` and so on) are deprecated names for the same modules, and go in the next minor version.
