@@ -19,14 +19,14 @@ catalog:
   # node_modules/@effect/tsgo/dist/effect-tsgo.cjs; move them together.
   "@effect/tsgo": 0.80.0
   # Dev-only; exact, in lockstep with `effect`.
-  "@effect/platform-node": 4.1.6
-  "@effect/vitest": 4.1.6
+  "@effect/platform-node": 4.2.3
+  "@effect/vitest": 4.2.3
   "@arethetypeswrong/cli": ^0.18.5
   "@enfect/oxlint": ^0.15.0
   # For `./encoding` only (effect-ext's `/Encoding`, which imports only `effect`).
-  "@thomasfosterau/effect-ext": ^0.4.0
+  "@thomasfosterau/effect-ext": ^0.18.1
   # The parser combinators; consumers get it as an optional peer (below).
-  "@thomasfosterau/effect-parse": ^0.6.2
+  "@thomasfosterau/effect-parse": ^0.11.1
   "@types/node": ^26.6.11
   # Benchmark baselines (bench/ only): maintained libraries, each released
   # within the last two years.
@@ -53,7 +53,7 @@ catalog:
   write-excel-file: ^4.1.1
   # Must equal the vitest vite-plus depends on.
   "@vitest/coverage-istanbul": 5.1.2
-  effect: 4.1.6
+  effect: 4.2.3
   fallow: 4.1.0
   fflate: ^0.8.2
   publint: ^0.3.25
@@ -72,8 +72,8 @@ catalog:
 catalogs:
   peers:
     # Optional: reached only from `/csv`, `/rtf`, `/Markdown`, `/ooxml*` and `/iwork*`.
-    "@thomasfosterau/effect-parse": ^0.6.2
-    effect: ^4.1.5
+    "@thomasfosterau/effect-parse": ^0.11.0
+    effect: ^4.2.0
 
 overrides:
   # One copy of `effect`; two break Context / Layer / Schema identity.

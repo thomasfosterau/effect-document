@@ -299,12 +299,15 @@ const linesIn = (row: ScannedRow): number => {
 const fromSyntaxError = (error: SyntaxError.ParseError, firstRow: number): ParseError => {
   // every CSV grammar runs on string input, so its errors carry a string
   const { row, column } = positionAt(
-    Predicate.isString(error.input) ? error.input : "",
+    Option.getOrElse(Option.filter(error.input, Predicate.isString), () => ""),
     error.offset,
   );
   return new ParseError({
     format: "csv",
-    reason: error.description ?? `expected ${SyntaxError.formatExpected(error.expected)}`,
+    reason: Option.getOrElse(
+      error.description,
+      () => `expected ${SyntaxError.formatExpected(error.expected)}`,
+    ),
     code: Option.some("MalformedText"),
     position: Option.some(
       SourcePosition.make({ row: Option.some(firstRow + row), column: Option.some(column) }),
@@ -836,6 +839,16 @@ export const scanStreamWith = <E, R>(
             format: "csv",
             reason: `a row starting on row ${nextRow} exceeds ${entry.limit} characters`,
             code: Option.some("LimitExceeded"),
+            position: Option.some(SourcePosition.make({ row: Option.some(nextRow) })),
+            cause: entry,
+          });
+        }
+        if (entry instanceof ParserStream.ChunkKindError) {
+          // only an untyped caller can mix strings with other chunks
+          return new ParseError({
+            format: "csv",
+            reason: entry.message,
+            code: Option.some("MalformedText"),
             position: Option.some(SourcePosition.make({ row: Option.some(nextRow) })),
             cause: entry,
           });

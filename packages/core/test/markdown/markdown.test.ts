@@ -198,7 +198,7 @@ describe("pathological input", () => {
 const limitOf = (input: string, options: Markdown.ParserOptions) => {
   const result = Markdown.parse(input, options);
   return Result.isFailure(result)
-    ? { offset: result.failure.offset, cause: result.failure.cause }
+    ? { offset: result.failure.offset, cause: Option.getOrUndefined(result.failure.cause) }
     : {};
 };
 

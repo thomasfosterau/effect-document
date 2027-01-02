@@ -17,7 +17,7 @@
  */
 
 import * as Array from "effect/Array";
-import { Compiler, ParseError, Parser, Token } from "@thomasfosterau/effect-parse";
+import { Compiler, Input, ParseError, Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
@@ -345,16 +345,11 @@ const failAt = (
   description: string,
   expected: ReadonlyArray<string> = [],
 ) =>
-  new ParseError.ParseError<string>({
+  ParseError.fromFailure<string>(
     input,
-    offset,
-    kind: "Verify",
-    mode: "Cut",
-    expected,
-    context: [],
-    cause: undefined,
-    description,
-  });
+    new Input.Failure(offset, "Verify", expected, [], false, undefined, description, 0),
+    "Cut",
+  );
 
 /**
  * Whether `getAttr` may need an element's scope: it does only to choose
