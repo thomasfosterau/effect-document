@@ -50,8 +50,9 @@ import {
 } from "../io/index.ts";
 import { endnoteDiagnostics, skippedContent } from "../io/skipped.ts";
 import type { ListEntry } from "../io/lists.ts";
-import { hyperlinkField, pictureField } from "../io/fields.ts";
+import { hyperlinkField, pictureField, type SymbolField, symbolField } from "../io/fields.ts";
 import { MediaBag } from "../io/pictures.ts";
+import { symbolCharacter, type SymbolFont, symbolFont, symbolText } from "../io/symbolFonts.ts";
 import { limitNestingDepth } from "../io/reader.ts";
 import { DEFAULT_MAX_NESTING_DEPTH } from "../schema/depth.ts";
 import {
@@ -178,6 +179,20 @@ const plainParagraph = (): ParagraphProperties => ({
   depth: 0,
   impliedDepth: false,
 });
+
+/** A font, as far as the characters of its text need it. */
+interface Font {
+  name: string;
+  /** Its code page, by its `\fcharset` and its own `\cpg`. */
+  charset?: number;
+  cpg?: number;
+  /** Whether its text has codes of its own, and the characters they are once looked up. */
+  isSymbol: boolean;
+  symbols?: Option.Option<SymbolFont>;
+}
+
+/** The `\fcharset` of fonts such as Symbol and Wingdings. */
+const SYMBOL_CHARSET = 2;
 
 /** A paragraph style, as far as headings need it. */
 interface Style {
@@ -449,8 +464,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   // code pages: the document's (\ansicpg), and each font's (\fcharset, \cpg)
   let documentCodePage = 1252;
   let defaultFont = Option.none<number>();
-  let fontDef = Option.none<number>();
-  const fontCodePages = new Map<number, { charset?: number; cpg?: number }>();
+  let fontDef = Option.none<Font>();
+  const fonts = new Map<number, Font>();
   // bytes waiting to be decoded together, so double-byte characters combine
   let bytes: number[] = [];
 
@@ -510,11 +525,24 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     return named === null ? Option.none() : headingLevel(Number(named[1]) - 1);
   };
 
+  const activeFont = (): Option.Option<Font> =>
+    Option.flatMap(
+      Option.orElse(top().font, () => defaultFont),
+      (font) => Option.fromUndefinedOr(fonts.get(font)),
+    );
   const codePage = (): number => {
-    const font = Option.orElse(top().font, () => defaultFont);
-    const entry = Option.isNone(font) ? undefined : fontCodePages.get(font.value);
-    return entry?.cpg ?? entry?.charset ?? documentCodePage;
+    const font = Option.getOrUndefined(activeFont());
+    return font?.cpg ?? font?.charset ?? documentCodePage;
   };
+  /** The symbol font the text is in, if it is in one. */
+  const activeSymbols = (): Option.Option<SymbolFont> => {
+    const font = Option.getOrUndefined(activeFont());
+    if (font?.isSymbol !== true) return Option.none();
+    return (font.symbols ??= symbolFont(font.name.replace(/;.*$/s, "")));
+  };
+  /** Source text as Unicode, which in a symbol font has codes of its own. */
+  const inFont = (text: string): string =>
+    Option.match(activeSymbols(), { onNone: () => text, onSome: (font) => symbolText(font, text) });
 
   const flushText = (): void => {
     if (pendingText !== "") {
@@ -619,7 +647,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   };
   const flushBytes = (): void => {
     if (Array.isReadonlyArrayEmpty(bytes)) return;
-    const decoded = decoderFor(codePage())(Uint8Array.from(bytes));
+    const decoded = Option.match(activeSymbols(), {
+      onNone: () => decoderFor(codePage())(Uint8Array.from(bytes)),
+      onSome: (font) => symbolText(font, String.fromCharCode(...bytes)),
+    });
     bytes = [];
     emit(decoded);
   };
@@ -658,17 +689,22 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   };
 
   /** A control word inside the font table: each font's number and code page. */
-  const fontTableWord = (word: string, count?: number) => {
-    if (word === "f") fontDef = Option.fromUndefinedOr(count);
-    if ((word !== "fcharset" && word !== "cpg") || Option.isNone(fontDef) || count === undefined)
-      return;
-    const entry = fontCodePages.get(fontDef.value) ?? {};
-    if (word === "cpg") entry.cpg = count;
-    else {
-      const charset = HashMap.get(CHARSET_CODE_PAGES, count);
-      if (Option.isSome(charset)) entry.charset = charset.value;
+  const fontTableWord = (state: State, word: string, count?: number) => {
+    if (word === "f" && count !== undefined) {
+      const font: Font = { name: "", isSymbol: false };
+      fonts.set(count, font);
+      fontDef = Option.some(font);
     }
-    fontCodePages.set(fontDef.value, entry);
+    // a group in a font is not its name
+    if (word === "panose" || word === "falt" || word === "fname") state.fontTable = false;
+    if (Option.isNone(fontDef) || count === undefined) return;
+    const font = fontDef.value;
+    if (word === "cpg") font.cpg = count;
+    else if (word === "fcharset") {
+      font.isSymbol = count === SYMBOL_CHARSET;
+      const charset = HashMap.get(CHARSET_CODE_PAGES, count);
+      if (Option.isSome(charset)) font.charset = charset.value;
+    }
   };
 
   /** `\uN`: a signed 16-bit UTF-16 code unit; returns the fallback characters to skip. */
@@ -677,7 +713,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     if (count === undefined) return 0;
     if (!Number.isInteger(count) || count < -32768 || count > 65535)
       fail(`\\u parameter out of range: ${param}`);
-    if (count !== 0) pushText(String.fromCharCode(count < 0 ? count + 65536 : count));
+    if (count !== 0) pushText(inFont(String.fromCharCode(count < 0 ? count + 65536 : count)));
     return state.uc;
   };
 
@@ -843,10 +879,27 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     if (Option.exists(closed.object, ({ hasResult }) => !hasResult) && Option.isNone(outer.object))
       skipped.push("embedded objects");
   };
+  /** What a `SYMBOL` field shows: a character of its font, or of the font the text is in. */
+  const symbolOf = ({ code, font, isUnicode }: SymbolField): string =>
+    Option.getOrElse(
+      Option.flatMap(Option.match(font, { onNone: activeSymbols, onSome: symbolFont }), (symbols) =>
+        symbolCharacter(symbols, code),
+      ),
+      () =>
+        isUnicode || code > 0xff
+          ? String.fromCharCode(code)
+          : decoderFor(documentCodePage)(Uint8Array.of(code)),
+    );
   /** The result of a field, which is the text of a link if the field is one. */
   const startResult: WordHandler = (state) => {
     const picture = Option.flatMap(state.field, ({ instruction }) => pictureField(instruction));
     if (Option.isSome(picture) && isShown(state)) para.startPicture(picture.value, stack.length);
+    const symbol = Option.flatMap(state.field, ({ instruction }) => symbolField(instruction));
+    // its result may be empty, as Word works it out
+    if (Option.isSome(symbol) && isShown(state)) {
+      pushText(symbolOf(symbol.value));
+      state.skip = true;
+    }
     const target = Option.flatMap(state.field, ({ instruction }) => hyperlinkField(instruction));
     if (Option.isSome(target) && isShown(state))
       para.startLink(target.value, stack.length, state.underline);
@@ -1071,7 +1124,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       return 0;
     }
     if (state.fontTable) {
-      fontTableWord(word, currentUndefined);
+      fontTableWord(state, word, currentUndefined);
       return 0;
     }
     if (Option.isSome(state.listTable)) return listTableWord(state, word, param, currentUndefined);
@@ -1130,6 +1183,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       return;
     }
     if (top().skip) {
+      if (top().fontTable && Option.isSome(fontDef)) fontDef.value.name += text;
       skippedText(text);
       return;
     }
@@ -1139,13 +1193,13 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       text = text.slice(1);
     }
     if (!binary) {
-      pushText(text);
+      pushText(inFont(text));
       return;
     }
     for (const run of text.match(/[\x80-\xff]+|[^\x80-\xff]+/g) ?? []) {
       if (run.charCodeAt(0) >= 0x80)
         for (let index = 0; index < run.length; index++) pushByte(run.charCodeAt(index));
-      else pushText(run);
+      else pushText(inFont(run));
     }
   };
 

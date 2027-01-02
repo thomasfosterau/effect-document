@@ -64,6 +64,7 @@ import {
   type Sniffer,
 } from "../../io/index.ts";
 import { hyperlinkField } from "../../io/fields.ts";
+import { isCharacter, officeText, symbolCharacter, symbolFont } from "../../io/symbolFonts.ts";
 import {
   requiredXml,
   OpcLimits,
@@ -197,6 +198,22 @@ const NO_BOOKMARKS: BookmarkFilter = () => false;
 /** Run children that stand for a fixed character. */
 const RUN_TEXT = HashMap.make(["tab", "\t"], ["noBreakHyphen", "\u2011"], ["softHyphen", "\u00ad"]);
 
+/** The fonts of a run's own properties. */
+const runFonts = (run: XmlElement): ReadonlyArray<string> => {
+  const properties = findChild(run, "rPr");
+  const fonts = properties === undefined ? undefined : findChild(properties, "rFonts");
+  return fonts === undefined ? [] : [getAttr(fonts, "ascii") ?? "", getAttr(fonts, "hAnsi") ?? ""];
+};
+
+/** The character of a `w:sym`: none if its code is the font's own, and the font is not a known one. */
+const symbolOf = (el: XmlElement): Option.Option<string> => {
+  const code = Number.parseInt(getAttr(el, "char") ?? "", 16);
+  return Option.orElse(
+    Option.flatMap(symbolFont(getAttr(el, "font") ?? ""), (font) => symbolCharacter(font, code)),
+    () => (isCharacter(code) ? Option.some(String.fromCharCode(code)) : Option.none()),
+  );
+};
+
 /** Wrappers whose runs are visible text: tracked insertions and moves, smart tags, custom XML, text directions. */
 const TRANSPARENT_WRAPPERS = HashSet.make("ins", "moveTo", "smartTag", "customXml", "dir", "bdo");
 
@@ -291,7 +308,7 @@ class InlineCollector {
   run(xmlElement: XmlElement): void {
     const fmt = readFmt(xmlElement);
     for (const child of xmlElement.children) {
-      this.runChild(child, fmt);
+      this.runChild(xmlElement, child, fmt);
       // the rest of the run is the reference's own mark, in place of a number
       if (NOTE_REFERENCES.has(child.name) && isOn(getAttr(child, "customMarkFollows"))) return;
     }
@@ -309,8 +326,13 @@ class InlineCollector {
     if (Option.isSome(note)) this.push(note.value);
   }
 
-  private runChild(child: XmlElement, fmt: Fmt): void {
-    const text = child.name === "t" ? Option.some(child.text) : HashMap.get(RUN_TEXT, child.name);
+  private runChild(run: XmlElement, child: XmlElement, fmt: Fmt): void {
+    const text =
+      child.name === "t"
+        ? Option.some(officeText(child.text, () => runFonts(run)))
+        : child.name === "sym"
+          ? symbolOf(child)
+          : HashMap.get(RUN_TEXT, child.name);
     const note = NOTE_REFERENCES.get(child.name);
     if (Option.isSome(text)) this.text(text.value, fmt);
     else if (note !== undefined) this.noteReference(child, note);
@@ -1038,7 +1060,8 @@ const skippedKinds = (body: XmlElement, drawings: DocumentDrawings): ReadonlyArr
     if (el.name === "del" || el.name === "moveFrom") continue;
     const kind = SKIPPED_CONTENT.get(el.name);
     // an embedded object is left out though its picture is read
-    if (kind !== undefined && (!drawings.read.has(el) || el.name === "object")) out.push(kind);
+    const isRead = drawings.read.has(el) || (el.name === "sym" && Option.isSome(symbolOf(el)));
+    if (kind !== undefined && (!isRead || el.name === "object")) out.push(kind);
     const inside = kind === undefined ? el.children : (drawings.anchored.get(el) ?? []);
     for (let index = inside.length - 1; index >= 0; index--) stack.push(inside[index]!);
   }

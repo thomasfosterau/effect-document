@@ -21,7 +21,7 @@ Headings are written as bold, larger paragraphs (RTF has no semantic headings). 
 
 ## Character formatting
 
-Every kind of underline (double, dotted, wavy and so on) is an `Underline`, and a double strike is a `Strikeout`. Text moved up or down (`\up`, `\dn`) by at least a fifth of its size is superscript or subscript; less only adjusts its position. Text set to show in capitals (`\caps`) is read as it was typed. Italics, small caps and underlines that a heading's style has are the heading's look, as its bold is.
+Every kind of underline (double, dotted, wavy and so on) is an `Underline`, and a double strike is a `Strikeout`. Text moved up or down (`\up`, `\dn`) by at least a fifth of its size is superscript or subscript; less only adjusts its position. Text set to show in capitals (`\caps`) is read as it was typed. Text in Symbol, Wingdings or Webdings, and a `SYMBOL` field, is read as the characters those fonts show; text in any other symbol font as its codes. Italics, small caps and underlines that a heading's style has are the heading's look, as its bold is.
 
 RTF text is superscript or subscript, not both: of one in the other, the inner is kept.
 

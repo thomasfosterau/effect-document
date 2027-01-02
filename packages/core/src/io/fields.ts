@@ -45,3 +45,22 @@ export const pictureField = (instruction: string): Option.Option<string> =>
     ([, source]) =>
       Option.filter(Option.fromUndefinedOr(argumentsOf(source ?? "").get("")), (url) => url !== ""),
   );
+
+/** What a `SYMBOL` field shows: the character with a code, in a font. */
+export interface SymbolField {
+  readonly code: number;
+  /** Its font (`\f`), if it says one. */
+  readonly font: Option.Option<string>;
+  /** Whether the code is Unicode's (`\u`). */
+  readonly isUnicode: boolean;
+}
+
+export const symbolField = (instruction: string): Option.Option<SymbolField> =>
+  Option.map(
+    Option.fromNullOr(/^\s*SYMBOL\s+(0x[0-9a-f]{1,4}|\d{1,5})\b([^]*)$/i.exec(instruction)),
+    ([, code, switches = ""]) => ({
+      code: Number(code),
+      font: Option.fromUndefinedOr(/\\f\s+"?([^"\\]+)/i.exec(switches)?.[1]),
+      isUnicode: /\\u\b/i.test(switches),
+    }),
+  );

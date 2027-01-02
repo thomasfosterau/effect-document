@@ -13,6 +13,7 @@ import {
   type Target,
   Underline,
 } from "../../schema/index.ts";
+import { officeText } from "../../io/symbolFonts.ts";
 import { findChild, getAttr, type XmlElement } from "./xml.ts";
 
 /** The marks a run carries, which the schema keeps: bold, italic, underline, strike. */
@@ -60,6 +61,15 @@ const runFmt = (xmlElement: XmlElement, base: Fmt): Fmt => {
   };
 };
 
+/** The fonts a run has of its own: one for symbols (`a:sym`), and the one for its other text. */
+const runFonts = (run: XmlElement): ReadonlyArray<string> => {
+  const rPr = findChild(run, "rPr");
+  return ["sym", "latin"].map((name) => {
+    const font = rPr === undefined ? undefined : findChild(rPr, name);
+    return font === undefined ? "" : (getAttr(font, "typeface") ?? "");
+  });
+};
+
 const sameTarget = (left: Target, right: Target): boolean =>
   left.url === right.url &&
   Option.getOrElse(left.title, () => "") === Option.getOrElse(right.title, () => "");
@@ -95,7 +105,11 @@ export const paragraphInlines = (
     if (child.name === "r" || child.name === "fld") {
       const target = findChild(child, "t");
       if (target !== undefined)
-        pushLinked(out, wrap(str(target.text), runFmt(child, base)), linkOfRun(child));
+        pushLinked(
+          out,
+          wrap(str(officeText(target.text, () => runFonts(child))), runFmt(child, base)),
+          linkOfRun(child),
+        );
     } else if (child.name === "br") {
       pushLinked(out, new LineBreak(), linkOfRun(child));
     }

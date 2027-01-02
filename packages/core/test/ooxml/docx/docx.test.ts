@@ -363,6 +363,23 @@ describe("DOCX correctness", () => {
     }),
   );
 
+  it.effect(
+    "reads the characters of symbol fonts, and reports those of a font it does not know",
+    () =>
+      Effect.gen(function* () {
+        const [back, notes] = yield* collectDiagnostics(
+          read(
+            `<w:p><w:r><w:sym w:font="Symbol" w:char="F061"/><w:sym w:font="wingdings" w:char="00FC"/>` +
+              `<w:sym w:font="Arial" w:char="2022"/><w:sym w:font="Mine" w:char="F041"/></w:r>` +
+              `<w:r><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr><w:t>b\uf062</w:t></w:r>` +
+              `<w:r><w:t>\uf062</w:t></w:r></w:p>`,
+          ),
+        );
+        expect(blocksToText(back.blocks)).toBe("α✓•bβ\uf062");
+        expect(notes.map(({ detail }) => detail)).toEqual(["symbols are not read: 1 left out"]);
+      }),
+  );
+
   it.effect("keeps the text in a w:dir or w:bdo direction wrapper", () =>
     Effect.gen(function* () {
       const back = yield* read(
