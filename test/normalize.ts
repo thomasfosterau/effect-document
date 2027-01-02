@@ -10,6 +10,8 @@
  *   adjacent words with the same marks merge, whitespace at the edge of
  *   inline code is a space beside it, code spans separated by a space are one
  *   span, and block edges are trimmed;
+ * - a note is a word, its content in normal form, and has no marks but the
+ *   links and spans it is in;
  * - a `Span` is a mark only through its id (one without an id says nothing);
  * - `Plain` reads as `Para` (no writer here distinguishes a tight paragraph);
  * - a table's head, body and foot are one list of rows;
@@ -156,6 +158,10 @@ const codeOf = (text: string, marks: string): ReadonlyArray<Token> => [
   ...(/\s$/.test(text) ? [SPACE] : []),
 ];
 
+/** A paragraph without text: a note of one alone says nothing, as one without blocks. */
+const isEmptyPara = (block: NormalBlock): boolean =>
+  Predicate.isTagged(block, "Para") && Array.isReadonlyArrayEmpty(block.text);
+
 const tokensOf = (inlines: ReadonlyArray<Inline>, marks: string): ReadonlyArray<Token> =>
   inlines.flatMap((inline): ReadonlyArray<Token> =>
     Match.value(inline).pipe(
@@ -189,6 +195,16 @@ const tokensOf = (inlines: ReadonlyArray<Inline>, marks: string): ReadonlyArray<
           }),
         ),
       ),
+      Match.tag("Note", ({ content }): ReadonlyArray<Token> => [
+        {
+          _tag: "Word",
+          text: `<Note ${encodeJson(normalizeBlocks(content).filter((block) => !isEmptyPara(block)))}>`,
+          marks: marks
+            .split("|")
+            .filter((mark) => mark.startsWith("link:") || mark.startsWith("span:"))
+            .join("|"),
+        },
+      ]),
       Match.orElse((node): ReadonlyArray<Token> => [
         { _tag: "Word", text: `<${node._tag}>`, marks },
       ]),

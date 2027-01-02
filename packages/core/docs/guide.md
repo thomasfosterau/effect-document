@@ -114,7 +114,7 @@ const checked = Profiles.Csv.validate(sheet); // Effect<Doc<CsvFeature>, Profile
 const Receipt = Profile.defineProfile("receipt", ["sheet.worksheet", "cell.text", "cell.number"]);
 ```
 
-A profile can also keep a feature it allows out of certain nodes, when the format can't tell the two apart there. RTF and PDF set headings in bold, so their profiles keep `Strong` out of headings: `is` and `validate` reject a document with `Strong` inside a `Header`, and `narrow` unwraps it with a loss entry giving the reason.
+A profile can also keep a feature it allows out of certain nodes, when the format can't tell the two apart there. RTF and PDF set headings in bold, so their profiles keep `Strong` out of headings: `is` and `validate` reject a document with `Strong` inside a `Header`, and `narrow` unwraps it with a loss entry giving the reason. Such a rule doesn't reach into a `Note` inside the node, which is a text of its own.
 
 ```ts
 const BoldHeadings = defineProfile(

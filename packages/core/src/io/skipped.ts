@@ -18,3 +18,18 @@ export const skippedContent = (
     path: [],
     detail: `${kind} are not read: ${kinds.filter((key) => key === kind).length} left out`,
   }));
+
+/** What a reader reports of endnotes: the schema has one kind of note, which is written as footnotes. */
+export const endnoteDiagnostics = (format: string, count: number): ReadonlyArray<Diagnostic> =>
+  count === 0
+    ? []
+    : [
+        {
+          format,
+          stage: "read",
+          code: `${format}.endnotes`,
+          severity: "converted",
+          path: [],
+          detail: `${count} endnote(s) read as notes, which are written as footnotes`,
+        },
+      ];

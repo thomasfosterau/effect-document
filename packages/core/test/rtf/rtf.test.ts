@@ -369,20 +369,17 @@ describe("RTF reader: destinations and structure", () => {
     }),
   );
 
-  it.effect(
-    "footnotes, hidden text, deletions, field instructions and list text are not body text",
-    () =>
-      Effect.gen(function* () {
-        expect(yield* readParas("{\\rtf1 a{\\footnote \\pard note\\par}b\\par}")).toEqual(["ab"]);
-        expect(yield* readText("{\\rtf1 a{\\v hidden}b\\v x\\v0 c\\par}")).toBe("abc");
-        expect(yield* readText("{\\rtf1 a{\\deleted gone}b\\par}")).toBe("ab");
-        expect(
-          yield* readText(
-            '{\\rtf1 {\\field{\\fldinst HYPERLINK "https://example.com"}{\\fldrslt link}}\\par}',
-          ),
-        ).toBe("link");
-        expect(yield* readText("{\\rtf1 {\\listtext \\'b7\\tab}item\\par}")).toBe("item");
-      }),
+  it.effect("hidden text, deletions, field instructions and list text are not body text", () =>
+    Effect.gen(function* () {
+      expect(yield* readText("{\\rtf1 a{\\v hidden}b\\v x\\v0 c\\par}")).toBe("abc");
+      expect(yield* readText("{\\rtf1 a{\\deleted gone}b\\par}")).toBe("ab");
+      expect(
+        yield* readText(
+          '{\\rtf1 {\\field{\\fldinst HYPERLINK "https://example.com"}{\\fldrslt link}}\\par}',
+        ),
+      ).toBe("link");
+      expect(yield* readText("{\\rtf1 {\\listtext \\'b7\\tab}item\\par}")).toBe("item");
+    }),
   );
 
   it.effect("unstarred destinations are skipped", () =>
@@ -547,16 +544,15 @@ const skippedDetails = (body: string) =>
   );
 
 describe("RTF content the reader leaves out", () => {
-  it.effect("counts footnotes, pictures and headers, a picture and its fallback once", () =>
+  it.effect("counts pictures and headers, a picture and its fallback once", () =>
     Effect.gen(function* () {
       expect(
         yield* skippedDetails(
-          "{\\header top\\par}a{\\footnote one}b{\\*\\footnote two}" +
+          "{\\header top\\par}a{\\header{\\footnote one}}b" +
             "{\\*\\shppict{\\pict 00}}{\\nonshppict{\\pict 00}}\\par",
         ),
       ).toEqual([
-        ["rtf.contentSkipped", "headers are not read: 1 left out"],
-        ["rtf.contentSkipped", "footnotes are not read: 2 left out"],
+        ["rtf.contentSkipped", "headers are not read: 2 left out"],
         ["rtf.contentSkipped", "pictures are not read: 1 left out"],
       ]);
     }),

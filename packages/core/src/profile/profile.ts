@@ -105,7 +105,8 @@ export const isNodeIn = <F extends Feature, N extends { readonly _tag: string }>
 /**
  * A structural rule: `feature` may not appear inside a `within` node,
  * although the profile allows both on their own. For example, a format that
- * sets headings in bold can't keep `Strong` inside a `Header`. A
+ * sets headings in bold can't keep `Strong` inside a `Header`. What is in
+ * a note is inside the note, and not inside what the note is in. A
  * document that breaks the rule doesn't conform, and `narrow` rewrites the
  * inner node as if the profile lacked `feature` there, giving `reason` in the
  * loss entry.
