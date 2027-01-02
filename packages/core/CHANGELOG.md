@@ -1,5 +1,139 @@
 # @thomasfosterau/effect-document
 
+## 0.12.0
+
+### Minor Changes
+
+- [#468](https://github.com/thomasfosterau/effect-document/pull/468) [`f88a4a8`](https://github.com/thomasfosterau/effect-document/commit/f88a4a85475c9534a3d0a9661386f45f94dcfe4d) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** a date cell (`CellDate`, `cell.date`) holds an Effect `DateTime.Utc`, not a JavaScript `Date`, and `dateSerial` takes one. A spreadsheet's dates have no time zone: the value's UTC fields are what the cell shows. Build one with `DateTime.makeUnsafe("2026-06-30")`, and get a `Date` back with `DateTime.toDateUtc`. The JSON form is the same ISO 8601 text, but text that is no date now fails to decode, where it used to give an invalid `Date`.
+
+  An XLSX cell with an ISO 8601 date and no time zone (`t="d"`) reads as written. It used to be read in the time zone of the computer, and so could be hours or a day off.
+
+- [#478](https://github.com/thomasfosterau/effect-document/pull/478) [`6ca1122`](https://github.com/thomasfosterau/effect-document/commit/6ca1122bd182931285fbdb560dacb0370a009050) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The DOCX reader reads the bold, italics, underline, strikeout, small caps and superscript a character style gives (Word's `Strong` and `Emphasis`, for example), and double strikethrough, which were lost. Text Word hides was read as if it were shown; it is now left out, with a `docx.contentSkipped` diagnostic.
+
+- [#490](https://github.com/thomasfosterau/effect-document/pull/490) [`0f39063`](https://github.com/thomasfosterau/effect-document/commit/0f39063f673c6777581455540c3a9fd638da20aa) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Word's equations are read and written. They were left out with a diagnostic, and a document's `Math` was dropped on the way to DOCX. An equation is TeX in `Math`, and Word's own equation in the file, and `inline.math` joins the `Docx` profile. The TeX reads back in one form (`{x}^{2}` as `x^2`), and a command that is not known is kept as text.
+
+- [#482](https://github.com/thomasfosterau/effect-document/pull/482) [`bd98129`](https://github.com/thomasfosterau/effect-document/commit/bd981296e12322508fdbe896a1b60d4887f23ab6) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The DOCX profile holds block quotes, horizontal rules and inline code, so converting to Word keeps them where it flattened or dropped them and reported a loss. The reader finds quotes and code by the names of their styles, in Word, LibreOffice and Pandoc files, and lines of code that follow each other are one block.
+
+- [#454](https://github.com/thomasfosterau/effect-document/pull/454) [`f8a3c29`](https://github.com/thomasfosterau/effect-document/commit/f8a3c29c6dd201508b87a6cb8bd0afd2ba1bd703) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The DOCX reader finds headings and lists through the document's styles, and numbers lists as Word does.
+
+  - Headings are found by outline level, the paragraph's own or its style's, and by the style's built-in name, so a document made in German or French Word keeps its headings. Before, only the English style ids `Heading1` to `Heading6` were known. Levels 7 to 9 are read as level 6, with a `docx.headingLevel` diagnostic.
+  - A paragraph whose style puts it in a list (`List Bullet`, `List Number 2`) is a list item.
+  - A list that goes on after other text starts at its next number, not at 1, and a definition that takes its levels from a list style, or a list that changes one, is followed.
+  - Ordered lists keep their `numberStyle` and `numberDelim`, read and written. Decimal numbers with a full stop leave both unset.
+
+  The DOCX writer gives a nested ordered list its `start` at its own level. Word ignored it before, and could go on counting from an earlier list.
+
+- [#452](https://github.com/thomasfosterau/effect-document/pull/452) [`7c3b6e9`](https://github.com/thomasfosterau/effect-document/commit/7c3b6e9e24b39d263bea741cc73d8561dd7a3a65) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** the optional peer `@thomasfosterau/effect-parse` is now `^0.11.0` (was `^0.6.2`), and the peer `effect` is `^4.2.0` (was `^4.1.5`). The package now installs beside the current effect-xml and effect-rdf, which need effect-parse 0.7 or later. To upgrade, move both peers. `Markdown.parse` fails with effect-parse's `ParseError`, whose `cause` and `description` are now `Option`s: read the limit with `Option.map(error.cause, (cause) => cause.limit)`.
+
+- [#496](https://github.com/thomasfosterau/effect-document/pull/496) [`0ef1110`](https://github.com/thomasfosterau/effect-document/commit/0ef1110abd70681a46ec866c31b72a4031aaf155) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - A reader for EPUB 2 and 3 books and a writer of EPUB 3, on `/Epub`, which needs the `@thomasfosterau/effect-xml` peer. A book is read as one document, with the links between its pages and the notes in other files, its pictures, its cover and its metadata. The writer makes a page for each chapter and a table of contents.
+
+  The HTML reader also knows notes by their `epub:type`.
+
+- [#492](https://github.com/thomasfosterau/effect-document/pull/492) [`99ee056`](https://github.com/thomasfosterau/effect-document/commit/99ee0569d503fd0fd229712e997a9dfbee067522) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - A reader and a writer for HTML, on `/Html`, which needs the `@thomasfosterau/effect-xml` peer. The reader takes any page as browsers do, and the writer's pages are safe to show whatever the document holds, unless `unsafe` is on.
+
+- [#494](https://github.com/thomasfosterau/effect-document/pull/494) [`3af260a`](https://github.com/thomasfosterau/effect-document/commit/3af260a10ab80ced11cd9be40f94c24f4b5ca19c) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - A reader and a writer for Jupyter notebooks, on `/Jupyter`, which needs the `@thomasfosterau/effect-parse` peer. Each cell is a `Div` with its metadata, as Pandoc has it, with its Markdown read and its outputs in it, and the writer makes the notebook back from them.
+
+- [#457](https://github.com/thomasfosterau/effect-document/pull/457) [`9ac247e`](https://github.com/thomasfosterau/effect-document/commit/9ac247e4f6373f81cb34773da29b35bf3af421db) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `/Markdown` is a format: `convert` reads and writes Markdown as GitHub renders it (`Markdown.format`) and CommonMark (`Markdown.commonmarkFormat`).
+
+  - The reader takes tables, strikeout, task lists, footnotes and maths, resolves reference links, and keeps HTML as raw HTML or, with `html: Option.some(false)`, as text. `maxDepth`, `maxLength` and `maxRepeated` bound what an untrusted document can cost.
+  - What the writer makes reads back as the same document, with text that looks like markup escaped. What Markdown has no form for, such as merged cells, is reported.
+  - `sniffMarkdown` lets `detect` recognise Markdown.
+
+  The syntax tree and `Markdown.parse` are unchanged, and the built-in `Profiles.Markdown` still allows more than either dialect.
+
+- [#493](https://github.com/thomasfosterau/effect-document/pull/493) [`97d4066`](https://github.com/thomasfosterau/effect-document/commit/97d40663cf5029cad2c6c15f01509597b37e9c40) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - HTML pages have equations as MathML, which browsers show without a script, with their TeX in it; the `math` option set to `"tex"` writes the TeX alone. The reader turns MathML that has no TeX with it into TeX.
+
+- [#474](https://github.com/thomasfosterau/effect-document/pull/474) [`98e7260`](https://github.com/thomasfosterau/effect-document/commit/98e726047972630eb78008792a687c5421d2ce36) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `narrow` and `convert` keep more of what a target has no node for. Footnotes, which were dropped, go to the end of the document as a numbered list (`[1]`), or after the word in brackets where the target has notes but not there, or in a cell or slide. The lines of a line block, a code block or a raw block that becomes a paragraph stay lines; a line block's ran together. A heading that becomes a paragraph is bold. The loss entry for a note is now `converted`.
+
+- [#495](https://github.com/thomasfosterau/effect-document/pull/495) [`16b882d`](https://github.com/thomasfosterau/effect-document/commit/16b882d5d2c1d4a444d22d30e70a388a579ff157) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Office templates and slide shows, and files that are one XML file. The writers of `/Xlsx`, `/Docx` and `/Pptx` take `variant`, for `.xltx`, `.dotx`, `.potx` and `.ppsx`, and those of `/Docx` and `/Pptx` take `flat`, for Flat OPC, which their readers now read. The readers take Excel's add-ins, read the lengths of Strict files that name their unit, and report macros as left out.
+
+- [#470](https://github.com/thomasfosterau/effect-document/pull/470) [`ecaa2f2`](https://github.com/thomasfosterau/effect-document/commit/ecaa2f28a0a8cda9fb70d2c57a5247025b3dc25a) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** the XLSX, DOCX and PPTX entries read XML with [`@thomasfosterau/effect-xml`](https://www.npmjs.com/package/@thomasfosterau/effect-xml), a new optional peer. Install it beside `@thomasfosterau/effect-parse` when you use them: `pnpm add @thomasfosterau/effect-xml`.
+
+  Reading is stricter, as XML requires. A file with an undeclared entity, a reference to a character XML forbids, or a raw control character now fails with a `DocumentParseError` that says where, as it is not well-formed XML. A literal line break or tab in an attribute reads as a space, and a carriage return in text as a line feed. Entities a file declares are never expanded: a reference to one fails.
+
+- [#484](https://github.com/thomasfosterau/effect-document/pull/484) [`28ec9a7`](https://github.com/thomasfosterau/effect-document/commit/28ec9a73835ccef5c403f220e4199e18d988575c) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The DOCX, XLSX and PPTX readers open password-protected files, as Office has written them since 2007: `password: Option.some(Redacted.make("…"))`. A file that Office protects only from changes opens without one. A `.doc`, `.xls` or `.ppt` file of Office 97 to 2003 now fails with the code `Unsupported`; it was `Encrypted`, as if it had a password.
+
+- [#469](https://github.com/thomasfosterau/effect-document/pull/469) [`08bedf8`](https://github.com/thomasfosterau/effect-document/commit/08bedf81704c597d121ee04b9e115fc73bf0dd60) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `/PandocCli` is a new entry that runs programs. `pandocFormat("rst")` gives a reader and writer for any format the installed `pandoc` knows, for use with `convert`. `pandoc` runs in its sandbox unless `sandbox` is turned off. `runPandocFilter` runs a Pandoc JSON filter over a document.
+
+- [#481](https://github.com/thomasfosterau/effect-document/pull/481) [`8e9b2d5`](https://github.com/thomasfosterau/effect-document/commit/8e9b2d594419b62cc89003cde9aee6f449290397) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF reader reads the text that annotations show over the page, which it left out without a word: the values of form fields, each on the line it is filled in on, text boxes and stamps. `annotations: Option.some("skip")` leaves it out. Text in layers that are not shown when the file is opened was read as if it were; it is now left out, with a `pdf.hiddenLayers` diagnostic, unless `hiddenLayers: Option.some("read")` asks for it.
+
+- [#480](https://github.com/thomasfosterau/effect-document/pull/480) [`9bc1b74`](https://github.com/thomasfosterau/effect-document/commit/9bc1b74f30856969c2cf858ba4e08b59ff3eb7c4) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Encrypted PDFs are read. A file that opens without a password, only marked as not to be printed or copied from, needs nothing; for the others the PDF reader takes a `password`, as do `openPdf` and `PdfFile.open`. RC4 and AES are supported, in every revision of the standard security handler. `PdfFile.locked` says why a file can't be decrypted, and `PdfEncryptedError` has a `reason`.
+
+- [#485](https://github.com/thomasfosterau/effect-document/pull/485) [`47facaf`](https://github.com/thomasfosterau/effect-document/commit/47facafb768a9d1f2d374b3bef2fd7ed1bf9a963) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF reader reads pictures: each is an `Image` with its file in the document's media bag, at its place in the text and with its alternate text where the file is tagged. Backgrounds and logos repeated on every page are left out and reported. `images: Option.some("skip")` turns this off. `inline.image` and `doc.resources` join the `Pdf` profile; the PDF writer still writes an image as its alternate text, and now says so in a `pdf.imagesAsText` diagnostic.
+
+- [#487](https://github.com/thomasfosterau/effect-document/pull/487) [`9269676`](https://github.com/thomasfosterau/effect-document/commit/92696768b0427a3fdf53eb54d3a95e4d03ad717c) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - PDF links within a document are read and written. A link's target becomes the id of a heading, or of a `Span` before the text or picture it leads to, and the writer makes named destinations of both. `inline.span`, `attr.id.header` and `attr.id.span` join the `Pdf` and `PdfWrite` profiles.
+
+- [`860439b`](https://github.com/thomasfosterau/effect-document/commit/860439b2be23a05614219b573107ffb5847206ab) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF reader reads when a document was made and changed as `created` and `modified`, in the form DOCX uses, and its language as `lang`. The writer writes them, and `creator`, which were left out. A date that is none is reported as `pdf.metadataSkipped`.
+
+- [#476](https://github.com/thomasfosterau/effect-document/pull/476) [`0eed1b7`](https://github.com/thomasfosterau/effect-document/commit/0eed1b7e78625fa08938cecfd26a5fd9bd33372a) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF reader leaves out the running headers, footers and page numbers of an untagged file, which it read as paragraphs on every page, breaking the ones that run over the page. A `pdf.pageFurniture` diagnostic lists them, and `pageFurniture: Option.some("read")` reads them as before.
+
+- [#456](https://github.com/thomasfosterau/effect-document/pull/456) [`92f9ec6`](https://github.com/thomasfosterau/effect-document/commit/92f9ec6951f1202e9b620abe705ce523700ba4c7) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF reader reads text that doesn't run left to right along the page, and can read columns in order.
+
+  - Text that runs in another direction than the rest of its page was dropped; each run is now a paragraph. Pages set sideways read as any other, text along a curve is one line, and vertical writing follows its columns. `rotatedText: Option.some("skip")` leaves rotated text out.
+  - Hebrew and Arabic come out in logical order, with their letters' presentation forms read as the letters.
+  - `readingOrder: Option.some("layout")` reads an untagged page by where its lines are, one column after another, for files that show their columns mixed. The default is still the file's own order.
+  - `TextGlyph` has a new `angle` and `vertical`.
+  - Pages with thousands of links are read in a fraction of the time.
+
+- [#488](https://github.com/thomasfosterau/effect-document/pull/488) [`23f6060`](https://github.com/thomasfosterau/effect-document/commit/23f6060392fbc1b5214cc4aea116db3115beaf93) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - PDF superscripts and subscripts are read and written. The reader finds them by their size and height on the line, or by the `BaselineShift` in a file's tags, so an exponent or a note's mark is no longer plain text. `inline.superscript` and `inline.subscript` join the `Pdf` and `PdfWrite` profiles.
+
+- [#483](https://github.com/thomasfosterau/effect-document/pull/483) [`842a4c7`](https://github.com/thomasfosterau/effect-document/commit/842a4c77416dbbe0265d5178bc16ca22cab6ff4c) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - PDF: tables are written and read. The writer sets them in columns with lines around their cells, over as many pages as they need, with the head again on each. A tagged file's tables, as Word, LibreOffice, Chrome and this package write them, are read with their head, foot, caption, merged cells and alignments. Converting a table to PDF no longer turns it into a paragraph for each row.
+
+- [#489](https://github.com/thomasfosterau/effect-document/pull/489) [`25c16b4`](https://github.com/thomasfosterau/effect-document/commit/25c16b4537efb5139791ea706c8d350243c1be7d) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - PDF underlines and strikeouts are read: from the lines that a page draws under and through its text, or from the `TextDecorationType` in a file's tags. The line under a link is the look of links and is left out. `inline.underline` and `inline.strikeout` join the `PdfWrite` profile, so converting to PDF keeps them. `PageText` has the page's horizontal lines as `rules`.
+
+- [#455](https://github.com/thomasfosterau/effect-document/pull/455) [`bbac8b0`](https://github.com/thomasfosterau/effect-document/commit/bbac8b0cb3c88514e7d84c3d7164d1af9bc267c6) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF reader reads text that has no `/ToUnicode` map: from embedded Type 1, CFF and TrueType font programs, the predefined CMaps of the older Chinese, Japanese and Korean character sets, ZapfDingbats, and the glyph numbers of Arial, Times New Roman and Courier New when they are not embedded. Characters it still can't read are reported as a `pdf.unreadableText` diagnostic instead of being dropped silently or guessed from unrelated codes. Compressed streams that are cut short are read as far as they go. `PageText` has a new `lostGlyphs` count.
+
+- [#486](https://github.com/thomasfosterau/effect-document/pull/486) [`0d8fa7c`](https://github.com/thomasfosterau/effect-document/commit/0d8fa7cd4333925d9fefb74d048643c4d6beed8b) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The PDF writer draws pictures: PNG, JPEG and JPEG 2000 files in the document's media bag or in `data:` addresses, in the line they are in, with their size, link and alternate text. `inline.image`, `attr.keyValue.image` and `doc.resources` join the `PdfWrite` profile, so narrowing to it keeps pictures. Other pictures are still written as their alternate text, and reported. `imageInfo` also reads the size of a JPEG 2000, so writers of every format size one by it.
+
+- [#491](https://github.com/thomasfosterau/effect-document/pull/491) [`d3c99d5`](https://github.com/thomasfosterau/effect-document/commit/d3c99d5060beba86b4efdd7696959c5bab9ab493) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - PowerPoint's equations are read and written, as Word's are: `inline.math` joins the `Pptx` profile. A shape with an equation was read as the picture that stands for it in older apps. The writer puts the equation's TeX there, as text.
+
+- [#471](https://github.com/thomasfosterau/effect-document/pull/471) [`c8d8caa`](https://github.com/thomasfosterau/effect-document/commit/c8d8caa7d8d80a192e0833cb7b3570fd7167b92d) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - RTF superscript, subscript and small caps are read and written: the `Rtf` profile has `inline.superscript`, `inline.subscript` and `inline.smallCaps`. The reader also takes every kind of underline and double strikes, and the italics, small caps and underlines of a heading's style are no longer formatting of its text.
+
+  `narrow` now keeps a feature out of the inlines a profile's `notWithin` rules name, such as a link in a link in Markdown or underlined text in an RTF link. It had left it there without reporting it, so the narrowed document broke its profile.
+
+- [#467](https://github.com/thomasfosterau/effect-document/pull/467) [`d734d50`](https://github.com/thomasfosterau/effect-document/commit/d734d50a4fdd3409948bdb0b4a5cef0e3b13ffdf) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - RTF pictures are read and written: the `Rtf` profile has `inline.image`, `attr.keyValue.image` and `doc.resources`. The reader takes PNG, JPEG, EMF, WMF and BMP files, those of shapes and embedded objects, and linked pictures; an object is read as its picture or text.
+
+  The DOCX reader no longer drops the first paragraph of a footnote when it holds a picture and no text.
+
+  Reading a document with very many pictures no longer takes time quadratic in their number, in DOCX, PPTX, RTF and iWork.
+
+- [#473](https://github.com/thomasfosterau/effect-document/pull/473) [`ab48b3c`](https://github.com/thomasfosterau/effect-document/commit/ab48b3c52878e6debb160c66e9cf86a1aad50b73) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - RTF reads and writes a document's properties (title, subject, author, keywords, comments, category, revision, who changed it last, when it was made and changed, and the program that wrote it) as `Document.meta`, with the keys DOCX uses. They were left out without a word before.
+
+- [#463](https://github.com/thomasfosterau/effect-document/pull/463) [`eb77780`](https://github.com/thomasfosterau/effect-document/commit/eb777802beedc70ffde80eaf51ee528b0a49c904) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - RTF links and bookmarks are read and written: the `Rtf` profile has `inline.link`, `inline.span`, `attr.id.header` and `attr.id.span`, and keeps `inline.underline` out of links, which are underlined in RTF.
+
+  In DOCX, a link to a bookmark in another document keeps the document's address as well as the bookmark, and a link's screen tip is read and written as its `title`.
+
+- [#462](https://github.com/thomasfosterau/effect-document/pull/462) [`057692b`](https://github.com/thomasfosterau/effect-document/commit/057692b72a214ae1b74aed93abbdb19828bc484b) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - RTF lists are read and written: the `Rtf` profile has `block.bulletList` and `block.orderedList`. The reader takes them from the list tables (`\listtable`, `\ls`, `\ilvl`) and from the numbering of single paragraphs that WordPad and Word 6 write (`\pn`), with their nesting, start, and number style and punctuation. Converting DOCX to RTF no longer drops lists.
+
+- [#491](https://github.com/thomasfosterau/effect-document/pull/491) [`d3c99d5`](https://github.com/thomasfosterau/effect-document/commit/d3c99d5060beba86b4efdd7696959c5bab9ab493) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - RTF's equations are read and written, as Word's are: `inline.math` joins the `Rtf` profile. They were left out with an `rtf.contentSkipped` diagnostic.
+
+- [#464](https://github.com/thomasfosterau/effect-document/pull/464) [`2befd56`](https://github.com/thomasfosterau/effect-document/commit/2befd56013c3e61440496d972169456bf76ab186) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - RTF footnotes are read and written: the `Rtf` profile has `inline.note`. An endnote is read as one, with an `rtf.endnotes` diagnostic.
+
+  A profile's `notWithin` rules no longer reach into a note inside the node they are for, as a note is a text of its own. So a code block in a footnote in a Markdown table's cell, or bold in a footnote in an RTF heading, is kept.
+
+- [#460](https://github.com/thomasfosterau/effect-document/pull/460) [`ce0ba18`](https://github.com/thomasfosterau/effect-document/commit/ce0ba1827f1abc294644f2ec9076679432aecd84) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The RTF reader reads the text of text boxes, which goes after the paragraph each is anchored in; before, it was left out. Shapes without text are still reported in the `rtf.contentSkipped` diagnostic, now including Word 6 drawings (`\do`). It also reads text that follows `\*\cs` in a group, takes the Unicode text of `\upr`, and decodes the DOS code pages 437, 850 and 866 (`\pc`, `\pca`).
+
+- [#457](https://github.com/thomasfosterau/effect-document/pull/457) [`9ac247e`](https://github.com/thomasfosterau/effect-document/commit/9ac247e4f6373f81cb34773da29b35bf3af421db) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** the root entry exports namespaces, the errors are renamed, and readers and writers are `Context.Service` classes.
+
+  To upgrade:
+
+  - The root entry exports the namespaces `Document` (nodes, builders, sheets, slides), `Profile`, `Profiles` and `Io` (`convert`, `text`, `detect`, errors) instead of every name in them. Write `import { Io } from "@thomasfosterau/effect-document"` and `Io.convert(…)`, or keep the bare names with `import { convert } from "@thomasfosterau/effect-document/Io"`.
+  - Subpaths are PascalCase, one for each format: `/Csv`, `/Xlsx`, `/Docx`, `/Pptx`, `/Rtf`, `/Pdf`, `/PdfCos`, `/Pandoc`, `/Pages`, `/Numbers`, `/Keynote`, `/IworkCodec` and `/Encoding`. The lowercase ones (`/csv`, `/ooxml`, `/ooxml/xlsx`, …) still work, are deprecated, and go in the next minor version.
+  - `ParseError` is now `DocumentParseError`, and `WriteError` is `DocumentWriteError`, as effect-parse and Effect's own modules have a `ParseError` too. The `_tag`s changed with them, so `catchTag("ParseError", …)` becomes `catchTag("DocumentParseError", …)`.
+  - `CsvReaderTag` is now the class `CsvReader`, `CsvReaderLive` is `CsvReader.layer`, and `makeCsvReaderLayer(options)` is `CsvReader.layerWith(options)`. Every format's reader and writer has the same three, where only CSV and XLSX took options before.
+  - `PdfOcrReaderLive` is now `PdfReader.layerWithOcr()`, which also takes the reader's other options. `OcrEngine` is a class.
+  - `makeReaderTag` and `makeWriterTag` are gone: declare a `Context.Service` class for a reader of your own.
+
+  New:
+
+  - The options of every reader and writer are schemas, such as `CsvReaderOptions`. They are checked when the reader or writer is made, and decode from plain JSON.
+  - Every read and write has a span, such as `csv.read`, with the format and the size of the content.
+  - `makeReader` adds that span to a reader of your own.
+
+- [#472](https://github.com/thomasfosterau/effect-document/pull/472) [`d20921e`](https://github.com/thomasfosterau/effect-document/commit/d20921e7a52168c5f40a1e095d168f9fd14aa349) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Text in Symbol, Wingdings and Webdings is read as the characters those fonts show: Greek letters, arrows, ticks and so on. RTF read it as the plain letters that share their codes, and left out `SYMBOL` fields without a result. DOCX left out its symbols (`w:sym`), and DOCX and PPTX kept codes of Unicode's private use area.
+
+- [#475](https://github.com/thomasfosterau/effect-document/pull/475) [`9384c4e`](https://github.com/thomasfosterau/effect-document/commit/9384c4e259fe115fbec9c915726af6ad1da2a7ec) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - CSV, TSV, Markdown and Pandoc JSON given as bytes in UTF-16 with a byte-order mark, such as Excel's "Unicode Text", are read as UTF-16, as `contentToText` now does; they were read as UTF-8, which gave nonsense. Bytes that are not valid UTF-8, such as Windows-1252 text, are still read as U+FFFD, and are now reported as a `<format>.undecodableText` diagnostic. Decode such content first with `decodeText` from `/Encoding`.
+
 ## 0.11.0
 
 ### Minor Changes
