@@ -39,6 +39,7 @@ import {
   Note,
   Para,
   Plain,
+  type Resources,
   str,
   Strikeout,
   Strong,
@@ -55,12 +56,14 @@ import {
 } from "../io/index.ts";
 import { endnoteDiagnostics, skippedContent } from "../io/skipped.ts";
 import type { ListEntry } from "../io/lists.ts";
-import { hyperlinkField } from "../io/fields.ts";
+import { hyperlinkField, pictureField } from "../io/fields.ts";
+import { MediaBag } from "../io/pictures.ts";
 import { limitNestingDepth } from "../io/reader.ts";
 import { DEFAULT_MAX_NESTING_DEPTH } from "../schema/depth.ts";
 import { CHARSET_CODE_PAGES, decoderFor, isLeadByte, latin1 } from "./codePages.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import type { Align } from "./table.ts";
+import { DrawingProperties, PictureReader } from "./pictures.ts";
 import { headingParts, ParagraphInlines } from "./inlines.ts";
 import { indentOf, ListTables, ParagraphNumbering } from "./lists.ts";
 import { type Placement, TableStack } from "./tableStack.ts";
@@ -101,6 +104,14 @@ interface State extends Fmt {
   isInstruction: boolean;
   /** Inside the name of a bookmark, at the start or end of it. */
   bookmark: Option.Option<"start" | "end">;
+  /** The picture the group is, and whether its text here is the picture's digits. */
+  picture: Option.Option<PictureReader>;
+  isDigits: boolean;
+  /** The properties of the picture or shape the group is in, and what of one is here. */
+  properties: Option.Option<DrawingProperties>;
+  property: Option.Option<"name" | "value">;
+  /** The object the group is in, until its result. */
+  object: Option.Option<EmbeddedObject>;
 }
 
 /** A field, and its instruction as far as it has been read. */
@@ -108,9 +119,22 @@ interface Field {
   instruction: string;
 }
 
-/** A shape, and whether it has a text box. */
+/** An object, and whether it says what it looks like. */
+interface EmbeddedObject {
+  hasResult: boolean;
+}
+
+/** What a group had of its own, if the one around it has not the same. */
+const endedWith = <A>(closed: Option.Option<A>, outer: Option.Option<A>): ReadonlyArray<A> =>
+  Option.getOrUndefined(closed) === Option.getOrUndefined(outer) ? [] : Option.toArray(closed);
+
+/** A shape (`\shp`, or Word 6's `\do`), or a group of them. */
 interface Shape {
-  hasText: boolean;
+  /** Whether it, or the group it is in, has a text box or a picture, which are read. */
+  readonly content: { isRead: boolean };
+  readonly properties: DrawingProperties;
+  /** Its picture, and the address of the picture's file. */
+  picture: Option.Option<readonly [PictureReader, string]>;
 }
 
 /** What is being read where a text box starts, to go on with after it. */
@@ -231,9 +255,7 @@ const DESTINATIONS = new Set([
   "atnauthor",
   "xe",
   "tc",
-  // pictures, objects and shapes
-  "pict",
-  "object",
+  // objects, shapes, and pictures again, for older readers
   "objdata",
   "nonshppict",
   "shpinst",
@@ -268,10 +290,6 @@ const SKIPPED_CONTENT = HashMap.make(
   ["footerr", "footers"],
   ["footerf", "footers"],
   ["annotation", "comments"],
-  ["pict", "pictures"],
-  // the picture, whose `nonshppict` twin is for older readers
-  ["shppict", "pictures"],
-  ["object", "embedded objects"],
   ["moMath", "equations"],
   ["moMathPara", "equations"],
 );
@@ -321,7 +339,7 @@ type RtfToken =
   | { readonly _tag: "Word"; readonly word: string; readonly param: string }
   | { readonly _tag: "Symbol"; readonly symbol: string }
   | { readonly _tag: "Hex"; readonly byte: number }
-  | { readonly _tag: "Bin" }
+  | { readonly _tag: "Bin"; readonly data: string }
   | { readonly _tag: "Text"; readonly text: string }
   | { readonly _tag: "Newline"; readonly text: string };
 
@@ -342,7 +360,6 @@ const controlWord = Parser.map(
   ([word, param]): RtfToken => ({ _tag: "Word", word, param }),
 );
 
-const BIN: RtfToken = { _tag: "Bin" };
 const OPEN: RtfToken = { _tag: "Open" };
 const CLOSE: RtfToken = { _tag: "Close" };
 
@@ -350,7 +367,10 @@ const CLOSE: RtfToken = { _tag: "Close" };
 const controlWordOrBin = Parser.flatMap(controlWord, (token): Parser.Parser<RtfToken> => {
   if (!Predicate.isTagged(token, "Word") || token.word !== "bin") return Parser.succeed(token);
   const count = Math.max(0, Number(token.param || "0"));
-  return Parser.as(Parser.alt(Token.take(count), Token.rest), BIN);
+  return Parser.map(Parser.alt(Token.take(count), Token.rest), (data): RtfToken => ({
+    _tag: "Bin",
+    data,
+  }));
 });
 
 /** `\'hh`: one byte, by its hex code. */
@@ -392,6 +412,7 @@ interface Parsed {
   readonly blocks: ReadonlyArray<Block>;
   readonly skipped: ReadonlyArray<string>;
   readonly endnotes: number;
+  readonly resources: Resources;
 }
 
 type WordHandler = (state: State, on: boolean, n?: number) => void;
@@ -433,6 +454,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   const anchors: Array<Anchor> = [];
   let boxed: ReadonlyArray<Block> = [];
   let endnotes = 0;
+  const media = new MediaBag();
   // whether a note's own number was just read: the space after it is no part of the note's text
   let isAfterMark = false;
   // whether a `\*` has been read, and the word after it not yet
@@ -470,6 +492,11 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       field: Option.none(),
       isInstruction: false,
       bookmark: Option.none(),
+      picture: Option.none(),
+      isDigits: false,
+      properties: Option.none(),
+      property: Option.none(),
+      object: Option.none(),
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
@@ -738,14 +765,31 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   const startShape: WordHandler = (state) => {
     state.skip = true;
     // one of a group of shapes is part of the group
-    if (!isInShown()) return;
-    const shape: Shape = { hasText: false };
-    shapes.push(shape);
+    const isInGroup = Option.isSome(state.shape);
+    if (!isInShown() && !isInGroup) return;
+    const shape: Shape = {
+      content: Option.match(state.shape, {
+        onNone: () => ({ isRead: false }),
+        onSome: ({ content }) => content,
+      }),
+      properties: new DrawingProperties(),
+      picture: Option.none(),
+    };
+    if (!isInGroup) shapes.push(shape);
     state.shape = Option.some(shape);
+    state.properties = Option.some(shape.properties);
   };
   /** Content that the paragraph is the anchor of, which is read as a document of its own up to the group's end. */
   const startAnchored = (state: State, isNote: boolean): void => {
-    Object.assign(state, plainFmt, { skip: false, font: Option.none(), shape: Option.none() });
+    Object.assign(state, plainFmt, {
+      skip: false,
+      font: Option.none(),
+      shape: Option.none(),
+      picture: Option.none(),
+      properties: Option.none(),
+      property: Option.none(),
+      object: Option.none(),
+    });
     flushText();
     anchors.push({ isNote, depth: stack.length, para, props, tables, begunItem, boxed });
     para = new ParagraphInlines();
@@ -757,7 +801,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   /** The text of a shape's text box. */
   const startTextBox: WordHandler = (state) => {
     if (Option.isNone(state.shape)) return;
-    state.shape.value.hasText = true;
+    state.shape.value.content.isRead = true;
     startAnchored(state, false);
   };
   /** A footnote, or an endnote. One in another goes after its paragraph, as Word has no such notes. */
@@ -777,8 +821,52 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       if (anchor.isNote && Array.isReadonlyArrayNonEmpty(content)) para.push(new Note({ content }));
     }
   };
+  const pict: WordHandler = (state) => {
+    const isShapes = Option.contains(state.property, "value");
+    state.skip = true;
+    // a shape's own picture is the value of one of its properties, which is not shown
+    if (
+      !isInShown() &&
+      !(isShapes && Option.exists(state.properties, ({ name }) => name === "pib"))
+    )
+      return;
+    const picture = new PictureReader();
+    state.picture = Option.some(picture);
+    state.isDigits = true;
+    state.properties = Option.some(picture.properties);
+    state.property = Option.none();
+  };
+  /** The group of a picture has closed: it is an image, or its shape's. */
+  const endPicture = (picture: PictureReader, shape: Option.Option<Shape>): void => {
+    const { file } = picture;
+    if (Option.isNone(file)) {
+      if (Option.isNone(shape)) skipped.push("pictures");
+      return;
+    }
+    const url = media.add(file.value);
+    if (Option.isSome(shape)) shape.value.picture = Option.some([picture, url]);
+    else para.push(picture.image(url, Option.none()));
+  };
+  /** The group of a shape has closed: its picture goes where it is anchored. */
+  const endShape = (shape: Shape): void => {
+    if (Option.isNone(shape.picture)) return;
+    const [picture, url] = shape.picture.value;
+    shape.content.isRead = true;
+    para.push(picture.image(url, Option.some(shape.properties)));
+  };
+  /** What the group that has just closed was, which goes in the paragraph now. */
+  const endGroup = (closed: State, outer: State): void => {
+    if (Option.isSome(closed.bookmark)) endBookmarkName(closed.bookmark.value);
+    for (const picture of endedWith(closed.picture, outer.picture))
+      endPicture(picture, closed.shape);
+    for (const shape of endedWith(closed.shape, outer.shape)) endShape(shape);
+    if (Option.exists(closed.object, ({ hasResult }) => !hasResult) && Option.isNone(outer.object))
+      skipped.push("embedded objects");
+  };
   /** The result of a field, which is the text of a link if the field is one. */
   const startResult: WordHandler = (state) => {
+    const picture = Option.flatMap(state.field, ({ instruction }) => pictureField(instruction));
+    if (Option.isSome(picture) && isShown(state)) para.startPicture(picture.value, stack.length);
     const target = Option.flatMap(state.field, ({ instruction }) => hyperlinkField(instruction));
     if (Option.isSome(target) && isShown(state))
       para.startLink(target.value, stack.length, state.underline);
@@ -946,6 +1034,31 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       chftn: () => {
         isAfterMark = visible() && anchors.at(-1)?.isNote === true && !hasContent();
       },
+      pict,
+      // the picture, whose twin `nonshppict` is for older readers
+      shppict: (state) => {
+        state.skip = !isInShown();
+      },
+      sp: (state) => {
+        if (Option.isSome(state.properties)) state.properties.value.name = "";
+      },
+      sn: (state) => {
+        state.property = Option.some("name");
+      },
+      sv: (state) => {
+        state.property = Option.some("value");
+      },
+      object: (state) => {
+        state.skip = true;
+        if (isInShown()) state.object = Option.some({ hasResult: false });
+      },
+      // what an object looks like
+      result: (state) => {
+        if (Option.isNone(state.object)) return;
+        state.object.value.hasResult = true;
+        state.object = Option.none();
+        state.skip = false;
+      },
       shp: startShape,
       shpgrp: startShape,
       do: startShape,
@@ -982,7 +1095,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     const on = param !== "0";
     const currentUndefined = param === "" ? undefined : Number(param);
     const state = top();
-    if (starred && !STYLE_WORDS.includes(word)) state.skip = true;
+    if (starred && !STYLE_WORDS.includes(word)) {
+      state.skip = true;
+      state.isDigits = false;
+    }
     starred = false;
     if (Option.isSome(state.styleDef) || word === "stylesheet") {
       styleSheetWord(state, word, on, currentUndefined);
@@ -997,6 +1113,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       numberingWord(state, word, currentUndefined);
       return 0;
     }
+    if (Option.isSome(state.picture)) state.picture.value.word(word, currentUndefined);
     const special = HashMap.get(SPECIAL_CHARACTERS, word);
     if (Option.isSome(special)) {
       pushText(special.value);
@@ -1010,11 +1127,23 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     return 0;
   };
 
+  /** Text of a picture or shape: a picture's digits, or a property's name or value. */
+  const drawingText = (text: string): void => {
+    const { picture, isDigits, properties, property } = top();
+    if (isDigits) {
+      if (Option.isSome(picture)) picture.value.digits(text);
+    } else if (Option.isSome(properties) && Option.isSome(property)) {
+      if (property.value === "name") properties.value.name += text.trim();
+      else properties.value.value(text);
+    }
+  };
+
   /** Text that is no part of the body: of a field's instruction, a bookmark's name or what is around a list's numbers. */
   const skippedText = (text: string): void => {
     const { listTable, numbering, field, isInstruction, bookmark } = top();
     if (isInstruction && Option.isSome(field)) field.value.instruction += text;
     if (Option.isSome(bookmark)) bookmarkName += text;
+    drawingText(text);
     if (Option.contains(listTable, "text"))
       for (let index = 0; index < text.length; index++) lists.character(text.charCodeAt(index));
     else if (
@@ -1074,6 +1203,19 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     // other control symbols (\| formula, \: index subentry, ...) have no text
   };
 
+  /** Binary data: a picture's, as any other, an object's, is left out. */
+  const binaryData = (data: string): void => {
+    const { isDigits, picture } = top();
+    if (isDigits && Option.isSome(picture)) picture.value.bytes(data);
+  };
+
+  const closeGroup = (): void => {
+    const closed = stack.pop();
+    if (closed !== undefined && Array.isReadonlyArrayNonEmpty(stack)) endGroup(closed, top());
+    para.endGroups(stack.length);
+    endAnchored(stack.length);
+  };
+
   /** A token that is not text: a group boundary, escape, control word or symbol. */
   const control = (token: Exclude<RtfToken, { readonly _tag: "Text" | "Newline" }>): void => {
     const group = Predicate.isTagged(token, "Open") || Predicate.isTagged(token, "Close");
@@ -1090,16 +1232,11 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     flushBytes();
     if (group) flushText();
     if (Predicate.isTagged(token, "Open")) stack.push(cloneState(top()));
-    else if (Predicate.isTagged(token, "Close")) {
-      const closed = stack.pop();
-      if (closed !== undefined && Option.isSome(closed.bookmark))
-        endBookmarkName(closed.bookmark.value);
-      para.endGroups(stack.length);
-      endAnchored(stack.length);
-    } else if (Predicate.isTagged(token, "Word"))
+    else if (Predicate.isTagged(token, "Close")) closeGroup();
+    else if (Predicate.isTagged(token, "Word"))
       fallback = handleControlWord(token.word, token.param);
     else if (Predicate.isTagged(token, "Symbol")) symbol(token.symbol);
-    // a Bin token's binary data (pictures, objects) is never text
+    else if (Predicate.isTagged(token, "Bin")) binaryData(token.data);
   };
 
   for (const token of tokens) {
@@ -1116,19 +1253,19 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   endAnchored(0);
   flushPara();
   const blocks = tables.end();
-  for (const { hasText } of shapes) if (!hasText) skipped.push("shapes");
-  return { blocks, skipped, endnotes };
+  for (const { content } of shapes) if (!content.isRead) skipped.push("shapes");
+  return { blocks, skipped, endnotes, resources: media.resources };
 };
 
 /** Read RTF content into a document; a failure is a `DocumentParseError`. */
 const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, DocumentParseError> =>
   Effect.try({
     try: () => {
-      const { blocks, skipped, endnotes } = Predicate.isTagged(input, "Text")
+      const { blocks, skipped, endnotes, resources } = Predicate.isTagged(input, "Text")
         ? parseRtf(input.text, false)
         : parseRtf(latin1(input.bytes), true);
       return {
-        doc: trustAs<RtfFeature>(document(blocks)),
+        doc: trustAs<RtfFeature>(document(blocks, {}, resources)),
         diagnostics: [...skippedContent("rtf", skipped), ...endnoteDiagnostics("rtf", endnotes)],
       };
     },

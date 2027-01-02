@@ -90,7 +90,8 @@ import {
   type Slot,
   slotsFor,
 } from "./layouts.ts";
-import { hasOtherAttributes, PictureFiles } from "../shared/media.ts";
+import { hasOtherAttributes } from "../../io/pictures.ts";
+import { PictureFiles } from "../shared/media.ts";
 import { PartRels } from "./links.ts";
 import { writePicture } from "./pictures.ts";
 import { sectionsXml } from "./sections.ts";

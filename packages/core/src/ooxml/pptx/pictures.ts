@@ -4,14 +4,13 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { Picture } from "../../schema/index.ts";
 import { findChild, getAttr, NS_REL_DOC, type XmlElement, escapeAttr } from "../shared/index.ts";
+import { drawnSize, sizeAttributes } from "../../io/pictures.ts";
 import {
   blipXml,
-  drawnSize,
   filledAttr,
   type MediaReader,
   type PictureFiles,
   type PictureSource,
-  sizeAttributes,
 } from "../shared/media.ts";
 import { intAttr } from "../shared/attributes.ts";
 import { type Box, xfrmXml } from "./boxes.ts";

@@ -1,6 +1,6 @@
 # RTF (`/Rtf`)
 
-Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with links, bookmarks, footnotes and bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, pictures, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, comments, pictures, embedded objects, shapes without text, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
+Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with links, bookmarks, footnotes, pictures and bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, comments, embedded objects without a picture, shapes without text or a picture, pictures without a file, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
 
 ## Usage
 
@@ -17,7 +17,7 @@ const program = Effect.gen(function* () {
 });
 ```
 
-Headings are written as bold, larger paragraphs (RTF has no semantic headings). Because a heading is bold, bold inside one can't be told apart from it: the `Rtf` profile keeps `Strong` out of headings, so `convert` unwraps it there and reports the loss. Use `Rtf.format` with `convert` to move between RTF and the other formats: DOCX → RTF reports the pictures it has to drop.
+Headings are written as bold, larger paragraphs (RTF has no semantic headings). Because a heading is bold, bold inside one can't be told apart from it: the `Rtf` profile keeps `Strong` out of headings, so `convert` unwraps it there and reports the loss. Use `Rtf.format` with `convert` to move between RTF and the other formats, which reports what it has to drop.
 
 ## Links and bookmarks
 
@@ -28,6 +28,12 @@ Links are written underlined, so an underline inside a link reads as its look: t
 ## Footnotes
 
 A footnote is a `Note` where its number is in the text, and holds any of the blocks the profile has. An endnote is read as one too, with an `rtf.endnotes` diagnostic, and a footnote in a footnote goes after the paragraph it is in, as Word has none.
+
+## Pictures
+
+A picture is an `Image` where it is anchored, its file in the document's media bag, with its alternate text, its screen tip as the title, and its size (`width` and `height` in `attr.data`), scaled as the document scales it; its cropping and effects are not kept. Files are PNG, JPEG, EMF, WMF and BMP, the last two completed with the headers RTF leaves out. The picture of a shape or embedded object is read the same way. A linked picture (an `INCLUDEPICTURE` field) without a file keeps its address, its text being the alternate text.
+
+The writer sizes a picture that gives no size by its file, fitted to the page. One whose file the media bag lacks (`rtf.imageMissing`), or is of another kind such as GIF or SVG (`rtf.imageFormat`), is written as its alternate text. Of an image with an address only that and the alternate text are written, and of the others no attributes but the size (`rtf.imageAttributesSkipped`).
 
 ## Lists
 

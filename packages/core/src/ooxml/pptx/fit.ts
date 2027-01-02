@@ -8,7 +8,8 @@ import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import { type Block, blocksToText, type Shape, tableGrid } from "../../schema/index.ts";
-import { drawnSize, type PictureFiles } from "../shared/media.ts";
+import { drawnSize } from "../../io/pictures.ts";
+import { type PictureFiles } from "../shared/media.ts";
 import { EMU_PER_POINT, type Frame } from "./frame.ts";
 import { isTitle, type Slot } from "./layouts.ts";
 

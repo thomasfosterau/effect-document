@@ -23,12 +23,14 @@ import type {
   Block,
   BulletList,
   Header,
+  Image,
   Inline,
   Link,
   Note,
   OrderedList,
   Para,
   Plain,
+  Resources,
   Table,
 } from "../schema/index.ts";
 import {
@@ -46,6 +48,9 @@ import {
   type DocumentWriteError,
   type Writer,
 } from "../io/index.ts";
+import { drawnSize, hasOtherAttributes, pictureContent } from "../io/pictures.ts";
+import { inlinesToText } from "../schema/index.ts";
+import { EMU_PER_TWIP, pictureGroup } from "./pictures.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import { ListTablesWriter } from "./listWriter.ts";
 import { renderTable } from "./tableWriter.ts";
@@ -96,6 +101,9 @@ interface Layout {
   readonly lists: ListTablesWriter;
   /** How many tables have a foot, which is written as body rows. */
   feet: number;
+  /** The document's media bag, and the images that are not written whole. */
+  readonly files: Resources;
+  readonly images: { missing: number; unknown: number; attributed: number };
 }
 
 /** `\uN` takes a signed 16-bit UTF-16 code unit. */
@@ -161,6 +169,44 @@ const renderNote = ({ content }: Note, layout: Layout): string => {
   return `{\\super\\chftn}{\\footnote\\pard\\plain\\fs${layout.bodySize}{\\super\\chftn} ${blocks}${isListLast ? "\\pard" : ""}}`;
 };
 
+/** A property (`\sp`) of a picture, none when it says nothing. */
+const pictureProperty = (name: string, value: string): string =>
+  value.trim() === "" ? "" : `{\\sp{\\sn ${name}}{\\sv ${escapeRtf(value.replaceAll("\n", " "))}}}`;
+
+/**
+ * An image: its file, or a field that shows the one at its address. One whose
+ * file the document lacks, or RTF has no place for, is its alternate text.
+ */
+const renderImage = (image: Image, layout: Layout): string => {
+  const alt = inlinesToText(image.alt);
+  const { url, title } = image.target;
+  const content = pictureContent(layout.files, url);
+  if (Option.isNone(content)) {
+    layout.images.missing += 1;
+    return escapeRtf(alt);
+  }
+  const source = content.value;
+  const isAddress = Predicate.isTagged(source, "Address");
+  if (
+    hasOtherAttributes(image) ||
+    (isAddress && (Option.isSome(title) || Option.isSome(image.attr)))
+  )
+    layout.images.attributed += 1;
+  if (isAddress)
+    return `{\\field{\\*\\fldinst INCLUDEPICTURE ${quotedArgument(url)} \\\\d}{\\fldrslt ${escapeRtf(alt)}}}`;
+  const size = drawnSize(image.attr, source, layout.textWidth * EMU_PER_TWIP);
+  const properties =
+    pictureProperty("wzDescription", alt) +
+    pictureProperty(
+      "wzTooltip",
+      Option.getOrElse(title, () => ""),
+    );
+  return Option.getOrElse(pictureGroup(source.resource, size, properties, layout.eol), () => {
+    layout.images.unknown += 1;
+    return escapeRtf(alt);
+  });
+};
+
 const renderInline = (rtfInline: RtfInline, layout: Layout): string =>
   Match.valueTags(rtfInline, {
     Str: (str) => escapeRtf(str.text),
@@ -171,6 +217,7 @@ const renderInline = (rtfInline: RtfInline, layout: Layout): string =>
     Strong: (strong) => `{\\b ${renderInlines(strong.content, layout)}}`,
     Underline: (underline) => `{\\ul ${renderInlines(underline.content, layout)}}`,
     Link: (link) => renderLink(link, layout),
+    Image: (image) => renderImage(image, layout),
     Note: (note) => renderNote(note, layout),
     Span: ({ attr, content }) => bookmarked(attr, renderInlines(content, layout)),
     Strikeout: (strikeout) => `{\\strike ${renderInlines(strikeout.content, layout)}}`,
@@ -376,20 +423,44 @@ const textWidthOf = (options: RtfWriterOptions): number => {
   return width > 0 ? width : 8640;
 };
 
-/** What is reported of the tables whose foot is written as body rows. */
-const footDiagnostics = (feet: number): ReadonlyArray<Diagnostic> =>
-  feet === 0
-    ? []
-    : [
-        {
-          format: "rtf",
-          stage: "write",
-          code: "rtf.tableFoot",
-          severity: "converted",
-          path: [],
-          detail: `the foot of ${feet} table(s) written as body rows: RTF's tables have none`,
-        },
-      ];
+/** A diagnostic of how many, if any. */
+const counted = (
+  count: number,
+  code: string,
+  severity: Diagnostic["severity"],
+  detail: string,
+): ReadonlyArray<Diagnostic> =>
+  count === 0 ? [] : [{ format: "rtf", stage: "write", code, severity, path: [], detail }];
+
+/** What is reported of what is written as something else. */
+const writeDiagnostics = ({ feet, images }: Layout): ReadonlyArray<Diagnostic> => {
+  return [
+    ...counted(
+      feet,
+      "rtf.tableFoot",
+      "converted",
+      `the foot of ${feet} table(s) written as body rows: RTF's tables have none`,
+    ),
+    ...counted(
+      images.missing,
+      "rtf.imageMissing",
+      "dropped-content",
+      `${images.missing} image(s) written as their alternate text: the document has no file for them`,
+    ),
+    ...counted(
+      images.unknown,
+      "rtf.imageFormat",
+      "dropped-content",
+      `${images.unknown} image(s) written as their alternate text: RTF holds PNG, JPEG, BMP, EMF and WMF files only`,
+    ),
+    ...counted(
+      images.attributed,
+      "rtf.imageAttributesSkipped",
+      "dropped-formatting",
+      `attributes of ${images.attributed} image(s) not written: RTF keeps the width, height and title of a file's only`,
+    ),
+  ];
+};
 
 /** Create an RTF Writer. */
 export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> => {
@@ -399,10 +470,18 @@ export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> 
   const textWidth = textWidthOf(options);
   const write = (doc: Doc<RtfFeature>): Effect.Effect<Content, DocumentWriteError> =>
     Effect.suspend(() => {
-      const layout: Layout = { bodySize, eol, textWidth, lists: new ListTablesWriter(), feet: 0 };
+      const layout: Layout = {
+        bodySize,
+        eol,
+        textWidth,
+        lists: new ListTablesWriter(),
+        feet: 0,
+        files: Option.getOrElse(doc.resources, () => ({})),
+        images: { missing: 0, unknown: 0, attributed: 0 },
+      };
       const body = renderBlocks(doc.blocks, FLOW, layout);
       const content = text(`${renderHeader(options, layout)}${body}}`);
-      return Effect.as(logDiagnostics(footDiagnostics(layout.feet)), content);
+      return Effect.as(logDiagnostics(writeDiagnostics(layout)), content);
     });
   return makeWriter("rtf", Rtf, write);
 };
