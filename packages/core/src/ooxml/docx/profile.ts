@@ -44,6 +44,8 @@ export const docxFeatures = [
   "inline.smallCaps",
   "inline.code",
   "inline.link",
+  // Word's own equations; the TeX reads back in the form this package writes it in
+  "inline.math",
   // a picture, its file in the media bag, or linked; its alternate text is plain
   "inline.image",
   "doc.resources",

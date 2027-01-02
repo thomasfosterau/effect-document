@@ -60,7 +60,8 @@
       "paths": [
         "sw/qa/extras/rtfimport/data/*.rtf",
         "sw/qa/extras/rtfexport/data/*.rtf",
-        "sw/qa/core/data/rtf/pass/*.rtf"
+        "sw/qa/core/data/rtf/pass/*.rtf",
+        "sw/qa/extras/ooxmlexport/data/math-*.docx"
       ],
       "licence": "MPL-2.0 (the repository); the files come from bug reports",
       "vendorable": false
