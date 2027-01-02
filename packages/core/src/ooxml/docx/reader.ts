@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import { sniffOpc } from "../shared/sniff.ts";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Layer from "effect/Layer";
@@ -27,7 +28,10 @@ import * as Predicate from "effect/Predicate";
 import {
   Attributes,
   type Block,
+  BlockQuote,
+  Code,
   CodeBlock,
+  HorizontalRule,
   DEFAULT_MAX_NESTING_DEPTH,
   document,
   Emph,
@@ -93,6 +97,7 @@ import {
   TEXT_WIDTH,
   textWidthOf,
 } from "./tables.ts";
+import { type BlockControl, blockControl } from "./controls.ts";
 import { childInt, childVal, leftIndent, Numbering } from "./numbering.ts";
 import { outlineLevel, ParagraphStyles } from "./paragraphStyles.ts";
 import { isOn, type TextMarks, TextStyles } from "./textMarks.ts";
@@ -290,7 +295,23 @@ class InlineCollector {
   private text(text: string, marks: TextMarks): void {
     const own = this.afterMark ? text.replace(/^[ \t]/, "") : text;
     this.afterMark = false;
-    if (own !== "" || text === "") this.push(wrap(str(own), marks));
+    if (own === "" && text !== "") return;
+    if (marks.code) this.code(own, marks);
+    else this.push(wrap(str(own), marks));
+  }
+
+  /** Code, which goes on from the run before it: Word splits a word at each edit of it. */
+  private code(text: string, marks: TextMarks): void {
+    const field = this.fields.at(-1);
+    const target = field?.phase === "result" ? field.result : this.out;
+    const last = target.at(-1);
+    const isOpen = field === undefined || field.phase === "result";
+    const goesOn =
+      isOpen && last instanceof Code && !this.bookmarks.some(({ at }) => at === this.out.length);
+    const node = wrap(new Code({ text: goesOn ? last.text + text : text }), marks);
+    // in one look only
+    if (goesOn && node instanceof Code) target.splice(-1, 1, node);
+    else this.push(wrap(new Code({ text }), marks));
   }
 
   private noteReference(el: XmlElement, kind: NoteKind): void {
@@ -310,6 +331,8 @@ class InlineCollector {
     else if (note !== undefined) this.noteReference(child, note);
     else if (isNoteMark(child)) this.afterMark = true;
     else if (DRAWING_ELEMENTS.includes(child.name)) this.drawing(child);
+    else if (child.name === "br" && marks.code && getAttr(child, "type") === undefined)
+      this.code("\n", marks);
     else if (child.name === "br")
       this.push(getAttr(child, "type") === "page" ? PAGE_BREAK : new LineBreak());
     else if (child.name === "cr") this.push(new LineBreak());
@@ -657,17 +680,40 @@ const listInfo = (xmlElement: XmlElement, ctx: Ctx): Option.Option<ListItem> =>
       }),
   });
 
+/** The text of a paragraph of code. */
+const codeText = (xmlElement: XmlElement, ctx: Ctx): string =>
+  inlinesToText(paragraphInlines(xmlElement, { ...ctx, note: ctx.noNote }, NO_BOOKMARKS));
+
+const isLine = (text: string): boolean => !text.includes("\n");
+
+/**
+ * Paragraphs of code as blocks: each of one line goes on from the one before
+ * it, as they are typed in Word, and one with lines of its own is a block.
+ */
+const codeBlocks = (paragraphs: ReadonlyArray<XmlElement>, ctx: Ctx): Block[] => {
+  const texts = paragraphs.map((xmlElement) => codeText(xmlElement, ctx));
+  return Array.isReadonlyArrayNonEmpty(texts)
+    ? Array.groupWith(texts, (left, right) => isLine(left) && isLine(right)).map(
+        (lines) => new CodeBlock({ text: lines.join("\n") }),
+      )
+    : [];
+};
+
+/** What a paragraph's style says its text is, if it is no heading or list item. */
+const paragraphRole = (xmlElement: XmlElement, ctx: Ctx): Option.Option<"quote" | "code"> =>
+  xmlElement.name === "p"
+    ? ctx.paragraphStyles
+        .of(paragraphStyle(xmlElement))
+        .role.pipe(
+          Option.filter(
+            () =>
+              Option.isNone(headingLevel(xmlElement, ctx)) &&
+              Option.isNone(listInfo(xmlElement, ctx)),
+          ),
+        )
+    : Option.none();
+
 const paragraphToBlocks = (xmlElement: XmlElement, ctx: Ctx): Block[] => {
-  const style = paragraphStyle(xmlElement);
-  if (style === "Code") {
-    return [
-      new CodeBlock({
-        text: inlinesToText(
-          paragraphInlines(xmlElement, { ...ctx, note: ctx.noNote }, NO_BOOKMARKS),
-        ),
-      }),
-    ];
-  }
   const heading = headingLevel(xmlElement, ctx);
   const { attr, spans } = paragraphBookmarks(xmlElement, ctx, Option.isSome(heading));
   const segments = paragraphSegments(xmlElement, ctx, spans);
@@ -707,11 +753,11 @@ const listItemBlock = (xmlElement: XmlElement, ctx: Ctx): Block => {
     : new Plain({ content });
 };
 
-/** Thrown when tables and text boxes nest deeper than the reader's `maxDepth`. */
+/** Thrown when tables, text boxes and quotes nest deeper than the reader's `maxDepth`. */
 class NestingLimit extends Error {}
 
 /**
- * The deepest chain of nested tables and text boxes under `el`, counted with an
+ * The deepest chain of nested tables, text boxes and quotes under `el`, counted with an
  * explicit stack: the recursive conversion below would exhaust Node's call
  * stack on a document nested far past `maxDepth` before it could refuse it.
  */
@@ -720,7 +766,9 @@ const containerNesting = (el: XmlElement): number => {
   const stack: Array<readonly [XmlElement, number]> = [[el, 0]];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const [node, outer] = next;
-    const level = node.name === "tbl" || node.name === "txbxContent" ? outer + 1 : outer;
+    const isContainer =
+      node.name === "tbl" || node.name === "txbxContent" || Option.isSome(blockControl(node));
+    const level = isContainer ? outer + 1 : outer;
     deepest = Math.max(deepest, level);
     for (const child of node.children) stack.push([child, level]);
   }
@@ -818,23 +866,58 @@ const tableToBlock = (
   });
 };
 
+/** The elements around blocks that are read as if they were not there: tracked insertions and moves, custom XML. */
+const BLOCK_WRAPPERS: ReadonlyArray<string> = ["ins", "moveTo", "customXml"];
+
 /** The elements whose blocks are a cell's, a note's or a text box's, which Word ends with a paragraph. */
 const ENDS_WITH_PARAGRAPH: ReadonlyArray<string> = ["tc", "footnote", "endnote", "txbxContent"];
 
-/** The empty paragraph a cell, note or text box that ends with a table must have after it: no content of its own. */
+/** The empty paragraph a cell, note or text box that ends with a table, or a control of the writer's, must have after it: no content of its own. */
 const closingParagraph = (parent: XmlElement): Option.Option<XmlElement> => {
   const last = parent.children.at(-1);
   return ENDS_WITH_PARAGRAPH.includes(parent.name) &&
     last?.name === "p" &&
     !last.children.some(isParagraphContent) &&
-    parent.children.at(-2)?.name === "tbl"
+    !hasLine(last) &&
+    parent.children.slice(-2, -1).some((el) => el.name === "tbl" || Option.isSome(blockControl(el)))
     ? Option.some(last)
     : Option.none();
 };
 
+/** Whether a paragraph has a line of its own above or under it, and is not in a box. */
+const hasLine = (el: XmlElement): boolean => {
+  const pPr = findChild(el, "pPr");
+  const borders = pPr === undefined ? undefined : findChild(pPr, "pBdr");
+  const sides = (borders?.children ?? [])
+    .filter((border) => !["none", "nil"].includes(getAttr(border, "val") ?? "none"))
+    .map(({ name }) => name);
+  return (
+    (sides.includes("top") || sides.includes("bottom")) &&
+    !["left", "right", "start", "end"].some((side) => sides.includes(side))
+  );
+};
+
+/** The horizontal lines a paragraph is made of: as Word and Pandoc insert one, a shape that says it is a rule. */
+const ruleShapes = (el: XmlElement): ReadonlyArray<XmlElement> => {
+  const inside = elementsOf(el);
+  const shapes = inside.filter(
+    (pict) =>
+      pict.name === "pict" &&
+      pict.children.some((shape) => ["t", "true"].includes(getAttr(shape, "hr") ?? "")),
+  );
+  return inside.some(({ name, text }) => name === "t" && text.trim() !== "") ? [] : shapes;
+};
+
+/** Whether a paragraph is a rule: a line, and no text. */
+const isRule = (el: XmlElement): boolean =>
+  el.children.some(isParagraphContent)
+    ? Array.isReadonlyArrayNonEmpty(ruleShapes(el))
+    : hasLine(el);
+
 /** Whether an element is a paragraph that says nothing, and is in no style or list. */
 const isBlank = (el: XmlElement): boolean =>
   el.name === "p" &&
+  !hasLine(el) &&
   !el.children.some(isParagraphContent) &&
   paragraphStyle(el) === "" &&
   Option.isNone(ownNumbering(el));
@@ -896,9 +979,10 @@ const isCaption = (xmlElement: XmlElement, ctx: Ctx, kind: keyof typeof CAPTION_
 /**
  * Convert an element's `w:p`/`w:tbl` children (and those of block-level
  * content controls) into blocks, grouping list items into lists nested by
- * `w:ilvl`. The blocks of a text box or diagram go after the paragraph it is anchored to.
+ * `w:ilvl`, and the paragraphs of a quote or of code (not the quote that is
+ * read, when `isQuoted`). The blocks of a text box or diagram go after the paragraph it is anchored to.
  */
-const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => {
+const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth, isQuoted = false): Block[] => {
   const anchored = new Set<XmlElement>();
   const ctx: Ctx = { ...outer, anchored };
   const lists = new ListStack();
@@ -961,6 +1045,89 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
     lists.place(leftIndent(xmlElement), () => withAnchored(paragraphToBlocks(xmlElement, ctx)));
   };
 
+  /** The paragraphs of a quote, or of code, that start with the one at `index`. */
+  const sameRole = (
+    siblings: ReadonlyArray<XmlElement>,
+    index: number,
+    role: "quote" | "code",
+    taken: ReadonlySet<XmlElement>,
+  ): ReadonlyArray<XmlElement> => {
+    const indent = leftIndent(siblings[index]!);
+    let end = index + 1;
+    for (let next = siblings[end]; next !== undefined; next = siblings[++end]) {
+      const isSame =
+        !taken.has(next) &&
+        Option.contains(paragraphRole(next, ctx), role) &&
+        Equal.equals(leftIndent(next), indent);
+      if (!isSame) break;
+    }
+    return siblings.slice(index, end);
+  };
+
+  /** What a control of the writer's holds, in the list item it is indented to. */
+  const control = ({ kind, indent, content }: BlockControl): void => {
+    const inner: Depth = { level: depth.level + 1, max: depth.max };
+    lists.place(
+      Option.liftPredicate(indent, (left) => left > 0),
+      () =>
+        kind === "code"
+          ? codeBlocks(findChildren(content, "p"), ctx)
+          : [new BlockQuote({ content: bodyToBlocks(content, ctx, inner, true) })],
+    );
+  };
+
+  /** A paragraph of pictures and its caption; if no picture can be read, the two as they come. */
+  const captioned = (
+    pictures: XmlElement,
+    caption: XmlElement,
+    siblings: ReadonlyArray<XmlElement>,
+  ): void =>
+    lists.place(leftIndent(pictures), () =>
+      Option.match(figureOf(pictures, caption, ctx), {
+        onSome: withAnchored,
+        onNone: () => {
+          // met again below, each with its own paragraph
+          anchored.clear();
+          return siblings
+            .filter((xmlElement) => xmlElement === pictures || xmlElement === caption)
+            .flatMap((xmlElement) => withAnchored(paragraphToBlocks(xmlElement, ctx)));
+        },
+      }),
+    );
+
+  /** Paragraphs that together are a quote, or code. */
+  const styled = (paragraphs: ReadonlyArray<XmlElement>, role: "quote" | "code"): void =>
+    lists.place(Option.flatMap(Array.head(paragraphs), leftIndent), () =>
+      role === "code"
+        ? codeBlocks(paragraphs, ctx)
+        : [
+            new BlockQuote({
+              content: paragraphs.flatMap((xmlElement) =>
+                withAnchored(paragraphToBlocks(xmlElement, ctx)),
+              ),
+            }),
+          ],
+    );
+
+  /** A paragraph on its own: a rule, or text. */
+  const single = (xmlElement: XmlElement): void => {
+    if (!isRule(xmlElement) || Option.isSome(listInfo(xmlElement, ctx))) paragraph(xmlElement);
+    else {
+      ruleShapes(xmlElement).forEach((shape) => ctx.drawings.read.add(shape));
+      lists.place(leftIndent(xmlElement), () => [new HorizontalRule()]);
+    }
+  };
+
+  /** What holds blocks without being one: a content control, tracked changes. */
+  const wrapper = (el: XmlElement): void => {
+    const own = blockControl(el);
+    if (Option.isSome(own)) control(own.value);
+    else if (el.name === "sdt") {
+      const sdtContent = findChild(el, "sdtContent");
+      if (sdtContent !== undefined) visit(sdtContent);
+    } else if (BLOCK_WRAPPERS.includes(el.name)) visit(el);
+  };
+
   const visit = (el: XmlElement): void => {
     const captions = tableCaptions(el.children, (xmlElement) =>
       isCaption(xmlElement, ctx, "table"),
@@ -973,36 +1140,24 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
         Option.isNone(listInfo(xmlElement, ctx)) && Option.isNone(headingLevel(xmlElement, ctx)),
       (xmlElement) => isCaption(xmlElement, ctx, "image"),
     );
-    const taken = new Set([...captions.values(), ...figures.values()]);
+    const taken = new Set([...captions.values(), ...figures.values(), ...figures.keys()]);
     for (const [index, child] of el.children.entries()) {
-      if (taken.has(child) || isLeftOut(child, index, el.children)) continue;
       const caption = figures.get(child);
-      if (caption !== undefined)
-        lists.place(leftIndent(child), () =>
-          Option.match(figureOf(child, caption, ctx), {
-            onSome: withAnchored,
-            onNone: () => {
-              // met again below, each with its own paragraph
-              anchored.clear();
-              return el.children
-                .filter((xmlElement) => xmlElement === child || xmlElement === caption)
-                .flatMap((xmlElement) => withAnchored(paragraphToBlocks(xmlElement, ctx)));
-            },
-          }),
-        );
-      else if (child.name === "p") paragraph(child);
+      if (caption !== undefined) captioned(child, caption, el.children);
+      if (taken.has(child) || isLeftOut(child, index, el.children)) continue;
+      const role = Option.filter(paragraphRole(child, ctx), (kind) => kind === "code" || !isQuoted);
+      if (Option.isSome(role)) {
+        const paragraphs = sameRole(el.children, index, role.value, taken);
+        paragraphs.forEach((sibling) => taken.add(sibling));
+        styled(paragraphs, role.value);
+      } else if (child.name === "p") single(child);
       else if (child.name === "tbl")
         lists.place(tableIndent(child), () =>
           withAnchored([
             tableToBlock(child, Option.fromUndefinedOr(captions.get(child)), ctx, depth),
           ]),
         );
-      else if (child.name === "sdt") {
-        const sdtContent = findChild(child, "sdtContent");
-        if (sdtContent !== undefined) visit(sdtContent);
-      } else if (child.name === "ins" || child.name === "moveTo" || child.name === "customXml") {
-        visit(child);
-      }
+      else wrapper(child);
     }
   };
   visit(parent);

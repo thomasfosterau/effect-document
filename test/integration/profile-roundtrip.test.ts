@@ -17,6 +17,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   document,
   type Feature,
+  LineBlock,
   HorizontalRule,
   blocksToText,
   cell,
@@ -120,9 +121,12 @@ describe("convert keeps what both sides can hold", () => {
     }),
   );
 
-  test("narrowing to DOCX reports the rule the writer can't round-trip", () => {
-    const { loss } = narrow(document([new HorizontalRule()]), Docx.format.writeProfile);
-    expect(loss.entries.map((entry) => entry.feature)).toContain("block.horizontalRule");
+  test("narrowing to DOCX reports the lines the writer can't round-trip", () => {
+    const { loss } = narrow(
+      document([new LineBlock({ lines: [[str("a line")]] })]),
+      Docx.format.writeProfile,
+    );
+    expect(loss.entries.map((entry) => entry.feature)).toContain("block.lineBlock");
   });
 });
 

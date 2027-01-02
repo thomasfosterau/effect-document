@@ -80,8 +80,8 @@ export const pdfCode: typeof pdfInline._tag = "Code";
 // @ts-expect-error underline is not in the PDF write profile: it is only a drawn line
 export const pdfUnderline: typeof pdfInline._tag = "Underline";
 declare const docxBlock: BlockOf<FeaturesOf<typeof Docx>>;
-// @ts-expect-error a rule is not in the DOCX profile
-export const docxRule: "HorizontalRule" = docxBlock._tag;
+// @ts-expect-error a div is not in the DOCX profile
+export const docxDiv: typeof docxBlock._tag = "Div";
 
 // (7) Per-node id facets: a profile listing `attr.id` allows every
 // node's id facet, so a document with heading ids widens into it; a profile

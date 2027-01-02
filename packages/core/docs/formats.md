@@ -23,7 +23,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `inline.smallCaps` | – | – | – | RW | – | RW | – | RW | – | – | R | R | R |
 | `inline.quoted` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
 | `inline.cite` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
-| `inline.code` | – | – | – | – | – | – | RW | RW | RW | RW | – | – | – |
+| `inline.code` | – | – | – | RW | – | – | RW | RW | RW | RW | – | – | – |
 | `inline.math` | – | – | – | – | – | – | – | RW | RW | – | – | – | – |
 | `inline.rawInline` | – | – | – | – | – | – | – | RW | RW | RW | – | – | – |
 | `inline.link` | – | – | RW | RW | RW | RW | RW | RW | RW | RW | R | R | R |
@@ -35,12 +35,12 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `block.lineBlock` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
 | `block.codeBlock` | – | – | – | RW | – | – | RW | RW | RW | RW | – | – | – |
 | `block.rawBlock` | – | – | – | – | – | – | – | RW | RW | RW | – | – | – |
-| `block.blockQuote` | – | – | – | – | – | – | R | RW | RW | RW | – | – | – |
+| `block.blockQuote` | – | – | – | RW | – | – | R | RW | RW | RW | – | – | – |
 | `block.orderedList` | – | – | – | RW | RW | RW | RW | RW | RW | RW | R | R | – |
 | `block.bulletList` | – | – | – | RW | RW | RW | RW | RW | RW | RW | R | R | – |
 | `block.definitionList` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
 | `block.header` | – | – | – | RW | RW | RW | RW | RW | RW | RW | R | R | – |
-| `block.horizontalRule` | – | – | – | – | – | – | R | RW | RW | RW | – | – | – |
+| `block.horizontalRule` | – | – | – | RW | – | – | R | RW | RW | RW | – | – | – |
 | `block.figure` | – | – | – | RW | – | – | – | RW | – | – | – | – | – |
 | `block.div` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
 | `block.table` | – | – | – | RW | – | RW | – | RW | RW | – | R | R | – |

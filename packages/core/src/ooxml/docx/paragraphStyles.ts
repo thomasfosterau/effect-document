@@ -1,6 +1,6 @@
 /**
- * What a paragraph's style says it is: a heading of some level, or an item of
- * a list. A style's id is in the language Word was in when it was made
+ * What a paragraph's style says it is: a heading of some level, an item of a
+ * list, a quote or code. A style's id is in the language Word was in when it was made
  * (`berschrift1`, `Titre1`), so headings are found by outline level and by
  * name, which Word keeps in English.
  */
@@ -21,7 +21,11 @@ interface StyleNumbering {
   readonly depth: number;
 }
 
+/** The text a style is for. */
+type Role = "quote" | "code";
+
 interface ParagraphStyle {
+  readonly role: Option.Option<Role>;
   readonly heading: Option.Option<number>;
   readonly numbering: Option.Option<StyleNumbering>;
 }
@@ -49,6 +53,24 @@ const styleLevel = (id: string, style: XmlElement): Option.Option<number> =>
     Option.orElse(() => numberIn(nameOf(style), /^heading ([1-9])$/i)),
     Option.orElse(() => numberIn(id, /^Heading([1-9])$/)),
   );
+
+/** The names of the styles for quotes and for code: Word's, and those of LibreOffice and Pandoc. */
+const ROLES: ReadonlyMap<string, Role> = new Map([
+  ["quote", "quote"],
+  ["intense quote", "quote"],
+  ["quotations", "quote"],
+  ["block text", "quote"],
+  ["code", "code"],
+  ["source code", "code"],
+  ["html preformatted", "code"],
+  ["preformatted text", "code"],
+]);
+
+/** The ids of the writer's own, for a document that doesn't define them. */
+const OWN_ROLES: ReadonlyMap<string, Role> = new Map([
+  ["Quote", "quote"],
+  ["Code", "code"],
+]);
 
 const styleNumbering = (styleId: string, style: XmlElement): Option.Option<StyleNumbering> => {
   const pPr = findChild(style, "pPr");
@@ -83,6 +105,7 @@ export class ParagraphStyles {
     if (known !== undefined) return known;
     let heading = Option.none<number>();
     let numbering = Option.none<StyleNumbering>();
+    let role = Option.none<Role>();
     // a style based on itself ends the chain
     const seen = new Set<string>();
     let at = id;
@@ -95,11 +118,18 @@ export class ParagraphStyles {
       seen.add(at);
       heading = Option.orElse(heading, () => styleLevel(styleId, el));
       numbering = Option.orElse(numbering, () => styleNumbering(styleId, el));
+      role = Option.orElse(role, () =>
+        Option.fromUndefinedOr(ROLES.get(nameOf(el).toLowerCase()) ?? OWN_ROLES.get(styleId)),
+      );
       at = Option.getOrElse(childVal(el, "basedOn"), () => "");
     }
     // a document may use Word's own styles without defining them
-    if (seen.size === 0) heading = numberIn(id, /^Heading([1-9])$/);
+    if (seen.size === 0) {
+      heading = numberIn(id, /^Heading([1-9])$/);
+      role = Option.fromUndefinedOr(OWN_ROLES.get(id));
+    }
     const style: ParagraphStyle = {
+      role,
       heading: Option.filter(heading, (level) => level > 0),
       numbering: Option.filter(numbering, ({ numId }) => numId !== "0"),
     };

@@ -19,6 +19,8 @@ export interface TextMarks {
   vertical: "superscript" | "subscript" | "baseline";
   /** Text Word does not show. */
   hidden: boolean;
+  /** Text in a style for code. */
+  code: boolean;
 }
 
 const PLAIN: TextMarks = {
@@ -30,6 +32,7 @@ const PLAIN: TextMarks = {
   smallCaps: false,
   vertical: "baseline",
   hidden: false,
+  code: false,
 };
 
 /** ST_OnOff's explicit "off" values; a toggle with no `w:val` is on. */
@@ -39,7 +42,7 @@ const OFF = new Set(["0", "false", "off"]);
 export const isOn = (value?: string): boolean => value !== undefined && !OFF.has(value);
 
 /** The marks that are on or off, by their elements. */
-const TOGGLES = new Map<string, Exclude<keyof TextMarks, "vertical">>([
+const TOGGLES = new Map<string, Exclude<keyof TextMarks, "vertical" | "code">>([
   ["b", "bold"],
   ["i", "italic"],
   ["strike", "strike"],
@@ -69,6 +72,18 @@ const withProperties = (owner: XmlElement, base: TextMarks): TextMarks => {
 /** The styles links are in: their line says it is a link, which the schema has a node for. */
 const LINK_STYLE = /^(?:followed)?hyperlink$/i;
 
+/** The names of the styles for code in a text: those of Word, LibreOffice and Pandoc. */
+const CODE_STYLE =
+  /^(?:verbatim char|html code|source text|code|inline code|(?:source )?code char)$/i;
+
+/** What a style named `name` makes of `marks`, which it and those it is based on say. */
+const named = (name: string, marks: TextMarks, base: TextMarks): TextMarks =>
+  LINK_STYLE.test(name)
+    ? { ...marks, underline: base.underline }
+    : CODE_STYLE.test(name)
+      ? { ...marks, code: true }
+      : marks;
+
 /** The character styles of a document, and which of its paragraph styles hide their text. */
 export class TextStyles {
   private readonly styles: ReadonlyMap<string, XmlElement>;
@@ -97,12 +112,13 @@ export class TextStyles {
       at = Option.getOrElse(childVal(style, "basedOn"), () => "");
     }
     const marks = [...chain.values()].reduceRight((base, style) => {
-      const own = withProperties(style, base);
-      const isLink = Option.exists(childVal(style, "name"), (name) => LINK_STYLE.test(name));
-      return isLink ? { ...own, underline: base.underline } : own;
+      const name = Option.getOrElse(childVal(style, "name"), () => "");
+      return named(name, withProperties(style, base), base);
     }, PLAIN);
-    this.known.set(id, marks);
-    return marks;
+    // the look of code, and of the styles based on it that colour a language's words, is no emphasis
+    const own = marks.code ? { ...PLAIN, code: true, hidden: marks.hidden } : marks;
+    this.known.set(id, own);
+    return own;
   }
 
   /** The marks of a run's text, in a paragraph whose own style `hides` its text or doesn't. */
