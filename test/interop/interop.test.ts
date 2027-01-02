@@ -9,7 +9,7 @@
  *   word of the sample's text in it.
  * - `pandoc` reads every DOCX, Pandoc JSON and Markdown sample and finds every word of its
  *   text, and the JSON it writes for a Markdown document reads without loss and
- *   writes back the same.
+ *   writes back the same. Through `pandocFormat` it converts other formats.
  *
  * The tools are not dependencies: `vp run ci` runs this suite, and a missing
  * tool skips its tests, unless `INTEROP=1` asks for all of them. CI's `lts`
@@ -26,6 +26,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Record from "effect/Record";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -45,8 +46,11 @@ import {
   type Worksheet,
 } from "@thomasfosterau/effect-document/Document";
 import {
+  bytes,
   collectDiagnostics,
+  contentToBytes,
   contentToText,
+  convert,
   text as textContent,
 } from "@thomasfosterau/effect-document/Io";
 import * as Docx from "@thomasfosterau/effect-document/Docx";
@@ -54,6 +58,7 @@ import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
+import { pandocFormat } from "@thomasfosterau/effect-document/PandocCli";
 import { makePdfWriter } from "@thomasfosterau/effect-document/Pdf";
 import { makeRtfWriter } from "@thomasfosterau/effect-document/Rtf";
 import { type AnyWriter, type Family, type WrittenSample, writeSamples } from "../samples.ts";
@@ -411,6 +416,67 @@ layer(Tools.layer.pipe(Layer.provideMerge(NodeServices.layer)))((it) => {
         expect(notes).toEqual([]);
         const ours = contentToText(yield* Pandoc.makePandocWriter().write(doc));
         expect(comparable(ours)).toEqual(comparable(theirs));
+      }),
+    );
+  });
+
+  describe("we convert through pandoc", () => {
+    it.effect("reStructuredText to DOCX, and back out as Org", (ctx) =>
+      Effect.gen(function* () {
+        ctx.skip(yield* skip("pandoc"));
+        const rst = yield* pandocFormat("rst");
+        const org = yield* pandocFormat("org", { standalone: Option.some(false) });
+        const docx = yield* convert({
+          from: rst,
+          to: Docx.format,
+          input: textContent("Title\n=====\n\n- *one*\n- two\n"),
+        });
+        const back = yield* convert({
+          from: Docx.format,
+          to: org,
+          input: bytes(contentToBytes(docx.content)),
+        });
+        expect(contentToText(back.content)).toMatch(/^\* Title\n[^]*- \/one\/\n- two\n/);
+      }),
+    );
+
+    it.effect("a document can't make pandoc read another file, unless the sandbox is off", (ctx) =>
+      Effect.gen(function* () {
+        ctx.skip(yield* skip("pandoc"));
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "interop-pandoc-sandbox-" });
+        const file = path.join(dir, "secret.txt");
+        yield* fs.writeFileString(file, "secret words");
+        const input = textContent(`.. include:: ${file}\n`);
+        const read = (sandbox: boolean) =>
+          Effect.gen(function* () {
+            const rst = yield* pandocFormat("rst", { sandbox: Option.some(sandbox) });
+
+            return yield* Effect.result(convert({ from: rst, to: Markdown.format, input }));
+          });
+        const text = (result: Effect.Success<ReturnType<typeof read>>) =>
+          Result.match(result, {
+            onFailure: (error) => error.message,
+            onSuccess: ({ content }) => contentToText(content),
+          });
+        expect(text(yield* read(true))).not.toContain("secret words");
+        expect(text(yield* read(false))).toContain("secret words");
+      }),
+    );
+
+    it.effect("what pandoc leaves out is in the loss report, and a name it lacks fails", (ctx) =>
+      Effect.gen(function* () {
+        ctx.skip(yield* skip("pandoc"));
+        const json = textContent(
+          '{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[{"t":"RawBlock","c":["html","<hr>"]}]}',
+        );
+        const latex = yield* pandocFormat("latex");
+        const { loss } = yield* convert({ from: Pandoc.format, to: latex, input: json });
+        expect(loss.diagnostics.map(({ code }) => code)).toEqual(["pandoc.skipped"]);
+        const nope = yield* pandocFormat("nope");
+        const error = yield* Effect.flip(convert({ from: nope, to: Markdown.format, input: json }));
+        expect(error).toMatchObject({ code: Option.some("Unsupported") });
       }),
     );
   });
