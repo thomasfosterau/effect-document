@@ -8,7 +8,7 @@ import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { concatBytes } from "./bytes.ts";
+import { concatBytes } from "../cos/bytes.ts";
 import { type CffProgram, readCff } from "./cff.ts";
 
 /** A font file the writer can't use, or may not embed. */

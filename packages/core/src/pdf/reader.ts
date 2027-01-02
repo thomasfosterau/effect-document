@@ -8,13 +8,14 @@
  * inline styling always comes from the fonts. The document information dictionary becomes the metadata
  * (`title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified`).
  *
- * Encrypted files are refused. A page that paints images but has no text
+ * An encrypted file is read when it opens without a password or the one given. A page that paints images but has no text
  * layer (a scan) yields no text unless the reader is given an OCR engine (see
  * `ocr.ts`); the pages still without text are listed in the document's
  * `pagesWithoutText` metadata.
  */
 
 import * as Context from "effect/Context";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
@@ -39,7 +40,7 @@ import { describeCause } from "./describe.ts";
 import { PdfFile } from "./cos/file.ts";
 import { PdfSyntaxError } from "./cos/parser.ts";
 import { attemptRepairable, PdfFilterError, PdfLimits } from "./cos/limits.ts";
-import { PdfEncryptedError } from "./cos/serialize.ts";
+import { PdfEncryptedError } from "./cos/encrypted.ts";
 import { isString, latin1ToBytes, type PdfDict } from "./cos/objects.ts";
 import { readPdfDate } from "./dates.ts";
 import { decodeTextString } from "./text/encodings.ts";
@@ -114,15 +115,17 @@ const pdfPosition = (cause: unknown): Option.Option<SourcePosition> =>
     : Option.none();
 
 /**
- * Open a PDF, failing with a `DocumentParseError` if it can't be read or is encrypted,
+ * Open a PDF, failing with a `DocumentParseError` if it can't be read or its password is missing,
  * or if its streams decode past `limits`, which reading its text keeps to as well.
+ * An encrypted file is read when it opens without a password, or with `password`.
  */
 export const openPdf = (
   input: Content,
   limits: PdfLimits = {},
+  password: Redacted.Redacted = Redacted.make(""),
 ): Effect.Effect<PdfFile, DocumentParseError> =>
   Effect.try({
-    try: () => PdfFile.open(pdfBytes(input), limits),
+    try: () => PdfFile.open(pdfBytes(input), limits, password),
     catch: (cause) =>
       new DocumentParseError({
         format: "pdf",
@@ -132,14 +135,18 @@ export const openPdf = (
         cause,
       }),
   }).pipe(
-    Effect.filterOrFail(
-      (file) => !file.encrypted,
-      () =>
-        new DocumentParseError({
-          format: "pdf",
-          reason: "encrypted PDFs are not supported",
-          code: Option.some("Encrypted"),
-        }),
+    Effect.flatMap((file) =>
+      Option.match(file.locked, {
+        onNone: () => Effect.succeed(file),
+        onSome: (reason) =>
+          Effect.fail(
+            new DocumentParseError({
+              format: "pdf",
+              reason: `the PDF is encrypted, and ${reason}`,
+              code: Option.some("Encrypted"),
+            }),
+          ),
+      }),
     ),
   );
 
@@ -235,10 +242,16 @@ const recognizePage = (
 const isOcrEngine = (value: unknown): value is OcrEngineShape =>
   Predicate.hasProperty(value, "recognize") && Predicate.isFunction(value.recognize);
 
-/** Options for the PDF reader: the decompression, repeated-work and nesting-depth limits, and the OCR engine. */
+/** Options for the PDF reader: its limits, the password, the OCR engine, and how the text of a page is read. */
 export const PdfReaderOptions = Schema.Struct({
   /** Limits on stream size, total size, filters and repeated work; see `PdfLimits`. */
   limits: setting(PdfLimits),
+  /**
+   * The password of an encrypted file, its user's or its owner's. Without one
+   * only the files that open without a password are read: those marked as not
+   * to be printed, copied from or changed.
+   */
+  password: setting(Schema.RedactedFromValue(Schema.String)),
   /**
    * The deepest nesting (e.g. lists inside lists) the reader accepts before
    * failing with a `"LimitExceeded"` DocumentParseError. Defaults to
@@ -287,7 +300,11 @@ export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> 
   const skipRotated = settingOr(options.rotatedText, "read") === "skip";
   const read = (input: Content): Effect.Effect<Doc<PdfFeature>, DocumentParseError> =>
     Effect.gen(function* () {
-      const file = yield* openPdf(input, settingOr(options.limits, {}));
+      const file = yield* openPdf(
+        input,
+        settingOr(options.limits, {}),
+        settingOr(options.password, Redacted.make("")),
+      );
       const extracted = yield* attempt(() => readPages(file));
       yield* logDiagnostics(unreadableText(extracted));
       const pages = Option.isNone(ocr)

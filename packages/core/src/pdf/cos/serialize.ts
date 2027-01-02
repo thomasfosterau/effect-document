@@ -10,8 +10,8 @@
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Array from "effect/Array";
-import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
+import { PdfEncryptedError } from "./encrypted.ts";
 import type { PdfFile, XrefEntry } from "./file.ts";
 import { flateEncode } from "./filters.ts";
 import {
@@ -244,16 +244,6 @@ export const fileId = (seed: Uint8Array): PdfObject => {
   return pdfArray([pdfString(id, true), pdfString(id, true)]);
 };
 
-/** An operation that cannot handle an encrypted file was given one. */
-export class PdfEncryptedError extends Schema.TaggedError<
-  PdfEncryptedError,
-  { readonly brand: unique symbol }
->()("PdfEncryptedError", { operation: Schema.String }) {
-  override get message(): string {
-    return `${this.operation}: encrypted files are not supported`;
-  }
-}
-
 /** The generation an object is stored under: only one written in place has its own. */
 const generationOf = (entry: XrefEntry): number =>
   Predicate.isTagged(entry, "Offset") ? entry.gen : 0;
@@ -264,8 +254,8 @@ const generationOf = (entry: XrefEntry): number =>
  * cross-reference streams and object streams themselves are dropped.
  * `overrides` replaces (or, with `null`, deletes) objects by number.
  *
- * Encrypted files are refused: their objects can't be moved out of object
- * streams without decrypting them.
+ * Encrypted files are refused, also with their password: the copy would not be
+ * protected.
  */
 export const rewritePdf = (
   file: PdfFile,

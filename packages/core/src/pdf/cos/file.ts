@@ -11,8 +11,9 @@
  * points at the wrong place, the file is reconstructed by scanning for
  * `n g obj` headers and `trailer` dictionaries, the way viewers do.
  *
- * Encrypted files open (their structure is readable) but report `encrypted`;
- * their strings and streams are not decrypted.
+ * The strings and streams of an encrypted file are decrypted when its password
+ * is given or is empty. Without it the file still opens when its structure is
+ * readable, but says why it is `locked`.
  */
 
 import * as Option from "effect/Option";
@@ -20,6 +21,7 @@ import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Array from "effect/Array";
+import * as Redacted from "effect/Redacted";
 import { type Decoded, decodeFilters } from "./filters.ts";
 import {
   attemptRepairable,
@@ -40,6 +42,7 @@ import {
   isName,
   isRef,
   isStream,
+  isString,
   pdfDict,
 } from "./objects.ts";
 import {
@@ -52,6 +55,8 @@ import {
   isWhitespace,
   lastIndexOf,
 } from "./parser.ts";
+import { type Decrypt, makeDecrypt } from "./security.ts";
+import { PdfEncryptedError } from "./encrypted.ts";
 
 /** Where an indirect object lives. */
 export type XrefEntry =
@@ -120,6 +125,10 @@ export class PdfFile {
   private readonly objectStreams = new Map<number, Map<number, PdfObject>>();
   private readonly loading = new Set<number>();
   private rebuilt: XrefChain | undefined;
+  private readonly password: string;
+  private security: Option.Option<Result.Result<Decrypt, string>> = Option.none();
+  /** The object `/Encrypt` is in, whose own strings are not encrypted. */
+  private encryptNumber = -1;
   /** The limits the file was opened with, the ones left out filled in. */
   readonly limits: ResolvedPdfLimits;
   /** The bytes streams have decoded to so far, image data aside. */
@@ -127,8 +136,9 @@ export class PdfFile {
 
   readonly bytes: Uint8Array;
 
-  private constructor(bytes: Uint8Array, limits: PdfLimits) {
+  private constructor(bytes: Uint8Array, limits: PdfLimits, password: string) {
     this.bytes = bytes;
+    this.password = password;
     this.limits = resolvePdfLimits(limits);
     const header = indexOf(bytes.subarray(0, 1024), ascii("%PDF-"));
     const vm =
@@ -141,6 +151,7 @@ export class PdfFile {
     const chain = attemptRepairable(() => {
       const read = this.readXrefChain();
       this.xref = read.xref;
+      this.unlock(read.trailer);
       if (!isDict(this.resolve(read.trailer.entries.get("Root"))))
         throw new PdfSyntaxError({ reason: "no document catalog", offset: 0 });
       return read;
@@ -158,6 +169,9 @@ export class PdfFile {
     this.trailer = trailer;
     this.repaired = repaired;
     if (!isDict(this.resolve(trailer.entries.get("Root")))) {
+      // the catalog may be in an object stream, which is encrypted
+      if (Option.isSome(this.locked))
+        throw new PdfEncryptedError({ operation: "open", reason: this.locked });
       throw new PdfSyntaxError({ reason: "not a PDF file: no document catalog found", offset: 0 });
     }
     const catalogVersion = this.resolve(this.catalog.entries.get("Version"));
@@ -174,20 +188,53 @@ export class PdfFile {
   /**
    * Open a PDF from its bytes. Throws `PdfSyntaxError` if it is not a readable
    * PDF, and `PdfFilterError` if a stream it needs decodes past `limits`.
+   *
+   * `password` is the user's or the owner's password of an encrypted file.
+   * Most open without one, as they are only marked as not to be printed or
+   * copied from. One that doesn't open is `locked`, or throws
+   * `PdfEncryptedError` when its structure is encrypted as well.
    */
-  static open(bytes: Uint8Array, limits: PdfLimits = {}): PdfFile {
+  static open(
+    bytes: Uint8Array,
+    limits: PdfLimits = {},
+    password: Redacted.Redacted = Redacted.make(""),
+  ): PdfFile {
     // A file without its header is still read when an object definition
     // starts it (as pdf.js does): the catalog check that follows
     // rejects anything that isn't a PDF after all.
     if (indexOf(bytes.subarray(0, 1024), ascii("%PDF-")) < 0 && !opensWithObject(bytes)) {
       throw new PdfSyntaxError({ reason: "not a PDF file: missing %PDF- header", offset: 0 });
     }
-    return new PdfFile(bytes, limits);
+    return new PdfFile(bytes, limits, Redacted.value(password));
   }
 
-  /** Whether the file is encrypted (strings and streams are then not readable). */
+  /** Whether the file is encrypted; its strings and streams are readable unless it is {@link locked}. */
   get encrypted(): boolean {
     return this.trailer.entries.has("Encrypt");
+  }
+
+  /** Why an encrypted file's strings and streams can't be read; `none` when they can. */
+  get locked(): Option.Option<string> {
+    return Option.flatMap(this.security, Result.getFailure);
+  }
+
+  /** Find the key of a file that is encrypted. What was read before is forgotten, as it was not decrypted. */
+  private unlock(trailer: PdfDict): void {
+    // rebuilding a file already opened: its key is known
+    if (Option.exists(this.security, Result.isSuccess)) return;
+    const entry = trailer.entries.get("Encrypt");
+    const encrypt = this.resolve(entry);
+    if (!isDict(encrypt)) return;
+    if (isRef(entry)) this.encryptNumber = entry.num;
+    const ids = this.resolve(trailer.entries.get("ID"));
+    const id = isArray(ids) ? this.resolve(ids.items[0]) : null;
+    this.security = Option.some(
+      makeDecrypt(encrypt, isString(id) ? id.bytes : new Uint8Array(0), this.password, (object) =>
+        this.resolve(object),
+      ),
+    );
+    this.cache.clear();
+    this.objectStreams.clear();
   }
 
   /** The document catalog (`/Root`). */
@@ -319,7 +366,11 @@ export class PdfFile {
       attemptRepairable(() => {
         const parser = this.parserAt(xrefEntry.offset);
         const obj = parser.indirect();
-        return obj.num === num ? obj.object : undefined;
+        if (obj.num !== num) return undefined;
+        const decrypt = Option.flatMap(this.security, Result.getSuccess);
+        return Option.isSome(decrypt) && num !== this.encryptNumber
+          ? decrypt.value(obj.object, num, obj.gen)
+          : obj.object;
       }),
       () => undefined,
     );
@@ -510,44 +561,7 @@ export class PdfFile {
   /** Rebuild the cross-reference data by scanning the whole file. */
   private rebuild(): XrefChain {
     const bytes = this.bytes;
-    // each object's last plain definition
-    const defined = new Map<number, Extract<XrefEntry, { readonly _tag: "Offset" }>>();
-    for (let at = indexOf(bytes, OBJ); at >= 0; at = indexOf(bytes, OBJ, at + 3)) {
-      // `obj` must end a token: `n g obj` followed by a delimiter
-      const after = bytes[at + 3];
-      if (
-        after !== undefined &&
-        !isWhitespace(after) &&
-        after !== 0x3c &&
-        after !== 0x5b &&
-        after !== 0x2f &&
-        after !== 0x25 &&
-        after !== 0x28
-      )
-        continue;
-      let difference = at - 1;
-      if (!isWhitespace(bytes[difference] ?? 0x41)) continue;
-      while (difference >= 0 && isWhitespace(bytes[difference]!)) difference--;
-      const genEnd = difference + 1;
-      while (difference >= 0 && isDigit(bytes[difference])) difference--;
-      if (difference + 1 === genEnd || !isWhitespace(bytes[difference] ?? 0x41)) continue;
-      const gen = Number(String.fromCharCode(...bytes.subarray(difference + 1, genEnd)));
-      while (difference >= 0 && isWhitespace(bytes[difference]!)) difference--;
-      const numEnd = difference + 1;
-      while (difference >= 0 && isDigit(bytes[difference])) difference--;
-      if (difference + 1 === numEnd) continue;
-      if (
-        difference >= 0 &&
-        !isWhitespace(bytes[difference]!) &&
-        bytes[difference] !== 0x3e &&
-        bytes[difference] !== 0x29 &&
-        bytes[difference] !== 0x5d &&
-        bytes[difference] !== 0x7d
-      )
-        continue;
-      const num = Number(String.fromCharCode(...bytes.subarray(difference + 1, numEnd)));
-      defined.set(num, { _tag: "Offset", offset: difference + 1, gen }); // later definitions win
-    }
+    const defined = plainDefinitions(bytes);
     const xref = new Map<number, XrefEntry>(defined);
 
     const previous = this.xref;
@@ -567,49 +581,35 @@ export class PdfFile {
         if (isDict(objectResult)) trailers.push({ offset: at, dict: objectResult });
       });
     }
-    // Members of object streams, and xref streams' trailer dictionaries. An
-    // incremental update may move an object into an object stream (or out of
-    // one), so of an object's definitions, plain or packed, the last in the
-    // file wins; a member is where its stream is.
-    const members = new Map<number, { readonly offset: number; readonly entry: XrefEntry }>();
+    // object streams, and xref streams' trailer dictionaries
+    const packed: number[] = [];
     for (const [num, { offset }] of defined) {
       const options = this.get(num);
       if (!isStream(options)) continue;
-      if (isName(options.dict.entries.get("Type"), "ObjStm")) {
-        // skip an undecodable object stream
-        attemptRepairable(() => {
-          const count = options.dict.entries.get("N");
-          const currentCount = Predicate.isNumber(count) ? count : 0;
-          const header = new Parser(new Lexer(this.decode(options).data));
-          for (let index = 0; index < currentCount; index++) {
-            const objNum = header.object();
-            header.object();
-            if (!Predicate.isNumber(objNum)) continue;
-            const newest = members.get(objNum) ?? defined.get(objNum);
-            if (newest === undefined || newest.offset < offset)
-              members.set(objNum, {
-                offset,
-                entry: { _tag: "Compressed", stream: num, index },
-              });
-          }
-        });
-      } else if (isName(options.dict.entries.get("Type"), "XRef")) {
+      if (isName(options.dict.entries.get("Type"), "ObjStm")) packed.push(num);
+      else if (isName(options.dict.entries.get("Type"), "XRef"))
         trailers.push({ offset, dict: options.dict });
-      }
+    }
+    let trailer = mergeTrailers(newestFirst(trailers));
+    // object streams are encrypted, unlike those of the cross-reference data
+    this.unlock(trailer);
+    // Members of object streams. An incremental update may move an object into
+    // an object stream (or out of one), so of an object's definitions, plain or
+    // packed, the last in the file wins; a member is where its stream is.
+    const members = new Map<number, { readonly offset: number; readonly entry: XrefEntry }>();
+    for (const num of packed) {
+      const offset = defined.get(num)?.offset ?? 0;
+      this.packedIn(num).forEach((member, index) => {
+        const newest = members.get(member) ?? defined.get(member);
+        if (newest === undefined || newest.offset < offset)
+          members.set(member, { offset, entry: { _tag: "Compressed", stream: num, index } });
+      });
     }
     for (const [num, { entry }] of members) xref.set(num, entry);
     // objects read so far may be older definitions
     this.cache.clear();
     this.objectStreams.clear();
 
-    const newestFirst = Array.sort(
-      trailers,
-      Order.mapInput(
-        Order.flip(Order.Number),
-        (target: { readonly offset: number }) => target.offset,
-      ),
-    ).map((target) => target.dict);
-    let trailer = mergeTrailers(newestFirst);
     if (!isDict(this.resolve(trailer.entries.get("Root")))) {
       // find the catalog ourselves
       for (const [num] of xref) {
@@ -625,6 +625,24 @@ export class PdfFile {
     this.xref = previous;
     this.cache.clear();
     return { xref, trailer };
+  }
+
+  /** The numbers of the objects in object stream `num`, up to where it can't be read. */
+  private packedIn(num: number): ReadonlyArray<number> {
+    const stream = this.get(num);
+    const members: number[] = [];
+    if (!isStream(stream)) return members;
+    // skip an undecodable object stream
+    attemptRepairable(() => {
+      const count = stream.dict.entries.get("N");
+      const header = new Parser(new Lexer(this.decode(stream).data));
+      for (let index = 0; index < (Predicate.isNumber(count) ? count : 0); index++) {
+        const member = header.object();
+        header.object();
+        if (Predicate.isNumber(member)) members.push(member);
+      }
+    });
+    return members;
   }
 
   // ==========================================================================
@@ -695,6 +713,55 @@ export class PdfFile {
     return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
   }
 }
+
+/** What may come right after `obj`, and right before an object's number, besides white space. */
+const AFTER_OBJ = new Set(ascii("<[/%("));
+const BEFORE_NUMBER = new Set(ascii(">)]}"));
+
+/** The whole number that is before `at`, with white space between the two, and where it starts. */
+const numberBefore = (
+  bytes: Uint8Array,
+  at: number,
+): Option.Option<{ readonly value: number; readonly start: number }> => {
+  let end = at;
+  while (end > 0 && isWhitespace(bytes[end - 1]!)) end--;
+  let start = end;
+  while (start > 0 && isDigit(bytes[start - 1])) start--;
+  return end === at || start === end
+    ? Option.none()
+    : Option.some({ value: Number(String.fromCharCode(...bytes.subarray(start, end))), start });
+};
+
+/** Where each object is last defined on its own, by scanning the whole file for `n g obj`. */
+const plainDefinitions = (
+  bytes: Uint8Array,
+): ReadonlyMap<number, Extract<XrefEntry, { readonly _tag: "Offset" }>> => {
+  const defined = new Map<number, Extract<XrefEntry, { readonly _tag: "Offset" }>>();
+  for (let at = indexOf(bytes, OBJ); at >= 0; at = indexOf(bytes, OBJ, at + 3)) {
+    const after = bytes[at + 3];
+    if (after !== undefined && !isWhitespace(after) && !AFTER_OBJ.has(after)) continue;
+    const gen = numberBefore(bytes, at);
+    const num = Option.flatMap(gen, ({ start }) => numberBefore(bytes, start));
+    if (Option.isNone(gen) || Option.isNone(num)) continue;
+    const { value, start: offset } = num.value;
+    const before = bytes[offset - 1];
+    if (before !== undefined && !isWhitespace(before) && !BEFORE_NUMBER.has(before)) continue;
+    defined.set(value, { _tag: "Offset", offset, gen: gen.value.value }); // later definitions win
+  }
+  return defined;
+};
+
+/** Trailers by where they are in the file, the last first. */
+const newestFirst = (
+  trailers: ReadonlyArray<{ readonly offset: number; readonly dict: PdfDict }>,
+): ReadonlyArray<PdfDict> =>
+  Array.sort(
+    trailers,
+    Order.mapInput(
+      Order.flip(Order.Number),
+      (target: { readonly offset: number }) => target.offset,
+    ),
+  ).map((target) => target.dict);
 
 /** Merge trailers, newest first: an older trailer only fills keys the newer ones lack. */
 const mergeTrailers = (trailers: ReadonlyArray<PdfDict>): PdfDict => {
