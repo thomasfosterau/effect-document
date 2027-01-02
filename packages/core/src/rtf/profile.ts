@@ -3,7 +3,7 @@
  * character-level bold / italic / underline / strikeout. A table keeps its
  * merged cells, widths, alignment, head and caption; its foot reads back as
  * body rows. RTF (in this subset)
- * has no ids/classes, links or images, so converting a richer
+ * has no classes or images, so converting a richer
  * document to RTF forces those features to be narrowed away.
  */
 
@@ -26,10 +26,17 @@ export const rtfFeatures = [
   "inline.strong",
   "inline.underline",
   "inline.strikeout",
+  "inline.link",
+  // a heading's id, kept as a bookmark around it, and any other bookmarked
+  // text as a span with an id; ids elsewhere are not kept
+  "inline.span",
+  "attr.id.header",
+  "attr.id.span",
 ] as const;
 
 /**
- * The RTF profile. Headings are set in bold, so the reader takes bold in a
+ * The RTF profile. Links are underlined, so the reader takes an underline in a
+ * link, if the text around it has none, as the link's look. Headings are set in bold, so the reader takes bold in a
  * heading as the heading's own look: `Strong` inside a `Header` doesn't
  * round-trip, and `narrow` unwraps it with a loss entry.
  */
@@ -39,6 +46,12 @@ export const Rtf = defineProfile("rtf", rtfFeatures, {
       feature: "inline.strong",
       within: "block.header",
       reason: "headings are bold in RTF, so bold inside one reads back as the heading's own look",
+    },
+    {
+      feature: "inline.underline",
+      within: "inline.link",
+      reason:
+        "links are underlined in RTF, so underlining inside one reads back as the link's own look",
     },
   ]),
 });

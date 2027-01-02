@@ -24,6 +24,7 @@ import type {
   BulletList,
   Header,
   Inline,
+  Link,
   OrderedList,
   Para,
   Plain,
@@ -55,6 +56,10 @@ import {
   setting,
   settingOr,
 } from "../io/settings.ts";
+
+/** The colour table, and the colour of links in it. */
+const COLORS = "{\\colortbl;\\red5\\green99\\blue193;}";
+const LINK_COLOR = 1;
 
 /** Options for the RTF writer. Lengths are in twips (1/1440 inch). */
 export const RtfWriterOptions = Schema.Struct({
@@ -101,6 +106,35 @@ const escapeRtf = (state: string): string => {
   return out;
 };
 
+/** An argument of a field's instruction, in quotes. */
+const quotedArgument = (value: string): string => escapeRtf(`"${value.replace(/["\\]/g, "\\$&")}"`);
+
+/** A link: a `HYPERLINK` field whose result has the look of a link. `#name` goes to a bookmark in the document. */
+const renderLink = ({ target, content }: Link): string => {
+  const { url } = target;
+  const address = url.startsWith("#")
+    ? `\\\\l ${quotedArgument(url.slice(1))}`
+    : quotedArgument(url);
+  const tip = Option.match(target.title, {
+    onNone: () => "",
+    onSome: (title) => ` \\\\o ${quotedArgument(title)}`,
+  });
+  return `{\\field{\\*\\fldinst HYPERLINK ${address}${tip}}{\\fldrslt {\\ul\\cf${LINK_COLOR} ${renderInlines(content)}}}}`;
+};
+
+/** `inner` in a bookmark with a node's id: how a heading's or span's id is kept, and what a `#name` link goes to. */
+const bookmarked = (attr: Header["attr"], inner: string): string =>
+  Option.match(
+    Option.filter(
+      Option.flatMap(attr, ({ id }) => id),
+      (id) => id !== "",
+    ),
+    {
+      onNone: () => inner,
+      onSome: (id) => `{\\*\\bkmkstart ${escapeRtf(id)}}${inner}{\\*\\bkmkend ${escapeRtf(id)}}`,
+    },
+  );
+
 const renderInline = (rtfInline: RtfInline): string =>
   Match.valueTags(rtfInline, {
     Str: (str) => escapeRtf(str.text),
@@ -110,6 +144,8 @@ const renderInline = (rtfInline: RtfInline): string =>
     Emph: (emph) => `{\\i ${renderInlines(emph.content)}}`,
     Strong: (strong) => `{\\b ${renderInlines(strong.content)}}`,
     Underline: (underline) => `{\\ul ${renderInlines(underline.content)}}`,
+    Link: renderLink,
+    Span: ({ attr, content }) => bookmarked(attr, renderInlines(content)),
     Strikeout: (strikeout) => `{\\strike ${renderInlines(strikeout.content)}}`,
   });
 
@@ -161,7 +197,7 @@ const captionOf = (block: Table): ReadonlyArray<Inline> =>
 
 /** A heading's paragraph, begun by `start`. */
 const headingParagraph = (start: string, header: Header, end: string, layout: Layout): string =>
-  `${start}${headingStyle(header.level)} ${renderInlines(header.content)}\\b0\\fs${layout.bodySize}${end}${layout.eol}`;
+  `${start}${headingStyle(header.level)} ${bookmarked(header.attr, renderInlines(header.content))}\\b0\\fs${layout.bodySize}${end}${layout.eol}`;
 
 const renderTableBlock = (table: Table, place: Place, layout: Layout): string => {
   const caption = captionOf(table);
@@ -304,7 +340,7 @@ const renderHeader = (options: RtfWriterOptions, { bodySize, eol, lists }: Layou
     )
     .join("");
   return (
-    `{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1${eol}${fonts}${eol}{\\colortbl;}${eol}${styles}${eol}${lists.render(eol)}` +
+    `{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1${eol}${fonts}${eol}${COLORS}${eol}${styles}${eol}${lists.render(eol)}` +
     `${page}\\f0\\fs${bodySize}${eol}`
   );
 };

@@ -93,7 +93,7 @@ describe("RTF writer", () => {
         expect(out).toContain(
           "{\\fonttbl{\\f0\\fswiss\\fcharset0 Helvetica;}{\\f1\\fmodern\\fcharset0 Courier New;}}",
         );
-        expect(out).toContain("{\\colortbl;}");
+        expect(out).toContain("{\\colortbl;\\red5\\green99\\blue193;}");
         expect(out).toContain("{\\s1\\outlinelevel0\\b\\fs36\\sbasedon0\\snext0 heading 1;}");
       }),
   );

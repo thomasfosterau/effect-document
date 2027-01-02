@@ -1,6 +1,6 @@
 # RTF (`/Rtf`)
 
-Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, pictures, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, footnotes, comments, pictures, embedded objects, shapes without text, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
+Rich Text Format: a reader and writer for the `Rtf` profile, paragraphs, headings, lists and tables with links, bookmarks and bold, italic, underline and strikeout runs. Destinations the reader does not model (font and colour tables, stylesheets, pictures, headers and footers, `\*` destinations) are skipped, and those that hold content (headers, footers, footnotes, comments, pictures, embedded objects, shapes without text, equations) are reported as `rtf.contentSkipped` diagnostics; `\uN` escapes and their ANSI fallbacks are handled. The text of a text box goes after the paragraph it is anchored in.
 
 ## Usage
 
@@ -17,7 +17,13 @@ const program = Effect.gen(function* () {
 });
 ```
 
-Headings are written as bold, larger paragraphs (RTF has no semantic headings). Because a heading is bold, bold inside one can't be told apart from it: the `Rtf` profile keeps `Strong` out of headings, so `convert` unwraps it there and reports the loss. Use `Rtf.format` with `convert` to move between RTF and the other formats: DOCX → RTF reports the links it has to drop.
+Headings are written as bold, larger paragraphs (RTF has no semantic headings). Because a heading is bold, bold inside one can't be told apart from it: the `Rtf` profile keeps `Strong` out of headings, so `convert` unwraps it there and reports the loss. Use `Rtf.format` with `convert` to move between RTF and the other formats: DOCX → RTF reports the notes and pictures it has to drop.
+
+## Links and bookmarks
+
+A `HYPERLINK` field is a link, with its address, the bookmark it goes to (`#name`) and its screen tip; any other field is the text of its result. A bookmark is a span with its name as the id, or the id of the heading it is around. Word's hidden bookmarks (`_GoBack`, `_Toc…`) are kept only where a link goes to them.
+
+Links are written underlined, so an underline inside a link reads as its look: the `Rtf` profile keeps `Underline` out of links, as it keeps `Strong` out of headings.
 
 ## Lists
 

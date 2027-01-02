@@ -20,6 +20,7 @@ import {
   HorizontalRule,
   type Inline,
   LineBlock,
+  Link,
   link,
   orderedList,
   para,
@@ -618,6 +619,21 @@ describe("DOCX correctness", () => {
       expect(inlinesOf(back.blocks[0])[0]).toMatchObject({ target: { url: "#intro" } });
       const again = yield* roundtrip([para([link([str("x")], "#intro")])]);
       expect(inlinesOf(again.blocks[0])[0]).toMatchObject({ target: { url: "#intro" } });
+    }),
+  );
+
+  it.effect("13a. a link keeps its tip, and the bookmark of another document", () =>
+    Effect.gen(function* () {
+      const target = { url: 'https://a.example/?a=1&b#"part"', title: Option.some('a "tip"') };
+      const back = yield* roundtrip([para([new Link({ content: [str("x")], target })])]);
+      expect(inlinesOf(back.blocks[0])[0]).toMatchObject({ target });
+      const field = `HYPERLINK "https://a.example" \\l "part" \\o "a \\"tip\\"" \\t "_blank"`;
+      const read1 = yield* read(
+        `<w:p><w:fldSimple w:instr='${field}'>${resolve("A")}</w:fldSimple></w:p>`,
+      );
+      expect(inlinesOf(read1.blocks[0])[0]).toMatchObject({
+        target: { url: "https://a.example#part", title: Option.some('a "tip"') },
+      });
     }),
   );
 
