@@ -47,6 +47,10 @@
     "gzip": 48300,
     "unused": 15200
   },
+  "@thomasfosterau/effect-document/Jupyter": {
+    "gzip": 61200,
+    "unused": 19200
+  },
   "@thomasfosterau/effect-document/ooxml": {
     "gzip": 116600,
     "unused": 16500

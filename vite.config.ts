@@ -187,6 +187,7 @@ export default defineConfig({
           "**/test/schema/codec.test.ts",
           "**/test/schema/sheet.test.ts",
           "**/test/pandoc/pandoc.test.ts",
+          "**/src/jupyter/json.ts",
         ],
         rules: {
           "effect/no-unknown-parameters": "off",

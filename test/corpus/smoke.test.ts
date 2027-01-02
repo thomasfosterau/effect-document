@@ -32,6 +32,7 @@ import {
 } from "@thomasfosterau/effect-document/Io";
 import * as Csv from "@thomasfosterau/effect-document/Csv";
 import { makeCsvReader } from "@thomasfosterau/effect-document/Csv";
+import * as Jupyter from "@thomasfosterau/effect-document/Jupyter";
 import * as Keynote from "@thomasfosterau/effect-document/Keynote";
 import * as Numbers from "@thomasfosterau/effect-document/Numbers";
 import * as Pages from "@thomasfosterau/effect-document/Pages";
@@ -56,6 +57,7 @@ const READERS = {
   pptx: Pptx.makePptxReader,
   pdf: makePdfReader,
   rtf: makeRtfReader,
+  ipynb: Jupyter.makeJupyterReader,
   numbers: Numbers.makeNumbersReader,
   pages: Pages.makePagesReader,
   key: Keynote.makeKeynoteReader,
@@ -72,6 +74,7 @@ const DETECTABLE = [
   Pptx.format,
   Pdf.format,
   Rtf.format,
+  Jupyter.format,
   Numbers.format,
   Pages.format,
   Keynote.format,
@@ -83,6 +86,7 @@ const EXPECTED_FORMAT: Record<Format, string> = {
   pptx: "pptx",
   pdf: "pdf",
   rtf: "rtf",
+  ipynb: "ipynb",
   numbers: "numbers",
   pages: "pages",
   key: "keynote",

@@ -67,18 +67,31 @@ export const MarkdownReaderOptions = Schema.Struct({
 });
 export type MarkdownReaderOptions = typeof MarkdownReaderOptions.Type;
 
-const DEFAULT_MAX_REPEATED = 10_000_000;
+export const DEFAULT_MAX_REPEATED = 10_000_000;
 
 /** The `"☐ "` or `"☒ "` a task starts with, which the writers turn back into `[ ]` and `[x]`. */
 export const TASK = { open: "☐ ", done: "☒ " } as const;
 
-interface ResolvedOptions {
+interface Limits {
   readonly maxDepth: number;
   readonly maxRepeated: number;
 }
 
+/** How one text is read into blocks. */
+export interface BlockSettings extends Limits {
+  /** The format that its errors name. */
+  readonly format: string;
+  readonly extensions: Tree.Extensions;
+  readonly html: Option.Option<boolean>;
+  readonly maxLength: Option.Option<number>;
+  /** What could not be kept is counted here. */
+  readonly issues: Issues;
+  /** The address an image has in the document. */
+  readonly imageUrl: (url: string) => string;
+}
+
 /** A limit met while converting, which ends the read. */
-type Limit = keyof ResolvedOptions;
+type Limit = keyof Limits;
 
 /** Runs of text with a `SoftBreak` at each of its line endings. */
 const textInlines = (value: string): ReadonlyArray<Inline> => {
@@ -92,20 +105,19 @@ const textInlines = (value: string): ReadonlyArray<Inline> => {
 
 /** Maps the syntax tree of one `input`, which its spans point into. */
 class Converter {
-  readonly issues: Issues = new Map();
   /** The limit that was met, once one is: what is converted after it is dropped. */
   exceeded: Option.Option<Limit> = Option.none();
   private readonly footnotes = new Map<string, Tree.FootnoteDefinition>();
   /** The footnotes being converted, outermost first. */
   private readonly within = new Set<string>();
   private readonly used = new Set<string>();
-  private repeated = 0;
+  repeated = 0;
   private depth = 0;
 
   private readonly input: string;
-  private readonly options: ResolvedOptions;
+  private readonly options: BlockSettings;
 
-  constructor(input: string, options: ResolvedOptions) {
+  constructor(input: string, options: BlockSettings) {
     this.input = input;
     this.options = options;
   }
@@ -176,7 +188,7 @@ class Converter {
         blockquote: ({ children }) => [new BlockQuote({ content: this.blocks(children) })],
         list: (list) => [this.list(list)],
         code: ({ lang, meta, value }) => {
-          if (Option.isSome(meta)) note(this.issues, "codeInfo");
+          if (Option.isSome(meta)) note(this.options.issues, "codeInfo");
           return [new CodeBlock({ language: lang, text: value })];
         },
         math: ({ value }) => [
@@ -263,7 +275,12 @@ class Converter {
         },
         image: ({ url, title, alt, span }) => {
           this.repeatTarget(url, title, span);
-          return [new Image({ target: { url, title }, alt: alt === "" ? [] : [str(alt)] })];
+          return [
+            new Image({
+              target: { url: this.options.imageUrl(url), title },
+              alt: alt === "" ? [] : [str(alt)],
+            }),
+          ];
         },
         footnoteReference: ({ identifier }) => this.footnote(identifier),
         // the only way to break a line in a table's cell
@@ -283,7 +300,7 @@ class Converter {
     const definition = this.footnotes.get(identifier);
     if (definition === undefined) return [];
     if (this.within.has(identifier)) {
-      note(this.issues, "noteInItself");
+      note(this.options.issues, "noteInItself");
       return [];
     }
     if (this.used.has(identifier)) this.repeat(definition.span.end - definition.span.start);
@@ -298,48 +315,77 @@ class Converter {
 const exceeded = (format: string, reason: string, cause?: unknown): DocumentParseError =>
   new DocumentParseError({ format, code: Option.some("LimitExceeded"), reason, cause });
 
+/** The blocks of one text, and how much longer than it they are for what is used many times over. */
+export const readBlocks = (
+  input: string,
+  settings: BlockSettings,
+): Result.Result<
+  { readonly blocks: ReadonlyArray<Block>; readonly repeated: number },
+  DocumentParseError
+> => {
+  const { format, extensions, html, maxLength, maxDepth, maxRepeated } = settings;
+  const tooDeep = `Document nests more than ${maxDepth} levels deep (maxDepth)`;
+  const root = Result.mapError(
+    Tree.parse(input, {
+      extensions: Option.some(extensions),
+      html,
+      maxLength,
+      // a list is two deep here and its item none
+      maxDepth: Option.some(2 * maxDepth + 1),
+    }),
+    (cause) =>
+      exceeded(
+        format,
+        Option.match(cause.cause, {
+          onNone: () => cause.message,
+          onSome: ({ limit, maximum }) =>
+            limit === "maxDepth"
+              ? tooDeep
+              : `Document is longer than ${maximum} characters (maxLength)`,
+        }),
+        cause,
+      ),
+  );
+  return Result.flatMap(root, (tree) => {
+    const converter = new Converter(input, settings);
+    const blocks = converter.root(tree);
+    return Option.match(converter.exceeded, {
+      onNone: () => Result.succeed({ blocks, repeated: converter.repeated }),
+      onSome: (limit) =>
+        Result.fail(
+          exceeded(
+            format,
+            limit === "maxDepth"
+              ? tooDeep
+              : `Footnotes and links repeat more than ${maxRepeated} characters (maxRepeated)`,
+          ),
+        ),
+    });
+  });
+};
+
 /** A reader of the dialect with `extensions`, whose documents are in `profile`. */
 const readerOf =
   <F extends GfmFeature>(format: string, profile: Profile<F>, extensions: Tree.Extensions) =>
   (given: MarkdownReaderOptions = {}): Reader<F> => {
     const options = checked(MarkdownReaderOptions, given);
     const maxDepth = settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH);
-    const maxRepeated = settingOr(options.maxRepeated, DEFAULT_MAX_REPEATED);
     const read = Effect.fnUntraced(function* (input: string) {
-      const root = yield* Effect.fromResult(
-        Result.mapError(
-          Tree.parse(input, {
-            extensions: Option.some(extensions),
-            html: options.html ?? Option.none(),
-            maxLength: options.maxLength ?? Option.none(),
-            // a list is two deep here and its item none
-            maxDepth: Option.some(2 * maxDepth + 1),
-          }),
-          (cause) =>
-            exceeded(
-              format,
-              Option.match(cause.cause, {
-                onNone: () => cause.message,
-                onSome: ({ limit, maximum }) =>
-                  limit === "maxDepth"
-                    ? `Document nests more than ${maxDepth} levels deep (maxDepth)`
-                    : `Document is longer than ${maximum} characters (maxLength)`,
-              }),
-              cause,
-            ),
-        ),
-      );
-      const converter = new Converter(input, { maxDepth, maxRepeated });
-      const blocks = converter.root(root);
-      if (Option.isSome(converter.exceeded))
-        return yield* exceeded(
+      const issues: Issues = new Map();
+      const { blocks } = yield* Effect.fromResult(
+        readBlocks(input, {
           format,
-          converter.exceeded.value === "maxDepth"
-            ? `Document nests more than ${maxDepth} levels deep (maxDepth)`
-            : `Footnotes and links repeat more than ${maxRepeated} characters (maxRepeated)`,
-        );
+          extensions,
+          html: options.html ?? Option.none(),
+          maxLength: options.maxLength ?? Option.none(),
+          maxDepth,
+          maxRepeated: settingOr(options.maxRepeated, DEFAULT_MAX_REPEATED),
+          issues,
+          imageUrl: (url) => url,
+        }),
+      );
       const doc: Doc<F> = trustAs(document(blocks));
-      yield* logIssues(format, "read", converter.issues);
+      yield* logIssues(format, "read", issues);
 
       return yield* limitNestingDepth(format, doc, maxDepth);
     });
@@ -352,7 +398,7 @@ const readerOf =
   };
 
 /** What GitHub reads as Markdown. */
-const github: Tree.Extensions = { ...Tree.gfm, math: true };
+export const github: Tree.Extensions = { ...Tree.gfm, math: true };
 
 /** Create a reader of Markdown as GitHub renders it: with tables, strikeout, task lists, bare links, footnotes and maths. */
 export const makeMarkdownReader = readerOf("markdown", Gfm, github);

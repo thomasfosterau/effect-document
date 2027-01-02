@@ -78,6 +78,6 @@ Any text can be read. A page whose elements nest deeper than 8 times `maxDepth`,
 | `HtmlReaderOptions` | schema | `maxDepth` and `maxRepeated`. |
 | `HtmlReader` | class | The reader as a service: `HtmlReader.layer` provides the default one, and `HtmlReader.layerWith(options)` one with options. |
 | `makeHtmlWriter` | function | Create an HTML Writer. |
-| `HtmlWriterOptions` | schema | `fragment`, `css` and `unsafe`. |
+| `HtmlWriterOptions` | schema | `fragment`, `css`, `math` and `unsafe`. |
 | `HtmlWriter` | class | The writer as a service, with the same two layers. |
 | `sniffHtml` | const | The sniffer for `detect`: a doctype, or text that starts with an element. |

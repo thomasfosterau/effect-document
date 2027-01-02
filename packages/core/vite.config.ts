@@ -23,6 +23,7 @@ export const options: PackageConfigOptions = {
     Encoding: "src/encoding/index.ts",
     Markdown: "src/markdown/index.ts",
     Html: "src/html/index.ts",
+    Jupyter: "src/jupyter/index.ts",
     Xlsx: "src/ooxml/xlsx/index.ts",
     Docx: "src/ooxml/docx/index.ts",
     Pptx: "src/ooxml/pptx/index.ts",

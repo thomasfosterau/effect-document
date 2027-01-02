@@ -34,6 +34,7 @@ import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
 import * as Html from "@thomasfosterau/effect-document/Html";
+import * as Jupyter from "@thomasfosterau/effect-document/Jupyter";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 import * as Rtf from "@thomasfosterau/effect-document/Rtf";
@@ -254,6 +255,18 @@ const spansAsPlaces = (normal: Normal): Normal =>
       : { ...normalBlock, text };
   });
 
+/** What is around a block that is in `Div`s, without them. */
+const withoutDivs = (blocks: ReadonlyArray<NormalBlock>): ReadonlyArray<NormalBlock> =>
+  blocks.flatMap((block) =>
+    Predicate.isTagged(block, "Div") ? withoutDivs(block.content) : [block],
+  );
+
+/** A notebook has a `Div` for each cell, and Markdown, which has none and no ids, in it. */
+const cellsOfMarkdown = (normal: Normal): Normal =>
+  mapBlocks(mapBlockLists(normal, withoutDivs), (block) =>
+    Predicate.isTagged(block, "Header") ? { ...block, id: "" } : block,
+  );
+
 const CASES: ReadonlyArray<Case> = [
   // CSV carries a type per column, not per cell.
   { format: Csv.format, family: "sheet", options: { columnTyped: true }, runs: 100 },
@@ -302,6 +315,12 @@ const CASES: ReadonlyArray<Case> = [
   { format: Markdown.format, family: "prose", runs: 200 },
   { format: Markdown.commonmarkFormat, family: "prose", runs: 100 },
   { format: Html.format, family: "prose", runs: 200 },
+  {
+    format: Jupyter.format,
+    family: "prose",
+    limits: [{ erase: cellsOfMarkdown }],
+    runs: 200,
+  },
 ];
 
 describe("every write-profile document round-trips", () => {
