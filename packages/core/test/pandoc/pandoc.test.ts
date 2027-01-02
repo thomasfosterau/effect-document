@@ -10,8 +10,6 @@ import {
   Attributes,
   type Block,
   BulletList,
-  collectDiagnostics,
-  contentToText,
   document,
   type Document,
   Image,
@@ -21,9 +19,9 @@ import {
   Table,
   TableCell,
   TableRow,
-  text,
-  trustAs,
-} from "../../src/index.ts";
+} from "../../src/schema/index.ts";
+import { trustAs } from "../../src/profile/index.ts";
+import { collectDiagnostics, contentToText, text } from "../../src/io/index.ts";
 import {
   makePandocReader,
   makePandocWriter,
@@ -393,7 +391,7 @@ describe("pandoc errors", () => {
   ] as const)("%s fails with a typed error", ([, input, code]) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(makePandocReader().read(text(input)));
-      expect(error).toMatchObject({ _tag: "ParseError", format: "pandoc-json" });
+      expect(error).toMatchObject({ _tag: "DocumentParseError", format: "pandoc-json" });
       expect(error.code).toEqual(Option.some(code));
     }),
   );

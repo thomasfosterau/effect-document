@@ -8,7 +8,7 @@
  */
 
 import * as Option from "effect/Option";
-import { type Format } from "../../index.ts";
+import { type Format } from "../../io/index.ts";
 import { Pptx, type PptxFeature, PptxRead, type PptxReadFeature } from "./profile.ts";
 import { makePptxReader, sniffPptx, type PptxReaderOptions } from "./reader.ts";
 import { makePptxWriter, type PptxWriterOptions } from "./writer.ts";

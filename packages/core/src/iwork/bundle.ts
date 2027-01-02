@@ -16,6 +16,7 @@
  * {@link openBundleDirectory}.
  */
 
+import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -36,7 +37,7 @@ import {
   withLocation,
 } from "./errors.ts";
 import type { DechunkOptions } from "./iwa.ts";
-import { settingOr } from "../io/settings.ts";
+import { limitSetting, setting, settingOr } from "../io/settings.ts";
 
 /** An opened iWork document: its `.iwa` components by path. */
 export interface IworkBundle {
@@ -53,20 +54,22 @@ export interface IworkBundle {
  * {@link DEFAULT_BUNDLE_LIMITS} value. The names and defaults match OOXML's
  * `OpcLimits`, so every zip-based format is configured the same way.
  */
-export interface BundleLimits {
+export const BundleLimits = Schema.Struct({
   /** The most entries the package (and an inner `Index.zip`) may list. Defaults to 10,000. */
-  readonly maxEntries?: Option.Option<number>;
+  maxEntries: limitSetting,
   /** The largest uncompressed size of any one entry read. Defaults to 256 MiB. */
-  readonly maxEntrySize?: Option.Option<number>;
+  maxEntrySize: limitSetting,
   /** The most uncompressed bytes inflated for the parts read (the components), in total. Defaults to 512 MiB. */
-  readonly maxTotalSize?: Option.Option<number>;
-}
+  maxTotalSize: limitSetting,
+});
+export type BundleLimits = typeof BundleLimits.Type;
 
 /** Options for {@link openBundle} and {@link openBundleDirectory}. */
-export interface OpenBundleOptions {
+export const OpenBundleOptions = Schema.Struct({
   /** Zip-bomb limits; see {@link BundleLimits}. */
-  readonly limits?: Option.Option<BundleLimits>;
-}
+  limits: setting(BundleLimits),
+});
+export type OpenBundleOptions = typeof OpenBundleOptions.Type;
 
 /** The default {@link BundleLimits}. */
 export const DEFAULT_BUNDLE_LIMITS: ResolvedBundleLimits = {

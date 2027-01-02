@@ -14,7 +14,8 @@ import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import { strFromU8, unzipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
-import { type Block, bytes } from "@thomasfosterau/effect-document";
+import { type Block } from "@thomasfosterau/effect-document/Document";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import { makePptxReader } from "../../packages/core/src/ooxml/pptx/index.ts";
 
 const POI_COMMIT = "064406bd5a2ac5b7e38f060882ffe4b48cc16615";

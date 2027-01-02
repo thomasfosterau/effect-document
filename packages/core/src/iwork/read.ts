@@ -1,9 +1,10 @@
 /**
  * What the Pages, Numbers and Keynote readers share: opening the bundle,
  * walking components object by object, and turning an `IworkError` into the
- * reader's `ParseError` without losing where it happened.
+ * reader's `DocumentParseError` without losing where it happened.
  */
 
+import * as Schema from "effect/Schema";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -12,14 +13,14 @@ import {
   type Content,
   contentToBytes,
   logDiagnostic,
-  ParseError,
+  DocumentParseError,
   SourcePosition,
   type ParseErrorCode,
-} from "../index.ts";
+} from "../io/index.ts";
 import { appOf, type IworkApp } from "./app.ts";
 import type { IworkObject } from "./archive.ts";
 import {
-  type BundleLimits,
+  BundleLimits,
   componentPaths,
   decodeComponent,
   type IworkBundle,
@@ -34,21 +35,22 @@ import {
 } from "./errors.ts";
 import { readPackageMetadata } from "./metadata.ts";
 import type { Objects } from "./objects.ts";
-import { settingOr } from "../io/settings.ts";
+import { setting, settingOr } from "../io/settings.ts";
 
 /** Options shared by the Pages, Numbers and Keynote readers. */
-export interface IworkReaderOptions {
+export const IworkReaderOptions = Schema.Struct({
   /**
    * Skip a component that fails to decode instead of failing the whole read,
    * reporting it as an `iwork.componentSkipped` diagnostic (a warning
    * log record that `convert` collects into its report). Defaults to false.
    */
-  readonly lenient?: Option.Option<boolean>;
+  lenient: setting(Schema.Boolean),
   /** Zip-bomb limits for opening the bundle (see `BundleLimits`). */
-  readonly limits?: Option.Option<BundleLimits>;
-}
+  limits: setting(BundleLimits),
+});
+export type IworkReaderOptions = typeof IworkReaderOptions.Type;
 
-/** The `ParseError` code of each codec failure; an I/O failure has none. */
+/** The `DocumentParseError` code of each codec failure; an I/O failure has none. */
 const IWORK_CODE = {
   NotZip: "InvalidContainer",
   NotIwork: "WrongFormat",
@@ -63,7 +65,7 @@ const IWORK_CODE = {
 const iworkCode = (reason: IworkErrorReason): Option.Option<ParseErrorCode> =>
   reason === "Io" ? Option.none() : Option.some(IWORK_CODE[reason]);
 
-/** Where a codec failure happened, as a `ParseError` position (none when unknown). */
+/** Where a codec failure happened, as a `DocumentParseError` position (none when unknown). */
 const iworkPosition = (error: IworkError): Option.Option<SourcePosition> =>
   Option.isNone(error.component) && Option.isNone(error.objectId) && Option.isNone(error.offset)
     ? Option.none()
@@ -76,11 +78,11 @@ const iworkPosition = (error: IworkError): Option.Option<SourcePosition> =>
       );
 
 /**
- * An `IworkError` as the `ParseError` a reader fails with, its cause kept; the
+ * An `IworkError` as the `DocumentParseError` a reader fails with, its cause kept; the
  * message names the component, object and offset.
  */
-export const toParseError = (format: string, error: IworkError): ParseError =>
-  new ParseError({
+export const toParseError = (format: string, error: IworkError): DocumentParseError =>
+  new DocumentParseError({
     format,
     reason: `Failed to read ${format}: ${error.reason}: ${error.message}`,
     code: iworkCode(error.reason),
@@ -115,7 +117,7 @@ export const openInput = (
   format: IworkApp,
   input: Content,
   options: IworkReaderOptions = {},
-): Effect.Effect<IworkBundle, ParseError> =>
+): Effect.Effect<IworkBundle, DocumentParseError> =>
   Effect.suspend(() =>
     Effect.fromResult(
       Result.mapError(
@@ -200,10 +202,10 @@ export const eachComponent = <A>(
   names: ReadonlyArray<string>,
   options: IworkReaderOptions,
   visit: (obj: IworkObject) => ReadonlyArray<A>,
-): Effect.Effect<Array<ComponentItems<A>>, ParseError> =>
+): Effect.Effect<Array<ComponentItems<A>>, DocumentParseError> =>
   Effect.forEach(
     names,
-    (name): Effect.Effect<ReadonlyArray<ComponentItems<A>>, ParseError> => {
+    (name): Effect.Effect<ReadonlyArray<ComponentItems<A>>, DocumentParseError> => {
       const result = visitComponent(bundle, name, visit);
       if (Result.isSuccess(result)) return Effect.succeed([{ name, items: result.success }]);
       if (settingOr(options.lenient, false))
@@ -229,7 +231,7 @@ export const loadObjects = (
   bundle: IworkBundle,
   options: IworkReaderOptions,
   types: ReadonlySet<number>,
-): Effect.Effect<Objects, ParseError> =>
+): Effect.Effect<Objects, DocumentParseError> =>
   Effect.map(
     eachComponent(
       format,

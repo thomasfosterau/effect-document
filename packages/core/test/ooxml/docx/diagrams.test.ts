@@ -4,14 +4,13 @@ import { strToU8, zipSync } from "fflate";
 import { describe, expect } from "vite-plus/test";
 import {
   bulletList,
-  bytes,
-  collectDiagnostics,
   link,
   para,
   plain,
   str,
   strong,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { makeDocxReader } from "../../../src/ooxml/docx/index.ts";
 
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

@@ -6,16 +6,17 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
-  convert,
   document,
   header,
   para,
   shapeToText,
   str,
   toSlides,
-  trustAs,
-} from "@thomasfosterau/effect-document";
-import { Docx, Pptx } from "@thomasfosterau/effect-document/ooxml";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { convert } from "@thomasfosterau/effect-document/Io";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 
 describe("convert with toSlides", () => {
   it.effect("makes a deck of a Word document", () =>

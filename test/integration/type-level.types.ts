@@ -7,23 +7,23 @@
  */
 
 import * as Option from "effect/Option";
+import { type Document, type TagsOf } from "@thomasfosterau/effect-document/Document";
 import {
   type BlockOf,
   type CellOf,
   type Doc,
-  type Document,
   type FeaturesOf,
   type InlineOf,
   type IsSubProfile,
   Profiles,
   unionProfiles,
   withoutFeatures,
-  type TagsOf,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Docx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Profile";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 type CsvF = FeaturesOf<typeof Profiles.Csv>;
 type SpreadsheetF = FeaturesOf<typeof Profiles.Spreadsheet>;

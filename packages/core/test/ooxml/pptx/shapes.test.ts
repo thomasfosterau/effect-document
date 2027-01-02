@@ -11,15 +11,10 @@ import {
   Attributes,
   type Block,
   blocksToText,
-  bytes,
-  collectDiagnostics,
   ColSpec,
-  type Content,
   type Document,
   document,
-  type FeaturesOf,
   link,
-  narrow,
   para,
   Picture,
   Resource,
@@ -34,9 +29,10 @@ import {
   TableRow,
   TableShape,
   textBox,
-  trustAs,
-} from "@thomasfosterau/effect-document";
-import { Markdown } from "@thomasfosterau/effect-document/profiles";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, narrow, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics, type Content } from "@thomasfosterau/effect-document/Io";
+import { Markdown } from "@thomasfosterau/effect-document/Profiles";
 import { makePptxReader, makePptxWriter, type Pptx } from "../../../src/ooxml/pptx/index.ts";
 import { unplaced } from "./unplaced.ts";
 

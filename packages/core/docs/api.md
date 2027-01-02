@@ -1,8 +1,8 @@
 # API reference
 
-The root entry re-exports everything; the subpaths expose one area each.
+The root entry exports each area below but `Encoding` as a namespace (`import { Document, Io } from "@thomasfosterau/effect-document"`), and each is also a subpath.
 
-## `@thomasfosterau/effect-document/schema`
+## `@thomasfosterau/effect-document/Document`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -223,7 +223,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `tableText` | function | The text of a prose table's cells by row and column, the positions a merged cell covers left empty. |
 | `TableLocator` | type | Where a region is in its document, as a loss entry's path is. |
 
-## `@thomasfosterau/effect-document/profile`
+## `@thomasfosterau/effect-document/Profile`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -266,26 +266,26 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `narrow` | function | Narrow a document so it conforms to `to`, recording everything that had to be dropped or down-converted. |
 | `narrowEffect` | function | Narrow within an Effect. |
 
-## `@thomasfosterau/effect-document/profiles`
+## `@thomasfosterau/effect-document/Profiles`
 
-| Export         | Kind  | Description                    |
-| -------------- | ----- | ------------------------------ |
-| `csvFeatures`  | const | CSV/TSV.                       |
-| `Csv`          | const | The CSV profile.               |
-| `Spreadsheet`  | const | A full spreadsheet (XLSX/ODS). |
-| `Markdown`     | const | Markdown/Wikitext.             |
-| `Html`         | const | HTML/OOXML/ODF prose.          |
-| `Presentation` | const | Presentations (PPTX/Keynote).  |
-| `Full`         | const | The maximal profile.           |
+| Export         | Kind  | Description                                                         |
+| -------------- | ----- | ------------------------------------------------------------------- |
+| `csvFeatures`  | const | CSV/TSV.                                                            |
+| `Csv`          | const | The CSV profile.                                                    |
+| `Spreadsheet`  | const | A full spreadsheet (XLSX/ODS).                                      |
+| `Markdown`     | const | Markdown/Wikitext, wider than `/Markdown`'s `Gfm` and `CommonMark`. |
+| `Html`         | const | HTML/OOXML/ODF prose.                                               |
+| `Presentation` | const | Presentations (PPTX/Keynote).                                       |
+| `Full`         | const | The maximal profile.                                                |
 
-## `@thomasfosterau/effect-document/io`
+## `@thomasfosterau/effect-document/Io`
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `ParseError` | class | A reader failed to parse source content into the document schema. |
-| `ParseErrorCode` | schema | What kind of failure a `ParseError` is, shared by every reader (`InvalidContainer`, `WrongFormat`, `MissingPart`, `Encrypted`, `MalformedXml`, `MalformedBinary`, `MalformedText`, `LimitExceeded`, `Unsupported`). |
+| `DocumentParseError` | class | A reader failed to parse source content into the document schema. |
+| `ParseErrorCode` | schema | What kind of failure a `DocumentParseError` is, shared by every reader (`InvalidContainer`, `WrongFormat`, `MissingPart`, `Encrypted`, `MalformedXml`, `MalformedBinary`, `MalformedText`, `LimitExceeded`, `Unsupported`). |
 | `SourcePosition` | schema | Best-effort source position of a parse failure: `row`, `column`, `part`, `offset`, `component`, `object`, `sheet`, `cell`. |
-| `WriteError` | class | A writer failed to render a document into target content. |
+| `DocumentWriteError` | class | A writer failed to render a document into target content. |
 | `ProfileViolation` | class | A document used features outside a profile's allowed set. |
 | `ConversionError` | class | A conversion pipeline could not be assembled, a bridge step failed, or `onLoss: Option.some("fail")` refused a lossy conversion (its `loss` holds the report). |
 | `Text` | interface | Textual content. |
@@ -295,15 +295,14 @@ The root entry re-exports everything; the subpaths expose one area each.
 | `bytes` | function | Construct binary content. |
 | `contentToText` | function | View any content as a string (bytes are decoded as UTF-8). |
 | `contentToBytes` | function | View any content as bytes (text is encoded as UTF-8). |
-| `Reader` | interface | Parses `Content` into a document of its format's profile, failing with a `ParseError`. |
+| `Reader` | interface | Parses `Content` into a document of its format's profile, failing with a `DocumentParseError`. |
 | `AnyReader` | type | A `Reader` for some (existentially-quantified) profile. |
-| `makeReaderTag` | function | Create a Context tag for a format's Reader service. |
-| `limitNestingDepth` | function | Fail with a `"LimitExceeded"` ParseError when a document nests deeper than `maxDepth` (default `DEFAULT_MAX_NESTING_DEPTH`); otherwise succeed with it unchanged. |
-| `Writer` | interface | Renders a document of its format's profile into `Content`, failing with a `WriteError`. |
+| `makeReader` | function | A `Reader` whose reads are each traced, in a span named `<format>.read`. |
+| `limitNestingDepth` | function | Fail with a `"LimitExceeded"` DocumentParseError when a document nests deeper than `maxDepth` (default `DEFAULT_MAX_NESTING_DEPTH`); otherwise succeed with it unchanged. |
+| `Writer` | interface | Renders a document of its format's profile into `Content`, failing with a `DocumentWriteError`. |
 | `WriteOptions` | interface | Options for one `Writer.write`: `trusted` skips the profile check. |
 | `makeWriter` | function | A `Writer` that narrows a document breaking its profile, and reports it, before rendering. |
 | `AnyWriter` | type | A `Writer` for some (existentially-quantified) profile. |
-| `makeWriterTag` | function | Create a Context tag for a format's Writer service. |
 | `Format` | interface | A format bundle for `convert`, with an optional `sniff`, `extensions` and `mimeTypes` for `detect`. |
 | `AnyFormat` | type | A `Format` for some (existentially-quantified) profiles. |
 | `ConvertOptions` | interface | Options for `convert`. |
@@ -326,7 +325,7 @@ The root entry re-exports everything; the subpaths expose one area each.
 
 Every node class also has a `*Encoded` interface: its JSON form (`ParaEncoded`, `WorksheetEncoded`, …), which is what `Schema.encode` produces.
 
-## `@thomasfosterau/effect-document/encoding`
+## `@thomasfosterau/effect-document/Encoding`
 
 Text encoding detection and decoding, on `@thomasfosterau/effect-ext`'s `/Encoding`, a dependency only this entry loads.
 
@@ -334,7 +333,7 @@ Text encoding detection and decoding, on `@thomasfosterau/effect-ext`'s `/Encodi
 | --- | --- | --- |
 | `detectEncoding` | function | The encoding bytes look like, from their first 64 KiB: a byte-order mark, UTF-16 by its zero bytes, valid UTF-8, or Windows-1252, with a confidence and evidence. Never fails. |
 | `DetectedEncoding` | interface | What `detectEncoding` found: `encoding`, `confidence`, `evidence` and whether there is a byte-order mark (`bom`). |
-| `decodeText` | function | Content as `Text`, decoded strictly with the encoding given or detected, a byte-order mark stripped; fails with a `ParseError` (`MalformedText`, `Unsupported`). |
+| `decodeText` | function | Content as `Text`, decoded strictly with the encoding given or detected, a byte-order mark stripped; fails with a `DocumentParseError` (`MalformedText`, `Unsupported`). |
 | `DecodeTextOptions` | interface | `decodeText`'s options: the `encoding` to decode with. |
 | `ENCODING_NAMES` | const | The encodings `decodeText` takes, by their WHATWG names. |
 | `ENCODING_SAMPLE_BYTES` | const | How much of the input `detectEncoding` looks at: 64 KiB. |

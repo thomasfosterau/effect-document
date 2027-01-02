@@ -9,12 +9,12 @@ import * as Option from "effect/Option";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { contentToText, text } from "@thomasfosterau/effect-document";
+import { Io } from "@thomasfosterau/effect-document";
 import {
   makeCsvReader,
   makeCsvWriter,
   synthesizeDocument,
-} from "@thomasfosterau/effect-document/csv";
+} from "@thomasfosterau/effect-document/Csv";
 
 const program = Effect.fn("streaming")(function* () {
   // --- Synthesize a big CSV-profile document to play with -----------------
@@ -25,14 +25,14 @@ const program = Effect.fn("streaming")(function* () {
   });
 
   const csvContent = yield* makeCsvWriter().write(doc);
-  const csvText = contentToText(csvContent);
+  const csvText = Io.contentToText(csvContent);
   yield* Console.log(`Synthesized CSV: ${csvText.length} characters\n`);
 
   // --- Stream rows without materializing the whole table ------------------
   // Not every Reader can stream, so `readStream` is an Option; the CSV reader's is always there.
   const { readStream } = makeCsvReader();
   const rows = yield* Effect.fromOption(readStream).pipe(
-    Effect.map((read) => read(text(csvText))),
+    Effect.map((read) => read(Io.text(csvText))),
     Effect.orDie,
   );
 

@@ -52,85 +52,153 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./schema": {
-      "types": "./dist/schema.d.ts",
-      "default": "./dist/schema.js"
+    "./Document": {
+      "types": "./dist/Document.d.ts",
+      "default": "./dist/Document.js"
     },
-    "./profile": {
-      "types": "./dist/profile.d.ts",
-      "default": "./dist/profile.js"
+    "./Profile": {
+      "types": "./dist/Profile.d.ts",
+      "default": "./dist/Profile.js"
     },
-    "./profiles": {
-      "types": "./dist/profiles.d.ts",
-      "default": "./dist/profiles.js"
+    "./Profiles": {
+      "types": "./dist/Profiles.d.ts",
+      "default": "./dist/Profiles.js"
     },
-    "./io": {
-      "types": "./dist/io.d.ts",
-      "default": "./dist/io.js"
+    "./Io": {
+      "types": "./dist/Io.d.ts",
+      "default": "./dist/Io.js"
     },
-    "./csv": {
-      "types": "./dist/csv.d.ts",
-      "default": "./dist/csv.js"
+    "./Csv": {
+      "types": "./dist/Csv.d.ts",
+      "default": "./dist/Csv.js"
     },
-    "./rtf": {
-      "types": "./dist/rtf.d.ts",
-      "default": "./dist/rtf.js"
+    "./Rtf": {
+      "types": "./dist/Rtf.d.ts",
+      "default": "./dist/Rtf.js"
     },
-    "./pandoc": {
-      "types": "./dist/pandoc.d.ts",
-      "default": "./dist/pandoc.js"
+    "./Pandoc": {
+      "types": "./dist/Pandoc.d.ts",
+      "default": "./dist/Pandoc.js"
     },
-    "./encoding": {
-      "types": "./dist/encoding.d.ts",
-      "default": "./dist/encoding.js"
+    "./Encoding": {
+      "types": "./dist/Encoding.d.ts",
+      "default": "./dist/Encoding.js"
     },
     "./Markdown": {
       "types": "./dist/Markdown.d.ts",
       "default": "./dist/Markdown.js"
+    },
+    "./Xlsx": {
+      "types": "./dist/Xlsx.d.ts",
+      "default": "./dist/Xlsx.js"
+    },
+    "./Docx": {
+      "types": "./dist/Docx.d.ts",
+      "default": "./dist/Docx.js"
+    },
+    "./Pptx": {
+      "types": "./dist/Pptx.d.ts",
+      "default": "./dist/Pptx.js"
+    },
+    "./Pdf": {
+      "types": "./dist/Pdf.d.ts",
+      "default": "./dist/Pdf.js"
+    },
+    "./PdfCos": {
+      "types": "./dist/PdfCos.d.ts",
+      "default": "./dist/PdfCos.js"
+    },
+    "./Pages": {
+      "types": "./dist/Pages.d.ts",
+      "default": "./dist/Pages.js"
+    },
+    "./Numbers": {
+      "types": "./dist/Numbers.d.ts",
+      "default": "./dist/Numbers.js"
+    },
+    "./Keynote": {
+      "types": "./dist/Keynote.d.ts",
+      "default": "./dist/Keynote.js"
+    },
+    "./IworkCodec": {
+      "types": "./dist/IworkCodec.d.ts",
+      "default": "./dist/IworkCodec.js"
+    },
+    "./schema": {
+      "types": "./dist/Document.d.ts",
+      "default": "./dist/Document.js"
+    },
+    "./profile": {
+      "types": "./dist/Profile.d.ts",
+      "default": "./dist/Profile.js"
+    },
+    "./profiles": {
+      "types": "./dist/Profiles.d.ts",
+      "default": "./dist/Profiles.js"
+    },
+    "./io": {
+      "types": "./dist/Io.d.ts",
+      "default": "./dist/Io.js"
+    },
+    "./csv": {
+      "types": "./dist/Csv.d.ts",
+      "default": "./dist/Csv.js"
+    },
+    "./rtf": {
+      "types": "./dist/Rtf.d.ts",
+      "default": "./dist/Rtf.js"
+    },
+    "./pandoc": {
+      "types": "./dist/Pandoc.d.ts",
+      "default": "./dist/Pandoc.js"
+    },
+    "./encoding": {
+      "types": "./dist/Encoding.d.ts",
+      "default": "./dist/Encoding.js"
     },
     "./ooxml": {
       "types": "./dist/ooxml.d.ts",
       "default": "./dist/ooxml.js"
     },
     "./ooxml/xlsx": {
-      "types": "./dist/ooxml/xlsx.d.ts",
-      "default": "./dist/ooxml/xlsx.js"
+      "types": "./dist/Xlsx.d.ts",
+      "default": "./dist/Xlsx.js"
     },
     "./ooxml/docx": {
-      "types": "./dist/ooxml/docx.d.ts",
-      "default": "./dist/ooxml/docx.js"
+      "types": "./dist/Docx.d.ts",
+      "default": "./dist/Docx.js"
     },
     "./ooxml/pptx": {
-      "types": "./dist/ooxml/pptx.d.ts",
-      "default": "./dist/ooxml/pptx.js"
+      "types": "./dist/Pptx.d.ts",
+      "default": "./dist/Pptx.js"
     },
     "./pdf": {
-      "types": "./dist/pdf.d.ts",
-      "default": "./dist/pdf.js"
+      "types": "./dist/Pdf.d.ts",
+      "default": "./dist/Pdf.js"
     },
     "./pdf/cos": {
-      "types": "./dist/pdf/cos.d.ts",
-      "default": "./dist/pdf/cos.js"
+      "types": "./dist/PdfCos.d.ts",
+      "default": "./dist/PdfCos.js"
     },
     "./iwork": {
       "types": "./dist/iwork.d.ts",
       "default": "./dist/iwork.js"
     },
     "./iwork/pages": {
-      "types": "./dist/iwork/pages.d.ts",
-      "default": "./dist/iwork/pages.js"
+      "types": "./dist/Pages.d.ts",
+      "default": "./dist/Pages.js"
     },
     "./iwork/numbers": {
-      "types": "./dist/iwork/numbers.d.ts",
-      "default": "./dist/iwork/numbers.js"
+      "types": "./dist/Numbers.d.ts",
+      "default": "./dist/Numbers.js"
     },
     "./iwork/keynote": {
-      "types": "./dist/iwork/keynote.d.ts",
-      "default": "./dist/iwork/keynote.js"
+      "types": "./dist/Keynote.d.ts",
+      "default": "./dist/Keynote.js"
     },
     "./iwork/codec": {
-      "types": "./dist/iwork/codec.d.ts",
-      "default": "./dist/iwork/codec.js"
+      "types": "./dist/IworkCodec.d.ts",
+      "default": "./dist/IworkCodec.js"
     },
     "./package.json": "./package.json"
   },

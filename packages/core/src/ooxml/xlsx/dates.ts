@@ -5,7 +5,7 @@
  */
 
 import * as Option from "effect/Option";
-import { cell, dateSerial, type SheetCell } from "../../index.ts";
+import { cell, dateSerial, type SheetCell } from "../../schema/index.ts";
 
 const DAY = 86_400_000;
 /** The days from 1899-12-30 and 1904-01-01, where the two date systems count from, to 1970-01-01. */

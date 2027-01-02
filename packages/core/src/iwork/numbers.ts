@@ -6,32 +6,30 @@
  * can hold several tables, so each table becomes a worksheet.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
+import { document, Worksheet } from "../schema/index.ts";
+import { defineProfile, type Doc, type FeaturesOf, trustAs } from "../profile/index.ts";
 import {
   type Content,
-  defineProfile,
-  type Doc,
-  document,
-  type FeaturesOf,
   type Format,
   logDiagnostic,
-  makeReaderTag,
-  type ParseError,
+  type DocumentParseError,
+  makeReader,
   type Reader,
-  trustAs,
-  Worksheet,
-} from "../index.ts";
+} from "../io/index.ts";
 import { BODY_TYPES, makeBodyReader } from "./body.ts";
 import { withLocation } from "./errors.ts";
 import { decodeUtf8, getBytes, parseMessage } from "./protobuf.ts";
 import {
   attempt,
-  type IworkReaderOptions,
+  IworkReaderOptions,
   loadObjects,
   openInput,
   reportFormatVersion,
@@ -58,10 +56,10 @@ import {
   TABLE_TYPES,
 } from "./tables.ts";
 import { isVarint } from "./varint.ts";
-import { settingOr } from "../io/settings.ts";
+import { checked, setting, settingOr } from "../io/settings.ts";
 import { makeRowReader } from "./rows.ts";
 
-export type { IworkReaderOptions } from "./read.ts";
+export { IworkReaderOptions } from "./read.ts";
 
 /** The features the Numbers profile allows, as a list. */
 export const numbersFeatures = [
@@ -98,13 +96,15 @@ export const Numbers = defineProfile("numbers", numbersFeatures);
 export type NumbersFeature = FeaturesOf<typeof Numbers>;
 
 /** Options of the Numbers reader. */
-export interface NumbersReaderOptions extends IworkReaderOptions {
+export const NumbersReaderOptions = Schema.Struct({
+  ...IworkReaderOptions.fields,
   /**
    * Whether cells keep their number formats, as styles (`true` by default).
    * Without them most cells are plain values, which take less memory.
    */
-  readonly cellStyles?: Option.Option<boolean>;
-}
+  cellStyles: setting(Schema.Boolean),
+});
+export type NumbersReaderOptions = typeof NumbersReaderOptions.Type;
 
 /** A sheet: its name and the objects on it. */
 interface Sheet {
@@ -161,13 +161,14 @@ const sheetsOf = (objects: Objects): ReadonlyArray<Sheet> => {
  * empty worksheet. A component or table that fails to decode fails the read
  * unless `lenient`.
  */
-export const makeNumbersReader = (options: NumbersReaderOptions = {}): Reader<NumbersFeature> => {
+export const makeNumbersReader = (given: NumbersReaderOptions = {}): Reader<NumbersFeature> => {
+  const options = checked(NumbersReaderOptions, given);
   /** What `decode` makes of table `id`; `fallback` when the table is malformed, and `lenient`. */
   const decodeTable = <A>(
     id: bigint,
     decode: () => A,
     fallback: A,
-  ): Effect.Effect<A, ParseError> => {
+  ): Effect.Effect<A, DocumentParseError> => {
     const table = attempt(decode);
     if (Result.isSuccess(table)) return Effect.succeed(table.success);
     const failure = withLocation(table.failure, { objectId: Option.some(id) });
@@ -186,7 +187,7 @@ export const makeNumbersReader = (options: NumbersReaderOptions = {}): Reader<Nu
       : Effect.fail(toParseError("numbers", failure));
   };
 
-  const read = (input: Content): Effect.Effect<Doc<NumbersFeature>, ParseError> =>
+  const read = (input: Content): Effect.Effect<Doc<NumbersFeature>, DocumentParseError> =>
     Effect.gen(function* () {
       const bundle = yield* openInput("numbers", input, options);
       yield* reportFormatVersion("numbers", bundle);
@@ -263,7 +264,7 @@ export const makeNumbersReader = (options: NumbersReaderOptions = {}): Reader<Nu
         ),
       );
     });
-  return { format: "numbers", profile: Numbers, read, readStream: Option.none() };
+  return makeReader({ format: "numbers", profile: Numbers, read, readStream: Option.none() });
 };
 
 /** The Numbers profile (alias of {@link Numbers}). */
@@ -281,7 +282,14 @@ export const format: Format<NumbersFeature> = {
   writer: Option.none(),
 };
 
-/** The Context tag for the Numbers reader, so a program can depend on a Numbers reader and have one provided. */
-export const NumbersReaderTag = makeReaderTag<NumbersFeature>("numbers");
-/** A Layer providing the default Numbers reader for {@link NumbersReaderTag}. */
-export const NumbersReaderLive = Layer.succeed(NumbersReaderTag, makeNumbersReader());
+/** A Numbers reader, as a service: a program that depends on it can have one provided. */
+export class NumbersReader extends Context.Service<NumbersReader, Reader<NumbersFeature>>()(
+  "@thomasfosterau/effect-document/NumbersReader",
+) {
+  /** The Numbers reader with its default options. */
+  static readonly layer = Layer.sync(NumbersReader, () => makeNumbersReader());
+
+  /** A Numbers reader with `options`. */
+  static readonly layerWith = (options: NumbersReaderOptions): Layer.Layer<NumbersReader> =>
+    Layer.sync(NumbersReader, () => makeNumbersReader(options));
+}

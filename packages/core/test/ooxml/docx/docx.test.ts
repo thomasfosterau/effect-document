@@ -10,15 +10,12 @@ import {
   blocksToText,
   BlockQuote,
   bulletList,
-  bytes,
-  collectDiagnostics,
   DEFAULT_MAX_NESTING_DEPTH,
   codeBlock,
   document,
   OrderedList,
   Quoted,
   emph,
-  type FeaturesOf,
   header,
   HorizontalRule,
   type Inline,
@@ -35,8 +32,9 @@ import {
   Span,
   TableCell,
   TableRow,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { Docx, makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 
 type DocxF = FeaturesOf<typeof Docx>;
@@ -238,13 +236,13 @@ const deepTables = (depth: number) => {
 const nestedDocx = (count: number) => makeDocxWriter().write(doc([nestedTables(count)]));
 
 describe("DOCX nesting limit", () => {
-  it.effect("tables nested past maxDepth fail with a LimitExceeded ParseError", () =>
+  it.effect("tables nested past maxDepth fail with a LimitExceeded DocumentParseError", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
         makeDocxReader({ maxDepth: Option.some(10) }).read(yield* nestedDocx(10)),
       );
       expect(error).toMatchObject({
-        _tag: "ParseError",
+        _tag: "DocumentParseError",
         format: "docx",
         code: Option.some("LimitExceeded"),
       });

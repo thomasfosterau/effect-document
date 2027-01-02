@@ -5,21 +5,23 @@ import * as Record from "effect/Record";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import {
-  bytes,
-  collectDiagnostics,
-  type Content,
   type Document,
   type Meta,
   document,
-  type ParseError,
-  type WriteError,
   para,
   Slide,
   SlideShow,
   str,
-  trustAs,
   worksheet,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  collectDiagnostics,
+  type Content,
+  type DocumentParseError,
+  type DocumentWriteError,
+} from "@thomasfosterau/effect-document/Io";
 import { makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 import { makePptxReader, makePptxWriter } from "../../../src/ooxml/pptx/index.ts";
 import { makeXlsxReader, makeXlsxWriter } from "../../../src/ooxml/xlsx/index.ts";
@@ -44,8 +46,8 @@ const FULL = {
 interface Case {
   readonly id: "docx" | "xlsx" | "pptx";
   readonly doc: (meta: Meta) => Document;
-  readonly write: (doc: Document) => Effect.Effect<Content, WriteError>;
-  readonly read: (content: Content) => Effect.Effect<Document, ParseError>;
+  readonly write: (doc: Document) => Effect.Effect<Content, DocumentWriteError>;
+  readonly read: (content: Content) => Effect.Effect<Document, DocumentParseError>;
 }
 
 // The readers and writers are typed by profile; these samples conform to each.

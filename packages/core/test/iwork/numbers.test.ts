@@ -7,12 +7,9 @@ import * as Struct from "effect/Struct";
 import { zipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
-  bytes,
   cellAt,
   CellRichText,
-  collectDiagnostics,
   displayText,
-  type Doc,
   link,
   softBreak,
   str,
@@ -20,7 +17,9 @@ import {
   rowEntries,
   rowsOf,
   type SheetCell,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type Doc } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { chunk } from "../../src/iwork/iwa.ts";
 import * as Numbers from "../../src/iwork/numbers.ts";
 import { ENUMS, FIELDS, TYPE_IDS } from "../../src/iwork/schema.generated.ts";

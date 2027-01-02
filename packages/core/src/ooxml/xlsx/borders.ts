@@ -8,7 +8,7 @@
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
-import { Border, type BorderLine, Borders } from "../../index.ts";
+import { Border, type BorderLine, Borders } from "../../schema/index.ts";
 import { findChild, type XmlElement } from "../shared/xml.ts";
 import { argbOf, colorOf, type Palette } from "./colors.ts";
 

@@ -9,16 +9,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Struct from "effect/Struct";
-import {
-  cell,
-  logDiagnostic,
-  type LossSeverity,
-  MergeRange,
-  type SheetRow,
-  sparseRow,
-  Style,
-  styledCell,
-} from "../index.ts";
+import { cell, MergeRange, type SheetRow, sparseRow, Style, styledCell } from "../schema/index.ts";
+import { type LossSeverity } from "../profile/index.ts";
+import { logDiagnostic } from "../io/index.ts";
 import type { IworkApp } from "./app.ts";
 import { codecError } from "./errors.ts";
 import { type CellFormat, FORMAT_TYPES, makeFormatReader } from "./formats.ts";

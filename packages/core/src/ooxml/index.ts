@@ -1,14 +1,8 @@
-/**
- * effect-document: Office Open XML
- *
- * The OOXML format family - Excel (`Xlsx`), Word (`Docx`) and PowerPoint
- * (`Pptx`) - over shared XML and OPC packaging infrastructure. Each format is
- * also available on its own subpath (`/xlsx`, `/docx`, `/pptx`).
- */
+/** The Office formats under one entry. Deprecated: each has its own (`/Xlsx`, `/Docx`, `/Pptx`). */
 
-/** The XLSX (Excel workbook) reader, writer and format. */
+/** @deprecated Import `@thomasfosterau/effect-document/Xlsx`. */
 export * as Xlsx from "./xlsx/index.ts";
-/** The DOCX (Word document) reader, writer and format. */
+/** @deprecated Import `@thomasfosterau/effect-document/Docx`. */
 export * as Docx from "./docx/index.ts";
-/** The PPTX (PowerPoint presentation) reader, writer and format. */
+/** @deprecated Import `@thomasfosterau/effect-document/Pptx`. */
 export * as Pptx from "./pptx/index.ts";

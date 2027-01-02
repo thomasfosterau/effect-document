@@ -4,6 +4,7 @@
  * counterpart; what the schema has no place for is reported.
  */
 
+import * as Context from "effect/Context";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -24,13 +25,10 @@ import {
   Code,
   CodeBlock,
   ColSpec,
-  type Content,
-  contentToText,
   DEFAULT_MAX_NESTING_DEPTH,
   DefinitionItem,
   DefinitionList,
   Div,
-  type Doc,
   document,
   Emph,
   Figure,
@@ -39,22 +37,17 @@ import {
   Image,
   type Inline,
   inlinesToText,
-  limitNestingDepth,
   LineBlock,
   LineBreak,
   Link,
-  makeReaderTag,
   Math as MathInline,
   Note,
   OrderedList,
   Para,
-  ParseError,
-  type ParseErrorCode,
   Plain,
   Quoted,
   RawBlock,
   RawInline,
-  type Reader,
   SmallCaps,
   SoftBreak,
   Space,
@@ -67,10 +60,19 @@ import {
   Table,
   TableCell,
   TableRow,
-  trustAs,
   Underline,
-} from "../index.ts";
-import { settingOr } from "../io/settings.ts";
+} from "../schema/index.ts";
+import { type Doc, trustAs } from "../profile/index.ts";
+import {
+  type Content,
+  contentToText,
+  limitNestingDepth,
+  DocumentParseError,
+  type ParseErrorCode,
+  makeReader,
+  type Reader,
+} from "../io/index.ts";
+import { checked, limitSetting, settingOr } from "../io/settings.ts";
 import {
   type PandocAlignment,
   type PandocAttr,
@@ -91,13 +93,14 @@ import { FORMAT, makeNotes, type Notes } from "./notes.ts";
 import { Pandoc, type PandocFeature } from "./profile.ts";
 
 /** Options for the Pandoc JSON reader. */
-export interface PandocReaderOptions {
+export const PandocReaderOptions = Schema.Struct({
   /** The deepest nesting read; a deeper document fails with a `"LimitExceeded"` error. Default 128. */
-  readonly maxDepth?: Option.Option<number>;
-}
+  maxDepth: limitSetting,
+});
+export type PandocReaderOptions = typeof PandocReaderOptions.Type;
 
-const failure = (code: ParseErrorCode, reason: string, cause?: unknown): ParseError =>
-  new ParseError({ format: FORMAT, code: Option.some(code), reason, cause });
+const failure = (code: ParseErrorCode, reason: string, cause?: unknown): DocumentParseError =>
+  new DocumentParseError({ format: FORMAT, code: Option.some(code), reason, cause });
 
 // ============================================================================
 // Nodes
@@ -414,7 +417,10 @@ export const isPandocJson = (
 export const isReadableVersion = (version: ReadonlyArray<unknown>): boolean =>
   ReadableApiVersions.some(([major, minor]) => version[0] === major && version[1] === minor);
 
-const checkedJson = (content: Content, maxDepth: number): Result.Result<unknown, ParseError> =>
+const checkedJson = (
+  content: Content,
+  maxDepth: number,
+): Result.Result<unknown, DocumentParseError> =>
   parseJson(contentToText(content).replace(/^\uFEFF/, "")).pipe(
     Result.mapError((cause) => failure("MalformedText", "The input is not JSON", cause)),
     Result.flatMap((json) => {
@@ -446,7 +452,7 @@ const checkedJson = (content: Content, maxDepth: number): Result.Result<unknown,
  * `run`, whose only throw is a stack overflow: a caller who raises `maxDepth`
  * can admit a document deeper than the recursion below holds.
  */
-const withinStack = <A>(run: () => A): Effect.Effect<A, ParseError> =>
+const withinStack = <A>(run: () => A): Effect.Effect<A, DocumentParseError> =>
   Effect.try({
     try: run,
     catch: (cause) =>
@@ -483,17 +489,26 @@ const readPandoc = (content: Content, maxDepth: number) =>
   });
 
 /** Create a Pandoc JSON Reader. */
-export const makePandocReader = (options: PandocReaderOptions = {}): Reader<PandocFeature> => {
+export const makePandocReader = (given: PandocReaderOptions = {}): Reader<PandocFeature> => {
+  const options = checked(PandocReaderOptions, given);
   const maxDepth = settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH);
-  return {
+  return makeReader({
     format: FORMAT,
     profile: Pandoc,
     readStream: Option.none(),
-    read: (content): Effect.Effect<Doc<PandocFeature>, ParseError> => readPandoc(content, maxDepth),
-  };
+    read: (content): Effect.Effect<Doc<PandocFeature>, DocumentParseError> =>
+      readPandoc(content, maxDepth),
+  });
 };
 
-/** The Context tag for the Pandoc JSON reader, so a program can depend on one and have it provided. */
-export const PandocReaderTag = makeReaderTag<PandocFeature>(FORMAT);
-/** A Layer providing the default Pandoc JSON reader for {@link PandocReaderTag}. */
-export const PandocReaderLive = Layer.succeed(PandocReaderTag, makePandocReader());
+/** A Pandoc JSON reader, as a service: a program that depends on it can have one provided. */
+export class PandocReader extends Context.Service<PandocReader, Reader<PandocFeature>>()(
+  "@thomasfosterau/effect-document/PandocReader",
+) {
+  /** The Pandoc JSON reader with its default options. */
+  static readonly layer = Layer.sync(PandocReader, () => makePandocReader());
+
+  /** A Pandoc JSON reader with `options`. */
+  static readonly layerWith = (options: PandocReaderOptions): Layer.Layer<PandocReader> =>
+    Layer.sync(PandocReader, () => makePandocReader(options));
+}

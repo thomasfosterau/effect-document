@@ -9,17 +9,12 @@ import {
   Attributes,
   type Block,
   blocksToText,
-  bytes,
-  collectDiagnostics,
-  defineProfile,
   type Document,
   document,
-  type FeaturesOf,
   Figure,
   Image,
   type Inline,
   Link,
-  narrow,
   Note,
   para,
   Resource,
@@ -27,8 +22,14 @@ import {
   resourceOf,
   resourceUrl,
   str,
+} from "@thomasfosterau/effect-document/Document";
+import {
+  defineProfile,
+  type FeaturesOf,
+  narrow,
   trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { Docx, makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 
 /** The header of a PNG of a size in pixels, all of it that is read. */

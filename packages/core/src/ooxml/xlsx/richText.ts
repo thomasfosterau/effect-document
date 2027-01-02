@@ -20,7 +20,7 @@ import {
   Subscript,
   Superscript,
   Underline,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { decodeXstring } from "./cellText.ts";
 import { findChild, findChildren, type XmlElement } from "../shared/xml.ts";
 

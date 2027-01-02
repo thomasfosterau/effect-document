@@ -4,15 +4,15 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect, test } from "vite-plus/test";
-import { blocksToText, bytes } from "@thomasfosterau/effect-document";
+import { blocksToText } from "@thomasfosterau/effect-document/Document";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import {
   OcrEngine,
   type OcrEngineShape,
   OcrError,
   type OcrImage,
   type OcrWord,
-  PdfOcrReaderLive,
-  PdfReaderTag,
+  PdfReader,
   makePdfReader,
   ocrGlyphs,
 } from "../../src/pdf/index.ts";
@@ -317,7 +317,7 @@ describe("OCR engine", () => {
     }),
   );
 
-  it.effect("an engine failure fails the read with a ParseError naming the page", () =>
+  it.effect("an engine failure fails the read with a DocumentParseError naming the page", () =>
     Effect.gen(function* () {
       const engine: OcrEngineShape = {
         recognize: () => Effect.fail(new OcrError({ reason: "engine crashed" })),
@@ -330,12 +330,12 @@ describe("OCR engine", () => {
     }),
   );
 
-  it.effect("PdfOcrReaderLive builds the reader from the OcrEngine service", () =>
+  it.effect("PdfReader.layerWithOcr builds the reader from the OcrEngine service", () =>
     Effect.gen(function* () {
       const { engine } = fakeEngine(WORDS);
-      const program = Effect.flatMap(PdfReaderTag, (reader) => reader.read(bytes(scan(grayImage))));
+      const program = Effect.flatMap(PdfReader, (reader) => reader.read(bytes(scan(grayImage))));
       const services = yield* Layer.build(
-        PdfOcrReaderLive.pipe(Layer.provide(Layer.succeed(OcrEngine, engine))),
+        PdfReader.layerWithOcr().pipe(Layer.provide(Layer.succeed(OcrEngine, engine))),
       );
       const back = yield* Effect.provideContext(program, services);
       expect(back.blocks.map((block) => blocksToText([block]))).toEqual(["Hello world", "Second"]);

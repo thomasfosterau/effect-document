@@ -6,7 +6,7 @@
  */
 
 import * as Option from "effect/Option";
-import { contentToBytes, type Sniffer } from "../index.ts";
+import { contentToBytes, type Sniffer } from "../io/index.ts";
 import { opensWithObject } from "./cos/file.ts";
 
 /** How far into the input the `%PDF-` header may start. */

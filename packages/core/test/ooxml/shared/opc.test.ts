@@ -6,7 +6,7 @@ import { assert, describe, expect, test } from "vite-plus/test";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
 import { strToU8, zipSync } from "fflate";
-import { bytes, SourcePosition } from "@thomasfosterau/effect-document";
+import { bytes, SourcePosition } from "@thomasfosterau/effect-document/Io";
 import {
   DEFAULT_OPC_LIMITS,
   decodePart,
@@ -20,7 +20,8 @@ import {
 import { makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 import { makePptxReader } from "../../../src/ooxml/pptx/index.ts";
 import { makeXlsxReader, makeXlsxWriter } from "../../../src/ooxml/xlsx/index.ts";
-import { cell, document, para, str, trustAs, worksheet } from "@thomasfosterau/effect-document";
+import { cell, document, para, str, worksheet } from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
 
 const zip = (files: Record<string, string | Uint8Array>) =>
   zipSync(Record.map(files, (value) => (Predicate.isString(value) ? strToU8(value) : value)));
@@ -158,7 +159,7 @@ describe("readers", () => {
       }),
   );
 
-  it.effect("reader limits apply and fail with a ParseError", () =>
+  it.effect("reader limits apply and fail with a DocumentParseError", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
         makeDocxReader({ limits: Option.some({ maxEntrySize: Option.some(10) }) }).read(
@@ -166,7 +167,7 @@ describe("readers", () => {
         ),
       );
       expect(error).toMatchObject({
-        _tag: "ParseError",
+        _tag: "DocumentParseError",
         format: "docx",
         code: Option.some("LimitExceeded"),
       });

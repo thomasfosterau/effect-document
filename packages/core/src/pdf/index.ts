@@ -7,7 +7,7 @@
  */
 
 import * as Option from "effect/Option";
-import { type Format, makeWriter } from "../index.ts";
+import { type Format, makeWriter } from "../io/index.ts";
 import { Pdf, type PdfFeature, PdfWrite, type PdfWriteFeature } from "./profile.ts";
 import { makePdfReader } from "./reader.ts";
 import { makePdfWriter } from "./writer.ts";
@@ -17,10 +17,10 @@ export * from "./profile.ts";
 export * from "./reader.ts";
 export * from "./ocr.ts";
 export * from "./writer.ts";
-export type { PdfFontFamily, PdfFonts } from "./fonts/set.ts";
+export { PdfFontFamily, PdfFonts } from "./fonts/set.ts";
 export { PdfFontError } from "./fonts/sfnt.ts";
 export * from "./sniff.ts";
-export { DEFAULT_PDF_LIMITS, type PdfLimits, type ResolvedPdfLimits } from "./cos/limits.ts";
+export { DEFAULT_PDF_LIMITS, PdfLimits, type ResolvedPdfLimits } from "./cos/limits.ts";
 export { decodeTextString, glyphToUnicode } from "./text/encodings.ts";
 export {
   type PageImage,
@@ -30,7 +30,7 @@ export {
   extractPageText,
 } from "./text/extract.ts";
 export { type Glyph, type PdfFont, loadFont } from "./text/font.ts";
-export { layoutBlocks, type ReadingOrder } from "./text/layout.ts";
+export { layoutBlocks, ReadingOrder } from "./text/layout.ts";
 
 /** The PDF profile. */
 export const profile = Pdf;

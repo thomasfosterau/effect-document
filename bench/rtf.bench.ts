@@ -6,8 +6,9 @@
  *
  * Run with `vp run bench:rtf` (builds first).
  */
-import { contentToText, narrow, text } from "@thomasfosterau/effect-document";
-import { makeRtfReader, makeRtfWriter, Rtf } from "@thomasfosterau/effect-document/rtf";
+import { narrow } from "@thomasfosterau/effect-document/Profile";
+import { contentToText, text } from "@thomasfosterau/effect-document/Io";
+import { makeRtfReader, makeRtfWriter, Rtf } from "@thomasfosterau/effect-document/Rtf";
 import * as Effect from "effect/Effect";
 import { type Group, runGroups } from "./harness.ts";
 import { proseDocument } from "./prose.ts";

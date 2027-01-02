@@ -19,6 +19,7 @@
  * its page makes paragraphs of its own, never headings.
  */
 
+import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Array from "effect/Array";
@@ -40,7 +41,7 @@ import {
   SoftBreak,
   str,
   Strong,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { hasCjk, meetUnspaced } from "./cjk.ts";
 import { inReadingOrder } from "./bidi.ts";
 import { inColumns } from "./columns.ts";
@@ -260,7 +261,8 @@ const buildLines = (page: LaidPage, pageIndex: number, wide = Number.POSITIVE_IN
 };
 
 /** The order text is read in: that of the file's content, or the lines' places on the page. */
-export type ReadingOrder = "content" | "layout";
+export const ReadingOrder = Schema.Literals(["content", "layout"]);
+export type ReadingOrder = typeof ReadingOrder.Type;
 
 /** The gap that may be between two columns, in the size of the text. */
 const WIDE_GAP = 1;

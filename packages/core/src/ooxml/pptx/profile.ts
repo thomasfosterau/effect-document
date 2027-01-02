@@ -13,7 +13,7 @@
  */
 
 import * as Option from "effect/Option";
-import { defineProfile, type FeaturesOf, type ProfileOptions } from "../../index.ts";
+import { defineProfile, type FeaturesOf, type ProfileOptions } from "../../profile/index.ts";
 
 /** The features the PPTX profile allows, as a list. */
 export const pptxFeatures = [

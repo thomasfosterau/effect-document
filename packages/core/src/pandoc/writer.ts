@@ -1,5 +1,6 @@
 /** The Pandoc JSON writer: a document -> the JSON `pandoc -f json` reads. */
 
+import * as Context from "effect/Context";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,23 +13,17 @@ import {
   type Attributes,
   type AttrValue,
   type Block,
-  type BlockOf,
   type ColSpec,
-  type Doc,
   type Inline,
-  type InlineOf,
-  isNodeIn,
   type ListNumberDelim,
   type ListNumberStyle,
-  makeWriter,
-  makeWriterTag,
   type Meta,
   type Table,
   type TableRow,
   type Target,
-  text,
-  type Writer,
-} from "../index.ts";
+} from "../schema/index.ts";
+import { type BlockOf, type Doc, type InlineOf, isNodeIn } from "../profile/index.ts";
+import { makeWriter, text, type Writer } from "../io/index.ts";
 import {
   ApiVersion,
   type PandocAttr,
@@ -366,7 +361,10 @@ export const makePandocWriter = (): Writer<PandocFeature> =>
     }),
   );
 
-/** The Context tag for the Pandoc JSON writer, so a program can depend on one and have it provided. */
-export const PandocWriterTag = makeWriterTag<PandocFeature>(FORMAT);
-/** A Layer providing the default Pandoc JSON writer for {@link PandocWriterTag}. */
-export const PandocWriterLive = Layer.succeed(PandocWriterTag, makePandocWriter());
+/** A Pandoc JSON writer, as a service: a program that depends on it can have one provided. */
+export class PandocWriter extends Context.Service<PandocWriter, Writer<PandocFeature>>()(
+  "@thomasfosterau/effect-document/PandocWriter",
+) {
+  /** The Pandoc JSON writer with its default options. */
+  static readonly layer = Layer.sync(PandocWriter, () => makePandocWriter());
+}

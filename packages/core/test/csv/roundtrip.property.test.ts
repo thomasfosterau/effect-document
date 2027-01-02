@@ -25,7 +25,8 @@ import {
   StandardDialect,
   TsvDialect,
 } from "../../src/csv/index.ts";
-import { document, trustAs, worksheetFromRows } from "../../src/index.ts";
+import { document, worksheetFromRows } from "../../src/schema/index.ts";
+import { trustAs } from "../../src/profile/index.ts";
 
 /** Characters that stress the syntax: separators, quotes, line breaks, edge spaces, a non-ASCII letter. */
 const CHARS = Schema.Literals([",", ";", "\t", '"', "\n", "\r", " ", "a", "b", "é", "1"]);

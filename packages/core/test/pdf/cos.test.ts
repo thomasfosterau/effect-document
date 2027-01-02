@@ -6,7 +6,9 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
-import { blocksToText, bytes, document, para, str, trustAs } from "@thomasfosterau/effect-document";
+import { blocksToText, document, para, str } from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import {
   type PdfFeature,
   extractPageText,

@@ -2,9 +2,9 @@
  * The import graph of each entry point, walked through `src/`: which of the
  * package's dependencies a consumer loads by importing that subpath. The core
  * entries reach none of `fflate`, `@thomasfosterau/effect-ext` (only
- * `/encoding` does) and the optional `@thomasfosterau/effect-parse` peer, so a
+ * `/Encoding` does) and the optional `@thomasfosterau/effect-parse` peer, so a
  * consumer who uses no format bundles none of them and needs no effect-parse
- * installed; `/pdf*` needs no effect-parse.
+ * installed; `/Pdf*` needs no effect-parse.
  * `scripts/check-dist-imports.mjs` checks the same of the built `dist/`.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -82,7 +82,7 @@ class ModuleGraph extends Context.Service<
   ).pipe(Layer.provide(NodeServices.layer));
 }
 
-const coreEntries = ["index", "schema", "profile", "profiles", "io"];
+const coreEntries = ["index", "Document", "Profile", "Profiles", "Io"];
 
 layer(ModuleGraph.layer)("module graph", (it) => {
   it.effect("covers every entry point", () =>
@@ -101,7 +101,7 @@ layer(ModuleGraph.layer)("module graph", (it) => {
       }),
   );
 
-  it.effect.each(["pdf", "pdf/cos"])("%s reaches no effect-parse", (key) =>
+  it.effect.each(["Pdf", "PdfCos"])("%s reaches no effect-parse", (key) =>
     Effect.gen(function* () {
       const graph = yield* ModuleGraph;
       expect(graph.get(key)).not.toContain("@thomasfosterau/effect-parse");
@@ -114,26 +114,26 @@ layer(ModuleGraph.layer)("module graph", (it) => {
       const parse = "@thomasfosterau/effect-parse";
       expect(Object.fromEntries(graph)).toEqual({
         index: [],
-        schema: [],
-        profile: [],
-        profiles: [],
-        io: [],
-        csv: [parse],
-        rtf: [parse],
-        pandoc: [],
-        encoding: ["@thomasfosterau/effect-ext"],
+        Document: [],
+        Profile: [],
+        Profiles: [],
+        Io: [],
+        Csv: [parse],
+        Rtf: [parse],
+        Pandoc: [],
+        Encoding: ["@thomasfosterau/effect-ext"],
         Markdown: [parse],
         ooxml: [parse, "fflate"],
-        "ooxml/xlsx": [parse, "fflate"],
-        "ooxml/docx": [parse, "fflate"],
-        "ooxml/pptx": [parse, "fflate"],
-        pdf: ["fflate"],
-        "pdf/cos": ["fflate"],
+        Xlsx: [parse, "fflate"],
+        Docx: [parse, "fflate"],
+        Pptx: [parse, "fflate"],
+        Pdf: ["fflate"],
+        PdfCos: ["fflate"],
         iwork: [parse, "fflate"],
-        "iwork/pages": [parse, "fflate"],
-        "iwork/numbers": [parse, "fflate"],
-        "iwork/keynote": [parse, "fflate"],
-        "iwork/codec": [parse, "fflate"],
+        Pages: [parse, "fflate"],
+        Numbers: [parse, "fflate"],
+        Keynote: [parse, "fflate"],
+        IworkCodec: [parse, "fflate"],
       });
     }),
   );

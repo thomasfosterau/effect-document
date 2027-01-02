@@ -23,7 +23,7 @@ import {
   textBox,
   toSlides,
   type ToSlidesOptions,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
 
 const callback = (level: 1 | 2 | 3, text: string) => header(level, [str(text)]);
 const predicate = (text: string) => para([str(text)]);

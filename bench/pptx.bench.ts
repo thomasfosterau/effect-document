@@ -8,8 +8,6 @@
  */
 import {
   bulletList,
-  bytes,
-  contentToBytes,
   document,
   para,
   plainText,
@@ -18,9 +16,10 @@ import {
   str,
   strong,
   textBox,
-  trustAs,
-} from "@thomasfosterau/effect-document";
-import { Pptx } from "@thomasfosterau/effect-document/ooxml";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, contentToBytes } from "@thomasfosterau/effect-document/Io";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Effect from "effect/Effect";
 import PptxGenJS from "pptxgenjs";
 import { type Group, rng, runGroups } from "./harness.ts";

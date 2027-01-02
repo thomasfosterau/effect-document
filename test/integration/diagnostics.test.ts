@@ -14,26 +14,24 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import { unzipSync, zipSync } from "fflate";
 import { assert, describe, expect, test } from "vite-plus/test";
+import { cell, document, para, str, worksheet } from "@thomasfosterau/effect-document/Document";
+import {
+  type Diagnostic,
+  type FeaturesOf,
+  lossReport,
+  trustAs,
+} from "@thomasfosterau/effect-document/Profile";
 import {
   bytes,
-  cell,
   collectDiagnostics,
   convert,
-  type Diagnostic,
-  document,
-  type FeaturesOf,
   type Format,
   logDiagnostic,
-  lossReport,
-  para,
-  str,
-  trustAs,
-  worksheet,
-} from "@thomasfosterau/effect-document";
-import { Keynote } from "@thomasfosterau/effect-document/iwork";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
-import * as Xlsx from "@thomasfosterau/effect-document/ooxml/xlsx";
+} from "@thomasfosterau/effect-document/Io";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 
 /** Convert an RTF paragraph of `words` to PDF. */
 const rtfToPdf = (words: string) =>

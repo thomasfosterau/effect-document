@@ -19,18 +19,22 @@ pnpm add @thomasfosterau/effect-parse
 
 ```ts
 import * as Effect from "effect/Effect";
-import { contentToText, convert, text } from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Xlsx } from "@thomasfosterau/effect-document/ooxml";
+import { Io } from "@thomasfosterau/effect-document";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 
 const roundTrip = Effect.gen(function* () {
-  const { content: workbook } = yield* convert({
+  const { content: workbook } = yield* Io.convert({
     from: Csv.format,
     to: Xlsx.format,
-    input: text("product,price\nLaptop,999.99\n"),
+    input: Io.text("product,price\nLaptop,999.99\n"),
   });
-  const { content, loss } = yield* convert({ from: Xlsx.format, to: Csv.format, input: workbook });
-  return { csv: contentToText(content), lossless: loss.isLossless };
+  const { content, loss } = yield* Io.convert({
+    from: Xlsx.format,
+    to: Csv.format,
+    input: workbook,
+  });
+  return { csv: Io.contentToText(content), lossless: loss.isLossless };
 });
 ```
 
@@ -40,15 +44,17 @@ No format is on the root entry, so importing it loads none of them.
 
 | Entry | What it is |
 | --- | --- |
-| `.` (also `/schema`, `/profile`, `/profiles`, `/io`) | The document schema, profiles with `widen` / `narrow` and loss reports, and the `Reader` / `Writer` / `Format` / `convert` pipeline |
-| `/csv` | CSV and TSV |
-| `/ooxml` (also `/ooxml/xlsx`, `/ooxml/docx`, `/ooxml/pptx`) | XLSX, DOCX and PPTX |
-| `/rtf` | RTF |
-| `/pdf` (also `/pdf/cos`) | PDF, on a self-contained PDF object layer |
-| `/pandoc` | Pandoc's JSON document model |
-| `/iwork` (also `/iwork/pages`, `/iwork/numbers`, `/iwork/keynote`, `/iwork/codec`) | Experimental, read-only Keynote, Pages and Numbers |
-| `/Markdown` | Markdown (CommonMark, GitHub's extensions, footnotes and maths) to a typed syntax tree; not yet a format `convert` takes |
-| `/encoding` | Text encoding detection and strict decoding |
+| `.`: the namespaces `Document`, `Profile`, `Profiles` and `Io`, each also a subpath (`/Document`, …) | The document schema, profiles with `widen` / `narrow` and loss reports, and the `Reader` / `Writer` / `Format` / `convert` pipeline |
+| `/Csv` | CSV and TSV |
+| `/Xlsx`, `/Docx`, `/Pptx` | XLSX, DOCX and PPTX |
+| `/Rtf` | RTF |
+| `/Pdf` (also `/PdfCos`) | PDF, on a self-contained PDF object layer |
+| `/Pandoc` | Pandoc's JSON document model |
+| `/Pages`, `/Numbers`, `/Keynote` (also `/IworkCodec`) | Experimental, read-only Keynote, Pages and Numbers |
+| `/Markdown` | Markdown as GitHub renders it, and CommonMark; also their typed syntax tree |
+| `/Encoding` | Text encoding detection and strict decoding |
+
+The lowercase subpaths (`/csv`, `/ooxml`, `/ooxml/xlsx`, `/pdf/cos` and so on) are deprecated names for the same modules, and go in the next minor version.
 
 ## Guides
 

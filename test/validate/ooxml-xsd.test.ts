@@ -45,9 +45,11 @@ import {
   table,
   TableCell,
   TableRow,
-  trustAs,
-} from "@thomasfosterau/effect-document";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import { type AnyWriter, type Family, writeSamples } from "../samples.ts";
 import { DCTERMS_XSD, DC_XSD, XML_XSD } from "./xsd-stubs.ts";
 

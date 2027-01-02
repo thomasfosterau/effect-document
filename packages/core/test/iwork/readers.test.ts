@@ -6,13 +6,13 @@ import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { zipSync } from "fflate";
+import { blocksToText } from "@thomasfosterau/effect-document/Document";
 import {
-  blocksToText,
   bytes,
   collectDiagnostics,
   type Content,
-  type ParseError,
-} from "@thomasfosterau/effect-document";
+  type DocumentParseError,
+} from "@thomasfosterau/effect-document/Io";
 import { ComponentPathOrder, openBundle } from "../../src/iwork/bundle.ts";
 import { isIworkError } from "../../src/iwork/errors.ts";
 import { chunk } from "../../src/iwork/iwa.ts";
@@ -28,7 +28,7 @@ const storageIwa = (id: number, text: string): Uint8Array =>
   chunk(new Uint8Array(record(id, [{ type: 2001, payload: lenField(3, utf8(text)) }])));
 
 /** The reason of the `IworkError` behind a reader's failure. */
-const failureReason = (read: Effect.Effect<unknown, ParseError>) =>
+const failureReason = (read: Effect.Effect<unknown, DocumentParseError>) =>
   Effect.gen(function* () {
     const result = yield* Effect.result(read);
 

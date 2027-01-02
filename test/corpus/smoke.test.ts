@@ -1,7 +1,7 @@
 /**
  * Corpus smoke mode: every reader over every file of its format in the
  * fetched corpora (`corpora.json`, fetched by `vp run corpora:fetch` into
- * `.corpora/`). A reader may reject a file with a `ParseError`; it must never
+ * `.corpora/`). A reader may reject a file with a `DocumentParseError`; it must never
  * die (a defect) or hang past the timeout. The suite skips when no
  * corpus has been fetched. Read rates per format, and every rejected file with
  * its reason, go to `.corpora/report.json` and the console.
@@ -24,19 +24,28 @@ import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
-import { bytes, type Content, detect, type ParseError } from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { makeCsvReader } from "@thomasfosterau/effect-document/csv";
-import { Keynote, Numbers, Pages } from "@thomasfosterau/effect-document/iwork";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import { makePdfReader } from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
-import { makeRtfReader } from "@thomasfosterau/effect-document/rtf";
+import {
+  bytes,
+  type Content,
+  detect,
+  type DocumentParseError,
+} from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import { makeCsvReader } from "@thomasfosterau/effect-document/Csv";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Numbers from "@thomasfosterau/effect-document/Numbers";
+import * as Pages from "@thomasfosterau/effect-document/Pages";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import { makePdfReader } from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
+import { makeRtfReader } from "@thomasfosterau/effect-document/Rtf";
 
 /** What the smoke run needs of a reader, whatever its profile. */
 interface AnyReader {
-  readonly read: (input: Content) => Effect.Effect<unknown, ParseError>;
+  readonly read: (input: Content) => Effect.Effect<unknown, DocumentParseError>;
 }
 
 /** The reader for each file extension the corpora hold. */
@@ -316,7 +325,7 @@ layer(Corpus.layer.pipe(Layer.provideMerge(NodeServices.layer)))("corpus smoke",
   );
 
   it.effect.each(WITH_CORPUS)(
-    "every .%s file reads or fails with a ParseError, without a defect or a hang",
+    "every .%s file reads or fails with a DocumentParseError, without a defect or a hang",
     (format, ctx) =>
       Effect.gen(function* () {
         const { files, tallies } = yield* Corpus;

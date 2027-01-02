@@ -18,7 +18,7 @@ import {
   resourceIdOf,
   type Resources,
   resourceUrl,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { emuOf, inches } from "./lengths.ts";
 import type { OpcReader } from "./opc.ts";
 import { getAttr, type XmlElement } from "./xml.ts";

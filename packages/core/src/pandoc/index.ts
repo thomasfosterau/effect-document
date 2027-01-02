@@ -6,7 +6,7 @@
  */
 
 import * as Option from "effect/Option";
-import { type Format } from "../index.ts";
+import { type Format } from "../io/index.ts";
 import { FORMAT } from "./notes.ts";
 import { Pandoc, type PandocFeature } from "./profile.ts";
 import { makePandocReader } from "./reader.ts";
@@ -15,12 +15,7 @@ import { makePandocWriter } from "./writer.ts";
 
 export * from "./ast.ts";
 export * from "./profile.ts";
-export {
-  makePandocReader,
-  PandocReaderLive,
-  type PandocReaderOptions,
-  PandocReaderTag,
-} from "./reader.ts";
+export { makePandocReader, PandocReader, PandocReaderOptions } from "./reader.ts";
 export * from "./sniff.ts";
 export * from "./writer.ts";
 

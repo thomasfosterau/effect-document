@@ -15,7 +15,7 @@ import {
   TableCell,
   tableGrid,
   TableRow,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { type CellAlign, commonAlign, ownAlign } from "../shared/aligns.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/index.ts";
 import type { Box } from "./boxes.ts";

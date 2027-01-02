@@ -6,7 +6,7 @@
  */
 
 import * as Option from "effect/Option";
-import type { ListNumberDelim, ListNumberStyle } from "../../index.ts";
+import type { ListNumberDelim, ListNumberStyle } from "../../schema/index.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
 const intAttr = (el: XmlElement, name: string): Option.Option<number> =>

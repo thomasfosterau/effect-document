@@ -5,7 +5,6 @@ import * as Effect from "effect/Effect";
 import {
   blocksToText,
   bulletList,
-  convert,
   document,
   header,
   link,
@@ -14,12 +13,12 @@ import {
   str,
   strong,
   table,
-  trustAs,
-  type FeaturesOf,
-} from "@thomasfosterau/effect-document";
-import { Docx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs, type FeaturesOf } from "@thomasfosterau/effect-document/Profile";
+import { convert } from "@thomasfosterau/effect-document/Io";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 const report = trustAs<FeaturesOf<typeof Docx.profile>>(
   document([

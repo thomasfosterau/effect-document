@@ -8,7 +8,7 @@ import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { escapeAttr } from "../shared/index.ts";
-import type { Placeholder, Shape } from "../../index.ts";
+import type { Placeholder, Shape } from "../../schema/index.ts";
 import { type Box, upright, xfrmXml } from "./boxes.ts";
 import type { Frame } from "./frame.ts";
 import { TITLE_PLACEHOLDER_TYPES } from "./profile.ts";

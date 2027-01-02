@@ -3,12 +3,12 @@ import { layer } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { zipSync } from "fflate";
 import { describe, expect } from "vite-plus/test";
+import { lossReport } from "@thomasfosterau/effect-document/Profile";
 import {
   bytes,
   collectDiagnostics,
-  lossReport,
-  type ParseError,
-} from "@thomasfosterau/effect-document";
+  type DocumentParseError,
+} from "@thomasfosterau/effect-document/Io";
 import { chunk } from "../../src/iwork/iwa.ts";
 import * as Keynote from "../../src/iwork/keynote.ts";
 import * as Numbers from "../../src/iwork/numbers.ts";
@@ -40,7 +40,7 @@ const numbersOf = (version: ReadonlyArray<number>): Uint8Array =>
   });
 
 /** The diagnostics a read reports. */
-const diagnosticsOf = (read: Effect.Effect<unknown, ParseError>) =>
+const diagnosticsOf = (read: Effect.Effect<unknown, DocumentParseError>) =>
   Effect.map(collectDiagnostics(read), ([, found]) => found);
 
 layer(NodeServices.layer)((it) => {

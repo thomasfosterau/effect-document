@@ -1,7 +1,8 @@
 /** Gathering what a read or write couldn't keep, one diagnostic per kind of issue. */
 
 import * as Effect from "effect/Effect";
-import { type Diagnostic, type DiagnosticSeverity, logDiagnostics } from "../index.ts";
+import { type Diagnostic, type DiagnosticSeverity } from "../profile/index.ts";
+import { logDiagnostics } from "../io/index.ts";
 
 /** The format's id, which its errors and diagnostics carry. */
 export const FORMAT = "pandoc-json";

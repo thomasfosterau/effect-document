@@ -6,7 +6,7 @@
  */
 
 import * as Option from "effect/Option";
-import { type Format } from "../index.ts";
+import { type Format } from "../io/index.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import { makeRtfReader } from "./reader.ts";
 import { makeRtfWriter } from "./writer.ts";

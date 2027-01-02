@@ -23,9 +23,9 @@ import {
   para,
   plainText,
   str,
-  trustAs,
   Underline,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
 import { type PdfFeature, makePdfWriter } from "../../src/pdf/index.ts";
 import {
   PdfFile,

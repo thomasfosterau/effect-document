@@ -42,7 +42,7 @@ import {
   type Shape,
   type Worksheet,
   denseRows,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
 
 // ============================================================================
 // The normal form
@@ -56,13 +56,13 @@ export type Token =
   | { readonly _tag: "Code"; readonly text: string; readonly marks: string };
 
 /** A normalised spreadsheet cell: its kind and value as text. */
-export interface NormalCell {
+interface NormalCell {
   readonly _tag: string;
   readonly value: string;
 }
 
 /** A normalised slide shape. */
-export interface NormalShape {
+interface NormalShape {
   readonly _tag: string;
   readonly placeholder: string;
   readonly content: ReadonlyArray<NormalBlock>;

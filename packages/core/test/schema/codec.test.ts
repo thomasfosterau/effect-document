@@ -51,7 +51,7 @@ import {
   textBox,
   withSheetComments,
   worksheet,
-} from "../../src/index.ts";
+} from "../../src/schema/index.ts";
 
 const callback = (): Para => para([new Str({ text: "x" })]);
 

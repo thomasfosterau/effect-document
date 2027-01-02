@@ -5,7 +5,7 @@
  */
 
 import * as Option from "effect/Option";
-import { type Block, ColSpec, Table, TableCell, TableRow } from "../index.ts";
+import { type Block, ColSpec, Table, TableCell, TableRow } from "../schema/index.ts";
 
 /** An alignment a paragraph sets. `\ql` is the default, and written by most programs on every paragraph. */
 export type Align = "right" | "center";

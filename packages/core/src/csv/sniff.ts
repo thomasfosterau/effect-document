@@ -8,7 +8,7 @@ import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
-import type { Content, Sniff, Sniffer } from "../index.ts";
+import type { Content, Sniff, Sniffer } from "../io/index.ts";
 import type { CsvDialect } from "./dialect.ts";
 import { readCsvRows } from "./reader.ts";
 

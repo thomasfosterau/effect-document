@@ -2,7 +2,7 @@
 
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { contentToText, type Sniffer } from "../index.ts";
+import { contentToText, type Sniffer } from "../io/index.ts";
 
 /** The RTF sniffer: certain when the content, after a BOM and white space, opens with `{\rtf`. */
 export const sniffRtf: Sniffer = (content) => {

@@ -1,6 +1,6 @@
 /**
  * Mutation fuzzing: every reader, fed seeded mutations of a valid file
- * of its format, ends in `Success` or a typed `ParseError`, never a defect.
+ * of its format, ends in `Success` or a typed `DocumentParseError`, never a defect.
  * Zip-based formats are mutated inside an entry (the XML or IWA), not in the
  * zip's own bytes, so the corruption reaches the reader rather than the CRC
  * check. A failing case names its format, seed and mutation, so it replays.
@@ -21,31 +21,36 @@ import { describe, expect } from "vite-plus/test";
 import {
   blocksToText,
   bulletList,
-  bytes,
   cell,
-  type Content,
   document,
   type Document,
   header,
   link,
   para,
-  type ParseError,
   slide,
   slideShow,
   str,
   strong,
   table,
-  text,
   textBox,
-  trustAs,
   worksheet,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Keynote } from "@thomasfosterau/effect-document/iwork";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  type Content,
+  type DocumentParseError,
+  text,
+} from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 /**
  * How many mutations each format gets on every test run: enough to catch a
@@ -136,7 +141,7 @@ const bytesOf = (content: Content): Uint8Array =>
 
 interface Case {
   readonly format: string;
-  readonly read: (c: Content) => Effect.Effect<Document, ParseError>;
+  readonly read: (c: Content) => Effect.Effect<Document, DocumentParseError>;
   /** A valid file of the format; a failure to make it is a defect of the test. */
   readonly sample: Effect.Effect<Uint8Array, never, FileSystem.FileSystem | Path.Path>;
   /** Whether to mutate inside a zip entry. */
@@ -201,6 +206,13 @@ const CASES: ReadonlyArray<Case> = [
     asText: true,
   },
   {
+    format: "markdown",
+    read: Markdown.makeMarkdownReader().read,
+    sample: Effect.orDie(Effect.map(Markdown.makeMarkdownWriter().write(trustAs(PROSE)), bytesOf)),
+    zip: false,
+    asText: true,
+  },
+  {
     format: "pdf",
     read: Pdf.makePdfReader().read,
     sample: Effect.orDie(Effect.map(Pdf.makePdfWriter().write(trustAs(PROSE)), bytesOf)),
@@ -252,7 +264,7 @@ const defectAt = (current: Case, sample: Uint8Array, seed: number) => {
 layer(NodeServices.layer)((it) => {
   describe("mutation fuzzing", () => {
     it.effect.each(CASES)(
-      "$format: every mutated input reads or fails with a ParseError",
+      "$format: every mutated input reads or fails with a DocumentParseError",
       (current) =>
         Effect.gen(function* () {
           const sample = yield* current.sample;

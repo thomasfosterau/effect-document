@@ -18,14 +18,10 @@ import {
   blocksNestingDepth,
   blocksToText,
   cellToText,
-  collectFeatures,
   document,
   inlinesToText,
-  limitNestingDepth,
-  narrow,
   nestingDepth,
   para,
-  Profiles,
   Str,
   table,
   TableShape,
@@ -34,7 +30,9 @@ import {
   slideShow,
   CellRichText,
   DEFAULT_MAX_NESTING_DEPTH,
-} from "../../src/index.ts";
+} from "../../src/schema/index.ts";
+import { collectFeatures, narrow, Profiles } from "../../src/profile/index.ts";
+import { limitNestingDepth } from "../../src/io/index.ts";
 
 const DEEP = 20_000;
 
@@ -98,12 +96,12 @@ describe("deep nesting", () => {
     expect(nestingDepth(document([slideShow([slide([shape])])]))).toBe(3 + 5); // SlideShow > TableShape > Table > 3 quotes > Para > Str
   });
 
-  it.effect("limitNestingDepth fails with a LimitExceeded ParseError", () =>
+  it.effect("limitNestingDepth fails with a LimitExceeded DocumentParseError", () =>
     Effect.gen(function* () {
       const deep = document([quoted(DEFAULT_MAX_NESTING_DEPTH)]);
       const error = yield* Effect.flip(limitNestingDepth("test", deep));
       expect(error).toMatchObject({
-        _tag: "ParseError",
+        _tag: "DocumentParseError",
         format: "test",
         code: Option.some("LimitExceeded"),
       });

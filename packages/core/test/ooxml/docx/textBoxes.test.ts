@@ -3,12 +3,8 @@ import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect } from "vite-plus/test";
-import {
-  type Block,
-  blocksToText,
-  bytes,
-  collectDiagnostics,
-} from "@thomasfosterau/effect-document";
+import { type Block, blocksToText } from "@thomasfosterau/effect-document/Document";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { makeDocxReader } from "../../../src/ooxml/docx/index.ts";
 
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

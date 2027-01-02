@@ -8,7 +8,6 @@ import { strFromU8, unzipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
   document,
-  type FeaturesOf,
   link,
   type Meta,
   para,
@@ -19,8 +18,8 @@ import {
   slideShow,
   str,
   textBox,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
 import { makePptxReader, makePptxWriter, type Pptx } from "../../../src/ooxml/pptx/index.ts";
 
 const ph = (placeholderType: string, idx?: number, geometry?: ShapeGeometry) =>

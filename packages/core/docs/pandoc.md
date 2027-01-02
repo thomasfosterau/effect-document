@@ -1,4 +1,4 @@
-# Pandoc JSON (`/pandoc`)
+# Pandoc JSON (`/Pandoc`)
 
 [Pandoc](https://pandoc.org)'s document model in its JSON form, which `pandoc -t json` writes and `pandoc -f json` reads: a reader and a writer for the `Pandoc` profile, which is every prose block and inline with ids, classes and key/value attributes. Through the `pandoc` program it connects this package to every format Pandoc converts (Markdown, HTML, LaTeX, EPUB, Org, Typst and so on). It needs no peer dependency, and doesn't run `pandoc` itself.
 
@@ -6,18 +6,19 @@
 
 ```ts
 import * as Effect from "effect/Effect";
-import { bytes, contentToText, convert } from "@thomasfosterau/effect-document";
-import { Docx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
+import { Io } from "@thomasfosterau/effect-document";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 
 // then: pandoc -f json -t markdown
 const docxToPandoc = (file: Uint8Array) =>
-  Effect.map(convert({ from: Docx.format, to: Pandoc.format, input: bytes(file) }), ({ content }) =>
-    contentToText(content),
+  Effect.map(
+    Io.convert({ from: Docx.format, to: Pandoc.format, input: Io.bytes(file) }),
+    ({ content }) => Io.contentToText(content),
   );
 ```
 
-The reader takes API versions 1.22 to 1.24 (Pandoc 2.11 and later) and fails with an `"Unsupported"` `ParseError` on any other. The writer writes `Pandoc.ApiVersion`, 1.23.1, which Pandoc 3.0 and later read.
+The reader takes API versions 1.22 to 1.24 (Pandoc 2.11 and later) and fails with an `"Unsupported"` `DocumentParseError` on any other. The writer writes `Pandoc.ApiVersion`, 1.23.1, which Pandoc 3.0 and later read.
 
 ## Mapping
 
@@ -41,7 +42,7 @@ Each name in brackets is a diagnostic, with the code `pandoc-json.<name>`, that 
 
 ## API reference
 
-### `@thomasfosterau/effect-document/pandoc`
+### `@thomasfosterau/effect-document/Pandoc`
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -50,11 +51,10 @@ Each name in brackets is a diagnostic, with the code `pandoc-json.<name>`, that 
 | `pandocFeatures` | const | The features the Pandoc profile allows, as a list. |
 | `PandocFeature` | type | The features the Pandoc profile allows, as a type. |
 | `makePandocReader` | function | Create a Pandoc JSON Reader. |
-| `PandocReaderOptions` | interface | Options for the reader: `maxDepth`, the deepest nesting read. |
+| `PandocReaderOptions` | schema | Options for the reader: `maxDepth`, the deepest nesting read. |
 | `makePandocWriter` | function | Create a Pandoc JSON Writer. |
 | `sniffPandoc` | const | The Pandoc JSON sniffer for `detect`: an object with `pandoc-api-version`, `meta` and `blocks`. |
-| `PandocReaderTag`, `PandocWriterTag` | const | The Context tags for the reader and the writer. |
-| `PandocReaderLive`, `PandocWriterLive` | const | Layers providing the default reader and writer. |
+| `PandocReader`, `PandocWriter` | class | The reader and the writer as services. `layer` provides the default one, and the reader's `layerWith` one with options. |
 | `ApiVersion` | const | The `pandoc-types` API version written. |
 | `ReadableApiVersions` | const | The API versions read, by their first two numbers. |
 | `PandocDocument`, `PandocBlock`, `PandocInline`, `PandocMetaValue`, `PandocAttr`, `PandocTarget`, `PandocCitation` | schema and type | Pandoc's model in its JSON form, for working with it directly. |

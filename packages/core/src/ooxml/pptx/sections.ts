@@ -4,7 +4,7 @@
  */
 
 import * as Option from "effect/Option";
-import type { Slide } from "../../index.ts";
+import type { Slide } from "../../schema/index.ts";
 import { escapeAttr, findChild, findChildren, getAttr, type XmlElement } from "../shared/index.ts";
 
 const NS_P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main";

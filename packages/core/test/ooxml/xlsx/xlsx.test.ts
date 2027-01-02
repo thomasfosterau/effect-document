@@ -9,7 +9,6 @@ import * as Result from "effect/Result";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Block,
-  bytes,
   cell,
   cellToText,
   denseRows,
@@ -17,12 +16,12 @@ import {
   rowEntries,
   rowsOf,
   sheetExtent,
-  type Doc,
   document,
-  trustAs,
   worksheet,
   Worksheet,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type Doc, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import {
   makeXlsxReader,
   makeXlsxWriter,
@@ -30,7 +29,7 @@ import {
   type XlsxFeature,
   type XlsxReadFeature,
 } from "../../../src/ooxml/xlsx/index.ts";
-import { Spreadsheet } from "@thomasfosterau/effect-document/profiles";
+import { Spreadsheet } from "@thomasfosterau/effect-document/Profiles";
 
 type SpreadsheetF = XlsxFeature;
 
@@ -275,7 +274,7 @@ describe("XLSX reader sparse worksheets", () => {
       );
       // A10 and J10 valued (Z10 is style-only): a row ten positions wide
       const error = yield* Effect.flip(makeXlsxReader({ maxCells: Option.some(9) }).read(xlsx));
-      expect(error._tag).toBe("ParseError");
+      expect(error._tag).toBe("DocumentParseError");
       expect(error.reason).toContain("maxCells");
       const ws = worksheets(yield* makeXlsxReader({ maxCells: Option.some(10) }).read(xlsx))[0]!;
       expect(held(ws)).toBe(2);
@@ -309,7 +308,7 @@ describe("XLSX reader sparse worksheets", () => {
         { name: "C", xml: sheet },
       ]);
       const error = yield* Effect.flip(makeXlsxReader({ maxCells: Option.some(14) }).read(xlsx));
-      expect(error._tag).toBe("ParseError");
+      expect(error._tag).toBe("DocumentParseError");
       expect(error.reason).toContain('"C"');
       expect(error.reason).toContain("maxCells");
       const read = worksheets(yield* makeXlsxReader({ maxCells: Option.some(15) }).read(xlsx));

@@ -8,20 +8,12 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import { describe, expect, test } from "vite-plus/test";
-import {
-  blocksToText,
-  convert,
-  defineProfile,
-  document,
-  Image,
-  narrow,
-  para,
-  str,
-  text,
-} from "@thomasfosterau/effect-document";
-import { HorizontalRule } from "@thomasfosterau/effect-document/schema";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+import { blocksToText, document, Image, para, str } from "@thomasfosterau/effect-document/Document";
+import { defineProfile, narrow } from "@thomasfosterau/effect-document/Profile";
+import { convert, text } from "@thomasfosterau/effect-document/Io";
+import { HorizontalRule } from "@thomasfosterau/effect-document/Document";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 const Prose = defineProfile("prose", ["block.para", "inline.str", "inline.space"]);
 

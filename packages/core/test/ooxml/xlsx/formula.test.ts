@@ -1,4 +1,15 @@
+import { it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import { describe, expect, test } from "vite-plus/test";
+import { CellFormula, document, rowsOf, worksheet } from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  makeXlsxReader,
+  makeXlsxWriter,
+  type XlsxFeature,
+} from "@thomasfosterau/effect-document/Xlsx";
 import {
   renameSheetReferences,
   sheetRenames,
@@ -46,3 +57,22 @@ describe("renameSheetReferences", () => {
     expect(renameSheetReferences(formula, renames)).toBe(formula);
   });
 });
+
+const formula = (source: string) => new CellFormula({ formula: source, result: Option.some(5) });
+
+it.effect("a written workbook's formulas follow the worksheets it renames", () =>
+  Effect.gen(function* () {
+    const content = yield* makeXlsxWriter().write(
+      trustAs<XlsxFeature>(
+        document([worksheet("S::A", [[formula("'S::B'!A1")]]), worksheet("S::B", [[5]])]),
+      ),
+    );
+    const { blocks } = yield* makeXlsxReader().read(content);
+
+    expect(
+      blocks.flatMap((sheet) =>
+        Predicate.isTagged(sheet, "Worksheet") ? rowsOf(sheet).map((row) => row.cells) : [],
+      ),
+    ).toEqual([[formula("'S__B'!A1")], [5]]);
+  }),
+);

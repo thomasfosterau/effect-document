@@ -99,7 +99,7 @@ export interface PlacedCell {
  *
  * @example
  * ```ts
- * import { table, tableGrid } from "@thomasfosterau/effect-document"
+ * import { table, tableGrid } from "@thomasfosterau/effect-document/Document"
  *
  * tableGrid(table({ rows: [[[], []]] })).map((row) => row.map((c) => c.column)) // [[0, 1]]
  * ```

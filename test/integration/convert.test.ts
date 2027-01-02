@@ -6,20 +6,12 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Logger from "effect/Logger";
 import * as References from "effect/References";
-import {
-  cell,
-  contentToText,
-  convert,
-  denseRows,
-  document,
-  type FeaturesOf,
-  text,
-  trustAs,
-  worksheet,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import * as Xlsx from "@thomasfosterau/effect-document/ooxml/xlsx";
-import { makeXlsxReader, makeXlsxWriter } from "@thomasfosterau/effect-document/ooxml/xlsx";
+import { cell, denseRows, document, worksheet } from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { contentToText, convert, text } from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import { makeXlsxReader, makeXlsxWriter } from "@thomasfosterau/effect-document/Xlsx";
 
 type SpreadsheetF = FeaturesOf<typeof Xlsx.profile>;
 

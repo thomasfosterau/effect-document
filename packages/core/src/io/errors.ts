@@ -30,7 +30,7 @@ export const SourcePosition = Schema.Struct({
 export type SourcePosition = typeof SourcePosition.Type;
 
 /**
- * What kind of failure a {@link ParseError} is, shared by every reader
+ * What kind of failure a {@link DocumentParseError} is, shared by every reader
  * so a caller can branch on it rather than on the message:
  * - `InvalidContainer`: the archive itself is unreadable (not a zip);
  * - `WrongFormat`: a valid container or file of another format (a DOCX read
@@ -57,37 +57,37 @@ export const ParseErrorCode = Schema.Literals([
   "LimitExceeded",
   "Unsupported",
 ]);
-/** What kind of failure a {@link ParseError} is, as a type. */
+/** What kind of failure a {@link DocumentParseError} is, as a type. */
 export type ParseErrorCode = typeof ParseErrorCode.Type;
 
 /** A reader failed to parse source content into the document schema. */
-export class ParseError extends Schema.TaggedError<ParseError, { readonly brand: unique symbol }>()(
-  "ParseError",
-  {
-    /** The format identifier of the reader that failed (e.g. "csv", "xlsx"). */
-    format: Schema.String,
-    reason: Schema.String,
-    /**
-     * A machine-readable failure class (see {@link ParseErrorCode}); none
-     * when a reader can't classify the failure.
-     */
-    code: optionField(ParseErrorCode),
-    /** Best-effort source position of the failure. */
-    position: optionField(SourcePosition),
-    cause: Schema.optional(Schema.Unknown),
-  },
-) {}
+export class DocumentParseError extends Schema.TaggedError<
+  DocumentParseError,
+  { readonly brand: unique symbol }
+>()("DocumentParseError", {
+  /** The format identifier of the reader that failed (e.g. "csv", "xlsx"). */
+  format: Schema.String,
+  reason: Schema.String,
+  /**
+   * A machine-readable failure class (see {@link ParseErrorCode}); none
+   * when a reader can't classify the failure.
+   */
+  code: optionField(ParseErrorCode),
+  /** Best-effort source position of the failure. */
+  position: optionField(SourcePosition),
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 /** A writer failed to render a document into target content. */
-export class WriteError extends Schema.TaggedError<WriteError, { readonly brand: unique symbol }>()(
-  "WriteError",
-  {
-    /** The format identifier of the writer that failed. */
-    format: Schema.String,
-    reason: Schema.String,
-    cause: Schema.optional(Schema.Unknown),
-  },
-) {}
+export class DocumentWriteError extends Schema.TaggedError<
+  DocumentWriteError,
+  { readonly brand: unique symbol }
+>()("DocumentWriteError", {
+  /** The format identifier of the writer that failed. */
+  format: Schema.String,
+  reason: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
 
 /**
  * A document used features outside a profile's allowed set. Carries the exact

@@ -6,7 +6,7 @@
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { settingOr } from "../../io/settings.ts";
+import { limitSetting, settingOr } from "../../io/settings.ts";
 import { optionField } from "../../schema/attributes.ts";
 
 /** A stream could not be decoded: the filter that failed and why. */
@@ -29,24 +29,25 @@ export class PdfFilterError extends Schema.TaggedError<
  * take the {@link DEFAULT_PDF_LIMITS} value. The sizes match the zip-based
  * formats' `maxEntrySize` and `maxTotalSize`.
  */
-export interface PdfLimits {
+export const PdfLimits = Schema.Struct({
   /** The most bytes any one stream may decode to, at each of its filters. Defaults to 256 MiB. */
-  readonly maxStreamSize?: Option.Option<number>;
+  maxStreamSize: limitSetting,
   /**
    * The most bytes a file's streams may decode to, in total. Image data
    * given to an OCR engine is left out, as it is decoded one image at a time. Defaults to 512 MiB.
    */
-  readonly maxTotalSize?: Option.Option<number>;
+  maxTotalSize: limitSetting,
   /** The most filters one stream may be encoded with. Defaults to 8. */
-  readonly maxFilters?: Option.Option<number>;
+  maxFilters: limitSetting,
   /**
    * The most work reading a file's text may repeat, counted in operators and
    * characters: painting a Form XObject again, each time after the first, and
    * replacing text that is inside a marked span (`/ActualText`). Nested forms
    * multiply, so a few small ones can ask for any amount. Defaults to 10 million.
    */
-  readonly maxRepeatedWork?: Option.Option<number>;
-}
+  maxRepeatedWork: limitSetting,
+});
+export type PdfLimits = typeof PdfLimits.Type;
 
 /** {@link PdfLimits} with every limit filled in. */
 export interface ResolvedPdfLimits {

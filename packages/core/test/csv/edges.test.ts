@@ -9,7 +9,8 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import { assert, describe, expect } from "vite-plus/test";
-import { rowCellsOf, text } from "../../src/index.ts";
+import { rowCellsOf } from "../../src/schema/index.ts";
+import { text } from "../../src/io/index.ts";
 import {
   type CsvDialect,
   makeCsvReader,

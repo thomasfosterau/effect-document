@@ -11,13 +11,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { pipe } from "effect/Function";
 import {
-  bytes,
   cell,
   document,
   Document,
   encodeDocument,
-  isTruncated,
-  type ParseError,
   type SheetCell,
   SheetRow,
   type WorksheetRow,
@@ -26,12 +23,17 @@ import {
   rowEntries,
   sheetRow,
   sparseRow,
-  text,
-  trustAs,
   Worksheet,
   worksheet,
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  isTruncated,
+  type DocumentParseError,
+  text,
   SourcePosition,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Io";
 import {
   type CsvDialect,
   type CsvFeature,
@@ -747,10 +749,10 @@ const chunksOf = (source: string, size: number): ReadonlyArray<string> =>
   );
 /** A scan's rows, or its failure's reason and position. */
 const outcome = (
-  result: Result.Result<ReadonlyArray<ReadonlyArray<string>>, ParseError>,
+  result: Result.Result<ReadonlyArray<ReadonlyArray<string>>, DocumentParseError>,
 ):
   | { readonly rows: ReadonlyArray<ReadonlyArray<string>> }
-  | Pick<ParseError, "reason" | "position"> =>
+  | Pick<DocumentParseError, "reason" | "position"> =>
   Result.match(result, {
     onSuccess: (rows) => ({ rows: [...rows] }),
     onFailure: ({ reason, position }) => ({ reason, position }),
@@ -761,7 +763,7 @@ const scanWhole = (source: string, options: Parameters<typeof scanCsv>[2]) =>
   );
 
 /** A scan's rows, or its failure's reason. */
-const scanOutcome = (result: Result.Result<ScannedTable, ParseError>) =>
+const scanOutcome = (result: Result.Result<ScannedTable, DocumentParseError>) =>
   Result.match(result, {
     onSuccess: (scannedTable): Result.Result<ReadonlyArray<ReadonlyArray<string>>, string> =>
       Result.succeed(scannedTable.rows),
@@ -858,7 +860,7 @@ const readOutcome = (options: CsvReaderOptions, csv: string) =>
       {
         onSuccess: (doc) => ({ doc }),
         onFailure: (error) => ({
-          reason: Predicate.isTagged(error, "ParseError") ? error.reason : error.message,
+          reason: Predicate.isTagged(error, "DocumentParseError") ? error.reason : error.message,
         }),
       },
     );
@@ -1361,7 +1363,7 @@ describe("CSV stream scanner", () => {
       const ok = yield* collect(["h1,h2\n1,", "2\n"], { treatFirstRowAsHeader: Option.some(true) });
       expect(Result.isSuccess(ok) && [...ok.success]).toEqual([["1", "2"]]);
       const bad = yield* collect(["h1,h2\n1\n"], { treatFirstRowAsHeader: Option.some(true) });
-      expect(Result.isFailure(bad) && bad.failure._tag).toBe("ParseError");
+      expect(Result.isFailure(bad) && bad.failure._tag).toBe("DocumentParseError");
     }),
   );
 
@@ -1577,7 +1579,7 @@ describe("CSV writer", () => {
           trustAs<CsvFeature>(document([far])),
         ),
       );
-      expect(error).toMatchObject({ _tag: "WriteError", format: "csv" });
+      expect(error).toMatchObject({ _tag: "DocumentWriteError", format: "csv" });
       expect(error.reason).toContain("maxFields");
       // padded to a rectangle it is 17 billion fields, past the default
       const padded = yield* Effect.flip(
@@ -1594,7 +1596,7 @@ describe("CSV writer", () => {
         Stream.runCollect(renderCsvStream(Stream.make(wide), { maxFields: Option.some(10) })),
       );
       assert(Result.isFailure(result));
-      expect(result.failure).toMatchObject({ _tag: "WriteError" });
+      expect(result.failure).toMatchObject({ _tag: "DocumentWriteError" });
     }),
   );
 

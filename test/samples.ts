@@ -25,8 +25,6 @@ import {
   DefinitionList,
   Div,
   document,
-  type Content,
-  type Doc,
   type Document,
   type Feature,
   Figure,
@@ -74,12 +72,12 @@ import {
   TableShape,
   TextBox,
   textBox,
-  trustAs,
   Underline,
   worksheet,
   Worksheet,
-  type WriteError,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type Doc, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { type Content, type DocumentWriteError } from "@thomasfosterau/effect-document/Io";
 
 const callback = (text: string) => new Str({ text });
 
@@ -103,7 +101,7 @@ const INLINE: Partial<Record<Feature, Inline>> = {
   }),
   "inline.code": new Code({ text: "x" }),
   "inline.math": new Math({ mathType: "inline", text: "x" }),
-  "inline.rawInline": new RawInline({ format: "html", text: "x" }),
+  "inline.rawInline": new RawInline({ format: "html", text: "<wbr>" }),
   "inline.link": new Link({ content: [callback("x")], target: { url: "https://example.com/" } }),
   "inline.image": new Image({ alt: [callback("x")], target: { url: "x.png" } }),
   "inline.note": new Note({ content: [para([callback("x")])] }),
@@ -350,7 +348,7 @@ export const sampleFor = (feature: Feature, family: Family): Option.Option<Docum
 /** What a suite needs of a writer, with its profile erased (writers are contravariant in it). */
 export interface AnyWriter {
   readonly profile: { readonly features: ReadonlySet<Feature> };
-  readonly write: (doc: Doc<never>) => Effect.Effect<Content, WriteError>;
+  readonly write: (doc: Doc<never>) => Effect.Effect<Content, DocumentWriteError>;
 }
 
 /** A feature's sample document and the bytes a writer made of it. */
@@ -364,7 +362,7 @@ export interface WrittenSample {
 export const writeSamples = (
   writer: AnyWriter,
   family: Family,
-): Effect.Effect<ReadonlyArray<WrittenSample>, WriteError> =>
+): Effect.Effect<ReadonlyArray<WrittenSample>, DocumentWriteError> =>
   Effect.map(
     Effect.forEach(
       [...writer.profile.features],

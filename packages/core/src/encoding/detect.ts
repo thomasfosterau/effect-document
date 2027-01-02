@@ -12,7 +12,7 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { Encoding } from "@thomasfosterau/effect-ext/Encoding";
-import { type Content, ParseError, SourcePosition, text, type Text } from "../index.ts";
+import { type Content, DocumentParseError, SourcePosition, text, type Text } from "../io/index.ts";
 
 /** How much of the input {@link detectEncoding} looks at: the first 64 KiB, as `detect`'s sniffers do. */
 export const ENCODING_SAMPLE_BYTES = 64 * 1024;
@@ -166,13 +166,13 @@ export interface DecodeTextOptions {
   readonly encoding?: Encoding.EncodingName;
 }
 
-/** A decoding failure as the `ParseError` a reader would give, positioned at the byte it failed at. */
+/** A decoding failure as the `DocumentParseError` a reader would give, positioned at the byte it failed at. */
 const decodeFailure =
   (encoding: Encoding.EncodingName) =>
-  (error: Encoding.DecodeError | Encoding.UnsupportedEncodingError): ParseError =>
+  (error: Encoding.DecodeError | Encoding.UnsupportedEncodingError): DocumentParseError =>
     Match.valueTags(error, {
       DecodeError: (entry) =>
-        new ParseError({
+        new DocumentParseError({
           format: "text",
           reason: `not valid ${encoding} at byte ${entry.offset}: ${entry.message}`,
           code: Option.some("MalformedText"),
@@ -180,7 +180,7 @@ const decodeFailure =
           cause: entry,
         }),
       UnsupportedEncodingError: (entry) =>
-        new ParseError({
+        new DocumentParseError({
           format: "text",
           reason: `cannot decode ${encoding}: ${entry.message}`,
           code: Option.some("Unsupported"),
@@ -192,7 +192,7 @@ const decodeFailure =
  * `content` as text, decoded with `options.encoding` or else the encoding
  * {@link detectEncoding} detects, a byte-order mark stripped. The decoding is
  * strict, as the readers are lossless: a byte sequence the encoding doesn't
- * define fails with a `ParseError` of code `MalformedText` positioned at the
+ * define fails with a `DocumentParseError` of code `MalformedText` positioned at the
  * offset of the byte that breaks it, never a U+FFFD, and an encoding nothing
  * here can decode (a CJK one with neither a platform decoder nor its tables)
  * fails with code `Unsupported`. Text content
@@ -207,7 +207,7 @@ const decodeFailure =
 export const decodeText = (
   content: Content,
   options: DecodeTextOptions = {},
-): Effect.Effect<Text, ParseError> =>
+): Effect.Effect<Text, DocumentParseError> =>
   Predicate.isTagged(content, "Text")
     ? Effect.succeed(content)
     : Effect.gen(function* () {

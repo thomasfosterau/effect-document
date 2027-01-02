@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { assert, describe, expect, test } from "vite-plus/test";
-import { SlideSize } from "@thomasfosterau/effect-document";
+import { SlideSize } from "@thomasfosterau/effect-document/Document";
 import { decodeComponent, type IworkBundle, openBundle } from "../../src/iwork/bundle.ts";
 import { codecError } from "../../src/iwork/errors.ts";
 import { dataInfoOf, METADATA_COMPONENT, readPackageMetadata } from "../../src/iwork/metadata.ts";

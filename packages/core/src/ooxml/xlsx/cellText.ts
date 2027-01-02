@@ -9,7 +9,7 @@ import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { cell, type CellRichText, type SheetCell } from "../../index.ts";
+import { cell, type CellRichText, type SheetCell } from "../../schema/index.ts";
 
 /** A shared string: its text, or a `CellRichText` for an `<si>` of formatted runs. */
 export type SharedString = string | CellRichText;

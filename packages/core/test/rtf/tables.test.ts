@@ -8,10 +8,7 @@ import {
   type Block,
   blocksToText,
   ColSpec,
-  collectDiagnostics,
-  contentToText,
   document,
-  type FeaturesOf,
   header,
   inlinesToText,
   para,
@@ -19,9 +16,9 @@ import {
   Table,
   TableCell,
   TableRow,
-  text,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { collectDiagnostics, contentToText, text } from "@thomasfosterau/effect-document/Io";
 import { makeRtfReader, makeRtfWriter, Rtf } from "../../src/rtf/index.ts";
 
 const doc = (blocks: ReadonlyArray<Block>) => trustAs<FeaturesOf<typeof Rtf>>(document(blocks));

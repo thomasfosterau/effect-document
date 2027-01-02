@@ -7,13 +7,13 @@ import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
-  type Diagnostic,
   FontProps,
   type HorizontalAlign,
   type SheetCell,
   Style,
   type VerticalAlign,
-} from "../../index.ts";
+} from "../../schema/index.ts";
+import { type Diagnostic } from "../../profile/index.ts";
 import { escapeAttr } from "../shared/xml.ts";
 import { borderColors, borderXml, NO_BORDER } from "./borders.ts";
 import { argbOf } from "./colors.ts";

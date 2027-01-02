@@ -1,7 +1,8 @@
 import { describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { expect } from "vite-plus/test";
-import { blocksToText, bytes, collectDiagnostics } from "@thomasfosterau/effect-document";
+import { blocksToText } from "@thomasfosterau/effect-document/Document";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { makePdfReader } from "../../src/pdf/index.ts";
 import {
   flateEncode,

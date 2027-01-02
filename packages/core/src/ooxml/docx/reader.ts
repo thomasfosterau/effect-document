@@ -14,6 +14,8 @@
  * and a page break ends the paragraph.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import { sniffOpc } from "../shared/sniff.ts";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -26,10 +28,7 @@ import {
   Attributes,
   type Block,
   CodeBlock,
-  type Content,
-  contentToBytes,
   DEFAULT_MAX_NESTING_DEPTH,
-  type Doc,
   document,
   Emph,
   Figure,
@@ -37,15 +36,10 @@ import {
   type Inline,
   inlinesToText,
   LineBreak,
-  limitNestingDepth,
-  logDiagnostics,
   Link,
-  makeReaderTag,
   Note,
   Para,
-  ParseError,
   Plain,
-  type Reader,
   SmallCaps,
   Span,
   str,
@@ -56,14 +50,22 @@ import {
   Table,
   TableCell,
   TableRow,
-  trustAs,
-  type Diagnostic,
   Underline,
+} from "../../schema/index.ts";
+import { type Doc, trustAs, type Diagnostic } from "../../profile/index.ts";
+import {
+  type Content,
+  contentToBytes,
+  limitNestingDepth,
+  logDiagnostics,
+  DocumentParseError,
+  makeReader,
+  type Reader,
   type Sniffer,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import {
   requiredXml,
-  type OpcLimits,
+  OpcLimits,
   OpcReader,
   readPackageMeta,
   type XmlElement,
@@ -92,20 +94,21 @@ import {
 import { childInt, childVal, leftIndent, Numbering } from "./numbering.ts";
 import { outlineLevel, ParagraphStyles } from "./paragraphStyles.ts";
 import { diagramsRead } from "../shared/diagrams.ts";
-import { settingOr } from "../../io/settings.ts";
+import { checked, limitSetting, setting, settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the DOCX reader: zip resource limits and the nesting-depth limit. */
-export interface DocxReaderOptions {
+export const DocxReaderOptions = Schema.Struct({
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  readonly limits?: Option.Option<OpcLimits>;
+  limits: setting(OpcLimits),
   /**
    * The deepest nesting (e.g. tables and text boxes inside one another) the reader accepts before
-   * failing with a `"LimitExceeded"` ParseError. Defaults to
+   * failing with a `"LimitExceeded"` DocumentParseError. Defaults to
    * `DEFAULT_MAX_NESTING_DEPTH` (128).
    */
-  readonly maxDepth?: Option.Option<number>;
-}
+  maxDepth: limitSetting,
+});
+export type DocxReaderOptions = typeof DocxReaderOptions.Type;
 
 /** Main-part content types this reader accepts. */
 const MAIN_CONTENT_TYPES = [
@@ -1062,9 +1065,10 @@ const headingsRaised = (count: number): ReadonlyArray<Diagnostic> =>
       ];
 
 /** Create a DOCX Reader. */
-export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeature> => {
+export const makeDocxReader = (given: DocxReaderOptions = {}): Reader<DocxFeature> => {
+  const options = checked(DocxReaderOptions, given);
   const maxDepth = settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH);
-  const read = (input: Content): Effect.Effect<Doc<DocxFeature>, ParseError> =>
+  const read = (input: Content): Effect.Effect<Doc<DocxFeature>, DocumentParseError> =>
     Effect.try({
       try: () => {
         const pkg = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
@@ -1139,7 +1143,7 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
       },
       catch: (cause) =>
         cause instanceof NestingLimit
-          ? new ParseError({
+          ? new DocumentParseError({
               format: "docx",
               code: Option.some("LimitExceeded"),
               reason: `Document nests more than ${maxDepth} levels deep (maxDepth)`,
@@ -1149,13 +1153,8 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
       Effect.tap(({ diagnostics }) => logDiagnostics(diagnostics)),
       Effect.flatMap(({ doc }) => limitNestingDepth("docx", doc, maxDepth)),
     );
-  return { format: "docx", profile: Docx, read, readStream: Option.none() };
+  return makeReader({ format: "docx", profile: Docx, read, readStream: Option.none() });
 };
-
-/** The Context tag for the DOCX reader, so a program can depend on a DOCX reader and have one provided. */
-export const DocxReaderTag = makeReaderTag<DocxFeature>("docx");
-/** A Layer providing the default DOCX reader for {@link DocxReaderTag}. */
-export const DocxReaderLive = Layer.succeed(DocxReaderTag, makeDocxReader());
 
 /**
  * The DOCX sniffer, for `detect`: a zip whose main part (found as
@@ -1168,3 +1167,15 @@ export const sniffDocx: Sniffer = (content) =>
     fallback: "word/document.xml",
     contentTypes: MAIN_CONTENT_TYPES,
   });
+
+/** A DOCX reader, as a service: a program that depends on it can have one provided. */
+export class DocxReader extends Context.Service<DocxReader, Reader<DocxFeature>>()(
+  "@thomasfosterau/effect-document/DocxReader",
+) {
+  /** The DOCX reader with its default options. */
+  static readonly layer = Layer.sync(DocxReader, () => makeDocxReader());
+
+  /** A DOCX reader with `options`. */
+  static readonly layerWith = (options: DocxReaderOptions): Layer.Layer<DocxReader> =>
+    Layer.sync(DocxReader, () => makeDocxReader(options));
+}

@@ -7,20 +7,19 @@ import {
   type Block,
   blocksToText,
   bulletList,
-  bytes,
-  collectDiagnostics,
   document,
   OrderedList,
   para,
   plainText,
   str,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import {
   type DocxFeature,
   makeDocxReader,
   makeDocxWriter,
-} from "@thomasfosterau/effect-document/ooxml/docx";
+} from "@thomasfosterau/effect-document/Docx";
 
 const WORDPROCESSING = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`;
 const PKG = "http://schemas.openxmlformats.org/package/2006/relationships";

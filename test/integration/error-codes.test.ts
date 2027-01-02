@@ -1,5 +1,5 @@
 /**
- * Every reader classifies its failures with the same `ParseError` codes,
+ * Every reader classifies its failures with the same `DocumentParseError` codes,
  * so a caller can branch on `code` instead of the message, and a
  * failure's `position` says where it happened when the reader knows.
  */
@@ -10,30 +10,27 @@ import { describe, expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import { strToU8, zipSync } from "fflate";
+import { type Document, document, para, str } from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
 import {
   bytes,
   type Content,
-  type Document,
-  type ParseError,
+  type DocumentParseError,
   type ParseErrorCode,
-  type WriteError,
-  document,
-  para,
-  str,
+  type DocumentWriteError,
   text,
-  trustAs,
-} from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import { Keynote } from "@thomasfosterau/effect-document/iwork";
-import { makeDocxReader, makeDocxWriter } from "@thomasfosterau/effect-document/ooxml/docx";
-import { makePptxReader } from "@thomasfosterau/effect-document/ooxml/pptx";
-import { makeXlsxReader } from "@thomasfosterau/effect-document/ooxml/xlsx";
+} from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import { makeDocxReader, makeDocxWriter } from "@thomasfosterau/effect-document/Docx";
+import { makePptxReader } from "@thomasfosterau/effect-document/Pptx";
+import { makeXlsxReader } from "@thomasfosterau/effect-document/Xlsx";
 
 /** A reader's failure for `input`. */
 const failure = (
-  reader: { readonly read: (c: Content) => Effect.Effect<Document, ParseError> },
+  reader: { readonly read: (c: Content) => Effect.Effect<Document, DocumentParseError> },
   input: Content,
 ) => Effect.flip(reader.read(input));
 
@@ -45,7 +42,7 @@ const DOCX = makeDocxWriter().write(trustAs(document([para([str("hi")])])));
 
 /** A reader's failure for the package `input` writes. */
 const failureOf = <E>(
-  reader: { readonly read: (c: Content) => Effect.Effect<Document, ParseError> },
+  reader: { readonly read: (c: Content) => Effect.Effect<Document, DocumentParseError> },
   input: Effect.Effect<Content, E>,
 ) => Effect.flatMap(input, (content) => failure(reader, content));
 
@@ -82,7 +79,11 @@ const TRUNCATED = Effect.map(DOCX, (docx) =>
 );
 
 const CASES: ReadonlyArray<
-  readonly [string, () => Effect.Effect<ParseError, Document | WriteError>, ParseErrorCode]
+  readonly [
+    string,
+    () => Effect.Effect<DocumentParseError, Document | DocumentWriteError>,
+    ParseErrorCode,
+  ]
 > = [
   [
     "OOXML: bytes that aren't a zip",
@@ -140,11 +141,11 @@ const CASES: ReadonlyArray<
   ],
 ];
 
-describe("ParseError codes", () => {
+describe("DocumentParseError codes", () => {
   it.effect.each(CASES)("%s", ([, fail, code]) =>
     Effect.gen(function* () {
       const error = yield* fail();
-      expect(error._tag).toBe("ParseError");
+      expect(error._tag).toBe("DocumentParseError");
       expect(error.code).toEqual(Option.some(code));
     }),
   );

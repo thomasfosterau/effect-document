@@ -8,7 +8,6 @@ import { strFromU8, unzipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
   document,
-  type FeaturesOf,
   para,
   placeholder,
   type Shape,
@@ -20,8 +19,8 @@ import {
   TableShape,
   textBox,
   TextBox,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
 import { makePptxWriter, type Pptx } from "../../../src/ooxml/pptx/index.ts";
 
 const HEIGHT = 6_858_000;

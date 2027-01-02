@@ -9,7 +9,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { type Format, ParseError, makeWriter, WriteError } from "../index.ts";
+import { type Format, DocumentParseError, makeWriter, DocumentWriteError } from "../io/index.ts";
 import { Csv } from "../profile/profiles.ts";
 import { settingOr } from "../io/settings.ts";
 import { makeCsvReader, type CsvFeature, type CsvReaderOptions } from "./reader.ts";
@@ -58,8 +58,13 @@ const tsvReader = makeCsvReader({ dialect: Option.some(TsvDialect) });
 const tsvWriter = makeCsvWriter({ dialect: Option.some(TsvDialect) });
 
 /** A CSV reader's failure on TSV input, naming the format the caller asked for. */
-const asTsvParseError = ({ reason, code, position, cause }: ParseError): ParseError =>
-  new ParseError({ format: "tsv", reason, code, position, cause });
+const asTsvParseError = ({
+  reason,
+  code,
+  position,
+  cause,
+}: DocumentParseError): DocumentParseError =>
+  new DocumentParseError({ format: "tsv", reason, code, position, cause });
 
 /** The TSV (tab-separated values) format bundle. */
 export const tsvFormat: Format<CsvFeature> = {
@@ -82,7 +87,7 @@ export const tsvFormat: Format<CsvFeature> = {
     makeWriter("tsv", Csv, (doc) =>
       Effect.mapError(
         tsvWriter.write(doc, { trusted: Option.some(true) }),
-        ({ reason, cause }) => new WriteError({ format: "tsv", reason, cause }),
+        ({ reason, cause }) => new DocumentWriteError({ format: "tsv", reason, cause }),
       ),
     ),
   ),

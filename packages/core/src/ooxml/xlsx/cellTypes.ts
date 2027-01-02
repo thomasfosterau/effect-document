@@ -6,7 +6,13 @@
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { cell, type CellFormula, cellToText, type FontProps, type SheetCell } from "../../index.ts";
+import {
+  cell,
+  type CellFormula,
+  cellToText,
+  type FontProps,
+  type SheetCell,
+} from "../../schema/index.ts";
 import { cellOfText, decodeXstring, type SharedString } from "./cellText.ts";
 import { serialOf } from "./dates.ts";
 import { renameSheetReferences, type SheetRenames } from "./formula.ts";

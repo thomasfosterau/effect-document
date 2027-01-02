@@ -1,33 +1,28 @@
 /**
- * effect-document
+ * effect-document: one document schema for prose, spreadsheets and
+ * presentations, profiles that name the part of it each format supports, and
+ * the pipeline that converts between them.
  *
- * A type-safe, profile-based universal document schema and conversion toolkit.
- *
- * - `schema/`  - the universal document AST (prose + spreadsheet + presentation),
- *                the attribute model, and the feature taxonomy.
- * - `profile/` - named subsets of the schema, phantom-typed `Doc<F>` documents,
- *                conformance checking, and the `widen`/`narrow` transforms.
- * - `io/`      - profile-typed Reader/Writer/Format abstractions, errors, and
- *                the `convert` pipeline.
- *
- * Formats live on their own subpaths, never on this barrel, so importing
- * this entry loads no format: `@thomasfosterau/effect-document/csv`
- * (CSV/TSV), `/ooxml` (xlsx/docx/pptx), `/rtf`, `/pdf` and `/iwork`
- * (Pages/Numbers/Keynote).
+ * Each format has an entry of its own (`/Csv`, `/Xlsx`, `/Docx`, `/Pptx`,
+ * `/Rtf`, `/Pdf`, `/Pandoc`, `/Pages`, `/Numbers`, `/Keynote`), so this one
+ * loads none of them:
  *
  * ```ts
- * import { convert, text } from "@thomasfosterau/effect-document";
- * import * as Csv from "@thomasfosterau/effect-document/csv";
- * import { Xlsx } from "@thomasfosterau/effect-document/ooxml";
- * const { content } = yield* convert({ from: Csv.format, to: Xlsx.format, input: text("a,b\n1,2") });
+ * import { Io } from "@thomasfosterau/effect-document";
+ * import * as Csv from "@thomasfosterau/effect-document/Csv";
+ * import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+ * const { content } = yield* Io.convert({ from: Csv.format, to: Xlsx.format, input: Io.text("a,b\n1,2") });
  * ```
  */
 
-// The universal document schema
-export * from "./schema/index.ts";
+/** The document: its nodes, their attributes, builders, sheets, slides, resources and JSON codec. */
+export * as Document from "./schema/index.ts";
 
-// The profile / subset system
-export * from "./profile/index.ts";
+/** Profiles: named subsets of the schema, `Doc<F>`, conformance checks, `widen` and `narrow`. */
+export * as Profile from "./profile/index.ts";
 
-// The IO layer (Reader/Writer/Format, content, errors, convert)
-export * from "./io/index.ts";
+/** The built-in profiles (`Csv`, `Spreadsheet`, `Markdown`, `Html`, `Presentation`, `Full`). */
+export * as Profiles from "./profile/profiles.ts";
+
+/** Readers, writers and formats, their errors, and `convert`, `detect` and `preview`. */
+export * as Io from "./io/index.ts";

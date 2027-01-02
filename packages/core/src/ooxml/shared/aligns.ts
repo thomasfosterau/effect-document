@@ -1,7 +1,7 @@
 /** A table's alignment, which Office has on its cells' paragraphs, and a document on its columns too. */
 
 import * as Option from "effect/Option";
-import type { ColSpec } from "../../index.ts";
+import type { ColSpec } from "../../schema/index.ts";
 
 /** How a cell's text is aligned, where the table says so. */
 export type CellAlign = Option.Option<"left" | "right" | "center">;

@@ -19,7 +19,7 @@
  */
 
 import * as Option from "effect/Option";
-import { cell, type PlainRow, type RowCell } from "../index.ts";
+import { cell, type PlainRow, type RowCell } from "../schema/index.ts";
 import { fastEachRecord, type FastPlan, type FastScanEnd, type FieldReader } from "./fast.ts";
 
 /** A column's type so far: `blank` while it holds only blanks. */

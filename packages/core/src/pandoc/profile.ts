@@ -1,11 +1,7 @@
 /** The Pandoc profile: every prose feature, with ids, classes and key/value attributes. */
 
-import {
-  ALL_BLOCK_FEATURES,
-  ALL_INLINE_FEATURES,
-  defineProfile,
-  type FeaturesOf,
-} from "../index.ts";
+import { ALL_BLOCK_FEATURES, ALL_INLINE_FEATURES } from "../schema/index.ts";
+import { defineProfile, type FeaturesOf } from "../profile/index.ts";
 
 /** The features the Pandoc profile allows, as a list. */
 export const pandocFeatures = [

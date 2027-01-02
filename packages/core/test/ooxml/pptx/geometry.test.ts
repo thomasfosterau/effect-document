@@ -7,11 +7,8 @@ import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, expect } from "vite-plus/test";
 import {
-  bytes,
   ColSpec,
-  type Content,
   document,
-  type FeaturesOf,
   para,
   Placeholder,
   type Shape,
@@ -26,8 +23,9 @@ import {
   TableShape,
   textBox,
   TextBox,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, type Content } from "@thomasfosterau/effect-document/Io";
 import { makePptxReader, makePptxWriter, type Pptx } from "../../../src/ooxml/pptx/index.ts";
 
 const SLIDE = "ppt/slides/slide1.xml";

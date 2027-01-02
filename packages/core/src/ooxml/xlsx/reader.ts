@@ -13,10 +13,12 @@
  * last valued cell (a sheet with one value at A1 and one at XFD1048576 holds
  * two rows, the second 16,384 positions wide). `maxCells` is one budget of
  * those positions for the whole workbook: a sheet needing more than the
- * sheets before it left fails with a ParseError, so many sheets (or one sheet
+ * sheets before it left fails with a DocumentParseError, so many sheets (or one sheet
  * referenced many times) cannot add up to an unbounded allocation.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import { sniffOpc } from "../shared/sniff.ts";
 import * as Predicate from "effect/Predicate";
 import * as Array from "effect/Array";
@@ -27,31 +29,32 @@ import * as Result from "effect/Result";
 import {
   Attributes,
   type CellComment,
-  type Content,
-  contentToBytes,
-  type Doc,
   Document,
-  logDiagnostic,
-  logDiagnostics,
-  makeReaderTag,
-  ParseError,
-  SourcePosition,
-  type Reader,
   worksheetFromRows,
   withSheetComments,
   rowIndexes,
-  trustAs,
   type SheetVisibility,
   Worksheet,
   type WorksheetRow,
+} from "../../schema/index.ts";
+import { type Doc, trustAs } from "../../profile/index.ts";
+import {
+  type Content,
+  contentToBytes,
+  logDiagnostic,
+  logDiagnostics,
+  DocumentParseError,
+  SourcePosition,
+  makeReader,
+  type Reader,
   type Sniffer,
   markTruncated,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import type { SharedString } from "./cellText.ts";
 import { sharedStringOf } from "./richText.ts";
 import {
   OpcError,
-  type OpcLimits,
+  OpcLimits,
   OpcReader,
   ooxmlParseError,
   readPackageMeta,
@@ -79,7 +82,7 @@ import {
 } from "./comments.ts";
 
 import { XlsxRead, type XlsxReadFeature } from "./profile.ts";
-import { optionOf, settingOr } from "../../io/settings.ts";
+import { checked, limitSetting, optionOf, setting, settingOr } from "../../io/settings.ts";
 
 /**
  * The XLSX reader's features under their old name.
@@ -102,18 +105,18 @@ const REL_STYLES_SUFFIX = "/styles";
 const REL_THEME_SUFFIX = "/theme";
 
 /** Options for the XLSX reader: the cell-count limit and the zip resource limits. */
-export interface XlsxReaderOptions {
+export const XlsxReaderOptions = Schema.Struct({
   /**
    * The most cell positions (summed over every worksheet) the workbook may
    * hold: each row held costs its width, one past its last cell, as
    * its cells are positional. A sheet needing more than what the sheets
-   * before it left fails the read with a ParseError instead of exhausting
+   * before it left fails the read with a DocumentParseError instead of exhausting
    * memory. Rows without a cell are not kept, so they cost nothing.
    * Defaults to {@link DEFAULT_MAX_CELLS}.
    */
-  readonly maxCells?: Option.Option<number>;
+  maxCells: limitSetting,
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  readonly limits?: Option.Option<OpcLimits>;
+  limits: setting(OpcLimits),
   /**
    * A preview read: keep at most this many rows of each worksheet
    * (rows the sheet holds, a header row counting as one). A workbook with a
@@ -122,13 +125,13 @@ export interface XlsxReaderOptions {
    * is still parsed whole, within `maxCells`; only the document is bounded.
    * Unset keeps every row.
    */
-  readonly maxRows?: Option.Option<number>;
+  maxRows: limitSetting,
   /**
    * Whether cells and columns keep their styles (`true` by default). Without
    * them a sheet's text, numbers and booleans are plain cells, which take less
    * time and memory; dates are read as dates either way.
    */
-  readonly cellStyles?: Option.Option<boolean>;
+  cellStyles: setting(Schema.Boolean),
   /**
    * Read each cell as the text Excel displays in it, by its number format
    * (`false` by default): `25.6%` for 0.256, `2 Jan 2024` for a date, a
@@ -136,13 +139,13 @@ export interface XlsxReaderOptions {
    * number. For converting to a format whose readers should see what Excel
    * shows, such as CSV.
    */
-  readonly formatted?: Option.Option<boolean>;
+  formatted: setting(Schema.Boolean),
   /**
    * Whether a number whose format shows a date reads as a `CellDate` (`true`
    * by default). Otherwise it stays Excel's serial number for the date: days
    * from the end of 1899, in a workbook with the 1904 date system too.
    */
-  readonly cellDates?: Option.Option<boolean>;
+  cellDates: setting(Schema.Boolean),
   /**
    * Whether an empty cell with a style is read, as a `CellBlank` (`false` by
    * default): the borders and fills of empty cells, and the far edges of a
@@ -150,8 +153,9 @@ export interface XlsxReaderOptions {
    * `maxCells` and the sheet's extent, and a workbook may have styled far more
    * rows and columns than it uses. Has no effect without `cellStyles`.
    */
-  readonly blankCells?: Option.Option<boolean>;
-}
+  blankCells: setting(Schema.Boolean),
+});
+export type XlsxReaderOptions = typeof XlsxReaderOptions.Type;
 
 /** Main-part content types of spreadsheet packages (workbook, macro-enabled, template). */
 const WORKBOOK_CONTENT_TYPES = [
@@ -177,7 +181,7 @@ const parsePart = (
   pkg: OpcReader,
   path: string,
   fastContentOf?: string,
-): Effect.Effect<XmlElement, ParseError> =>
+): Effect.Effect<XmlElement, DocumentParseError> =>
   Effect.try({
     try: () => {
       const root = pkg.xml(path, fastContentOf);
@@ -209,7 +213,7 @@ const readWorksheetRows = (
   styles: CellStyles,
 ): Effect.Effect<
   { readonly rows: WorksheetRows; readonly root: XmlElement; readonly props: RowProps },
-  ParseError
+  DocumentParseError
 > =>
   Effect.flatMap(
     Effect.try({
@@ -250,7 +254,7 @@ const readWorksheetRows = (
  * only a height or a hidden mark costs one.
  */
 const tooLarge = (name: string, target: string, remaining: number, maxCells: number) =>
-  new ParseError({
+  new DocumentParseError({
     format: "xlsx",
     reason:
       `Worksheet "${name}" holds more than the ${remaining} cells left of the ` +
@@ -273,7 +277,7 @@ const sheetHyperlinks = (
   target: string,
   rows: ReadonlyArray<WorksheetRow>,
   root: XmlElement,
-): Effect.Effect<ReadonlyArray<WorksheetRow>, ParseError> =>
+): Effect.Effect<ReadonlyArray<WorksheetRow>, DocumentParseError> =>
   Effect.flatMap(
     Effect.try({
       try: () =>
@@ -327,7 +331,7 @@ const sheetWithComments = (
   target: string,
   sheet: Worksheet,
   truncated: boolean,
-): Effect.Effect<Worksheet, ParseError> =>
+): Effect.Effect<Worksheet, DocumentParseError> =>
   Effect.flatMap(
     Effect.try({
       try: () => readSheetComments(sources, sources.pkg.rels(target)),
@@ -353,8 +357,8 @@ const onKeptRows = (
 };
 
 /** `error` positioned at the sheet it was read from, besides the part it names. */
-const inSheet = (error: ParseError, sheet: string): ParseError =>
-  new ParseError({
+const inSheet = (error: DocumentParseError, sheet: string): DocumentParseError =>
+  new DocumentParseError({
     format: error.format,
     reason: error.reason,
     code: error.code,
@@ -409,7 +413,8 @@ const visibilityOf = (sheetEl: XmlElement): Option.Option<SheetVisibility> => {
 // ============================================================================
 
 /** Create an XLSX Reader with the given options baked in. */
-export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxReadFeature> => {
+export const makeXlsxReader = (given: XlsxReaderOptions = {}): Reader<XlsxReadFeature> => {
+  const options = checked(XlsxReaderOptions, given);
   const maxCells = settingOr(options.maxCells, DEFAULT_MAX_CELLS);
   const maxRows = optionOf(options.maxRows);
   const keep = {
@@ -419,7 +424,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
     blanks: settingOr(options.blankCells, false),
   };
 
-  const read = (input: Content): Effect.Effect<Doc<XlsxReadFeature>, ParseError> =>
+  const read = (input: Content): Effect.Effect<Doc<XlsxReadFeature>, DocumentParseError> =>
     Effect.gen(function* () {
       const { pkg, workbookPath, relationships } = yield* Effect.try({
         try: () => {
@@ -466,7 +471,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
       const sheetEntries = sheetsEl === undefined ? [] : findChildren(sheetsEl, "sheet");
 
       if (Array.isReadonlyArrayEmpty(sheetEntries)) {
-        return yield* new ParseError({
+        return yield* new DocumentParseError({
           format: "xlsx",
           reason: "Workbook contains no sheets",
           code: Option.some("MissingPart"),
@@ -506,7 +511,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
             const target =
               rel !== undefined && rel.type.endsWith(REL_WORKSHEET_SUFFIX) ? rel.target : undefined;
             if (target === undefined) {
-              return yield* new ParseError({
+              return yield* new DocumentParseError({
                 format: "xlsx",
                 reason: `Cannot resolve worksheet part for sheet "${name}" (relationship "${relId}")`,
                 code: Option.some("MissingPart"),
@@ -534,7 +539,7 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
               styles,
             );
             if (Result.isFailure(laidOut))
-              return yield* new ParseError({
+              return yield* new DocumentParseError({
                 format: "xlsx",
                 reason: `Worksheet "${name}" has ${laidOut.failure}`,
                 code: Option.some("MalformedXml"),
@@ -564,18 +569,8 @@ export const makeXlsxReader = (options: XlsxReaderOptions = {}): Reader<XlsxRead
         : doc;
     });
 
-  return { format: "xlsx", profile: XlsxRead, read, readStream: Option.none() };
+  return makeReader({ format: "xlsx", profile: XlsxRead, read, readStream: Option.none() });
 };
-
-/** Context tag for dependency-injection style usage. */
-export const XlsxReaderTag = makeReaderTag<XlsxReadFeature>("xlsx");
-
-/** Layer providing an XLSX Reader with default options. */
-export const XlsxReaderLive = Layer.succeed(XlsxReaderTag, makeXlsxReader());
-
-/** Layer providing an XLSX Reader with custom options. */
-export const makeXlsxReaderLayer = (options: XlsxReaderOptions = {}) =>
-  Layer.succeed(XlsxReaderTag, makeXlsxReader(options));
 
 /**
  * The XLSX sniffer, for `detect`: a zip whose main part (found as
@@ -588,3 +583,15 @@ export const sniffXlsx: Sniffer = (content) =>
     fallback: "xl/workbook.xml",
     contentTypes: WORKBOOK_CONTENT_TYPES,
   });
+
+/** An XLSX reader, as a service: a program that depends on it can have one provided. */
+export class XlsxReader extends Context.Service<XlsxReader, Reader<XlsxReadFeature>>()(
+  "@thomasfosterau/effect-document/XlsxReader",
+) {
+  /** The XLSX reader with its default options. */
+  static readonly layer = Layer.sync(XlsxReader, () => makeXlsxReader());
+
+  /** An XLSX reader with `options`. */
+  static readonly layerWith = (options: XlsxReaderOptions): Layer.Layer<XlsxReader> =>
+    Layer.sync(XlsxReader, () => makeXlsxReader(options));
+}

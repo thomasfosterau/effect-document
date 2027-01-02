@@ -8,21 +8,19 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect, test } from "vite-plus/test";
 import {
   Attributes,
-  bytes,
   cell,
-  type Content,
   document,
   MergeRange,
   rowsOf,
   sheetRow,
   SheetColumn,
-  trustAs,
   withSheetLayout,
   Worksheet,
   worksheet,
   worksheetFromRows,
-  SourcePosition,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, type Content, SourcePosition } from "@thomasfosterau/effect-document/Io";
 import { makeXlsxReader, makeXlsxWriter } from "../../../src/ooxml/xlsx/index.ts";
 import { MAX_COLUMNS } from "../../../src/ooxml/xlsx/layout.ts";
 
@@ -202,7 +200,7 @@ describe("XLSX column widths and merged ranges", () => {
     }),
   );
 
-  it.effect("a bad merge ref's ParseError is MalformedXml, at its sheet and part", () =>
+  it.effect("a bad merge ref's DocumentParseError is MalformedXml, at its sheet and part", () =>
     Effect.gen(function* () {
       const written = bytesOf(yield* makeXlsxWriter().write(trustAs(document([SHEET]))));
       const edited = editSheet(written, (xml) =>
@@ -234,7 +232,7 @@ describe("XLSX column widths and merged ranges", () => {
             const error = yield* Effect.flip(
               makeXlsxWriter().write(trustAs(document([withSheetLayout(SHEET, [], [mergeRange])]))),
             );
-            expect(error._tag).toBe("WriteError");
+            expect(error._tag).toBe("DocumentWriteError");
           }),
         { concurrency: "unbounded" },
       );

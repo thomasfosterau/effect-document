@@ -11,7 +11,6 @@ import {
   type Block,
   blocksToText,
   bulletList,
-  bytes,
   codeBlock,
   document,
   emph,
@@ -24,8 +23,9 @@ import {
   plainText,
   str,
   strong,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes } from "@thomasfosterau/effect-document/Io";
 import {
   BlockQuote,
   Code,
@@ -33,7 +33,7 @@ import {
   LineBreak,
   Strikeout,
   Underline,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
 import {
   Pdf,
   type PdfFeature,
@@ -465,36 +465,43 @@ layer(NodeServices.layer)((it) => {
   });
 
   describe("PDF nesting limit", () => {
-    it.effect("output nested deeper than maxDepth fails with a LimitExceeded ParseError", () =>
-      Effect.gen(function* () {
-        const pdf = yield* write([
-          bulletList([[plainText("a")], [bulletList([[plainText("b")]])]]),
-        ]);
-        expect(blocksToText((yield* read(pdf)).blocks)).toContain("b");
-        const error = yield* Effect.flip(
-          makePdfReader({ maxDepth: Option.some(2) }).read(bytes(pdf)),
-        );
-        expect(error).toMatchObject({
-          _tag: "ParseError",
-          format: "pdf",
-          code: Option.some("LimitExceeded"),
-        });
-      }),
+    it.effect(
+      "output nested deeper than maxDepth fails with a LimitExceeded DocumentParseError",
+      () =>
+        Effect.gen(function* () {
+          const pdf = yield* write([
+            bulletList([[plainText("a")], [bulletList([[plainText("b")]])]]),
+          ]);
+          expect(blocksToText((yield* read(pdf)).blocks)).toContain("b");
+          const error = yield* Effect.flip(
+            makePdfReader({ maxDepth: Option.some(2) }).read(bytes(pdf)),
+          );
+          expect(error).toMatchObject({
+            _tag: "DocumentParseError",
+            format: "pdf",
+            code: Option.some("LimitExceeded"),
+          });
+        }),
     );
 
-    it.effect("deeply nested arrays in a content stream fail with a LimitExceeded ParseError", () =>
-      Effect.gen(function* () {
-        const pdf = onePage(
-          "BT /F1 12 Tf 72 700 Td (kept) Tj ET " + "[".repeat(20_000) + "]".repeat(20_000) + " TJ",
-          { Font: pdfDict({ F1: helvetica }) },
-        );
-        const error = yield* Effect.flip(makePdfReader().read(bytes(pdf)));
-        expect(error).toMatchObject({
-          _tag: "ParseError",
-          format: "pdf",
-          code: Option.some("LimitExceeded"),
-        });
-      }),
+    it.effect(
+      "deeply nested arrays in a content stream fail with a LimitExceeded DocumentParseError",
+      () =>
+        Effect.gen(function* () {
+          const pdf = onePage(
+            "BT /F1 12 Tf 72 700 Td (kept) Tj ET " +
+              "[".repeat(20_000) +
+              "]".repeat(20_000) +
+              " TJ",
+            { Font: pdfDict({ F1: helvetica }) },
+          );
+          const error = yield* Effect.flip(makePdfReader().read(bytes(pdf)));
+          expect(error).toMatchObject({
+            _tag: "DocumentParseError",
+            format: "pdf",
+            code: Option.some("LimitExceeded"),
+          });
+        }),
     );
   });
 

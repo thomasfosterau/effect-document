@@ -23,8 +23,8 @@ import {
   renderTable,
   scanCsv,
   scanCsvStream,
-} from "@thomasfosterau/effect-document/csv";
-import { text } from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Csv";
+import { text } from "@thomasfosterau/effect-document/Io";
 import { parse as csvParse } from "csv-parse/sync";
 import { parse as csvParseStream } from "csv-parse";
 import { stringify as csvStringify } from "csv-stringify/sync";

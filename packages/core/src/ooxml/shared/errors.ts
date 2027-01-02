@@ -1,13 +1,13 @@
 /**
- * Mapping OOXML package and XML failures to the toolkit's `ParseError`, keeping
+ * Mapping OOXML package and XML failures to the toolkit's `DocumentParseError`, keeping
  * the part name and the line/column of malformed XML.
  */
 
 import * as Option from "effect/Option";
-import { ParseError, type ParseErrorCode, SourcePosition } from "../../index.ts";
+import { DocumentParseError, type ParseErrorCode, SourcePosition } from "../../io/index.ts";
 import { OpcError, type OpcErrorKind, XmlPartError } from "./opc.ts";
 
-/** The `ParseError` code of each package failure. */
+/** The `DocumentParseError` code of each package failure. */
 const OPC_CODE = {
   LimitExceeded: "LimitExceeded",
   WrongPackageType: "WrongFormat",
@@ -16,11 +16,11 @@ const OPC_CODE = {
   Encrypted: "Encrypted",
 } as const satisfies Record<OpcErrorKind, ParseErrorCode>;
 
-/** A reader's `ParseError` for anything thrown while reading an OOXML package. */
-export const ooxmlParseError = (format: string, cause: unknown): ParseError => {
+/** A reader's `DocumentParseError` for anything thrown while reading an OOXML package. */
+export const ooxmlParseError = (format: string, cause: unknown): DocumentParseError => {
   if (cause instanceof XmlPartError) {
     const { line, column } = cause.failure.position;
-    return new ParseError({
+    return new DocumentParseError({
       format,
       reason: cause.message,
       code: Option.some("MalformedXml"),
@@ -35,12 +35,16 @@ export const ooxmlParseError = (format: string, cause: unknown): ParseError => {
     });
   }
   if (cause instanceof OpcError) {
-    return new ParseError({
+    return new DocumentParseError({
       format,
       reason: `${cause.kind}: ${cause.message}`,
       code: Option.some(OPC_CODE[cause.kind]),
       cause,
     });
   }
-  return new ParseError({ format, reason: `Failed to parse ${format}: ${String(cause)}`, cause });
+  return new DocumentParseError({
+    format,
+    reason: `Failed to parse ${format}: ${String(cause)}`,
+    cause,
+  });
 };

@@ -20,14 +20,13 @@ import {
   textBox,
   blocksToText,
   type Block,
-  trustAs,
-  type FeaturesOf,
-  convert,
-  contentToText,
   type SlideShow,
-} from "@thomasfosterau/effect-document";
-import { Docx, Pptx } from "@thomasfosterau/effect-document/ooxml";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+} from "@thomasfosterau/effect-document/Document";
+import { trustAs, type FeaturesOf } from "@thomasfosterau/effect-document/Profile";
+import { convert, contentToText } from "@thomasfosterau/effect-document/Io";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 const isSlideShow = (block: Block): block is SlideShow => Predicate.isTagged(block, "SlideShow");
 

@@ -7,18 +7,15 @@ import {
   type Block,
   blocksToText,
   bulletList,
-  bytes,
-  collectDiagnostics,
   document,
-  type FeaturesOf,
   link,
-  narrow,
   Note,
   para,
   str,
   table,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type FeaturesOf, narrow, trustAs } from "@thomasfosterau/effect-document/Profile";
+import { bytes, collectDiagnostics } from "@thomasfosterau/effect-document/Io";
 import { Docx, makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 
 const write = (blocks: ReadonlyArray<Block>) =>

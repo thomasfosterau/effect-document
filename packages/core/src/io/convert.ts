@@ -17,7 +17,7 @@ import type { Document } from "../schema/document.ts";
 import { type Feature } from "../schema/feature.ts";
 import { losesNothing, type LossReport, lossReport } from "../profile/loss.ts";
 import { narrow } from "../profile/narrow.ts";
-import { ConversionError, type ParseError, type WriteError } from "./errors.ts";
+import { ConversionError, type DocumentParseError, type DocumentWriteError } from "./errors.ts";
 import type { Content } from "./content.ts";
 import { collectDiagnostics } from "./diagnostic.ts";
 import type { Format } from "./format.ts";
@@ -114,7 +114,7 @@ const supported = <A>(part: Option.Option<A>, reason: string): Effect.Effect<A, 
   Effect.fromOption(part, () => new ConversionError({ reason }));
 
 /** Every way `convert` can fail: reading the input, rendering the output, or a format with no reader/writer. */
-export type ConvertError = ParseError | WriteError | ConversionError;
+export type ConvertError = DocumentParseError | DocumentWriteError | ConversionError;
 
 /**
  * Convert content from one format to another.

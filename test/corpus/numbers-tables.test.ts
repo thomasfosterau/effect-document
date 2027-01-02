@@ -11,8 +11,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import { describe, expect } from "vite-plus/test";
-import { bytes, rowEntries, rowsOf } from "@thomasfosterau/effect-document";
-import { Numbers } from "@thomasfosterau/effect-document/iwork";
+import { rowEntries, rowsOf } from "@thomasfosterau/effect-document/Document";
+import { bytes } from "@thomasfosterau/effect-document/Io";
+import * as Numbers from "@thomasfosterau/effect-document/Numbers";
 
 const COMMIT = "a6affe5599c8373f575192ac5777d0c6426da696";
 

@@ -25,12 +25,17 @@ import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import { assert, describe } from "vite-plus/test";
-import { type Document, type Format, trustAs } from "@thomasfosterau/effect-document";
-import * as Csv from "@thomasfosterau/effect-document/csv";
-import { Docx, Pptx, Xlsx } from "@thomasfosterau/effect-document/ooxml";
-import * as Pandoc from "@thomasfosterau/effect-document/pandoc";
-import * as Pdf from "@thomasfosterau/effect-document/pdf";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+import { type Document } from "@thomasfosterau/effect-document/Document";
+import { trustAs } from "@thomasfosterau/effect-document/Profile";
+import { type Format } from "@thomasfosterau/effect-document/Io";
+import * as Csv from "@thomasfosterau/effect-document/Csv";
+import * as Docx from "@thomasfosterau/effect-document/Docx";
+import * as Pptx from "@thomasfosterau/effect-document/Pptx";
+import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
+import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
+import * as Pdf from "@thomasfosterau/effect-document/Pdf";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 import { arbitraryDocument, type Family, type ShapeOptions } from "../arbitrary.ts";
 import {
   mapBlockLists,
@@ -246,6 +251,8 @@ const CASES: ReadonlyArray<Case> = [
     runs: 50,
   },
   { format: Pandoc.format, family: "prose", runs: 100 },
+  { format: Markdown.format, family: "prose", runs: 200 },
+  { format: Markdown.commonmarkFormat, family: "prose", runs: 100 },
 ];
 
 describe("every write-profile document round-trips", () => {

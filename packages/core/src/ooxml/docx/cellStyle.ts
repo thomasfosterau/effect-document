@@ -15,7 +15,7 @@ import {
   Borders,
   Style,
   type TableCell,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { rgbOf } from "../shared/colors.ts";
 import { findChild, getAttr, type XmlElement } from "../shared/xml.ts";
 import { OFF } from "./tables.ts";

@@ -5,7 +5,7 @@
  */
 
 import * as Option from "effect/Option";
-import { type Image, inlinesToText } from "../../index.ts";
+import { type Image, inlinesToText } from "../../schema/index.ts";
 import { blipXml, drawnSize, type PictureSource } from "../shared/media.ts";
 import { escapeAttr } from "../shared/xml.ts";
 

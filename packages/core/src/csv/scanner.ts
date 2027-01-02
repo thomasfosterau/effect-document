@@ -8,6 +8,7 @@
  * ({@link scanCsvStream}).
  */
 
+import * as Schema from "effect/Schema";
 import * as Array from "effect/Array";
 import {
   Compiler,
@@ -23,52 +24,53 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { pipe } from "effect/Function";
-import { ParseError, SourcePosition } from "../index.ts";
-import { optionOf, settingOr } from "../io/settings.ts";
+import { DocumentParseError, SourcePosition } from "../io/index.ts";
+import { limitSetting, optionOf, setting, settingOr } from "../io/settings.ts";
 import { StandardDialect, type CsvDialect } from "./dialect.ts";
 import { fastPlan, fastPrefix, fastScan, type RecordPrefix } from "./fast.ts";
 
 /** How the scanner splits CSV text into rows: headers, row limits and the like (shared by the reader). */
-export interface CsvScanOptions {
+export const CsvScanOptions = Schema.Struct({
   /**
    * Treat the first row as column headers. If `providedHeaders` is also set,
    * the first row is dropped and `providedHeaders` replace it. The scanners
    * see only raw strings, so unset means no header row here; the CSV reader
    * instead sniffs one from the inferred types (see `CsvReaderOptions`).
    */
-  readonly treatFirstRowAsHeader?: Option.Option<boolean>;
+  treatFirstRowAsHeader: setting(Schema.Boolean),
   /** Supply custom column headers. */
-  readonly providedHeaders?: Option.Option<ReadonlyArray<string>>;
+  providedHeaders: setting(Schema.Array(Schema.String)),
   /**
-   * Fail with a ParseError when the headers (from the first row or
+   * Fail with a DocumentParseError when the headers (from the first row or
    * `providedHeaders`) contain an empty or whitespace-only name, or the same
    * name twice. Off by default: such headers are common (pandas writes an
    * unnamed index column) and are kept as they are.
    */
-  readonly validateHeaders?: Option.Option<boolean>;
+  validateHeaders: setting(Schema.Boolean),
   /**
    * Physical lines to skip before scanning. Lines end at CRLF, LF or a bare CR,
    * and are counted without regard to quoting, so the skipped lines need not be
    * valid CSV.
    */
-  readonly skipRows?: Option.Option<number>;
-  readonly filterEmpty?: Option.Option<boolean>;
+  skipRows: limitSetting,
+  filterEmpty: setting(Schema.Boolean),
   /** Trim whitespace around fields. Whitespace inside quotes is kept. */
-  readonly trimWhitespace?: Option.Option<boolean>;
+  trimWhitespace: setting(Schema.Boolean),
   /**
    * Allow rows of different widths. Otherwise every row must be as wide as the
    * headers, or as the first row when there are none.
    */
-  readonly allowVariableColumns?: Option.Option<boolean>;
-  readonly lineCommentMarker?: Option.Option<string>;
+  allowVariableColumns: setting(Schema.Boolean),
+  lineCommentMarker: setting(Schema.String),
   /**
    * Let quoted segments start anywhere in a field, so `a"b,c"d` reads as
    * `ab,cd`. By default a field is quoted only if it starts with the wrapper,
    * and a wrapper anywhere else is a literal character: `12" pizza` stays
    * `12" pizza`.
    */
-  readonly quoteAnywhere?: Option.Option<boolean>;
-}
+  quoteAnywhere: setting(Schema.Boolean),
+});
+export type CsvScanOptions = typeof CsvScanOptions.Type;
 
 /** {@link CsvScanOptions} with every default filled in, resolved once per scan. */
 export interface ScanSettings {
@@ -296,13 +298,13 @@ const linesIn = (row: ScannedRow): number => {
  * stream errors are positioned within the buffer of unconsumed input, which
  * always starts at a row boundary.
  */
-const fromSyntaxError = (error: SyntaxError.ParseError, firstRow: number): ParseError => {
+const fromSyntaxError = (error: SyntaxError.ParseError, firstRow: number): DocumentParseError => {
   // every CSV grammar runs on string input, so its errors carry a string
   const { row, column } = positionAt(
     Option.getOrElse(Option.filter(error.input, Predicate.isString), () => ""),
     error.offset,
   );
-  return new ParseError({
+  return new DocumentParseError({
     format: "csv",
     reason: Option.getOrElse(
       error.description,
@@ -328,8 +330,8 @@ interface Located {
   readonly fields: ReadonlyArray<string>;
 }
 
-const columnCountError = (row: number, actual: number, expected: number): ParseError =>
-  new ParseError({
+const columnCountError = (row: number, actual: number, expected: number): DocumentParseError =>
+  new DocumentParseError({
     format: "csv",
     reason: `Row ${row} has ${actual} columns, expected ${expected}`,
     code: Option.some("MalformedText"),
@@ -343,7 +345,7 @@ const columnCountError = (row: number, actual: number, expected: number): ParseE
 const headerError = (
   headers: ReadonlyArray<string>,
   row: Option.Option<number>,
-): Option.Option<ParseError> =>
+): Option.Option<DocumentParseError> =>
   Option.map(
     Array.findFirstWithIndex(headers, (name, index): Option.Option<string> => {
       if (name.trim() === "") return Option.some(`Header ${index + 1} is empty`);
@@ -353,7 +355,7 @@ const headerError = (
         : Option.none();
     }),
     ([reason, column]) =>
-      new ParseError({
+      new DocumentParseError({
         format: "csv",
         reason,
         code: Option.some("MalformedText"),
@@ -362,7 +364,9 @@ const headerError = (
   );
 
 /** Fail with a header check's error, if it found one. */
-const checkHeaders = (error: Option.Option<ParseError>): Effect.Effect<void, ParseError> =>
+const checkHeaders = (
+  error: Option.Option<DocumentParseError>,
+): Effect.Effect<void, DocumentParseError> =>
   Option.match(error, { onNone: () => Effect.void, onSome: Effect.fail });
 
 /**
@@ -383,7 +387,7 @@ interface Records {
 const splitHeaders = (
   { fields, rowOf, first }: Records,
   options: ScanSettings,
-): Effect.Effect<ScannedTable, ParseError> =>
+): Effect.Effect<ScannedTable, DocumentParseError> =>
   Option.match(first, {
     onNone: () => splitAll(fields, rowOf, options),
     onSome: (header) => splitAfterHeader(header, fields, rowOf, options),
@@ -401,7 +405,7 @@ const splitAfterHeader = (
   fields: ReadonlyArray<ReadonlyArray<string>>,
   rowOf: (i: number) => number,
   options: ScanSettings,
-): Effect.Effect<ScannedTable, ParseError> => {
+): Effect.Effect<ScannedTable, DocumentParseError> => {
   const headers = Option.getOrElse(options.providedHeaders, () => header);
   const validated = options.validateHeaders
     ? checkHeaders(headerError(headers, headerRow(options.providedHeaders, rowOf)))
@@ -417,7 +421,7 @@ const splitAll = (
   fields: ReadonlyArray<ReadonlyArray<string>>,
   rowOf: (i: number) => number,
   options: ScanSettings,
-): Effect.Effect<ScannedTable, ParseError> => {
+): Effect.Effect<ScannedTable, DocumentParseError> => {
   if (Array.isReadonlyArrayEmpty(fields))
     return Effect.succeed({ headers: Option.none(), rows: [] });
   const dropFirst = options.treatFirstRowAsHeader;
@@ -438,7 +442,7 @@ const splitRows = (
   skip: number,
   rowOf: (i: number) => number,
   options: ScanSettings,
-): Effect.Effect<ScannedTable, ParseError> => {
+): Effect.Effect<ScannedTable, DocumentParseError> => {
   if (!options.allowVariableColumns) {
     const width = Option.match(headers, {
       onNone: () => fields[skip]?.length ?? 0,
@@ -574,14 +578,15 @@ export const scanCsv = (
   text: string,
   dialect: CsvDialect = StandardDialect,
   options?: CsvScanOptions,
-): Effect.Effect<ScannedTable, ParseError> => scanWith(text, dialect, scanSettings(options));
+): Effect.Effect<ScannedTable, DocumentParseError> =>
+  scanWith(text, dialect, scanSettings(options));
 
 /** {@link scanCsv} under resolved options. */
 export const scanWith = (
   text: string,
   dialect: CsvDialect,
   opts: ScanSettings,
-): Effect.Effect<ScannedTable, ParseError> => {
+): Effect.Effect<ScannedTable, DocumentParseError> => {
   const source = stripBom(text);
   // the hand-written scan for the common dialects (fast.ts), else the grammar
   // a header row is held apart as it is scanned, so the data rows need no copy
@@ -720,7 +725,7 @@ class RowChecks {
   }
 
   /** `"header"` for a header row, else the failure the row hits, if any. */
-  next({ row, fields }: Located): "header" | Option.Option<ParseError> {
+  next({ row, fields }: Located): "header" | Option.Option<DocumentParseError> {
     if (this.opts.treatFirstRowAsHeader && this.index === 0) {
       this.index = 1;
       const named = Option.getOrElse(this.headers, () => fields);
@@ -801,7 +806,7 @@ export const scanCsvStream = <E, R>(
   chunks: Stream.Stream<string, E, R>,
   dialect: CsvDialect = StandardDialect,
   options?: CsvScanOptions,
-): Stream.Stream<ReadonlyArray<string>, E | ParseError, R> =>
+): Stream.Stream<ReadonlyArray<string>, E | DocumentParseError, R> =>
   scanStreamWith(chunks, dialect, scanSettings(options));
 
 /** {@link scanCsvStream} under resolved options. */
@@ -809,7 +814,7 @@ export const scanStreamWith = <E, R>(
   chunks: Stream.Stream<string, E, R>,
   dialect: CsvDialect,
   opts: ScanSettings,
-): Stream.Stream<ReadonlyArray<string>, E | ParseError, R> =>
+): Stream.Stream<ReadonlyArray<string>, E | DocumentParseError, R> =>
   Stream.suspend(() => {
     const validated =
       opts.validateHeaders && Option.isSome(opts.providedHeaders)
@@ -818,7 +823,7 @@ export const scanStreamWith = <E, R>(
     // the source row the next scanned row starts on
     let nextRow = opts.skipRows;
     // a header or column-count failure, raised after the rows before it
-    let failure = Option.none<ParseError>();
+    let failure = Option.none<DocumentParseError>();
     const rows = pipe(
       chunks,
       dropBom,
@@ -835,7 +840,7 @@ export const scanStreamWith = <E, R>(
           return fromSyntaxError(entry, nextRow);
         }
         if (entry instanceof ParserStream.BufferLimitError) {
-          return new ParseError({
+          return new DocumentParseError({
             format: "csv",
             reason: `a row starting on row ${nextRow} exceeds ${entry.limit} characters`,
             code: Option.some("LimitExceeded"),
@@ -845,7 +850,7 @@ export const scanStreamWith = <E, R>(
         }
         if (entry instanceof ParserStream.ChunkKindError) {
           // only an untyped caller can mix strings with other chunks
-          return new ParseError({
+          return new DocumentParseError({
             format: "csv",
             reason: entry.message,
             code: Option.some("MalformedText"),

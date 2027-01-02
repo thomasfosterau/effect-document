@@ -9,6 +9,8 @@
  * part defines the Heading1-6, Code, Caption, Hyperlink and TableGrid styles it refers to.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -18,25 +20,15 @@ import * as Option from "effect/Option";
 import {
   type Attributes,
   type Block,
-  type BlockOf,
-  bytes,
-  type Content,
-  type Diagnostic,
   EMU_PER_INCH,
   type Figure,
   type Image,
   type Resources,
-  type Doc,
   type Header,
   type Inline,
-  type InlineOf,
-  isNodeIn,
-  logDiagnostics,
   type Link,
   type Para,
   type Plain,
-  makeWriter,
-  makeWriterTag,
   type Quoted,
   type Note,
   type OrderedList,
@@ -45,9 +37,22 @@ import {
   type Table,
   type TableCell,
   tableGrid,
-  WriteError,
+} from "../../schema/index.ts";
+import {
+  type BlockOf,
+  type Diagnostic,
+  type Doc,
+  type InlineOf,
+  isNodeIn,
+} from "../../profile/index.ts";
+import {
+  bytes,
+  type Content,
+  logDiagnostics,
+  makeWriter,
+  DocumentWriteError,
   type Writer,
-} from "../../index.ts";
+} from "../../io/index.ts";
 import {
   metadataDiagnostics,
   NS_CONTENT_TYPES,
@@ -66,7 +71,7 @@ import { DRAWING_NAMESPACES, drawingXml } from "./pictureParts.ts";
 import { hasOtherAttributes, PictureFiles } from "../shared/media.ts";
 import { cellStyleXml, hasUnwrittenStyle, styleOf } from "./cellStyle.ts";
 import { TEXT_WIDTH } from "./tables.ts";
-import { settingOr } from "../../io/settings.ts";
+import { checked, setting, settingOr } from "../../io/settings.ts";
 
 const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
@@ -807,9 +812,10 @@ const documentRelsXml = (rel: RelCollector): string =>
 // ============================================================================
 
 /** Options for the DOCX writer. */
-export interface DocxWriterOptions {
-  readonly compressionLevel?: Option.Option<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>;
-}
+export const DocxWriterOptions = Schema.Struct({
+  compressionLevel: setting(Schema.Literals([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])),
+});
+export type DocxWriterOptions = typeof DocxWriterOptions.Type;
 
 /** One thing the writer reports for the whole document, with how many times it met it. */
 const counted = (
@@ -861,9 +867,10 @@ const contentDiagnostics = ({
 ];
 
 /** Create a DOCX Writer. */
-export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeature> => {
+export const makeDocxWriter = (given: DocxWriterOptions = {}): Writer<DocxFeature> => {
+  const options = checked(DocxWriterOptions, given);
   const level = settingOr(options.compressionLevel, 6);
-  const write = (doc: Doc<DocxFeature>): Effect.Effect<Content, WriteError> => {
+  const write = (doc: Doc<DocxFeature>): Effect.Effect<Content, DocumentWriteError> => {
     const rel = new RelCollector(Option.getOrElse(doc.resources, () => ({})));
     return Effect.try({
       try: () => {
@@ -886,7 +893,7 @@ export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeat
         return bytes(zipParts(files, level));
       },
       catch: (cause) =>
-        new WriteError({
+        new DocumentWriteError({
           format: "docx",
           reason: `Failed to generate docx: ${String(cause)}`,
           cause,
@@ -900,7 +907,14 @@ export const makeDocxWriter = (options: DocxWriterOptions = {}): Writer<DocxFeat
   return makeWriter("docx", Docx, write);
 };
 
-/** The Context tag for the DOCX writer, so a program can depend on a DOCX writer and have one provided. */
-export const DocxWriterTag = makeWriterTag<DocxFeature>("docx");
-/** A Layer providing the default DOCX writer for {@link DocxWriterTag}. */
-export const DocxWriterLive = Layer.succeed(DocxWriterTag, makeDocxWriter());
+/** A DOCX writer, as a service: a program that depends on it can have one provided. */
+export class DocxWriter extends Context.Service<DocxWriter, Writer<DocxFeature>>()(
+  "@thomasfosterau/effect-document/DocxWriter",
+) {
+  /** The DOCX writer with its default options. */
+  static readonly layer = Layer.sync(DocxWriter, () => makeDocxWriter());
+
+  /** A DOCX writer with `options`. */
+  static readonly layerWith = (options: DocxWriterOptions): Layer.Layer<DocxWriter> =>
+    Layer.sync(DocxWriter, () => makeDocxWriter(options));
+}

@@ -4,9 +4,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { bytes, contentToText, convert } from "@thomasfosterau/effect-document";
-import { Keynote } from "@thomasfosterau/effect-document/iwork";
-import * as Rtf from "@thomasfosterau/effect-document/rtf";
+import { bytes, contentToText, convert } from "@thomasfosterau/effect-document/Io";
+import * as Keynote from "@thomasfosterau/effect-document/Keynote";
+import * as Rtf from "@thomasfosterau/effect-document/Rtf";
 
 /** Reads one of the iWork package's binary fixtures. */
 const fixture = Effect.fn("fixture")(function* (name: string) {

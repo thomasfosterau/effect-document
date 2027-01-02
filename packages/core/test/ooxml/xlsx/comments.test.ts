@@ -8,26 +8,26 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { assert, describe, expect } from "vite-plus/test";
 import {
   blocksToText,
-  bytes,
   CellComment,
-  collectDiagnostics,
   Comment,
-  type Content,
-  type Diagnostic,
   document,
   emph,
-  narrow,
   Para,
   strong,
   str,
-  trustAs,
   type Worksheet,
-  type WriteOptions,
   withSheetComments,
   worksheet,
   softBreak,
   space,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { type Diagnostic, narrow, trustAs } from "@thomasfosterau/effect-document/Profile";
+import {
+  bytes,
+  collectDiagnostics,
+  type Content,
+  type WriteOptions,
+} from "@thomasfosterau/effect-document/Io";
 import {
   makeXlsxReader,
   makeXlsxWriter,

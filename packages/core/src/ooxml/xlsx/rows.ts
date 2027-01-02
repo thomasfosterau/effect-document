@@ -17,7 +17,7 @@ import {
   sheetRow,
   sheetRowOf,
   type WorksheetRow,
-} from "../../index.ts";
+} from "../../schema/index.ts";
 import { parseA1 } from "./a1.ts";
 import type { SharedString } from "./cellText.ts";
 import { spreadsheetMlToCell } from "./cellTypes.ts";

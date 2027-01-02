@@ -8,9 +8,6 @@ import { describe, expect } from "vite-plus/test";
 import {
   type Block,
   bulletList,
-  bytes,
-  collectDiagnostics,
-  type Content,
   emph,
   header,
   image,
@@ -33,7 +30,8 @@ import {
   TableCell,
   TableRow,
   underline,
-} from "@thomasfosterau/effect-document";
+} from "@thomasfosterau/effect-document/Document";
+import { bytes, collectDiagnostics, type Content } from "@thomasfosterau/effect-document/Io";
 import { chunk } from "../../src/iwork/iwa.ts";
 import * as Pages from "../../src/iwork/pages.ts";
 import { ENUMS, FIELDS } from "../../src/iwork/schema.generated.ts";
