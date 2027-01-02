@@ -104,13 +104,16 @@ export const withLocation = (
 
 /** Convert an effect-parse error (from a framing grammar) into an `IworkError`. */
 export const fromParseError = (error: ParseError.ParseError<unknown>): IworkError => {
-  const what = error.description ?? `expected ${error.expected.join(" or ")}`;
+  const what = Option.getOrElse(error.description, () => `expected ${error.expected.join(" or ")}`);
   const detail = Array.isReadonlyArrayNonEmpty(error.context)
     ? `${error.context.join(" in ")}: ${what}`
     : what;
   return new IworkError({
     // running out of input (a short take, or a failure at the very end) is truncation
-    reason: error.kind === "Take" || error.offset >= error.input.length ? "Truncated" : "Malformed",
+    reason:
+      error.kind === "Take" || Option.exists(error.input, (input) => error.offset >= input.length)
+        ? "Truncated"
+        : "Malformed",
     detail,
     offset: Option.some(error.offset),
     cause: error,

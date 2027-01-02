@@ -659,7 +659,7 @@ export const defaultMaxDepth = 200;
  *
  * const result = Markdown.parse("> > > deep", { maxDepth: Option.some(2) })
  * if (Result.isFailure(result)) {
- *   result.failure.cause?.limit // "maxDepth"
+ *   Option.map(result.failure.cause, (error) => error.limit) // Option.some("maxDepth")
  * }
  * ```
  */

@@ -59,7 +59,7 @@ Schema.decodeSync(Markdown.Root)(json); // the same tree
 
 ## Limits
 
-Every string is Markdown, so nothing in a document's content fails. Parsing fails only when the document is beyond `maxDepth`, how deep nodes nest (200 unless given), or `maxLength`, how long the input is (no limit unless given). The failure is effect-parse's `ParseError`, whose `cause` is a `Markdown.LimitError` with the `limit` and its `maximum`. Within the limits, parsing takes time in proportion to the input, whatever is in it.
+Every string is Markdown, so nothing in a document's content fails. Parsing fails only when the document is beyond `maxDepth`, how deep nodes nest (200 unless given), or `maxLength`, how long the input is (no limit unless given). The failure is effect-parse's `ParseError`, whose `cause` is an `Option` of a `Markdown.LimitError` with the `limit` and its `maximum`. Within the limits, parsing takes time in proportion to the input, whatever is in it.
 
 ```ts
 Markdown.parse("a".repeat(200_000), { maxLength: Option.some(100_000) }); // a failure

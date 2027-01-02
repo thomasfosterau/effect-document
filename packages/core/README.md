@@ -13,7 +13,7 @@ pnpm add effect @thomasfosterau/effect-document
 pnpm add @thomasfosterau/effect-parse
 ```
 
-`effect` (`^4.0.0`) is a peer dependency; `@thomasfosterau/effect-parse` (`^0.6.2`) is an optional peer, needed only by the formats written on it.
+`effect` (`^4.2.0`) is a peer dependency; `@thomasfosterau/effect-parse` (`^0.11.0`) is an optional peer, needed only by the formats written on it.
 
 ## Example
 
