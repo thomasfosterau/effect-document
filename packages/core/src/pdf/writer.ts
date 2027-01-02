@@ -744,7 +744,7 @@ class Typesetter implements TableSheet {
         if (link) this.begin("Link");
         if (Option.isSome(seg.style.picture))
           this.picture(seg.style.picture.value, seg.style.url, at, baseline);
-        else this.scripted(seg, size, at, baseline);
+        else this.styled(seg, size, at, baseline);
         if (link) this.end();
       }
       this.y -= height;
@@ -791,16 +791,20 @@ class Typesetter implements TableSheet {
     this.link(url, box);
   }
 
-  /** Text of a line, on its baseline, or as a `Span` above or below it if it is a script. */
-  private scripted({ text, style, width }: Segment, size: number, left: number, up: number): void {
-    if (Option.isNone(style.script)) {
-      this.text(text, style, size, left, up, width);
-      return;
-    }
-    const shift = Math.round(SCRIPT_SHIFT[style.script.value] * size * 100) / 100;
-    this.begin("Span", pdfDict({ O: pdfName("Layout"), BaselineShift: shift }));
+  /** Text of a line, in a `Span` for each thing about its look that a reader can only know from the tags. */
+  private styled({ text, style, width }: Segment, size: number, left: number, up: number): void {
+    const shift = Option.match(style.script, {
+      onNone: () => 0,
+      onSome: (script) => Math.round(SCRIPT_SHIFT[script] * size * 100) / 100,
+    });
+    const looks: ReadonlyArray<PdfDictEntries> = [
+      ...(shift === 0 ? [] : [{ BaselineShift: shift }]),
+      ...(style.underline ? [{ TextDecorationType: pdfName("Underline") }] : []),
+      ...(style.strike ? [{ TextDecorationType: pdfName("LineThrough") }] : []),
+    ];
+    looks.forEach((look) => this.begin("Span", pdfDict({ O: pdfName("Layout"), ...look })));
     this.text(text, style, sizeIn(style, size), left, up + shift, width);
-    this.end();
+    looks.forEach(() => this.end());
   }
 
   private text(

@@ -5,8 +5,9 @@
  *
  * Writing renders all of it. Reading recovers what survives on the page:
  * headings (by font size), paragraphs, lists, code blocks, bold, italic,
- * superscripts, subscripts, inline code, links and pictures, and tables where the file is tagged; underlines, strikeouts, quotes and rules are only
- * drawn lines and come back as plain text (or not at all).
+ * underlines, strikeouts, superscripts, subscripts, inline code, links and pictures, and tables
+ * where the file is tagged; quotes (in untagged files) and rules are only drawn
+ * lines and come back as plain text, or not at all.
  */
 
 import * as Option from "effect/Option";
@@ -57,7 +58,7 @@ export type PdfFeature = FeaturesOf<typeof Pdf>;
 
 /**
  * What the PDF writer preserves through `read(write(doc))`. Block
- * quotes, rules, line breaks, underline and strikeout aren't recovered by the
+ * quotes, rules and line breaks aren't recovered by the
  * reader, so those are narrowed away (with a loss report) on write. Inline
  * code is kept: the writer tags its output and the reader takes blocks from
  * the tags, so a monospace run stays inside its paragraph.
@@ -77,6 +78,8 @@ export const PdfWrite = defineProfile(
     "inline.softBreak",
     "inline.emph",
     "inline.strong",
+    "inline.underline",
+    "inline.strikeout",
     "inline.superscript",
     "inline.subscript",
     "inline.code",

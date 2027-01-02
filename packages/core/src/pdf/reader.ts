@@ -52,6 +52,7 @@ import type { Picture } from "./text/pictures.ts";
 import { withoutRotatedText } from "./text/direction.ts";
 import { withoutFurniture } from "./text/furniture.ts";
 import { layoutBlocks, ReadingOrder, structureBlocks } from "./text/layout.ts";
+import { withDrawnLines } from "./text/rules.ts";
 import { readStructure } from "./text/structure.ts";
 import { readOutline } from "./text/outline.ts";
 import { OcrEngine, type OcrEngineShape, ocrGlyphs, toOcrImage } from "./ocr.ts";
@@ -422,7 +423,7 @@ export const readBlocks = (
           file.pages().map((page) => page.ref),
         ),
         (tree) => {
-          const shown = withAnchors(file, { pages, pictures });
+          const shown = withAnchors(file, { pages: pages.map(withDrawnLines), pictures });
           return structureBlocks(shown.pages, tree, shown.pictures);
         },
       ),
@@ -432,7 +433,10 @@ export const readBlocks = (
     Option.map((blocks) => ({ blocks, furniture: [] })),
     Option.getOrElse(() => {
       const content = skipFurniture ? withoutFurniture(pages) : { pages, texts: [] };
-      const shown = withAnchors(file, { pages: content.pages, pictures });
+      const shown = withAnchors(file, {
+        pages: content.pages.map(withDrawnLines),
+        pictures,
+      });
       const outline = Result.getOrElse(
         attemptRepairable(() => readOutline(file)),
         () => [],
