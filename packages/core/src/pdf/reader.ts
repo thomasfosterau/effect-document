@@ -44,6 +44,7 @@ import { isString, latin1ToBytes } from "./cos/objects.ts";
 import { decodeTextString } from "./text/encodings.ts";
 import { type PageText, extractText } from "./text/extract.ts";
 import { withoutRotatedText } from "./text/direction.ts";
+import { withoutFurniture } from "./text/furniture.ts";
 import { layoutBlocks, ReadingOrder, structureBlocks } from "./text/layout.ts";
 import { readStructure } from "./text/structure.ts";
 import { readOutline } from "./text/outline.ts";
@@ -153,6 +154,24 @@ const unreadableText = (pages: ReadonlyArray<PageText>): ReadonlyArray<Diagnosti
       ];
 };
 
+/** The furniture of the pages that is not read, as one `pdf.pageFurniture` diagnostic. */
+const leftOut = (texts: ReadonlyArray<string>): ReadonlyArray<Diagnostic> =>
+  Array.isReadonlyArrayEmpty(texts)
+    ? []
+    : [
+        {
+          format: "pdf",
+          stage: "read",
+          code: "pdf.pageFurniture",
+          severity: "dropped-content",
+          path: [],
+          detail: `running headers, footers and page numbers left out: ${texts
+            .slice(0, 5)
+            .map((text) => `"${text}"`)
+            .join(", ")}${texts.length > 5 ? ` and ${texts.length - 5} more` : ""}`,
+        },
+      ];
+
 /** Whether a page has any visible text. */
 const hasText = (page: PageText): boolean => page.glyphs.some((glyph) => glyph.text.trim() !== "");
 
@@ -237,6 +256,13 @@ export const PdfReaderOptions = Schema.Struct({
    * producer jumps about the page.
    */
   readingOrder: setting(ReadingOrder),
+  /**
+   * What to do with the running headers, footers and page numbers of an
+   * untagged file: `"skip"` them (the default), reported as a
+   * `pdf.pageFurniture` diagnostic, or `"read"` each as a paragraph. A tagged
+   * file says itself what is no content, which is never read.
+   */
+  pageFurniture: setting(Schema.Literals(["skip", "read"])),
 });
 export type PdfReaderOptions = typeof PdfReaderOptions.Type;
 
@@ -245,6 +271,7 @@ export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> 
   const options = checked(PdfReaderOptions, given);
   const ocr = optionOf(options.ocr);
   const order = settingOr(options.readingOrder, "content");
+  const skipFurniture = settingOr(options.pageFurniture, "skip") === "skip";
   const skipRotated = settingOr(options.rotatedText, "read") === "skip";
   const read = (input: Content): Effect.Effect<Doc<PdfFeature>, DocumentParseError> =>
     Effect.gen(function* () {
@@ -264,14 +291,14 @@ export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> 
         onEmpty: () => readMeta(file),
         onNonEmpty: (missing) => ({ ...readMeta(file), pagesWithoutText: missing }),
       });
-      const doc = yield* attempt(() =>
-        trustAs<PdfFeature>(
-          document(
-            readBlocks(file, skipRotated ? pages.map(withoutRotatedText) : pages, order),
-            meta,
-          ),
-        ),
+      const { blocks, furniture } = yield* attempt(() =>
+        readBlocks(file, skipRotated ? pages.map(withoutRotatedText) : pages, {
+          order,
+          skipFurniture,
+        }),
       );
+      yield* logDiagnostics(leftOut(furniture));
+      const doc = trustAs<PdfFeature>(document(blocks, meta));
       return yield* limitNestingDepth(
         "pdf",
         doc,
@@ -288,8 +315,8 @@ export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> 
 export const readBlocks = (
   file: PdfFile,
   pages: ReadonlyArray<PageText>,
-  order: ReadingOrder = "content",
-): Block[] =>
+  { order, skipFurniture }: { readonly order: ReadingOrder; readonly skipFurniture: boolean },
+): { readonly blocks: Block[]; readonly furniture: ReadonlyArray<string> } =>
   // a tree the reader trips over is no worse than no tree: the layout still reads
   Result.getSuccess(
     attemptRepairable(() =>
@@ -303,16 +330,18 @@ export const readBlocks = (
     ),
   ).pipe(
     Option.flatten,
-    Option.getOrElse(() =>
-      layoutBlocks(
-        pages,
-        Result.getOrElse(
-          attemptRepairable(() => readOutline(file)),
-          () => [],
-        ),
-        order,
-      ),
-    ),
+    Option.map((blocks) => ({ blocks, furniture: [] })),
+    Option.getOrElse(() => {
+      const content = skipFurniture ? withoutFurniture(pages) : { pages, texts: [] };
+      const outline = Result.getOrElse(
+        attemptRepairable(() => readOutline(file)),
+        () => [],
+      );
+      return {
+        blocks: layoutBlocks(content.pages, outline, order),
+        furniture: content.texts,
+      };
+    }),
   );
 
 /** Run a synchronous step of the reader, turning a throw into a `DocumentParseError`. */
