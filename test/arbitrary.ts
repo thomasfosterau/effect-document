@@ -172,10 +172,10 @@ const inlines = (
     if (has("inline.span") && has("attr.id.span")) {
       segments.push(
         Arbitrary.map(
-          Arbitrary.all([nested(), word]),
-          ([content, id]): Inline =>
+          Arbitrary.all([nested(), word, int(0, 999_999)]),
+          ([content, id, node]): Inline =>
             new Span({
-              attr: Option.some(Attributes.make({ id: Option.some(`s-${id}`) })),
+              attr: Option.some(Attributes.make({ id: Option.some(`s-${id}${node}`) })),
               content,
             }),
         ),

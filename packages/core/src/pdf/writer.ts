@@ -68,6 +68,7 @@ import { PdfBuilder, fileId, flateStream } from "./cos/serialize.ts";
 import { FontSet, type FontStyle, PdfFonts, num } from "./fonts/set.ts";
 import { PictureSet, type SetPicture } from "./pictureSet.ts";
 import { hasCjk, mayBreakBetween } from "./text/cjk.ts";
+import type { Script } from "./text/scripts.ts";
 import {
   type Extent,
   layoutTable,
@@ -127,6 +128,7 @@ export type PdfWriterOptions = typeof PdfWriterOptions.Type;
 interface Style extends FontStyle {
   readonly underline: boolean;
   readonly strike: boolean;
+  readonly script: Option.Option<Script>;
   readonly url: Option.Option<string>;
   /** The picture that the text, one {@link PICTURE}, stands for. */
   readonly picture: Option.Option<SetPicture>;
@@ -143,6 +145,7 @@ const PLAIN: Style = {
   mono: false,
   underline: false,
   strike: false,
+  script: Option.none(),
   url: Option.none(),
   picture: Option.none(),
   anchor: Option.none(),
@@ -197,6 +200,8 @@ const flattenInline = (
     Strong: (strong) => within(strong.content, { bold: true }),
     Underline: (underline) => within(underline.content, { underline: true }),
     Strikeout: (strikeout) => within(strikeout.content, { strike: true }),
+    Superscript: (raised) => within(raised.content, { script: Option.some("Superscript") }),
+    Subscript: (lowered) => within(lowered.content, { script: Option.some("Subscript") }),
     Code: (code) => void out.push({ text: code.text, style: { ...style, mono: true } }),
     Link: (link) => within(link.content, { url: Option.some(link.target.url) }),
     Span: ({ attr, content }) => {
@@ -212,10 +217,18 @@ const flattenInline = (
   });
 };
 
+/** How large a superscript and a subscript are, and how far above the line, in the size of the text around them. */
+const SCRIPT_SIZE = 0.65;
+const SCRIPT_SHIFT = { Superscript: 0.35, Subscript: -0.15 } as const;
+
+/** The size of text in a style, among text of `size`. */
+const sizeIn = ({ script }: Style, size: number): number =>
+  Option.isSome(script) ? size * SCRIPT_SIZE : size;
+
 /** How wide text, or the picture it stands for, is. */
 const widthOf = (fonts: FontSet, text: string, style: Style, size: number): number =>
   Option.match(style.picture, {
-    onNone: () => (fonts.widthOf(text, style) * size) / 1000,
+    onNone: () => (fonts.widthOf(text, style) * sizeIn(style, size)) / 1000,
     onSome: ({ width }) => width,
   });
 
@@ -731,7 +744,7 @@ class Typesetter implements TableSheet {
         if (link) this.begin("Link");
         if (Option.isSome(seg.style.picture))
           this.picture(seg.style.picture.value, seg.style.url, at, baseline);
-        else this.text(seg.text, seg.style, size, at, baseline, seg.width);
+        else this.scripted(seg, size, at, baseline);
         if (link) this.end();
       }
       this.y -= height;
@@ -748,7 +761,8 @@ class Typesetter implements TableSheet {
   /** Makes what the open `Link` element shows in `rect` open `url`, if there is one. */
   private link(url: Option.Option<string>, rect: PageLink["rect"]): void {
     if (Option.isNone(url) || this.isDecoration) return;
-    const owner = this.current;
+    // a script in a link has an element of its own
+    const owner = this.open.findLast(({ type }) => type === "Link") ?? this.current;
     owner.kids.push({ _tag: "Annot", page: this.page.index, link: this.page.links.length });
     this.page.links.push({ rect, url: url.value, owner });
   }
@@ -775,6 +789,18 @@ class Typesetter implements TableSheet {
     );
     this.end();
     this.link(url, box);
+  }
+
+  /** Text of a line, on its baseline, or as a `Span` above or below it if it is a script. */
+  private scripted({ text, style, width }: Segment, size: number, left: number, up: number): void {
+    if (Option.isNone(style.script)) {
+      this.text(text, style, size, left, up, width);
+      return;
+    }
+    const shift = Math.round(SCRIPT_SHIFT[style.script.value] * size * 100) / 100;
+    this.begin("Span", pdfDict({ O: pdfName("Layout"), BaselineShift: shift }));
+    this.text(text, style, sizeIn(style, size), left, up + shift, width);
+    this.end();
   }
 
   private text(

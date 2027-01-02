@@ -42,6 +42,8 @@ import {
   SoftBreak,
   str,
   Strong,
+  Subscript,
+  Superscript,
 } from "../../schema/index.ts";
 import { hasCjk, meetUnspaced } from "./cjk.ts";
 import { inReadingOrder } from "./bidi.ts";
@@ -60,6 +62,7 @@ import {
   picturePart,
   placePictures,
 } from "./pictures.ts";
+import { isLevel, type Place, type Script, withScripts } from "./scripts.ts";
 import type { MarkedContent, StructElement } from "./structure.ts";
 import { tableBlocks } from "./table.ts";
 import { type OutlineItem, outlineTitle } from "./outline.ts";
@@ -77,6 +80,11 @@ interface Run {
   url: string | undefined;
   /** The targets of links that begin where it does. */
   anchors: ReadonlyArray<Anchor> | undefined;
+  /** The size of its first character, and the height of that one's baseline. */
+  readonly size: number;
+  readonly up: number;
+  /** Whether it is a superscript or a subscript. */
+  readonly place: Place;
 }
 
 /** A line of text. */
@@ -135,11 +143,12 @@ const linkFinder = ({ links, height }: LaidPage): ((glyph: LaidGlyph) => string 
   };
 };
 
-const sameStyle = (run: Run, second: Omit<Run, "text" | "anchors">): boolean =>
+const sameStyle = (run: Run, second: Omit<Run, "text" | "anchors" | "size" | "up">): boolean =>
   run.bold === second.bold &&
   run.italic === second.italic &&
   run.mono === second.mono &&
-  run.url === second.url;
+  run.url === second.url &&
+  run.place === second.place;
 
 /** A page whose text all runs from left to right, line by line. */
 const laidOut = (page: PageText): LaidPage => inReadingOrder(turned(page));
@@ -174,7 +183,7 @@ const buildLines = (page: LaidPage, pageIndex: number, wide = Number.POSITIVE_IN
     if (first !== undefined) first.text = first.text.replace(/^\s+/, "");
     const last = line.runs[line.runs.length - 1];
     if (last !== undefined) last.text = last.text.replace(/\s+$/, "");
-    line.runs = line.runs.filter((run) => run.text !== "");
+    line.runs = [...withScripts(line.runs.filter((run) => run.text !== ""))];
     line.text = line.runs.map((run) => run.text).join("");
     if (line.text !== "") lines.push(line);
     line = undefined;
@@ -239,10 +248,18 @@ const buildLines = (page: LaidPage, pageIndex: number, wide = Number.POSITIVE_IN
       italic: glyph.italic,
       mono: glyph.monospace,
       url: urlOf(glyph),
+      size: glyph.size,
+      up: glyph.y,
+      place: glyph.script ?? ("Baseline" as const),
     };
     const { anchors } = glyph;
     const lastRun = currentLine.runs[currentLine.runs.length - 1];
-    if (lastRun !== undefined && anchors === undefined && sameStyle(lastRun, style))
+    if (
+      lastRun !== undefined &&
+      anchors === undefined &&
+      sameStyle(lastRun, style) &&
+      isLevel(lastRun, style)
+    )
       lastRun.text += text;
     else if (lastRun !== undefined && isBlank(text, printable)) lastRun.text += text; // spaces don't start a new style
     else {
@@ -326,6 +343,8 @@ const styled = (run: Run, text: string): Inline => {
   let node: Inline = run.mono ? new Code({ text }) : str(text);
   if (run.italic) node = new Emph({ content: [node] });
   if (run.bold) node = new Strong({ content: [node] });
+  if (run.place === "Superscript") node = new Superscript({ content: [node] });
+  if (run.place === "Subscript") node = new Subscript({ content: [node] });
   return node;
 };
 
@@ -379,7 +398,11 @@ const runsToInlines = (runs: ReadonlyArray<Run>, inCode = false): Inline[] => {
     const mergedEntry = merged[index++]!;
     // keep spaces at the edges of a styled run outside it
     const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(mergedEntry.text)!;
-    const plain = !mergedEntry.bold && !mergedEntry.italic && !mergedEntry.mono;
+    const plain =
+      !mergedEntry.bold &&
+      !mergedEntry.italic &&
+      !mergedEntry.mono &&
+      mergedEntry.place === "Baseline";
     if (plain || match[2] === "") out.push(str(mergedEntry.text));
     else {
       if (match[1] !== "") out.push(str(match[1]!));
@@ -931,6 +954,23 @@ const altTexts = (tree: StructElement): ReadonlyMap<string, string> => {
   return alts;
 };
 
+/** The marked content that the tags make a script, by how far the innermost element that says so shifts its baseline. */
+const taggedScripts = (tree: StructElement): ReadonlyMap<string, Script> => {
+  const scripts = new Map<string, Script>();
+  const visit = (elem: StructElement): void => {
+    if (Option.isSome(elem.baselineShift)) {
+      const script = elem.baselineShift.value > 0 ? "Superscript" : "Subscript";
+      contentOf(elem).forEach(({ page, mcid }) => scripts.set(contentKey(page, mcid), script));
+    }
+    elem.kids.filter(isElement).forEach(visit);
+  };
+  visit(tree);
+  return scripts;
+};
+
+const inScript = (glyph: LaidGlyph, script: Option.Option<Script>): LaidGlyph =>
+  Option.isNone(script) ? glyph : { ...glyph, script: script.value };
+
 /** Pictures by the marked content they are in. */
 interface ContentPictures {
   readonly pictures: ReadonlyMap<string, ReadonlyArray<Picture>>;
@@ -964,6 +1004,7 @@ const paragraphOf = (content: MarkedContent): StructElement => ({
   kids: [content],
   listNumbering: Option.none(),
   placement: Option.none(),
+  baselineShift: Option.none(),
   alt: Option.none(),
   cell: Option.none(),
 });
@@ -1022,6 +1063,7 @@ export const structureBlocks = (
   const owned = HashSet.fromIterable(
     contentOf(tree).map((markedContent) => contentKey(markedContent.page, markedContent.mcid)),
   );
+  const scripts = taggedScripts(tree);
   /** The annotations the tree has no place for, as those added to the file later. */
   const loose: Array<MarkedContent> = [];
   let visible = 0;
@@ -1031,17 +1073,19 @@ export const structureBlocks = (
     let runMcid = -1;
     let run: Array<LaidGlyph> = [];
     let runOwned = false;
+    let script = Option.none<Script>();
     page.glyphs.forEach((glyph) => {
       if (Option.isSome(glyph.mcid) && glyph.mcid.value !== runMcid) {
         runMcid = glyph.mcid.value;
         const key = contentKey(index, runMcid);
         run = byContent[key] ??= [];
         runOwned = HashSet.has(owned, key);
+        script = Option.fromUndefinedOr(scripts.get(key));
         if (isAnnotationMcid(runMcid) && !runOwned && Array.isReadonlyArrayEmpty(run))
           loose.push({ _tag: "Content", page: index, mcid: runMcid });
       }
       if (glyph.artifact) return;
-      if (Option.isSome(glyph.mcid)) run.push(glyph);
+      if (Option.isSome(glyph.mcid)) run.push(inScript(glyph, script));
       if (!runOwned && Option.exists(glyph.mcid, isAnnotationMcid)) return;
       if (!glyph.upright || (!isPrintableAscii(glyph.text) && glyph.text.trim() === "")) return;
       visible++;
