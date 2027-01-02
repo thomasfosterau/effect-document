@@ -109,10 +109,10 @@ const INLINE: Partial<Record<Feature, Inline>> = {
   "inline.link": new Link({ content: [callback("x")], target: { url: "https://example.com/" } }),
   "inline.image": new Image({ alt: [callback("x")], target: { url: PICTURE } }),
   "inline.note": new Note({ content: [para([callback("x")])] }),
-  // a span says something through its id
+  // a span says something through its id, if a link leads there
   "inline.span": new Span({
     attr: Option.some(Attributes.make({ id: Option.some("x") })),
-    content: [callback("x")],
+    content: [new Link({ content: [callback("x")], target: { url: "#x" } })],
   }),
 };
 

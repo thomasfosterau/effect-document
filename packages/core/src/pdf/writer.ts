@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 /**
  * The PDF Writer: a PDF-profile document -> .pdf bytes.
  *
@@ -55,6 +56,7 @@ import {
   type PdfDictEntries,
   type PdfObject,
   type PdfRef,
+  type PdfString,
   latin1ToBytes,
   pdfArray,
   pdfDict,
@@ -128,6 +130,8 @@ interface Style extends FontStyle {
   readonly url: Option.Option<string>;
   /** The picture that the text, one {@link PICTURE}, stands for. */
   readonly picture: Option.Option<SetPicture>;
+  /** The id of the place that the text, which is empty, stands for: links lead there. */
+  readonly anchor: Option.Option<string>;
 }
 
 /** The character that stands for a picture among the text. */
@@ -141,6 +145,7 @@ const PLAIN: Style = {
   strike: false,
   url: Option.none(),
   picture: Option.none(),
+  anchor: Option.none(),
 };
 
 // ============================================================================
@@ -194,6 +199,11 @@ const flattenInline = (
     Strikeout: (strikeout) => within(strikeout.content, { strike: true }),
     Code: (code) => void out.push({ text: code.text, style: { ...style, mono: true } }),
     Link: (link) => within(link.content, { url: Option.some(link.target.url) }),
+    Span: ({ attr, content }) => {
+      const anchor = Option.flatMap(attr, ({ id }) => id);
+      if (Option.isSome(anchor)) out.push({ text: "", style: { ...style, anchor } });
+      within(content, {});
+    },
     Image: (image) => {
       const picture = pictures.get(image);
       if (Option.isNone(picture)) within(image.alt, {});
@@ -252,6 +262,30 @@ const breakable = (word: string): ReadonlyArray<string> => {
 const mayBreak = (before: string, after: string): boolean =>
   before === PICTURE || after === PICTURE || mayBreakBetween(before, after);
 
+/** The tokens of one piece, after the word `before`, if no space comes between. */
+const tokensOf = (
+  { text, style }: { readonly text: string; readonly style: Style },
+  before: string,
+): ReadonlyArray<Token> => {
+  // a place that a link leads to takes no room
+  if (Option.isSome(style.anchor)) return [{ text, style, space: false, breakBefore: false }];
+  const tokens: Token[] = [];
+  let last = before;
+  for (const part of text.replace(/[\r\n\t]+/g, " ").split(/( +)/)) {
+    if (part === "") continue;
+    const space = part.startsWith(" ");
+    if (space || (last === "" && !hasCjk(part)))
+      tokens.push({ text: part, style, space, breakBefore: false });
+    else
+      breakable(part).forEach((word, index) => {
+        const breakBefore = index > 0 || (last !== "" && mayBreak(last, word));
+        tokens.push({ text: word, style, space, breakBefore });
+      });
+    last = space ? "" : part;
+  }
+  return tokens;
+};
+
 const tokenize = (pieces: Readonly<Pieces>): ReadonlyArray<Token | typeof HARD_BREAK> => {
   const tokens: Array<Token | typeof HARD_BREAK> = [];
   let before = "";
@@ -261,23 +295,10 @@ const tokenize = (pieces: Readonly<Pieces>): ReadonlyArray<Token | typeof HARD_B
       before = "";
       continue;
     }
-    for (const part of piece.text.replace(/[\r\n\t]+/g, " ").split(/( +)/)) {
-      if (part === "") continue;
-      if (part.startsWith(" ")) {
-        tokens.push({ text: part, style: piece.style, space: true, breakBefore: false });
-        before = "";
-        continue;
-      }
-      if (before === "" && !hasCjk(part)) {
-        tokens.push({ text: part, style: piece.style, space: false, breakBefore: false });
-        before = part;
-        continue;
-      }
-      breakable(part).forEach((text, index) => {
-        const breakBefore = index > 0 || (before !== "" && mayBreak(before, text));
-        tokens.push({ text, style: piece.style, space: false, breakBefore });
-      });
-      before = part;
+    for (const token of tokensOf(piece, before)) {
+      tokens.push(token);
+      if (token.space) before = "";
+      else if (token.text !== "") before = token.text;
     }
   }
   return tokens;
@@ -346,9 +367,12 @@ const breakLines = (
   };
   const flush = (): void => {
     // trailing spaces don't count
-    while (Array.isReadonlyArrayNonEmpty(segs) && segs[segs.length - 1]!.text.trim() === "")
-      xValue -= segs.pop()!.width;
-    const last = segs[segs.length - 1];
+    let last = segs.at(-1);
+    while (last !== undefined && last.text.trim() === "" && Option.isNone(last.style.anchor)) {
+      xValue -= last.width;
+      segs.pop();
+      last = segs.at(-1);
+    }
     if (last !== undefined && /\s$/.test(last.text)) {
       const text = last.text.replace(/\s+$/, "");
       const width = measure(text, last.style);
@@ -487,6 +511,11 @@ interface Anchor {
   readonly top: number;
 }
 
+/** Where a link within the document leads. */
+interface Target extends Anchor {
+  readonly left: number;
+}
+
 /** A heading, for the document outline: its level, its text and where it starts. */
 interface OutlineEntry {
   readonly level: number;
@@ -501,6 +530,8 @@ class Typesetter implements TableSheet {
   readonly pages: PageOut[] = [];
   /** The headings, in order, for the outline. */
   readonly headings: OutlineEntry[] = [];
+  /** Where links within the document lead, by id. */
+  readonly targets = new Map<string, Target>();
   /** The structure tree's root element. */
   readonly root: StructNode = {
     id: 0,
@@ -691,9 +722,13 @@ class Typesetter implements TableSheet {
         marker.body.forEach((type) => this.begin(type));
       }
       for (const seg of line.segments) {
+        const at = this.margin + left + seg.x;
+        if (Option.isSome(seg.style.anchor)) {
+          this.place(seg.style.anchor.value, left + seg.x, { page: this.page.index, top: this.y });
+          continue;
+        }
         const link = Option.isSome(seg.style.url);
         if (link) this.begin("Link");
-        const at = this.margin + left + seg.x;
         if (Option.isSome(seg.style.picture))
           this.picture(seg.style.picture.value, seg.style.url, at, baseline);
         else this.text(seg.text, seg.style, size, at, baseline, seg.width);
@@ -702,6 +737,12 @@ class Typesetter implements TableSheet {
       this.y -= height;
     });
     return anchor;
+  }
+
+  /** Makes links to `#id` lead to a place, the first one marked with that id. */
+  place(id: string, left: number, { page, top }: Anchor): void {
+    if (!this.isDecoration && !this.targets.has(id))
+      this.targets.set(id, { page, left: this.margin + left, top });
   }
 
   /** Makes what the open `Link` element shows in `rect` open `url`, if there is one. */
@@ -1049,6 +1090,10 @@ const layoutBlock = (
       ts.begin(`H${h.level}`);
       const at = ts.lines(lines, left, size, size * 1.25);
       ts.end();
+      Option.map(
+        Option.flatMap(h.attr, ({ id }) => id),
+        (id) => ts.place(id, left, at),
+      );
       const title = inlinesToText(h.content).replace(/\s+/g, " ").trim();
       if (title !== "" && !ts.isDecoration) ts.headings.push({ level: h.level, title, at });
       ts.space(size * 0.4);
@@ -1228,6 +1273,38 @@ const writeOutline = (
   return Option.some(root);
 };
 
+/** In the order a name tree keeps its names in: by their bytes. */
+const byBytes: Order.Order<PdfString> = Order.make((left, right) => {
+  const length = Math.min(left.bytes.length, right.bytes.length);
+  for (let at = 0; at < length; at++)
+    if (left.bytes[at] !== right.bytes[at]) return left.bytes[at]! < right.bytes[at]! ? -1 : 1;
+  return Order.Number(left.bytes.length, right.bytes.length);
+});
+
+/** The name tree of where links within the document lead, if it has any. */
+const destinationNames = (
+  targets: ReadonlyMap<string, Target>,
+  pages: ReadonlyArray<PdfRef>,
+): PdfDictEntries[string] => {
+  const names = Array.sortWith(
+    globalThis.Array.from(targets, ([id, target]) => ({ name: pdfTextString(id), target })),
+    ({ name }) => name,
+    byBytes,
+  );
+  if (Array.isReadonlyArrayEmpty(names)) return undefined;
+  const placed = names.flatMap(({ name, target: { page, left, top } }) => [
+    name,
+    pdfArray([
+      pages[page] ?? null,
+      pdfName("XYZ"),
+      Math.round(left * 100) / 100,
+      Math.round(top * 100) / 100,
+      null,
+    ]),
+  ]);
+  return pdfDict({ Dests: pdfDict({ Names: pdfArray(placed) }) });
+};
+
 /** A rendered PDF, and the fonts and pictures it is set in, which know what they could not show. */
 interface Rendered {
   readonly data: Uint8Array;
@@ -1277,7 +1354,11 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
           Subtype: pdfName("Link"),
           Rect: pdfArray(rect.map((count) => Math.round(count * 100) / 100)),
           Border: pdfArray([0, 0, 0]),
-          A: pdfDict({ Type: pdfName("Action"), S: pdfName("URI"), URI: pdfTextString(url) }),
+          ...(ts.targets.has(url.slice(1)) && url.startsWith("#")
+            ? { Dest: pdfTextString(url.slice(1)) }
+            : {
+                A: pdfDict({ Type: pdfName("Action"), S: pdfName("URI"), URI: pdfTextString(url) }),
+              }),
           StructParent: ts.pages.length + (linkParents.length / 2 - 1),
         }),
       );
@@ -1322,6 +1403,7 @@ const render = (doc: Doc<PdfFeature>, options: PdfWriterOptions): Rendered => {
       Type: pdfName("Catalog"),
       Pages: pagesRef,
       MarkInfo: pdfDict({ Marked: true }),
+      Names: destinationNames(ts.targets, kids),
       Outlines: Option.getOrUndefined(writeOutline(pdf, ts.headings, kids)),
       StructTreeRoot: treeRef,
       Lang: metaString(doc.meta, "lang", "language"),

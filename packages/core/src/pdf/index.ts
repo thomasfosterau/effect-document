@@ -30,6 +30,7 @@ export {
   extractPageText,
 } from "./text/extract.ts";
 export { type Glyph, type PdfFont, loadFont } from "./text/font.ts";
+export type { Anchor, LinkTarget } from "./text/linkTargets.ts";
 export { layoutBlocks, ReadingOrder } from "./text/layout.ts";
 
 /** The PDF profile. */

@@ -35,6 +35,11 @@ export const pdfFeatures = [
   "inline.strikeout",
   "inline.code",
   "inline.link",
+  // where a link within the document leads: a heading's id, or that of an
+  // empty span before the text; ids elsewhere are not kept
+  "inline.span",
+  "attr.id.header",
+  "attr.id.span",
   "inline.image",
   // their width and height
   "attr.keyValue.image",
@@ -72,6 +77,9 @@ export const PdfWrite = defineProfile(
     "inline.strong",
     "inline.code",
     "inline.link",
+    "inline.span",
+    "attr.id.header",
+    "attr.id.span",
     "inline.image",
     "attr.keyValue.image",
     "doc.resources",
