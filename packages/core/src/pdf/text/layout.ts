@@ -15,7 +15,8 @@
  *   text under a link annotation becomes a `Link`.
  *
  * Text is taken in content-stream order, which is reading order for the vast
- * majority of generators; text that is not upright (rotated) is skipped.
+ * majority of generators. Text that runs in another direction than the rest of
+ * its page makes paragraphs of its own, never headings.
  */
 
 import * as Option from "effect/Option";
@@ -41,7 +42,10 @@ import {
   Strong,
 } from "../../index.ts";
 import { hasCjk, meetUnspaced } from "./cjk.ts";
-import type { PageLink, PageText, TextGlyph } from "./extract.ts";
+import { inReadingOrder } from "./bidi.ts";
+import { inColumns } from "./columns.ts";
+import { centreOf, type LaidGlyph, type LaidPage, turned } from "./direction.ts";
+import type { PageLink, PageText } from "./extract.ts";
 import type { MarkedContent, StructElement } from "./structure.ts";
 import { type OutlineItem, outlineTitle } from "./outline.ts";
 
@@ -61,6 +65,10 @@ interface Run {
 /** A line of text. */
 interface Line {
   readonly page: number;
+  /** The direction it runs in, which its coordinates are turned to. */
+  readonly angle: number;
+  /** Whether that is the direction most of its page runs in. */
+  readonly main: boolean;
   /** Baseline. */
   y: number;
   x0: number;
@@ -88,14 +96,26 @@ const ORDERED_RE = /^(\(?)(\d{1,3}|[a-z]|[ivxlcdm]{1,5}|[A-Z])([.)])\s+/;
 // Glyphs -> lines
 // ============================================================================
 
-const urlAt = (links: ReadonlyArray<PageLink>, textGlyph: TextGlyph): string | undefined => {
-  const cx = textGlyph.x + textGlyph.width / 2;
-  const cy = textGlyph.y + textGlyph.size * 0.3;
+/** How many bands across a page its links are sorted into: a page can have thousands. */
+const LINK_BANDS = 64;
+
+/** What finds the link over a glyph: the first of the page's links that covers its middle. */
+const linkFinder = ({ links, height }: LaidPage): ((glyph: LaidGlyph) => string | undefined) => {
+  if (Array.isReadonlyArrayEmpty(links)) return () => undefined;
+  const bandOf = (up: number): number =>
+    Math.max(0, Math.min(LINK_BANDS - 1, Math.floor((up / height) * LINK_BANDS) || 0));
+  const bands = Array.makeBy(LINK_BANDS, (): PageLink[] => []);
   for (const link of links) {
-    const [x0, y0, x1, y1] = link.rect;
-    if (cx >= x0 - 1 && cx <= x1 + 1 && cy >= y0 - 1 && cy <= y1 + 1) return link.url;
+    const last = bandOf(link.rect[3] + 1);
+    for (let band = bandOf(link.rect[1] - 1); band <= last; band++) bands[band]?.push(link);
   }
-  return undefined;
+  return (glyph) => {
+    const [cx, cy] = centreOf(glyph);
+    for (const { rect, url } of bands[bandOf(cy)] ?? [])
+      if (cx >= rect[0] - 1 && cx <= rect[2] + 1 && cy >= rect[1] - 1 && cy <= rect[3] + 1)
+        return url;
+    return undefined;
+  };
 };
 
 const sameStyle = (run: Run, second: Omit<Run, "text">): boolean =>
@@ -104,7 +124,11 @@ const sameStyle = (run: Run, second: Omit<Run, "text">): boolean =>
   run.mono === second.mono &&
   run.url === second.url;
 
-const buildLines = (page: PageText, pageIndex: number): Line[] => {
+/** A page whose text all runs from left to right, line by line. */
+const laidOut = (page: PageText): LaidPage => inReadingOrder(turned(page));
+
+/** A page's lines. With `wide`, a gap of that many times the font size ends a line: another column may follow. */
+const buildLines = (page: LaidPage, pageIndex: number, wide = Number.POSITIVE_INFINITY): Line[] => {
   const lines: Line[] = [];
   let line: Line | undefined;
   let lastEnd = 0;
@@ -139,9 +163,10 @@ const buildLines = (page: PageText, pageIndex: number): Line[] => {
     line = undefined;
   };
 
-  const recent: TextGlyph[] = [];
+  const urlOf = linkFinder(page);
+  const recent: LaidGlyph[] = [];
   for (const glyph of page.glyphs) {
-    if (!glyph.upright || glyph.size <= 0) continue;
+    if (glyph.size <= 0) continue;
     // fake bold: the same glyph painted again a hair's breadth away
     if (
       glyph.text.trim() !== "" &&
@@ -159,12 +184,16 @@ const buildLines = (page: PageText, pageIndex: number): Line[] => {
     const tolerance = Math.max(glyph.size, line?.size ?? 0) * 0.5;
     const continues =
       line !== undefined &&
+      glyph.angle === line.angle &&
       Math.abs(glyph.y - line.y) <= tolerance &&
-      glyph.x >= lastEnd - Math.max(glyph.size, line.size) * 2;
+      glyph.x >= lastEnd - Math.max(glyph.size, line.size) * 2 &&
+      glyph.x <= lastEnd + Math.max(glyph.size, line.size) * wide;
     if (!continues) {
       finish();
       line = {
         page: pageIndex,
+        angle: glyph.angle,
+        main: glyph.upright,
         y: glyph.y,
         x0: glyph.x,
         x1: glyph.x,
@@ -192,7 +221,7 @@ const buildLines = (page: PageText, pageIndex: number): Line[] => {
       bold: glyph.bold,
       italic: glyph.italic,
       mono: glyph.monospace,
-      url: urlAt(page.links, glyph),
+      url: urlOf(glyph),
     };
     const lastRun = currentLine.runs[currentLine.runs.length - 1];
     if (lastRun !== undefined && sameStyle(lastRun, style)) lastRun.text += text;
@@ -228,6 +257,45 @@ const buildLines = (page: PageText, pageIndex: number): Line[] => {
   }
   finish();
   return lines;
+};
+
+/** The order text is read in: that of the file's content, or the lines' places on the page. */
+export type ReadingOrder = "content" | "layout";
+
+/** The gap that may be between two columns, in the size of the text. */
+const WIDE_GAP = 1;
+
+/** One line of several that are beside each other. */
+const joinLines = (parts: Array.NonEmptyReadonlyArray<Line>): Line => {
+  const line = { ...parts[0], runs: [...parts[0].runs] };
+  let longest = line.text.length;
+  for (const part of parts.slice(1)) {
+    const last = line.runs.pop();
+    if (last !== undefined) line.runs.push({ ...last, text: `${last.text} ` });
+    line.runs.push(...part.runs);
+    line.text += ` ${part.text}`;
+    line.x1 = Math.max(line.x1, part.x1);
+    line.mono &&= part.mono;
+    // the one with the most text is the line's own: another may be a footnote mark beside it
+    if (part.text.length <= longest) continue;
+    longest = part.text.length;
+    line.y = part.y;
+    line.size = part.size;
+    line.charWidth = part.charWidth;
+  }
+  return line;
+};
+
+/** A page's lines by their places on it, and then the ones that run in other directions. */
+const linesInPlace = (page: LaidPage, pageIndex: number): ReadonlyArray<Line> => {
+  const lines = buildLines(page, pageIndex, WIDE_GAP);
+  return [
+    ...inColumns(
+      lines.filter((line) => line.main),
+      joinLines,
+    ),
+    ...lines.filter((line) => !line.main),
+  ];
 };
 
 // ============================================================================
@@ -463,13 +531,18 @@ const endsSentence = (line: Line): boolean => /[.!?:;]["'”’)]?$/.test(line.t
 export const layoutBlocks = (
   pages: ReadonlyArray<PageText>,
   outline: ReadonlyArray<OutlineItem> = [],
+  order: ReadingOrder = "content",
 ): Block[] => {
-  const lines = pages.flatMap((page, position) => buildLines(page, position));
+  const linesOf = order === "layout" ? linesInPlace : buildLines;
+  const lines = pages.flatMap((page, position) => linesOf(laidOut(page), position));
   if (Array.isReadonlyArrayEmpty(lines)) return [];
 
   // the body size: the size most characters of prose are set in (code is often smaller)
   const bySize = new Map<number, number>();
-  const prose = lines.some((line) => !line.mono) ? lines.filter((line) => !line.mono) : lines;
+  const straight = lines.filter((line) => line.main);
+  const prose = straight.some((line) => !line.mono)
+    ? straight.filter((line) => !line.mono)
+    : straight;
   for (const line of prose) bySize.set(line.size, (bySize.get(line.size) ?? 0) + line.text.length);
   const body = Array.sort(
     globalThis.Array.from(bySize),
@@ -479,7 +552,10 @@ export const layoutBlocks = (
     ),
   )[0]![0];
   const isHeading = (line: Line): boolean =>
-    line.size >= body * 1.12 && line.text.length <= 200 && !line.mono;
+    (line.main || line.angle === 0) &&
+    line.size >= body * 1.12 &&
+    line.text.length <= 200 &&
+    !line.mono;
   const headingSizes = Array.sort(
     Array.dedupe(lines.filter(isHeading).map((line) => line.size)),
     Order.flip(Order.Number),
@@ -489,10 +565,13 @@ export const layoutBlocks = (
   // each page's right text edge, to tell a full line from a paragraph's last line
   const rightEdge = new Map<number, number>();
   for (const line of lines)
-    if (line.size === body && !line.mono)
-      rightEdge.set(line.page, Math.max(rightEdge.get(line.page) ?? 0, line.x1));
+    if (line.main && line.size === body && !line.mono)
+      rightEdge.set(
+        line.page,
+        Math.max(rightEdge.get(line.page) ?? Number.NEGATIVE_INFINITY, line.x1),
+      );
   const isFull = (line: Line): boolean =>
-    line.x1 >= (rightEdge.get(line.page) ?? Number.POSITIVE_INFINITY) - body * 2;
+    line.main && line.x1 >= (rightEdge.get(line.page) ?? Number.POSITIVE_INFINITY) - body * 2;
   /** Ends at a sentence boundary, as a paragraph's last line usually does. */
 
   // the usual distance between consecutive lines of one paragraph: the small
@@ -508,6 +587,7 @@ export const layoutBlocks = (
     const difference = firstLine.y - secondLine.y;
     if (
       firstLine.page === secondLine.page &&
+      firstLine.angle === secondLine.angle &&
       firstLine.size === body &&
       secondLine.size === body &&
       difference > 0 &&
@@ -542,12 +622,14 @@ export const layoutBlocks = (
       return leading;
     return firstLine === undefined ||
       firstLine.page !== secondLine.page ||
+      firstLine.angle !== secondLine.angle ||
       secondLine.y > firstLine.y
       ? Number.POSITIVE_INFINITY
       : firstLine.y - secondLine.y;
   };
   /** A paragraph runs over a page break when its line there is full and unfinished. */
   const continuesOnNextPage = (left: Line, right: Line): boolean =>
+    left.angle === right.angle &&
     left.size === body &&
     right.size === body &&
     !left.mono &&
@@ -741,14 +823,15 @@ const contentOf = (node: StructNode): MarkedContent[] =>
  * the caller falls back to {@link layoutBlocks}.
  */
 export const structureBlocks = (
-  pages: ReadonlyArray<PageText>,
+  source: ReadonlyArray<PageText>,
   root: StructElement,
 ): Option.Option<Block[]> => {
+  const pages = source.map(laidOut);
   // Each page's glyphs by MCID, in content order, and how much of the
   // visible text the tree owns: one pass over the glyphs, which go by in runs
   // of one MCID, so a key is built (and looked up) once per run, not per
   // glyph.
-  const byContent: Record<string, Array<TextGlyph>> = {};
+  const byContent: Record<string, Array<LaidGlyph>> = {};
   const owned = HashSet.fromIterable(
     contentOf(root).map((markedContent) => contentKey(markedContent.page, markedContent.mcid)),
   );
@@ -757,7 +840,7 @@ export const structureBlocks = (
   pages.forEach((page, index) => {
     // MCIDs are non-negative, so -1 is no run yet
     let runMcid = -1;
-    let run: Array<TextGlyph> = [];
+    let run: Array<LaidGlyph> = [];
     let runOwned = false;
     page.glyphs.forEach((glyph) => {
       if (Option.isSome(glyph.mcid) && glyph.mcid.value !== runMcid) {

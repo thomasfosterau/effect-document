@@ -41,7 +41,7 @@ export interface TextGlyph {
   /** Baseline origin. */
   readonly x: number;
   readonly y: number;
-  /** Horizontal advance of the glyph itself (without character/word spacing). */
+  /** Advance of the glyph itself along its line (without character/word spacing). */
   readonly width: number;
   /** Effective font size on the page. */
   readonly size: number;
@@ -50,6 +50,10 @@ export interface TextGlyph {
   readonly monospace: boolean;
   /** Whether the text runs left to right along the page's x axis. */
   readonly upright: boolean;
+  /** The direction the text runs in, in degrees anticlockwise from the page's x axis: 0 when upright. */
+  readonly angle: number;
+  /** Whether the text is written vertically (Chinese, Japanese), which runs at -90 on an upright page. */
+  readonly vertical: boolean;
   /**
    * The marked-content id (`/MCID`) of the innermost sequence the glyph is
    * shown in, if any: what ties it to the structure tree of a tagged PDF.
@@ -189,6 +193,14 @@ interface GState {
 
 const MAX_FORM_DEPTH = 12;
 
+/** Whether text running along `(across, up)` runs left to right along the page's x axis, or nearly. */
+export const isUpright = (across: number, up: number): boolean =>
+  Math.abs(up) <= Math.abs(across) * 0.05 + 1e-6 && across >= 0;
+
+/** The direction of `(across, up)`, in degrees anticlockwise from the page's x axis. */
+export const angleOf = (across: number, up: number): number =>
+  (Math.atan2(up, across) * 180) / Math.PI;
+
 /** Applies one content-stream operator; `n(i)` reads operand `i` as a number (0 if absent). */
 type OperatorHandler = (operands: ReadonlyArray<PdfObject>, n: (i: number) => number) => void;
 
@@ -308,8 +320,12 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
         const t5 = 0 * p1 + rise * p3 + p5;
         const sum = t0 * 0 + t2 * 0 + t4;
         const yValue = t1 * 0 + t3 * 0 + t5;
-        const ex = t0 * glyph.width + t2 * 0 + t4;
-        const ey = t1 * glyph.width + t3 * 0 + t5;
+        // vertical writing runs down the glyph, horizontal along it
+        const d0 = font.vertical ? -t2 : t0;
+        const d1 = font.vertical ? -t3 : t1;
+        const ex = d0 * glyph.width + t2 * 0 + t4;
+        const ey = d1 * glyph.width + t3 * 0 + t5;
+        const upright = isUpright(d0, d1);
         if (glyph.lost) lost.push(glyphs.length);
         glyphs.push({
           text: glyph.text,
@@ -320,11 +336,19 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
           bold: font.bold,
           italic: font.italic,
           monospace: font.monospace,
-          upright: Math.abs(ey - yValue) <= Math.abs(ex - sum) * 0.05 + 1e-6 && ex >= sum,
+          upright,
+          angle: upright ? 0 : angleOf(d0, d1),
+          vertical: font.vertical,
           ...mark,
         });
-        const tx =
-          (glyph.width * ts.size + ts.charSpace + (glyph.wordSpace ? ts.wordSpace : 0)) * ts.scale;
+        const spacing = ts.charSpace + (glyph.wordSpace ? ts.wordSpace : 0);
+        if (font.vertical) {
+          const ty = spacing - glyph.width * ts.size;
+          m4 = ty * m2 + m4;
+          m5 = ty * m3 + m5;
+          continue;
+        }
+        const tx = (glyph.width * ts.size + spacing) * ts.scale;
         // every right-hand side reads the old matrix, so `m4` / `m5` first
         m4 = tx * m0 + 0 * m2 + m4;
         m5 = tx * m1 + 0 * m3 + m5;
@@ -420,8 +444,12 @@ const pageText = (file: PdfFile, page: PdfPage, work: RepeatedWork): PageText =>
           for (const item of operand.items) {
             if (isString(item)) show(item.bytes);
             else if (Predicate.isNumber(item)) {
-              const tx = (-item / 1000) * gs.text.size * gs.text.scale;
-              tm = mul([1, 0, 0, 1, tx, 0], tm);
+              const shift = (-item / 1000) * gs.text.size;
+              const vertical = Option.exists(gs.text.font, (font) => font.vertical);
+              const by: Matrix = vertical
+                ? [1, 0, 0, 1, 0, shift]
+                : [1, 0, 0, 1, shift * gs.text.scale, 0];
+              tm = mul(by, tm);
             }
           }
         },

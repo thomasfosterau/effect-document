@@ -54,7 +54,7 @@ export interface Glyph {
   readonly code: number;
   /** The Unicode text it stands for (may be empty, or several characters for a ligature). */
   readonly text: string;
-  /** Horizontal advance, in text space units per unit font size (glyph width / 1000). */
+  /** Advance in the writing direction, in text space units per unit font size (glyph width / 1000). */
   readonly width: number;
   /** Whether it shows something the file gives no way to know the text of. */
   readonly lost: boolean;
@@ -343,34 +343,44 @@ const identity = (): CMap => {
   return cMap;
 };
 
-/** A CID font's `/W` widths, by CID, per unit of the font size. */
-const readCidWidths = (file: PdfFile, cid: Option.Option<PdfDict>): ReadonlyMap<number, number> => {
-  const widths = new Map<number, number>();
-  const match = Option.match(
-    Option.flatMap(cid, (pdfDict) => file.lookupArray(pdfDict, "W")),
+/**
+ * A CID font's metrics by CID, per unit of the font size, from its `/W` or its
+ * `/W2`. Each run of CIDs has `size` numbers, of which the first is kept: the
+ * width in `/W`, and how far down the page a glyph runs in `/W2` (§9.7.4.3).
+ */
+const readCidMetrics = (
+  file: PdfFile,
+  cid: Option.Option<PdfDict>,
+  key: "W" | "W2",
+): ReadonlyMap<number, number> => {
+  const size = key === "W" ? 1 : 3;
+  // vertical text runs down the page, so its displacements are negative
+  const unit = key === "W" ? 0.001 : -0.001;
+  const metrics = new Map<number, number>();
+  const set = (id: number, value?: PdfObject): void => {
+    if (Predicate.isNumber(value)) metrics.set(id, value * unit);
+  };
+  const items = Option.match(
+    Option.flatMap(cid, (pdfDict) => file.lookupArray(pdfDict, key)),
     { onNone: () => [], onSome: (pdfArray) => pdfArray.items.map((item) => file.resolve(item)) },
   );
-  for (let index = 0; index < match.length;) {
-    const first = match[index];
-    const next = match[index + 1];
+  let index = 0;
+  while (index < items.length) {
+    const first = items[index];
+    const next = items[index + 1];
     if (!Predicate.isNumber(first)) break;
     if (isArray(next)) {
-      next.items.forEach((item, innerIndex) => {
-        const resolveResult = file.resolve(item);
-        if (Predicate.isNumber(resolveResult))
-          widths.set(first + innerIndex, resolveResult * 0.001);
-      });
+      for (let item = 0; item < next.items.length; item += size)
+        set(first + item / size, file.resolve(next.items[item]));
       index += 2;
-    } else {
-      const last = next;
-      const value = match[index + 2];
-      if (!Predicate.isNumber(last) || !Predicate.isNumber(value)) break;
-      for (let code = first; code <= last && code - first < 65536; code++)
-        widths.set(code, value * 0.001);
-      index += 3;
+      continue;
     }
+    if (!Predicate.isNumber(next)) break;
+    const last = Math.min(next, first + 65535);
+    for (let id = first; id <= last; id++) set(id, items[index + 2]);
+    index += 2 + size;
   }
-  return widths;
+  return metrics;
 };
 
 /** The text of each CID of a font, as far as its program, its character collection or its glyph map tell. */
@@ -479,8 +489,11 @@ const loadType0Font = (file: PdfFile, dict: PdfDict): PdfFont => {
     return guess(code, len);
   };
 
-  const defaultWidth = numberOr(file, cid, "DW", 1000) * 0.001;
-  const widths = readCidWidths(file, cid);
+  const widths = readCidMetrics(file, cid, vertical ? "W2" : "W");
+  const defaultWidth =
+    (vertical
+      ? -(numbers(file, Option.getOrUndefined(cid)?.entries.get("DW2"))[1] ?? -1000)
+      : numberOr(file, cid, "DW", 1000)) * 0.001;
   return {
     name: baseFont,
     ...style(file, baseFont, descriptor),
