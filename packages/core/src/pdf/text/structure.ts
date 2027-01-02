@@ -45,6 +45,15 @@ export interface StructElement {
   readonly listNumbering: Option.Option<string>;
   /** The layout attribute `/Placement` (`Block`, `Inline`, …). */
   readonly placement: Option.Option<string>;
+  /** What a table's cell (`TH`, `TD`) says of itself. */
+  readonly cell: Option.Option<CellAttributes>;
+}
+
+/** A table cell's attributes: how many columns and rows it takes, and its alignment (`/TextAlign`). */
+export interface CellAttributes {
+  readonly colSpan: Option.Option<number>;
+  readonly rowSpan: Option.Option<number>;
+  readonly align: Option.Option<string>;
 }
 
 /** How deep the tree may nest before it is treated as unreadable. */
@@ -52,15 +61,33 @@ const MAX_DEPTH = 256;
 /** How many elements the tree may have before it is treated as unreadable. */
 const MAX_ELEMENTS = 1_000_000;
 
-/** An attribute's value, from an element's `/A` (a dictionary, or an array of them and revision numbers). */
-const attribute = (file: PdfFile, elem: PdfDict, key: string): Option.Option<string> => {
+/** An attribute's value as `lookup` finds it in an element's `/A` (a dictionary, or an array of them and revision numbers). */
+const attributeWith = <A>(
+  file: PdfFile,
+  elem: PdfDict,
+  lookup: (dict: PdfDict) => Option.Option<A>,
+): Option.Option<A> => {
   const resolveResult = file.resolve(elem.entries.get("A"));
   const dicts = isArray(resolveResult)
     ? resolveResult.items.map((item) => file.resolve(item))
     : [resolveResult];
-  return Array.head(
-    dicts.flatMap((dict) => (isDict(dict) ? Option.toArray(file.lookupName(dict, key)) : [])),
-  );
+  return Array.head(dicts.flatMap((dict) => (isDict(dict) ? Option.toArray(lookup(dict)) : [])));
+};
+
+const attribute = (file: PdfFile, elem: PdfDict, key: string): Option.Option<string> =>
+  attributeWith(file, elem, (dict) => file.lookupName(dict, key));
+
+const cellAttributes = (file: PdfFile, elem: PdfDict): CellAttributes => {
+  const span = (key: string): Option.Option<number> =>
+    Option.filter(
+      attributeWith(file, elem, (dict) => file.lookupNumber(dict, key)),
+      (cells) => Number.isInteger(cells) && cells > 1,
+    );
+  return {
+    colSpan: span("ColSpan"),
+    rowSpan: span("RowSpan"),
+    align: attribute(file, elem, "TextAlign"),
+  };
 };
 
 /**
@@ -168,13 +195,16 @@ export const readStructure = (
     const raw = isArray(key) ? key.items : key === null ? [] : [elem.entries.get("K") ?? null];
     const kids = raw.flatMap((kid) => (broken ? [] : kidOf(kid, ownPage, depth)));
     const ownType = Option.getOrElse(file.lookupName(elem, "S"), () => "");
+    const type = role(ownType);
     return Option.some({
       _tag: "Element",
-      type: role(ownType),
+      type,
       ownType,
       kids,
       listNumbering: attribute(file, elem, "ListNumbering"),
       placement: attribute(file, elem, "Placement"),
+      cell:
+        type === "TH" || type === "TD" ? Option.some(cellAttributes(file, elem)) : Option.none(),
     });
   };
 
@@ -199,5 +229,6 @@ export const readStructure = (
     kids: tops,
     listNumbering: Option.none(),
     placement: Option.none(),
+    cell: Option.none(),
   });
 };
