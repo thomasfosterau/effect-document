@@ -43,7 +43,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `block.horizontalRule` | – | – | – | RW | – | – | R | RW | RW | RW | – | – | – |
 | `block.figure` | – | – | – | RW | – | – | – | RW | – | – | – | – | – |
 | `block.div` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
-| `block.table` | – | – | – | RW | – | RW | – | RW | RW | – | R | R | – |
+| `block.table` | – | – | – | RW | – | RW | RW | RW | RW | – | R | R | – |
 | `sheet.worksheet` | RW | RW | RW | – | – | – | – | – | – | – | – | – | R |
 | `sheet.multiple` | – | – | RW | – | – | – | – | – | – | – | – | – | R |
 | `sheet.merges` | – | – | RW | – | – | – | – | – | – | – | – | – | R |

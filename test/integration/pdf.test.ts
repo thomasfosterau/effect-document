@@ -37,33 +37,25 @@ const report = trustAs<FeaturesOf<typeof Docx.profile>>(
 const docxBytes = () => Docx.makeDocxWriter().write(report);
 
 describe("DOCX -> PDF (narrowing)", () => {
-  it.effect(
-    "keeps headings, links, lists and styling; turns the table into paragraphs and says so",
-    () =>
-      Effect.gen(function* () {
-        const { content, loss } = yield* convert({
-          from: Docx.format,
-          to: Pdf.format,
-          input: yield* docxBytes(),
-        });
-        expect(
-          loss.entries
-            .filter((entry) => entry.feature === "block.table")
-            .map((entry) => entry.action),
-        ).toEqual(["converted"]);
-        const back = yield* Pdf.makePdfReader().read(content);
-        expect(Pdf.Pdf.is(back)).toBe(true);
-        // the table's rows come back as paragraphs
-        expect(back.blocks.map((block) => block._tag)).toEqual([
-          "Header",
-          "Para",
-          "BulletList",
-          "Para",
-          "Para",
-        ]);
-        expect(blocksToText(back.blocks)).toContain("See the site for details.");
-        expect(blocksToText(back.blocks)).toContain("1 2");
-      }),
+  it.effect("keeps headings, links, lists, styling and the table", () =>
+    Effect.gen(function* () {
+      const { content, loss } = yield* convert({
+        from: Docx.format,
+        to: Pdf.format,
+        input: yield* docxBytes(),
+      });
+      expect(loss.entries.filter((entry) => entry.feature === "block.table")).toEqual([]);
+      const back = yield* Pdf.makePdfReader().read(content);
+      expect(Pdf.Pdf.is(back)).toBe(true);
+      expect(back.blocks.map((block) => block._tag)).toEqual([
+        "Header",
+        "Para",
+        "BulletList",
+        "Table",
+      ]);
+      expect(blocksToText(back.blocks)).toContain("See the site for details.");
+      expect(blocksToText(back.blocks)).toContain("1\t2");
+    }),
   );
 });
 

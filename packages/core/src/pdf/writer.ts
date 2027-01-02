@@ -7,7 +7,8 @@ import * as Option from "effect/Option";
  * paragraphs are word-wrapped using the standard fonts' metrics, headings are
  * set larger and bold, lists are indented under bullets or numbers (nested
  * lists indent further), code is set in Courier with its line breaks kept,
- * block quotes are indented, and rules are drawn. Bold/italic runs switch to
+ * block quotes are indented, rules are drawn, and a table's rows are set in
+ * columns with lines around their cells. Bold/italic runs switch to
  * the matching Helvetica face, inline code to Courier; underline and
  * strikeout are drawn as lines; links get a URI link annotation.
  *
@@ -49,7 +50,6 @@ import {
   type Writer,
 } from "../io/index.ts";
 import {
-  type PdfDict,
   type PdfDictEntries,
   type PdfObject,
   type PdfRef,
@@ -63,6 +63,14 @@ import {
 import { PdfBuilder, fileId, flateStream } from "./cos/serialize.ts";
 import { FontSet, type FontStyle, PdfFonts, num } from "./fonts/set.ts";
 import { hasCjk, mayBreakBetween } from "./text/cjk.ts";
+import {
+  type Extent,
+  layoutTable,
+  type Position,
+  type TableContent,
+  tableExtent,
+  type TableSheet,
+} from "./tables.ts";
 import { metadataDiagnostics, metaText } from "../io/metaDates.ts";
 import { writePdfDate } from "./dates.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
@@ -369,7 +377,7 @@ interface StructNode {
   /** The element's number, in the order elements were opened (the root is 0). */
   readonly id: number;
   readonly type: string;
-  readonly attributes: Option.Option<PdfDict>;
+  readonly attributes: Option.Option<PdfObject>;
   readonly kids: Array<StructKid>;
 }
 
@@ -397,12 +405,6 @@ const LINK_COLOUR = "0 0 0.6";
 
 const HEADING_SIZES = [24, 20, 17, 15, 13.5, 12.5];
 
-/** Where the typesetter is: the current page and the baseline on it. */
-interface Position {
-  readonly page: PageOut;
-  readonly y: number;
-}
-
 /** Where a block starts: its page's index and the top of its first line. */
 interface Anchor {
   readonly page: number;
@@ -416,7 +418,10 @@ interface OutlineEntry {
   readonly at: Anchor;
 }
 
-class Typesetter {
+/** How far over the foot of a page is no more than rounding. */
+const SLACK = 0.01;
+
+class Typesetter implements TableSheet {
   readonly pages: PageOut[] = [];
   /** The headings, in order, for the outline. */
   readonly headings: OutlineEntry[] = [];
@@ -430,13 +435,17 @@ class Typesetter {
   private marked: Option.Option<StructNode> = Option.none();
   private page!: PageOut;
   private y = 0;
-  private readonly top: number;
-  private readonly bottom: number;
+  readonly top: number;
+  readonly bottom: number;
+  inset = 0;
+  align: TableSheet["align"] = Option.none();
+  /** Whether what is set is decoration, such as a table's head on each page after its first. */
+  isDecoration = false;
 
   readonly width: number;
   readonly height: number;
   readonly margin: number;
-  readonly body: number;
+  body: number;
   readonly fonts: FontSet;
 
   constructor(width: number, height: number, margin: number, body: number, fonts: FontSet) {
@@ -452,9 +461,41 @@ class Typesetter {
 
   private newPage(): void {
     this.endMarked();
-    this.page = { index: this.pages.length, ops: [], links: [], mcids: [] };
-    this.pages.push(this.page);
+    // there already, if another cell of the same row ran over to it
+    const index = Array.isReadonlyArrayEmpty(this.pages) ? 0 : this.page.index + 1;
+    this.page = this.pages[index] ?? { index, ops: [], links: [], mcids: [] };
+    if (index === this.pages.length) this.pages.push(this.page);
     this.y = this.top;
+  }
+
+  goTo(at: Position): void {
+    this.endMarked();
+    this.page = this.pages[at.page] ?? this.page;
+    this.y = at.y;
+  }
+
+  textWidth(left: number): number {
+    return this.width - 2 * this.margin - this.inset - left;
+  }
+
+  asDecoration(draw: () => void): void {
+    this.endMarked();
+    const before = this.isDecoration;
+    this.isDecoration = true;
+    draw();
+    this.endMarked();
+    this.isDecoration = before;
+  }
+
+  mark(): number {
+    this.endMarked();
+    return this.page.ops.length;
+  }
+
+  decorate(page: number, operations: string, at?: number): void {
+    this.endMarked();
+    const ops = this.pages[page]?.ops ?? [];
+    ops.splice(at ?? ops.length, 0, "/Artifact BMC", operations, "EMC");
   }
 
   private get current(): StructNode {
@@ -463,8 +504,9 @@ class Typesetter {
   }
 
   /** Open a structure element inside the current one; its content follows until {@link end}. */
-  begin(type: string, attributes?: PdfDict): void {
+  begin(type: string, attributes?: PdfObject): void {
     this.endMarked();
+    if (this.isDecoration) return;
     const node: StructNode = {
       id: this.elements++,
       type,
@@ -478,7 +520,7 @@ class Typesetter {
   /** Close the innermost structure element. */
   end(): void {
     this.endMarked();
-    if (this.open.length > 1) this.open.pop();
+    if (this.open.length > 1 && !this.isDecoration) this.open.pop();
   }
 
   /** Make sure the content that follows is marked as the current element's, on this page. */
@@ -486,6 +528,11 @@ class Typesetter {
     const owner = this.current;
     if (Option.isSome(this.marked) && this.marked.value === owner) return;
     this.endMarked();
+    if (this.isDecoration) {
+      this.page.ops.push("/Artifact BMC");
+      this.marked = Option.some(owner);
+      return;
+    }
     const mcid = this.page.mcids.length;
     this.page.mcids.push(owner);
     owner.kids.push({ _tag: "Content", page: this.page.index, mcid });
@@ -511,9 +558,11 @@ class Typesetter {
     if (this.y < this.top) this.y -= amount;
   }
 
-  /** Make sure `amount` fits on the page, or start a new one. */
-  private need(amount: number): void {
-    if (this.y - amount < this.bottom && this.y < this.top) this.newPage();
+  /** Make sure `amount` fits on the page, or start a new one; whether it did. */
+  need(amount: number): boolean {
+    const isShort = this.y - amount < this.bottom - SLACK && this.y < this.top;
+    if (isShort) this.newPage();
+    return isShort;
   }
 
   /**
@@ -568,7 +617,7 @@ class Typesetter {
     ops.push(...this.fonts.show(text, style, size, xValue, yValue, colour));
     if (Option.isSome(colour)) ops.push("0 g");
     const currentWidth = width ?? (this.fonts.widthOf(text, style) * size) / 1000;
-    if (Option.isSome(style.url)) {
+    if (Option.isSome(style.url) && !this.isDecoration) {
       const owner = this.current;
       owner.kids.push({ _tag: "Annot", page: this.page.index, link: this.page.links.length });
       this.page.links.push({
@@ -591,7 +640,7 @@ class Typesetter {
     this.need(this.body);
     const difference = this.y - this.body / 2;
     this.artifact(
-      `0.5 w ${num(this.margin + left)} ${num(difference)} m ${num(this.width - this.margin)} ${num(difference)} l S`,
+      `0.5 w ${num(this.margin + left)} ${num(difference)} m ${num(this.width - this.margin - this.inset)} ${num(difference)} l S`,
     );
     this.y -= this.body;
   }
@@ -602,9 +651,119 @@ class Typesetter {
   }
 
   get position(): Position {
-    return { page: this.page, y: this.y };
+    return { page: this.page.index, y: this.y };
   }
 }
+
+/** Lines set against the middle or the right of a width, if they are to be. */
+const aligned = (
+  lines: ReadonlyArray<LaidLine>,
+  width: number,
+  align: TableSheet["align"],
+): ReadonlyArray<LaidLine> => {
+  const part = Option.contains(align, "right") ? 1 : Option.contains(align, "center") ? 0.5 : 0;
+  if (part === 0) return lines;
+  return lines.map((line) => {
+    const by = Math.max(0, width - line.width) * part;
+    return { ...line, segments: line.segments.map((seg) => ({ ...seg, x: seg.x + by })) };
+  });
+};
+
+/** How much smaller than the text code is set. */
+const CODE_SIZE = 0.85;
+/** How far a list's items, and a quote, are set in. */
+const ITEM_INDENT = 18;
+const QUOTE_INDENT = 24;
+/** The height of a line of text, as a part of its size. */
+const LINE_HEIGHT = 1.35;
+
+/** The longest word and the longest line of styled text. */
+const textExtent = (fonts: FontSet, pieces: Readonly<Pieces>, size: number): Extent => {
+  let [min, max, word, line] = [0, 0, 0, 0];
+  for (const token of tokenize(pieces)) {
+    if (token === HARD_BREAK) [word, line] = [0, 0];
+    else {
+      const width = (fonts.widthOf(token.text, token.style) * size) / 1000;
+      word = token.space ? 0 : token.breakBefore ? width : word + width;
+      line += width;
+      min = Math.max(min, word);
+      max = Math.max(max, line);
+    }
+  }
+  return { min, max };
+};
+
+/** The extent of blocks above each other, set in by `indent`. */
+const stacked = (extents: ReadonlyArray<Extent>, indent = 0): Extent =>
+  extents.reduce<Extent>(
+    (widest, { min, max }) => ({
+      min: Math.max(widest.min, min + indent),
+      max: Math.max(widest.max, max + indent),
+    }),
+    { min: 0, max: 0 },
+  );
+
+/** How narrow and how wide blocks can be, by their text. */
+const blocksExtent = (ts: Typesetter, blocks: ReadonlyArray<Block>): Extent =>
+  stacked(blocks.filter((block) => isNodeIn(Pdf, block)).map((block) => blockExtent(ts, block)));
+
+const blockExtent = (ts: Typesetter, blockOf: BlockOf<PdfFeature>): Extent => {
+  const text = (content: ReadonlyArray<Inline>, style = PLAIN, size = ts.body): Extent =>
+    textExtent(ts.fonts, flatten(content, style), size);
+  const list = ({ items }: BulletList | OrderedList): Extent =>
+    stacked(
+      items.map((item) => blocksExtent(ts, item)),
+      ITEM_INDENT,
+    );
+  return Match.valueTags(blockOf, {
+    Para: (para) => text(para.content),
+    Plain: (plain) => text(plain.content),
+    Header: (h) => text(h.content, { ...PLAIN, bold: true }, HEADING_SIZES[h.level - 1] ?? ts.body),
+    CodeBlock: (codeBlock) =>
+      stacked(
+        codeBlock.text
+          .split(/\r?\n/)
+          .map((line) =>
+            textExtent(
+              ts.fonts,
+              [{ text: line, style: { ...PLAIN, mono: true } }],
+              ts.body * CODE_SIZE,
+            ),
+          ),
+      ),
+    BulletList: list,
+    OrderedList: list,
+    BlockQuote: (blockQuote) => stacked([blocksExtent(ts, blockQuote.content)], QUOTE_INDENT),
+    HorizontalRule: () => ({ min: 0, max: 0 }),
+    Table: (table) => tableExtent(table, (content) => blocksExtent(ts, content)),
+  });
+};
+
+/** How the writer sets and measures what is in a table. */
+const tableContent = (ts: Typesetter): TableContent => ({
+  blocks: (blocks, left) => layoutBlocks(ts, blocks, left, true),
+  caption: (inlines, left) => {
+    const lines = breakLines(ts.fonts, flatten(inlines, PLAIN), ts.body, ts.textWidth(left));
+    ts.lines(lines, left, ts.body, ts.body * LINE_HEIGHT);
+    ts.space(ts.body * 0.4);
+  },
+  extentOf: (blocks) => blocksExtent(ts, blocks),
+  heightOf: (blocks, width) =>
+    Option.map(
+      Option.all(
+        blocks.map((block) =>
+          Predicate.isTagged(block, "Para") || Predicate.isTagged(block, "Plain")
+            ? Option.some(
+                breakLines(ts.fonts, flatten(block.content, PLAIN), ts.body, width).length,
+              )
+            : Option.none(),
+        ),
+      ),
+      (counts) =>
+        counts.reduce((total, count) => total + count * ts.body * LINE_HEIGHT, 0) +
+        Math.max(0, counts.length - 1) * ts.body * 0.8,
+    ),
+});
 
 /** A code block: monospaced, hard-wrapped at the column limit, line breaks and indentation kept. */
 const layoutCodeBlock = (
@@ -614,7 +773,7 @@ const layoutCodeBlock = (
   textWidth: number,
 ): void => {
   const body = ts.body;
-  const size = body * 0.85;
+  const size = body * CODE_SIZE;
   const style: Style = { ...PLAIN, mono: true };
   const points = (units: number): number => (units * size) / 1000;
   // a wide character (Chinese, Japanese) takes more than one of the columns
@@ -662,7 +821,7 @@ const layoutList = (
   tight: boolean,
 ): void => {
   const body = ts.body;
-  const indent = 18;
+  const indent = ITEM_INDENT;
   const ordered = Predicate.isTagged(list, "OrderedList");
   // `L` > `LI` > `Lbl` (the marker) and `LBody` (the item's blocks)
   ts.begin(
@@ -723,9 +882,13 @@ const layoutBlock = (
   last: boolean,
 ): void => {
   const body = ts.body;
-  const textWidth = ts.width - 2 * ts.margin - left;
+  const textWidth = ts.textWidth(left);
   const paragraph = (part: { readonly content: ReadonlyArray<Inline> }, isPara: boolean): void => {
-    const lines = breakLines(ts.fonts, flatten(part.content, PLAIN), body, textWidth);
+    const lines = aligned(
+      breakLines(ts.fonts, flatten(part.content, PLAIN), body, textWidth),
+      textWidth,
+      ts.align,
+    );
     ts.begin("P");
     ts.lines(lines, left, body, body * 1.35);
     ts.end();
@@ -747,7 +910,7 @@ const layoutBlock = (
       const at = ts.lines(lines, left, size, size * 1.25);
       ts.end();
       const title = inlinesToText(h.content).replace(/\s+/g, " ").trim();
-      if (title !== "") ts.headings.push({ level: h.level, title, at });
+      if (title !== "" && !ts.isDecoration) ts.headings.push({ level: h.level, title, at });
       ts.space(size * 0.4);
     },
     CodeBlock: (codeBlock) => layoutCodeBlock(ts, codeBlock, left, textWidth),
@@ -756,10 +919,14 @@ const layoutBlock = (
     BlockQuote: (blockQuote) => {
       const start = ts.position;
       ts.begin("BlockQuote");
-      layoutBlocks(ts, blockQuote.content, left + 24);
+      layoutBlocks(ts, blockQuote.content, left + QUOTE_INDENT);
       ts.end();
       const end = ts.position;
       if (start.page === end.page) ts.bar(left + 8, start.y, end.y + body * 0.8);
+    },
+    Table: (table) => {
+      layoutTable(ts, table, left, tableContent(ts));
+      if (!tight || !last) ts.space(body * 0.8);
     },
     HorizontalRule: () => {
       ts.rule(left);

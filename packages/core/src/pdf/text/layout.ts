@@ -49,6 +49,7 @@ import { centreOf, type LaidGlyph, type LaidPage, turned } from "./direction.ts"
 import { isAnnotationMcid } from "./annotations.ts";
 import type { PageLink, PageText } from "./extract.ts";
 import type { MarkedContent, StructElement } from "./structure.ts";
+import { tableBlocks } from "./table.ts";
 import { type OutlineItem, outlineTitle } from "./outline.ts";
 
 /** The C0 control characters other than tab and line feed, which a PDF's decoded text can carry. */
@@ -836,6 +837,7 @@ const paragraphOf = (content: MarkedContent): StructElement => ({
   kids: [content],
   listNumbering: Option.none(),
   placement: Option.none(),
+  cell: Option.none(),
 });
 
 /**
@@ -1034,6 +1036,11 @@ export const structureBlocks = (
     const named = /^heading\s*([1-6])$/i.exec(elem.ownType);
     if (named !== null) return heading(elem, Number(named[1]));
     if (elem.type === "L") return list(elem);
+    if (elem.type === "Table") {
+      const inlinesOf = (caption: StructElement): ReadonlyArray<Inline> =>
+        linesToInlines(linesOf(contentOf(caption)), "tagged");
+      return [...tableBlocks(elem, { blocksOf, inlinesOf })];
+    }
     if (elem.type === "Code") {
       const lines = linesOf(contentOf(elem));
       return Array.isReadonlyArrayEmpty(lines) ? [] : [new CodeBlock({ text: codeText(lines) })];
@@ -1042,7 +1049,7 @@ export const structureBlocks = (
       const content = blocksOf(elem);
       return Array.isReadonlyArrayEmpty(content) ? [] : [new BlockQuote({ content })];
     }
-    // P, and the grouping elements (Document, Part, Sect, Div, Art, tables, …)
+    // P, and the grouping elements (Document, Part, Sect, Div, Art, …)
     return blocksOf(elem);
   };
 
