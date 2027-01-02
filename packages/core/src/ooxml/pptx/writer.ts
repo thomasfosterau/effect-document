@@ -76,6 +76,7 @@ import {
   textStyle,
   themeXml,
 } from "./parts.ts";
+import { equationXml } from "../shared/mathXml.ts";
 import { type Box, boxOf, upright, xfrmXml } from "./boxes.ts";
 import { bodyProperties, fittedHeights } from "./fit.ts";
 import { type Frame, frameOf, isFrameSize } from "./frame.ts";
@@ -114,6 +115,10 @@ const aRun = (text: string, fmt: Fmt, lang: string): string =>
 const inlineRuns = (ns: ReadonlyArray<Inline>, fmt: Fmt, links: PartRels): string =>
   ns.map((inline) => inlineToRuns(inline, fmt, links)).join("");
 
+/** The font of an equation's runs, which PowerPoint needs to be told. */
+const mathRun = (lang: string): string =>
+  `<a:rPr${lang}><a:latin typeface="Cambria Math"/></a:rPr>`;
+
 /**
  * An inline of the PPTX profile. The table is exhaustive over the profile's
  * inlines, so a feature added to the profile without a rendering here is a
@@ -130,6 +135,11 @@ const pptxInline = (inlineOf: InlineOf<PptxFeature>, fmt: Fmt, links: PartRels):
     Strong: (strong) => inlineRuns(strong.content, { ...fmt, b: true }, links),
     Underline: (underline) => inlineRuns(underline.content, { ...fmt, u: true }, links),
     Strikeout: (strikeout) => inlineRuns(strikeout.content, { ...fmt, strike: true }, links),
+    Math: (equation) =>
+      links.equation(
+        equationXml(equation, mathRun(links.lang)),
+        aRun(equation.text, fmt, links.lang),
+      ),
     // a link inside a link is text of the outer one
     Link: (link) =>
       inlineRuns(
@@ -344,12 +354,12 @@ class ShapeWriter {
     const paras =
       shape.content.map((block) => blockToParas(block, 0, inTitle, this.part)).join("") ||
       "<a:p><a:pPr><a:buNone/></a:pPr></a:p>";
-    return (
+    return this.rels.withFallback(
       `<p:sp>` +
-      `<p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr${isPlaceholder ? "" : ' txBox="1"'}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
-      `<p:spPr>${properties}</p:spPr>` +
-      `<p:txBody>${bodyProperties(shape.content, box, inTitle ? titleSize : fontSize)}<a:lstStyle/>${paras}</p:txBody>` +
-      `</p:sp>`
+        `<p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr${isPlaceholder ? "" : ' txBox="1"'}/><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
+        `<p:spPr>${properties}</p:spPr>` +
+        `<p:txBody>${bodyProperties(shape.content, box, inTitle ? titleSize : fontSize)}<a:lstStyle/>${paras}</p:txBody>` +
+        `</p:sp>`,
     );
   }
 
@@ -396,9 +406,12 @@ class ShapeWriter {
     );
     const { id, box } = this.place(geometry, width, height);
     return (
-      `${caption}<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/>` +
-      `<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` +
-      `${xfrmXml("p:xfrm", upright(box.x, box.y, width, height))}${xml}</p:graphicFrame>`
+      caption +
+      this.rels.withFallback(
+        `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/>` +
+          `<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` +
+          `${xfrmXml("p:xfrm", upright(box.x, box.y, width, height))}${xml}</p:graphicFrame>`,
+      )
     );
   }
 
@@ -526,7 +539,10 @@ const notesParts = (
   const part = { links, hanging: NOTES_HANGING };
   const paras = notes.map((note) => blockToParas(note, 0, false, part)).join("") || "<a:p/>";
   return [
-    [`ppt/notesSlides/notesSlide${total}.xml`, notesSlideXml(paras)],
+    [
+      `ppt/notesSlides/notesSlide${total}.xml`,
+      notesSlideXml(paras, (shape) => links.withFallback(shape)),
+    ],
     [
       `ppt/notesSlides/_rels/notesSlide${total}.xml.rels`,
       notesSlideRelsXml(total, links.relationships),

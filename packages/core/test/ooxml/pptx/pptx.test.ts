@@ -12,6 +12,7 @@ import {
   header,
   LineBreak,
   link,
+  math,
   OrderedList,
   orderedList,
   Placeholder,
@@ -19,10 +20,13 @@ import {
   Plain,
   plainText,
   slide,
-  type Slide,
+  Slide,
   slideShow,
   str,
   strong,
+  table,
+  tableGrid,
+  TableShape,
   textBox,
 } from "@thomasfosterau/effect-document/Document";
 import { type FeaturesOf, trustAs, narrow } from "@thomasfosterau/effect-document/Profile";
@@ -292,6 +296,53 @@ describe("PPTX reader fixes", () => {
       expect(slides?.map(({ shapes }) => shapes.map(unplaced))).toEqual(
         firstSlideShow(doc.blocks)?.slides.map(({ shapes }) => shapes),
       );
+    }),
+  );
+
+  it.effect("keeps equations, in text, a title, a table's cell and the notes", () =>
+    Effect.gen(function* () {
+      const equation = para([str("so "), math("x_1+\\frac{1}{2}"), str(" and")]);
+      const back = yield* readBack([
+        new Slide({
+          shapes: [
+            new Placeholder({
+              placeholderType: "title",
+              content: [header(1, [math("\\alpha")])],
+            }),
+            textBox([equation, para([math("\\sum_ii", "display")])]),
+            new TableShape({ table: table({ rows: [[[equation]]] }) }),
+          ],
+          notes: Option.some([equation]),
+        }),
+      ]);
+      const [read] = firstSlideShow(back.blocks)?.slides ?? [];
+      expect(read?.notes).toEqual(Option.some([equation]));
+      const [title, text, cells] = read?.shapes ?? [];
+      expect(title).toMatchObject({ content: [header(1, [math("\\alpha")])] });
+      expect(text).toMatchObject({ content: [equation, para([math("\\sum_ii", "display")])] });
+      assert(Predicate.isTagged(cells, "TableShape"));
+      expect(
+        tableGrid(cells.table)
+          .flat()
+          .map(({ cell }) => cell.content),
+      ).toEqual([[equation]]);
+    }),
+  );
+
+  it.effect("reads an equation, and not the picture that stands for it in older apps", () =>
+    Effect.gen(function* () {
+      const equation = `<a:p><a14:m><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath></a14:m></a:p>`;
+      const alternate = (choice: string): string =>
+        `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+        `<mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">${sp(choice)}</mc:Choice>` +
+        `<mc:Fallback>${sp(para1("older"))}</mc:Fallback></mc:AlternateContent>`;
+      // anything else that needs the extension is left to its fallback
+      const content = yield* deckWith(alternate(equation) + alternate(para1("newer")));
+      const back = yield* makePptxReader().read(content);
+      expect(firstSlideShow(back.blocks)?.slides[0]?.shapes).toMatchObject([
+        { content: [para([math("x")])] },
+        { content: [para([str("older")])] },
+      ]);
     }),
   );
 

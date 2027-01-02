@@ -13,6 +13,8 @@ import {
   type Relationship,
   type XmlElement,
 } from "../shared/index.ts";
+import { NS_A14, NS_MCE } from "../shared/xml.ts";
+import { NS_MATH } from "../shared/mathXml.ts";
 import { REL_SLIDE } from "./parts.ts";
 
 const REL_HYPERLINK = NS_REL_DOC + "/hyperlink";
@@ -81,6 +83,8 @@ export class LinkReader {
 
 /** Collects the relationships of one part as it is written, those of its links and pictures, and gives its language. */
 export class PartRels {
+  /** The equations written in the part, with the text that an app that knows none shows. */
+  private readonly equations = new Map<string, string>();
   private readonly rels: Array<string> = [];
   private readonly slideCount: number;
   private readonly slides: string;
@@ -116,6 +120,27 @@ export class PartRels {
       onSome: (text) => ` tooltip="${escapeAttr(text)}"`,
     });
     return `<a:hlinkClick r:id="${id}"${jumps ? ` action="${SLIDE_JUMP}"` : ""}${tooltip}/>`;
+  }
+
+  /** An equation among a paragraph's runs, for which `text` stands in an app that knows none. */
+  equation(xml: string, text: string): string {
+    if (xml === "") return "";
+    const equation = `<a14:m>${xml}</a14:m>`;
+    this.equations.set(equation, text);
+    return equation;
+  }
+
+  /** A shape, both as it is and without its equations where it has any: they came after the format. */
+  withFallback(shape: string): string {
+    if (!shape.includes("<a14:m>")) return shape;
+    const plain = shape.replaceAll(
+      /<a14:m>.*?<\/a14:m>/gs,
+      (equation) => this.equations.get(equation) ?? "",
+    );
+    return (
+      `<mc:AlternateContent xmlns:mc="${NS_MCE}"><mc:Choice xmlns:a14="${NS_A14}" xmlns:m="${NS_MATH}" Requires="a14">${shape}</mc:Choice>` +
+      `<mc:Fallback>${plain}</mc:Fallback></mc:AlternateContent>`
+    );
   }
 
   /** The `Relationship` elements written so far. */

@@ -71,6 +71,8 @@ import { Rtf, type RtfFeature } from "./profile.ts";
 import type { Align } from "./table.ts";
 import { DrawingProperties, PictureReader } from "./pictures.ts";
 import { headingParts, ParagraphInlines } from "./inlines.ts";
+import { equationsOf } from "../math/readOffice.ts";
+import { isEquation, type MathGroup, mathText, mathWord, startEquation } from "./math.ts";
 import { type InfoGroup, InfoReader } from "./info.ts";
 import { indentOf, ListTables, ParagraphNumbering } from "./lists.ts";
 import { type Placement, TableStack } from "./tableStack.ts";
@@ -114,6 +116,8 @@ interface State extends CharacterFormat {
   info: Option.Option<InfoGroup>;
   /** The object the group is in, until its result. */
   object: Option.Option<EmbeddedObject>;
+  /** What the group is of an equation. */
+  math: Option.Option<MathGroup>;
 }
 
 /** A field, and its instruction as far as it has been read. */
@@ -253,6 +257,8 @@ const DESTINATIONS = new Set([
   // objects, shapes, and pictures again, for older readers
   "objdata",
   "nonshppict",
+  // the picture of an equation
+  "mmathPict",
   "shpinst",
   // list numbering text, which is regenerated from the list definition
   "listtext",
@@ -285,8 +291,6 @@ const SKIPPED_CONTENT = HashMap.make(
   ["footerr", "footers"],
   ["footerf", "footers"],
   ["annotation", "comments"],
-  ["moMath", "equations"],
-  ["moMathPara", "equations"],
 );
 
 /** The style words that may follow `\*` without starting a destination: `{\*\cs7 text}` is text. */
@@ -495,11 +499,19 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       property: Option.none(),
       object: Option.none(),
       info: Option.none(),
+      math: Option.none(),
     },
   ];
   const top = (): State => stack[stack.length - 1]!;
   const isShown = (state: State): boolean => !state.skip && !state.hidden && !state.deleted;
   const visible = (): boolean => isShown(top());
+  /** Whether text here is of a destination that is not read as text. */
+  const isSkipped = (): boolean => top().skip && Option.isNone(top().math);
+  /** What the text here is in of an equation that is shown, which no other destination in it is. */
+  const mathHere = (): Option.Option<MathGroup> => {
+    const { math, hidden, deleted } = top();
+    return hidden || deleted ? Option.none() : math;
+  };
 
   const styles = new Map<number, Style>();
   let props = plainParagraph();
@@ -645,8 +657,9 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     pendingText += text;
   };
   const emit = (text: string): void => {
-    if (!visible() || text === "") return;
-    append(text);
+    const math = mathHere();
+    if (Option.isSome(math)) mathText(math.value, text);
+    else if (visible() && text !== "") append(text);
   };
   const flushBytes = (): void => {
     if (Array.isReadonlyArrayEmpty(bytes)) return;
@@ -658,7 +671,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     emit(decoded);
   };
   const pushText = (text: string): void => {
-    if (top().skip) {
+    if (isSkipped()) {
       skippedText(text);
       return;
     }
@@ -666,7 +679,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     emit(text);
   };
   const pushByte = (byte: number): void => {
-    if (visible()) bytes.push(byte);
+    if (visible() || Option.isSome(mathHere())) bytes.push(byte);
   };
   /** Whether the buffered bytes end with a lead byte that still needs its trail byte. */
   const awaitingTrailByte = (): boolean => {
@@ -875,6 +888,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   };
   /** What the group that has just closed was, which goes in the paragraph now. */
   const endGroup = (closed: State, outer: State): void => {
+    if (Option.isSome(closed.math) && Option.isNone(outer.math))
+      for (const equation of equationsOf(closed.math.value)) para.push(equation);
     if (Option.isSome(closed.bookmark)) endBookmarkName(closed.bookmark.value);
     for (const picture of endedWith(closed.picture, outer.picture))
       endPicture(picture, closed.shape);
@@ -1120,6 +1135,22 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     if (Option.isSome(kind) && isInShown()) skipped.push(kind.value);
   };
 
+  /** Whether a control word starts an equation, or is in one: an element of it, or a look of its text. */
+  const equationWord = (state: State, word: string, on: boolean, count?: number): boolean => {
+    if (Option.isNone(state.math)) {
+      if (!isEquation(word) || !isInShown()) return false;
+      state.skip = true;
+      state.math = Option.some(startEquation(word));
+      return true;
+    }
+    if (word === "v") state.hidden = on;
+    else if (word === "deleted") state.deleted = on;
+    else if (word === "uc") state.uc = Math.max(0, count ?? 1);
+    else if (word === "f") state.font = Option.fromUndefinedOr(count);
+    else state.math = Option.some(mathWord(state.math.value, word, count));
+    return true;
+  };
+
   /** Handle a control word. Returns the number of fallback characters to skip. */
   const handleControlWord = (word: string, param: string): number => {
     const on = param !== "0";
@@ -1152,6 +1183,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       return 0;
     }
     if (word === "u") return unicodeWord(state, param, currentUndefined);
+    if (equationWord(state, word, on, currentUndefined)) return 0;
     noteSkipped(word);
     const handler = HashMap.get(BODY_WORDS, word);
     if (Option.isSome(handler)) handler.value(state, on, currentUndefined);
@@ -1208,7 +1240,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       styleOf(def.value).name += text;
       return;
     }
-    if (top().skip) {
+    if (isSkipped()) {
       if (top().fontTable && Option.isSome(fontDef)) fontDef.value.name += text;
       skippedRun(text);
       return;
@@ -1271,9 +1303,9 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       return;
     }
     if (Predicate.isTagged(token, "Hex")) {
-      const { skip, info: property } = top();
+      const { info: property } = top();
       if (Option.isSome(property)) info.byte(property.value, token.byte);
-      else if (skip) skippedText(String.fromCharCode(token.byte));
+      else if (isSkipped()) skippedText(String.fromCharCode(token.byte));
       else pushByte(token.byte);
       return;
     }

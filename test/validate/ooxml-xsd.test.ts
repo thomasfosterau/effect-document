@@ -265,7 +265,16 @@ interface Part {
 const xmlParts = (feature: string, bytes: Uint8Array): ReadonlyArray<Part> =>
   Array.filterMap(Record.toEntries(unzipSync(bytes)), ([path, data]) =>
     /\.(xml|rels)$/.test(path)
-      ? Result.succeed({ name: `${feature}/${path}`, xml: new TextDecoder().decode(data) })
+      ? Result.succeed({
+          name: `${feature}/${path}`,
+          xml: new TextDecoder()
+            .decode(data)
+            // as an app reads it that knows only the schemas
+            .replaceAll(
+              /<mc:AlternateContent.*?<mc:Fallback>(.*?)<\/mc:Fallback><\/mc:AlternateContent>/gs,
+              "$1",
+            ),
+        })
       : Result.failVoid,
   );
 

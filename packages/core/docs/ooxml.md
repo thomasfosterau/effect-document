@@ -55,11 +55,11 @@ The XLSX entry also exports its A1-notation helpers (`parseA1`, `parseA1Range`, 
 
 ## Equations
 
-Word's equations are read as `Math`, whose text is TeX, `display` for those on lines of their own, and TeX is written as Word's equations. The TeX is that of LaTeX with `amsmath` and `amssymb`: fractions, scripts, roots, sums and integrals, functions, brackets, matrices, `cases` and aligned equations, accents and braces, styles of letters, and the names of signs.
+The equations of Word and PowerPoint, and those of RTF, are read as `Math`, whose text is TeX, `display` for those on lines of their own, and TeX is written as their equations. An equation in a slide goes with its TeX as text, for apps that show no equations there. The TeX is that of LaTeX with `amsmath` and `amssymb`: fractions, scripts, roots, sums and integrals, functions, brackets, matrices, `cases` and aligned equations, accents and braces, styles of letters, and the names of signs.
 
 - The text that reads back is in one form, whatever it was written as: `{x}^{2}` is `x^2`, and `\dfrac12` is `\frac{1}{2}`.
-- A command that is not known is kept as it is written. Word shows its TeX as text, and it reads back as the command.
-- Word's colours, sizes and the spacing between signs are not kept, and neither are equations made with the older Equation Editor, which are embedded objects.
+- A command that is not known is kept as it is written. Word and PowerPoint show its TeX as text, and it reads back as the command.
+- Colours, sizes and the spacing between signs are not kept, and neither are equations made with the older Equation Editor, which are embedded objects.
 
 ## API reference
 

@@ -136,7 +136,7 @@ const takeAttributes = (
 // ---- tree building ---------------------------------------------------------
 
 const NS_XML = "http://www.w3.org/XML/1998/namespace";
-const NS_MCE = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+export const NS_MCE = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 /**
  * Namespaces whose content these readers understand, for choosing an
@@ -156,6 +156,19 @@ const UNDERSTOOD_NAMESPACES: ReadonlySet<string> = new Set([
   "http://purl.oclc.org/ooxml/drawingml/main",
   "http://purl.oclc.org/ooxml/officeDocument/relationships",
 ]);
+
+/** DrawingML's first extension, of which only the equations are understood. */
+export const NS_A14 = "http://schemas.microsoft.com/office/drawing/2010/main";
+
+/** Whether `el` holds an equation of a slide, an `a14:m`, which the Fallback has only a picture of. */
+const hasEquation = (el: MutableElement): boolean => {
+  const stack = [el];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (next.name === "m" && next.ns === NS_A14) return true;
+    stack.push(...next.children);
+  }
+  return false;
+};
 
 type Scope = ReadonlyMap<string, string>;
 
@@ -186,8 +199,11 @@ const alternateContent = (
     if (branch.name === "Choice") {
       const scope = scopes.get(branch) ?? BASE_SCOPE;
       const requires = (branch.attrs["Requires"] ?? "").split(/\s+/).filter((part) => part !== "");
-      if (requires.every((require) => UNDERSTOOD_NAMESPACES.has(scope.get(require) ?? "")))
-        return branch.children;
+      const isUnderstood = requires.every((require) => {
+        const ns = scope.get(require) ?? "";
+        return UNDERSTOOD_NAMESPACES.has(ns) || (ns === NS_A14 && hasEquation(branch));
+      });
+      if (isUnderstood) return branch.children;
     }
   }
   return [];

@@ -14,6 +14,7 @@ import {
   Underline,
 } from "../../schema/index.ts";
 import { officeText } from "../../io/symbolFonts.ts";
+import { equationsOf } from "../../math/readOffice.ts";
 import { findChild, getAttr, type XmlElement } from "./xml.ts";
 
 /** The marks a run carries, which the schema keeps: bold, italic, underline, strike. */
@@ -112,6 +113,9 @@ export const paragraphInlines = (
         );
     } else if (child.name === "br") {
       pushLinked(out, new LineBreak(), linkOfRun(child));
+    } else if (child.name === "m") {
+      // `a14:m`, which holds an equation, or equations on lines of their own
+      out.push(...child.children.flatMap(equationsOf));
     }
   }
   return out;

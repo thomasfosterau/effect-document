@@ -1,4 +1,4 @@
-/** Office Math, the equations of Word and PowerPoint, as mathematics. */
+/** Office Math, the equations of Word, PowerPoint and RTF, as mathematics. */
 
 import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
@@ -14,23 +14,25 @@ import {
   type MathScripts,
   type MathStyle,
   symbol,
-} from "../../math/ast.ts";
-import { plainLetter } from "../../math/letters.ts";
-import { FUNCTIONS, INTEGRALS, markByCharacter, spaceCommand } from "../../math/symbols.ts";
-import { findChild, findChildren, getAttr, type XmlElement } from "./xml.ts";
+} from "./ast.ts";
+import { plainLetter } from "./letters.ts";
+import { FUNCTIONS, INTEGRALS, markByCharacter, spaceCommand } from "./symbols.ts";
+import { Math } from "../schema/index.ts";
+import { writeTex } from "./writeTex.ts";
+import { childOf, childrenOf, type MathElement, valueOf } from "./office.ts";
 
 /** The value of a property of `el`, which is in its `<name>Pr`. */
-const property = (el: XmlElement, name: string): Option.Option<string> => {
-  const properties = findChild(el, `${el.name}Pr`);
-  const found = properties === undefined ? undefined : findChild(properties, name);
-  return found === undefined ? Option.none() : Option.some(getAttr(found, "val") ?? "");
-};
+const property = (el: MathElement, name: string): Option.Option<string> =>
+  Option.map(
+    Option.flatMap(childOf(el, `${el.name}Pr`), (properties) => childOf(properties, name)),
+    valueOf,
+  );
 
-const propertyOr = (el: XmlElement, name: string, otherwise: string): string =>
+const propertyOr = (el: MathElement, name: string, otherwise: string): string =>
   Option.getOrElse(property(el, name), () => otherwise);
 
 /** Whether a property is there and not turned off. */
-const isOn = (el: XmlElement, name: string): boolean =>
+const isOn = (el: MathElement, name: string): boolean =>
   Option.exists(property(el, name), (value) => !/^(?:0|off|false)$/.test(value));
 
 const SCRIPTS = HashMap.fromIterable<string, MathStyle>([
@@ -48,7 +50,7 @@ const STYLES = HashMap.fromIterable<string, MathStyle>([
 ]);
 
 /** How the letters of a run are set. */
-const styleOf = (run: XmlElement): MathStyle =>
+const styleOf = (run: MathElement): MathStyle =>
   Option.getOrElse(
     Option.orElse(
       Option.flatMap(property(run, "scr"), (value) => HashMap.get(SCRIPTS, value)),
@@ -176,15 +178,15 @@ interface Place {
   readonly isName: boolean;
 }
 
-type Read = (el: XmlElement, place: Place) => MathRow;
+type Read = (el: MathElement, place: Place) => MathRow;
 
 /** What is in the children of `el` of this name, or nothing if there is none. */
-const argument = (el: XmlElement, name: string, place: Place): MathRow => {
-  const found = findChild(el, name);
-  return found === undefined ? [] : rowOf(found, place);
+const argument = (el: MathElement, name: string, place: Place): MathRow => {
+  const found = childOf(el, name);
+  return Option.isNone(found) ? [] : rowOf(found.value, place);
 };
 
-const some = (el: XmlElement, name: string, place: Place): Option.Option<MathRow> =>
+const some = (el: MathElement, name: string, place: Place): Option.Option<MathRow> =>
   Option.some(argument(el, name, place));
 
 const run: Read = (el, { isName }) => {
@@ -319,7 +321,7 @@ const ELEMENTS = HashMap.fromIterable<string, Read>([
     (el, place) =>
       fence(
         propertyOr(el, "begChr", "("),
-        findChildren(el, "e").map((part) => rowOf(part, place)),
+        childrenOf(el, "e").map((part) => rowOf(part, place)),
         propertyOr(el, "endChr", ")"),
         propertyOr(el, "sepChr", "|"),
       ),
@@ -330,8 +332,8 @@ const ELEMENTS = HashMap.fromIterable<string, Read>([
       {
         _tag: "Grid",
         kind: "matrix",
-        rows: findChildren(el, "mr").map((cells) =>
-          findChildren(cells, "e").map((cell) => rowOf(cell, place)),
+        rows: childrenOf(el, "mr").map((cells) =>
+          childrenOf(cells, "e").map((cell) => rowOf(cell, place)),
         ),
       },
     ],
@@ -342,7 +344,7 @@ const ELEMENTS = HashMap.fromIterable<string, Read>([
       {
         _tag: "Grid",
         kind: "aligned",
-        rows: findChildren(el, "e").map((line) => cellsOf(rowOf(line, place))),
+        rows: childrenOf(el, "e").map((line) => cellsOf(rowOf(line, place))),
       },
     ],
   ],
@@ -393,7 +395,7 @@ const rowOf: Read = (el, place) => {
 };
 
 /** The text in `el`, whatever its structure. */
-const textOf = (el: XmlElement): string => {
+const textOf = (el: MathElement): string => {
   const out: Array<string> = [];
   const stack = [el];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
@@ -406,5 +408,17 @@ const textOf = (el: XmlElement): string => {
   return out.join("");
 };
 
-/** The mathematics of an `m:oMath`. */
-export const readMath = (el: XmlElement): MathRow => rowOf(el, { depth: 0, isName: false });
+/** The mathematics of an `oMath`. */
+export const readMath = (el: MathElement): MathRow => rowOf(el, { depth: 0, isName: false });
+
+/** An equation, and equations on lines of their own. */
+export const MATH_ELEMENTS: ReadonlyArray<string> = ["oMath", "oMathPara"];
+
+/** The equations of an `oMath` or `oMathPara`, as TeX. */
+export const equationsOf = (el: MathElement): ReadonlyArray<Math> => {
+  const isOwnLine = el.name === "oMathPara";
+  return (isOwnLine ? childrenOf(el, "oMath") : [el])
+    .map((equation) => writeTex(readMath(equation)))
+    .filter((text) => text !== "")
+    .map((text) => new Math({ mathType: isOwnLine ? "display" : "inline", text }));
+};

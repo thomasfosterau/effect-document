@@ -71,8 +71,7 @@ import { Docx, type DocxFeature } from "./profile.ts";
 import { DRAWING_NAMESPACES, drawingXml } from "./pictureParts.ts";
 import { hasOtherAttributes } from "../../io/pictures.ts";
 import { PictureFiles } from "../shared/media.ts";
-import { readTex } from "../../math/readTex.ts";
-import { mathXml, NS_MATH } from "../shared/writeMath.ts";
+import { equationXml, NS_MATH } from "../shared/mathXml.ts";
 import { controlXml } from "./controls.ts";
 import { cellStyleXml, hasUnwrittenStyle, styleOf } from "./cellStyle.ts";
 import { TEXT_WIDTH } from "./tables.ts";
@@ -324,12 +323,7 @@ const docxInline = (inlineOf: InlineOf<DocxFeature>, fmt: Fmt, rel: RelCollector
     Code: (code) => run(code.text, { ...fmt, code: true }),
     Link: (link) => hyperlinkRuns(link, fmt, rel),
     Image: (image) => imageRuns(image, fmt, rel),
-    Math: ({ mathType, text }) => {
-      const equation = mathXml(readTex(text), MATH_RUN);
-      return mathType === "inline" || equation === ""
-        ? equation
-        : `<m:oMathPara>${equation}</m:oMathPara>`;
-    },
+    Math: (equation) => equationXml(equation, MATH_RUN),
     Note: (note) =>
       `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>` +
       `<w:footnoteReference w:id="${rel.addNote(() => noteXml(note, rel))}"/></w:r>`,

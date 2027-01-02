@@ -139,7 +139,7 @@
       },
       {
         "from": "math",
-        "allow": []
+        "allow": ["core"]
       },
       {
         "from": "csv",
@@ -159,7 +159,7 @@
       },
       {
         "from": "rtf",
-        "allow": ["core"]
+        "allow": ["core", "math"]
       },
       {
         "from": "pandoc",

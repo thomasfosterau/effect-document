@@ -24,7 +24,7 @@ Generated from each format's read and write profiles by `test/integration/featur
 | `inline.quoted` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
 | `inline.cite` | – | – | – | – | – | – | – | RW | – | – | – | – | – |
 | `inline.code` | – | – | – | RW | – | – | RW | RW | RW | RW | – | – | – |
-| `inline.math` | – | – | – | RW | – | – | – | RW | RW | – | – | – | – |
+| `inline.math` | – | – | – | RW | RW | RW | – | RW | RW | – | – | – | – |
 | `inline.rawInline` | – | – | – | – | – | – | – | RW | RW | RW | – | – | – |
 | `inline.link` | – | – | RW | RW | RW | RW | RW | RW | RW | RW | R | R | R |
 | `inline.image` | – | – | – | RW | – | RW | RW | RW | RW | RW | R | R | – |
