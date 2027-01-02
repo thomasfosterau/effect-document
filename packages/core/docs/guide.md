@@ -115,6 +115,8 @@ const checked = Profiles.Csv.validate(sheet); // Effect<Doc<CsvFeature>, Profile
 const Receipt = Profile.defineProfile("receipt", ["sheet.worksheet", "cell.text", "cell.number"]);
 ```
 
+What the target has no node for becomes text where it can. A table or worksheet becomes a paragraph for each row, its cells separated by tabs; an image its alternate text and address; a heading a bold paragraph. Notes go to the end of the document, numbered `[1]`, `[2]` and so on. In a cell or a slide, or where a target with notes has none (a note in a note, in Word), a note's text goes after the word in brackets.
+
 A profile can also keep a feature it allows out of certain nodes, when the format can't tell the two apart there. RTF and PDF set headings in bold, so their profiles keep `Strong` out of headings: `is` and `validate` reject a document with `Strong` inside a `Header`, and `narrow` unwraps it with a loss entry giving the reason. Such a rule doesn't reach into a `Note` inside the node, which is a text of its own.
 
 ```ts

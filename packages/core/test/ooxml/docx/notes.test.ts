@@ -12,6 +12,7 @@ import {
   Image,
   Note,
   para,
+  Space,
   str,
   table,
 } from "@thomasfosterau/effect-document/Document";
@@ -151,13 +152,18 @@ describe("DOCX notes", () => {
     }),
   );
 
-  it.effect("a note in a note is reported and left out", () =>
+  it.effect("a note in a note is reported and put in brackets", () =>
     Effect.sync(() => {
       const nested = para([note(para([str("outer"), note(para([str("inner")]))]))]);
       const { document: out, loss } = narrow(document([nested]), Docx);
-      expect(out.blocks).toEqual([para([note(para([str("outer")]))])]);
+      expect(out.blocks).toEqual([
+        para([note(para([str("outer"), new Space({}), str("["), str("inner"), str("]")]))]),
+      ]);
       expect(loss.entries.map((entry) => [entry.feature, entry.detail])).toEqual([
-        ["inline.note", "note dropped: a note in Word has no notes of its own"],
+        [
+          "inline.note",
+          "note converted to text in brackets: a note in Word has no notes of its own",
+        ],
       ]);
     }),
   );
