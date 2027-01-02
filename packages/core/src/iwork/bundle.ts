@@ -51,8 +51,8 @@ export interface IworkBundle {
 
 /**
  * Zip-bomb limits for opening a bundle; any left out (or `none`) take the
- * {@link DEFAULT_BUNDLE_LIMITS} value. The names and defaults match OOXML's
- * `OpcLimits`, so every zip-based format is configured the same way.
+ * {@link DEFAULT_BUNDLE_LIMITS} value. The names and defaults match the
+ * `ZipLimits` of the other formats, so every zip-based one is configured the same way.
  */
 export const BundleLimits = Schema.Struct({
   /** The most entries the package (and an inner `Index.zip`) may list. Defaults to 10,000. */

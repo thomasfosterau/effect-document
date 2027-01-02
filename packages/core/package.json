@@ -2,13 +2,14 @@
   "$schema": "https://www.schemastore.org/package",
   "name": "@thomasfosterau/effect-document",
   "version": "0.11.0",
-  "description": "Effect-native, type-safe universal document schema - profile-based subsets for documents, spreadsheets and presentations, the Reader/Writer/Format abstractions and lossy-aware conversion, with CSV, RTF, HTML, OOXML (xlsx, docx, pptx), PDF, Jupyter, Pandoc JSON and iWork readers and writers on subpaths",
+  "description": "Effect-native, type-safe universal document schema - profile-based subsets for documents, spreadsheets and presentations, the Reader/Writer/Format abstractions and lossy-aware conversion, with CSV, RTF, HTML, OOXML (xlsx, docx, pptx), PDF, EPUB, Jupyter, Pandoc JSON and iWork readers and writers on subpaths",
   "keywords": [
     "converter",
     "csv",
     "document",
     "docx",
     "effect",
+    "epub",
     "excel",
     "html",
     "iwork",
@@ -97,6 +98,10 @@
     "./Html": {
       "types": "./dist/Html.d.ts",
       "default": "./dist/Html.js"
+    },
+    "./Epub": {
+      "types": "./dist/Epub.d.ts",
+      "default": "./dist/Epub.js"
     },
     "./Jupyter": {
       "types": "./dist/Jupyter.d.ts",

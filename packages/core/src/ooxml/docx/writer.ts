@@ -67,8 +67,8 @@ import {
   escapeAttr,
   escapeXml,
   flatPackage,
-  zipParts,
 } from "../shared/index.ts";
+import { zipOf } from "../../zip/archive.ts";
 import { MAIN_TYPES } from "./mainPart.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { DRAWING_NAMESPACES, drawingXml } from "./pictureParts.ts";
@@ -963,7 +963,7 @@ export const makeDocxWriter = (given: DocxWriterOptions = {}): Writer<DocxFeatur
         };
         return isFlat
           ? textContent(flatPackage(files, "Word.Document"))
-          : bytes(zipParts(files, level));
+          : bytes(zipOf(files, level));
       },
       catch: (cause) =>
         new DocumentWriteError({

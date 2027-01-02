@@ -6,14 +6,9 @@
  * relationships on the way in, and zip a set of parts on the way out.
  */
 
-import * as Schema from "effect/Schema";
-import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
-import { strToU8, unzipSync, zipSync } from "fflate";
 import type { ParseError as XmlSyntaxError } from "@thomasfosterau/effect-parse";
-import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { findChildren, getAttr, parseXmlResult, tokenizerError, type XmlElement } from "./xml.ts";
 import {
@@ -28,7 +23,7 @@ import { decodePart } from "./decodePart.ts";
 import { decryptPackage } from "./encryption.ts";
 import { type FlatPart, flatParts, isFlatPackage } from "./flat.ts";
 import { OpcError } from "./opcError.ts";
-import { limitSetting, settingOr } from "../../io/settings.ts";
+import { resolvedLimits, ZipError, type ZipLimits, ZipReader } from "../../zip/archive.ts";
 
 /** A resolved relationship from a `.rels` file. */
 export interface Relationship {
@@ -70,42 +65,6 @@ export const relsPartOf = (partPath: string): string => {
 };
 
 /**
- * Zip-bomb limits for reading a package; any left out (or `none`) take the
- * {@link DEFAULT_OPC_LIMITS} value. The names and defaults match iWork's
- * `BundleLimits`, so every zip-based format is configured the same way.
- */
-export const OpcLimits = Schema.Struct({
-  /** The most entries the zip may list. Defaults to 10,000. */
-  maxEntries: limitSetting,
-  /** The largest uncompressed size of any one part read. Defaults to 256 MiB. */
-  maxEntrySize: limitSetting,
-  /** The most uncompressed bytes inflated for the parts read, in total. Defaults to 512 MiB. */
-  maxTotalSize: limitSetting,
-});
-export type OpcLimits = typeof OpcLimits.Type;
-
-/** {@link OpcLimits} with every limit filled in. */
-export interface ResolvedOpcLimits {
-  readonly maxEntries: number;
-  readonly maxEntrySize: number;
-  readonly maxTotalSize: number;
-}
-
-/** The default {@link OpcLimits}. */
-export const DEFAULT_OPC_LIMITS: ResolvedOpcLimits = {
-  maxEntries: 10_000,
-  maxEntrySize: 256 * 1024 * 1024,
-  maxTotalSize: 512 * 1024 * 1024,
-};
-
-/** Fill in every limit left out with its default. */
-const resolveLimits = (limits: OpcLimits): ResolvedOpcLimits => ({
-  maxEntries: settingOr(limits.maxEntries, DEFAULT_OPC_LIMITS.maxEntries),
-  maxEntrySize: settingOr(limits.maxEntrySize, DEFAULT_OPC_LIMITS.maxEntrySize),
-  maxTotalSize: settingOr(limits.maxTotalSize, DEFAULT_OPC_LIMITS.maxTotalSize),
-});
-
-/**
  * A part whose XML is malformed, with the parser's positioned error; its
  * `cause` is effect-xml's tagged error when the tokenizer found the fault.
  */
@@ -122,115 +81,44 @@ export class XmlPartError extends Error {
   }
 }
 
-interface Entry {
-  readonly name: string;
-  readonly originalSize: number;
-}
-
-/** The end-of-central-directory signature, `PK\x05\x06`. */
-const EOCD_SIGNATURE = [0x50, 0x4b, 0x05, 0x06];
-
-/** How far from the end the end-of-central-directory record can start: its 22 bytes plus a comment of up to 64 KiB. */
-const EOCD_SEARCH = 22 + 0xffff;
-
-/** Whether `sig` is at offset `at` of `b`. */
-const signatureAt = (bytes: Uint8Array, at: number, sig: ReadonlyArray<number>): boolean =>
-  sig.every((value, index) => bytes[at + index] === value);
-
-/**
- * What is wrong with a would-be package before unzipping it, if anything
- * fflate would only report as "invalid zip data": a zip whose end-of-central-
- * directory record is missing (a truncated or streamed archive).
- */
-const containerProblem = (data: Uint8Array): Option.Option<OpcError> => {
-  const tail = data.subarray(Math.max(0, data.length - EOCD_SEARCH));
-  const hasEnd = tail.some((_, index) => signatureAt(tail, index, EOCD_SIGNATURE));
-  return signatureAt(data, 0, [0x50, 0x4b]) && !hasEnd
-    ? Option.some(
-        new OpcError(
-          "InvalidContainer",
-          "a zip without its central directory (truncated, or written as a stream and never finished)",
-        ),
-      )
-    : Option.none();
+/** A flat package's parts, which the input is as large as: nothing in it is inflated. */
+const readFlat = (data: Uint8Array, limits: ZipLimits): ReadonlyMap<string, FlatPart> => {
+  const { maxEntries, maxTotalSize } = resolvedLimits(limits);
+  if (data.length > maxTotalSize)
+    throw new ZipError("LimitExceeded", `the file exceeds the ${maxTotalSize}-byte total limit`);
+  const root = parseXmlResult(decodePart(data));
+  if (Result.isFailure(root)) throw new XmlPartError("", root.failure);
+  const parts = flatParts(root.success);
+  if (parts.size > maxEntries) throw new ZipError("LimitExceeded", `more than ${maxEntries} parts`);
+  return parts;
 };
 
 /**
  * A read-only view over an OPC package. Parts are inflated lazily, one at a
- * time when first read, within {@link OpcLimits}; part names match
+ * time when first read, within {@link ZipLimits}; part names match
  * case-insensitively, as OPC requires.
  */
 export class OpcReader {
-  private readonly entries = new Map<string, Entry>();
-  private readonly cache = new Map<string, Uint8Array>();
+  /** The package, where it is a zip. */
+  private readonly zip: Option.Option<ZipReader>;
   /** The relationships already read, by the part they belong to. */
   private readonly relationships = new Map<string, ReadonlyArray<Relationship>>();
-  private readonly limits: ResolvedOpcLimits;
-  private inflated = 0;
   /** `[Content_Types].xml`, once read (no types when the package has none). */
   private contentTypes: Option.Option<ContentTypes> = Option.none();
 
-  private readonly data: Uint8Array;
   /** The parts of a package that is one XML file, not a zip. */
   private readonly flat: Option.Option<ReadonlyMap<string, FlatPart>>;
 
   /** `password` opens a protected package. */
   constructor(
     source: Uint8Array,
-    limits: OpcLimits = {},
+    limits: ZipLimits = {},
     password: Option.Option<Redacted.Redacted> = Option.none(),
   ) {
     const data = isCompoundFile(source) ? decryptPackage(source, password) : source;
-    this.data = data;
-    this.limits = resolveLimits(limits);
-    this.flat = isFlatPackage(data) ? Option.some(this.readFlat(data)) : Option.none();
-    if (Option.isSome(this.flat)) return;
-    const notZip = containerProblem(data);
-    if (Option.isSome(notZip)) throw notZip.value;
-    // List the central directory without inflating anything. fflate reports
-    // an unreadable archive only by throwing: it becomes the package's own
-    // tagged kind, and an OpcError thrown from the filter stays as it is.
-    const listed = Result.try({
-      try: () =>
-        unzipSync(data, {
-          filter: (file) => {
-            if (this.entries.size >= this.limits.maxEntries) {
-              throw new OpcError(
-                "LimitExceeded",
-                `more than ${this.limits.maxEntries} zip entries`,
-              );
-            }
-            this.entries.set(file.name.toLowerCase(), {
-              name: file.name,
-              originalSize: file.originalSize,
-            });
-            return false;
-          },
-        }),
-      catch: (cause) =>
-        cause instanceof OpcError
-          ? cause
-          : new OpcError("InvalidContainer", `not a readable zip: ${String(cause)}`),
-    });
-    if (Result.isFailure(listed)) throw listed.failure;
-  }
-
-  /** The package's part names (as stored in the zip). */
-  get partNames(): ReadonlyArray<string> {
-    return [...this.entries.values()].map((entry) => entry.name);
-  }
-
-  /** A flat package's parts, which the input is as large as: nothing in it is inflated. */
-  private readFlat(data: Uint8Array): ReadonlyMap<string, FlatPart> {
-    const { maxEntries, maxTotalSize } = this.limits;
-    if (data.length > maxTotalSize)
-      throw new OpcError("LimitExceeded", `the file exceeds the ${maxTotalSize}-byte total limit`);
-    const root = parseXmlResult(decodePart(data));
-    if (Result.isFailure(root)) throw new XmlPartError("", root.failure);
-    const parts = flatParts(root.success);
-    if (parts.size > maxEntries)
-      throw new OpcError("LimitExceeded", `more than ${maxEntries} parts`);
-    return parts;
+    const isFlat = isFlatPackage(data);
+    this.flat = isFlat ? Option.some(readFlat(data, limits)) : Option.none();
+    this.zip = isFlat ? Option.none() : Option.some(new ZipReader(data, limits));
   }
 
   /** A part of a flat package; none if it is absent, or the package a zip. */
@@ -241,30 +129,7 @@ export class OpcReader {
   /** The raw bytes of a part, or none if absent, or XML in a flat package. */
   bytes(path: string): Option.Option<Uint8Array> {
     if (Option.isSome(this.flat)) return Option.flatMap(this.flatPart(path), ({ bytes }) => bytes);
-    const key = partKey(path);
-    const cached = this.cache.get(key);
-    if (cached !== undefined) return Option.some(cached);
-    const entry = this.entries.get(key);
-    if (entry === undefined) return Option.none();
-    // charge the declared size before inflating: fflate never inflates past it
-    const { maxEntrySize, maxTotalSize } = this.limits;
-    if (entry.originalSize > maxEntrySize) {
-      throw new OpcError(
-        "LimitExceeded",
-        `${entry.name} is ${entry.originalSize} bytes uncompressed, over the ${maxEntrySize}-byte limit`,
-      );
-    }
-    if (this.inflated + entry.originalSize > maxTotalSize) {
-      throw new OpcError(
-        "LimitExceeded",
-        `the parts read exceed the ${maxTotalSize}-byte total limit`,
-      );
-    }
-    const out = unzipSync(this.data, { filter: (file) => file.name === entry.name })[entry.name];
-    if (out === undefined) return Option.none();
-    this.inflated += entry.originalSize;
-    this.cache.set(key, out);
-    return Option.some(out);
+    return Option.flatMap(this.zip, (zip) => zip.bytes(partKey(path)));
   }
 
   /**
@@ -275,30 +140,7 @@ export class OpcReader {
    * already read are skipped; the limits apply as for {@link OpcReader.bytes}.
    */
   prefetch(paths: ReadonlyArray<string>): void {
-    if (Option.isSome(this.flat)) return;
-    const wanted = MutableHashSet.fromIterable(paths.map(partKey));
-    const { maxEntrySize, maxTotalSize } = this.limits;
-    const found = unzipSync(this.data, {
-      filter: (file) => {
-        const key = file.name.toLowerCase();
-        if (!MutableHashSet.has(wanted, key) || this.cache.has(key)) return false;
-        if (file.originalSize > maxEntrySize) {
-          throw new OpcError(
-            "LimitExceeded",
-            `${file.name} is ${file.originalSize} bytes uncompressed, over the ${maxEntrySize}-byte limit`,
-          );
-        }
-        if (this.inflated + file.originalSize > maxTotalSize) {
-          throw new OpcError(
-            "LimitExceeded",
-            `the parts read exceed the ${maxTotalSize}-byte total limit`,
-          );
-        }
-        this.inflated += file.originalSize;
-        return true;
-      },
-    });
-    Record.toEntries(found).forEach(([name, data]) => this.cache.set(name.toLowerCase(), data));
+    if (Option.isSome(this.zip)) this.zip.value.prefetch(paths.map(partKey));
   }
 
   /** The text of a part (UTF-8 or UTF-16, by BOM or declaration), or none if absent. */
@@ -392,31 +234,6 @@ export class OpcReader {
 /** What a reader reports of the macros of the main part whose relationships these are: none is read, or run. */
 export const macrosIn = (rels: ReadonlyArray<Relationship>): ReadonlyArray<string> =>
   rels.filter((rel) => rel.type.endsWith("/vbaProject")).map(() => "macros");
-
-/**
- * The fixed timestamp written into zips so output is byte-for-byte
- * deterministic: 1980-01-01 00:00, the DOS epoch. fflate encodes a zip
- * entry's DOS time from the date's *local* fields, so this is built from
- * local fields, afresh for each zip: the same fields in every time zone, even
- * when the zone changes while the program runs. (A fixed UTC instant, as this
- * once was, is 1979-12-31 west of UTC, which fflate refuses, failing every
- * OOXML write there, and a later hour east of it.)
- */
-export const zipMtime = (): Date =>
-  // oxlint-disable-next-line effect/use-clock-service -- a fixed epoch, not the current time
-  new Date(1980, 0, 1, 0, 0, 0);
-
-/** Zip a set of named parts into OPC package bytes. */
-export const zipParts = (
-  files: Record<string, string | Uint8Array>,
-  level: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 = 6,
-): Uint8Array => {
-  const encoded: Record<string, Uint8Array> = {};
-  for (const [path, content] of Object.entries(files)) {
-    encoded[path] = Predicate.isString(content) ? strToU8(content) : content;
-  }
-  return zipSync(encoded, { level, mtime: zipMtime() });
-};
 
 /** The standard XML declaration prefixed to every OOXML part. */
 export const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';

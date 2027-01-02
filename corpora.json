@@ -70,7 +70,7 @@
       "id": "apache-tika",
       "repository": "https://github.com/apache/tika",
       "commit": "547ce4af36acac6006c4112351d575ead0a45595",
-      "paths": ["**/test-documents/*.rtf"],
+      "paths": ["**/test-documents/*.rtf", "**/test-documents/*.epub"],
       "licence": "Apache-2.0",
       "vendorable": true
     },
@@ -88,6 +88,14 @@
       "commit": "85fddf55b2f262bfd450769120c18c9ccef1f21c",
       "paths": ["**/*.rtf"],
       "licence": "MIT",
+      "vendorable": true
+    },
+    {
+      "id": "epubcheck",
+      "repository": "https://github.com/w3c/epubcheck",
+      "commit": "6000e8e2e9d2625af371bad953993772f0dd8860",
+      "paths": ["src/test/resources/**/*.epub"],
+      "licence": "BSD-3-Clause",
       "vendorable": true
     },
     {

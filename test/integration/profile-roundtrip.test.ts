@@ -30,6 +30,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Epub from "@thomasfosterau/effect-document/Epub";
 import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Jupyter from "@thomasfosterau/effect-document/Jupyter";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
@@ -65,6 +66,7 @@ export const FORMATS: ReadonlyArray<readonly [Format<any, any>, Family]> = [
   [Markdown.format, "prose"],
   [Markdown.commonmarkFormat, "prose"],
   [Html.format, "prose"],
+  [Epub.format, "prose"],
   [Jupyter.format, "prose"],
 ];
 

@@ -42,6 +42,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Epub from "@thomasfosterau/effect-document/Epub";
 import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Jupyter from "@thomasfosterau/effect-document/Jupyter";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
@@ -65,6 +66,7 @@ const FORMATS = [
   Keynote.format,
   Markdown.format,
   Html.format,
+  Epub.format,
   Jupyter.format,
 ];
 
@@ -106,6 +108,7 @@ const WRITTEN: ReadonlyArray<readonly [string, () => ReturnType<typeof writeWith
   ["pandoc-json", () => writeWith(Pandoc.format, prose)],
   ["rtf", () => writeWith(Rtf.format, prose)],
   ["markdown", () => writeWith(Markdown.format, prose)],
+  ["epub", () => writeWith(Epub.format, prose)],
   ["html", () => writeWith(Html.format, prose)],
   ["ipynb", () => writeWith(Jupyter.format, prose)],
 ];

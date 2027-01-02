@@ -58,8 +58,8 @@ import {
   propsParts,
   propsRelationships,
   XML_DECL,
-  zipParts,
 } from "../shared/index.ts";
+import { zipOf } from "../../zip/archive.ts";
 import { escapeAttr } from "../shared/xml.ts";
 import { colsXml, mergeCellsXml } from "./layout.ts";
 import { MAIN_TYPES } from "./mainPart.ts";
@@ -676,7 +676,7 @@ export const makeXlsxWriter = (given: XlsxWriterOptions = {}): Writer<XlsxFeatur
         };
 
         return [
-          bytes(zipParts(files, level)),
+          bytes(zipOf(files, level)),
           [...notes, ...styles.diagnostics, ...metadataDiagnostics("xlsx", doc.meta)],
           partial,
         ] as const;

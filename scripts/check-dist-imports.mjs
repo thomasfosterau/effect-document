@@ -28,8 +28,8 @@ for (const name of packages) {
 // `exports` entry and collect the packages it reaches. The core entries reach
 // neither `fflate`, `@thomasfosterau/effect-ext` (only `/Encoding` does) nor the
 // optional `@thomasfosterau/effect-parse` and `@thomasfosterau/effect-xml`
-// peers, `/Pdf*` reaches neither peer, and only the OOXML entries and `/Html`
-// reach effect-xml (test/module-graph.test.ts checks `src/`).
+// peers, `/Pdf*` reaches neither peer, and only the OOXML entries, `/Html` and
+// `/Epub` reach effect-xml (test/module-graph.test.ts checks `src/`).
 // Rolldown writes every static import at the start of a line; a doc comment
 // that shows an import never starts one.
 const importRe = /^(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^import\s*["']([^"']+)["']/gm;
@@ -53,7 +53,7 @@ const reach = (entry) => {
   return found;
 };
 const coreEntries = [".", "./Document", "./Profile", "./Profiles", "./Io"];
-const xmlEntry = /^\.\/(?:ooxml|Xlsx|Docx|Pptx|Html)/;
+const xmlEntry = /^\.\/(?:ooxml|Xlsx|Docx|Pptx|Html|Epub)/;
 const forbiddenFrom = (key) => [
   ...(coreEntries.includes(key) ? ["fflate", "@thomasfosterau/effect-ext"] : []),
   ...(coreEntries.includes(key) || key.startsWith("./Pdf") ? ["@thomasfosterau/effect-parse"] : []),

@@ -58,7 +58,7 @@ import {
 import { MediaBag, pictureContent } from "../io/pictures.ts";
 import { checked, limitSetting, settingOr } from "../io/settings.ts";
 import { skippedContent } from "../io/skipped.ts";
-import { JSON_ATTRIBUTE, keyOf } from "./attributes.ts";
+import { decodeData, JSON_ATTRIBUTE, keyOf } from "./attributes.ts";
 import { Line } from "./inlines.ts";
 import { Html, type HtmlFeature } from "./profile.ts";
 import { styleOf, stylesOf } from "./styles.ts";
@@ -111,10 +111,6 @@ const DEFAULT_MAX_REPEATED = 1_000_000;
 // The page
 // ============================================================================
 
-const decodeData = Schema.decodeOption(
-  Schema.fromJsonString(Schema.Record(Schema.String, AttrValue)),
-);
-
 /** Where blocks are read to: the line of text that is being read, which the next block ends. */
 interface Flow {
   readonly out: Array<Block>;
@@ -150,9 +146,7 @@ interface Definition {
 
 class PageReader {
   private readonly page: Page;
-  private readonly maxRepeated: number;
-  private readonly maxDepth: number;
-  private readonly media = new MediaBag();
+  private readonly settings: PageSettings;
   readonly skipped: Array<string> = [];
   /** What the elements around a block make of its text. */
   private wraps: ReadonlyArray<Wrap> = [];
@@ -163,14 +157,9 @@ class PageReader {
   private readonly used = new Set<HtmlElement>();
   private repeated = 0;
 
-  constructor(page: Page, maxDepth: number, maxRepeated: number) {
+  constructor(page: Page, settings: PageSettings) {
     this.page = page;
-    this.maxDepth = maxDepth;
-    this.maxRepeated = maxRepeated;
-  }
-
-  get resources() {
-    return this.media.resources;
+    this.settings = settings;
   }
 
   // -- attributes ------------------------------------------------------------
@@ -187,11 +176,7 @@ class PageReader {
     for (const { name, value } of el.attributes) {
       const key = keyOf(kind, name);
       if (key !== "") data[key] = value;
-      else if (name === JSON_ATTRIBUTE)
-        Object.assign(
-          data,
-          Option.getOrElse(decodeData(value), () => ({})),
-        );
+      else if (name === JSON_ATTRIBUTE) Object.assign(data, decodeData(value));
     }
     const attributes = Attributes.make({
       id: nonEmpty(attributeValue(el, "id")),
@@ -457,7 +442,7 @@ class PageReader {
   private file(url: string): string {
     const found = url.startsWith("data:") ? pictureContent({}, url) : Option.none();
     return Option.isSome(found) && Predicate.isTagged(found.value, "File")
-      ? this.media.add(found.value.resource)
+      ? this.settings.media.add(found.value.resource)
       : url;
   }
 
@@ -482,8 +467,11 @@ class PageReader {
     const { el: text, size } = found.value;
     // a note that refers to itself
     if (this.within.has(text)) return true;
-    if (this.within.size >= this.maxDepth)
-      throw exceeded(`Notes are nested deeper than ${this.maxDepth} levels (maxDepth)`);
+    if (this.within.size >= this.settings.maxDepth)
+      throw exceeded(
+        this.settings.format,
+        `Notes are nested deeper than ${this.settings.maxDepth} levels (maxDepth)`,
+      );
     if (this.used.has(text)) this.repeat(size);
     this.used.add(text);
     this.within.add(text);
@@ -498,8 +486,11 @@ class PageReader {
 
   private repeat(size: number): void {
     this.repeated += size;
-    if (this.repeated > this.maxRepeated)
-      throw exceeded(`Notes repeat more than ${this.maxRepeated} elements (maxRepeated)`);
+    if (this.repeated > this.settings.maxRepeated)
+      throw exceeded(
+        this.settings.format,
+        `Notes repeat more than ${this.settings.maxRepeated} elements (maxRepeated)`,
+      );
   }
 
   // -- blocks ----------------------------------------------------------------
@@ -797,31 +788,54 @@ const BLOCK_READERS = HashMap.fromIterable<
   ["table", (reader, el) => reader.table(el)],
 ]);
 
+/** How a page is read. */
+interface PageSettings {
+  /** The format that the page is part of, for what is reported. */
+  readonly format: string;
+  readonly maxDepth: number;
+  readonly maxRepeated: number;
+  /** Where the page's pictures go. */
+  readonly media: MediaBag;
+}
+
+/** How much a reader of pages reads, by its options. */
+export const pageLimits = (options: HtmlReaderOptions) => ({
+  maxDepth: settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH),
+  maxRepeated: settingOr(options.maxRepeated, DEFAULT_MAX_REPEATED),
+});
+
+/** The blocks of a page, given its `html` element. */
+export const readPage = Effect.fnUntraced(function* (root: HtmlElement, settings: PageSettings) {
+  const { format } = settings;
+  const { blocks, skipped } = yield* Effect.try({
+    try: () => {
+      const reader = new PageReader(new Page(root), settings);
+      const read = root.childElements("body").flatMap((body) => reader.blocks(body.children));
+      return { blocks: read, skipped: reader.skipped };
+    },
+    catch: (cause) =>
+      cause instanceof DocumentParseError
+        ? cause
+        : new DocumentParseError({
+            format,
+            reason: `Failed to read ${format}: ${String(cause)}`,
+            cause,
+          }),
+  });
+  yield* logDiagnostics(skippedContent(format, skipped));
+
+  return blocks;
+});
+
 /** Create an HTML Reader. */
 export const makeHtmlReader = (given: HtmlReaderOptions = {}): Reader<HtmlFeature> => {
-  const options = checked(HtmlReaderOptions, given);
-  const maxDepth = settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH);
-  const maxRepeated = settingOr(options.maxRepeated, DEFAULT_MAX_REPEATED);
+  const limits = pageLimits(checked(HtmlReaderOptions, given));
   const read = Effect.fnUntraced(function* (input: Content) {
-    const root = yield* parsePage(input, maxDepth);
-    const { doc, skipped } = yield* Effect.try({
-      try: () => {
-        const reader = new PageReader(new Page(root), maxDepth, maxRepeated);
-        const blocks = root.childElements("body").flatMap((body) => reader.blocks(body.children));
-        const made: Doc<HtmlFeature> = trustAs(document(blocks, metaOf(root), reader.resources));
-        return { doc: made, skipped: reader.skipped };
-      },
-      catch: (cause) =>
-        cause instanceof DocumentParseError
-          ? cause
-          : new DocumentParseError({
-              format: "html",
-              reason: `Failed to read html: ${String(cause)}`,
-              cause,
-            }),
-    });
-    yield* logDiagnostics(skippedContent("html", skipped));
-    return yield* limitNestingDepth("html", doc, maxDepth);
+    const root = yield* parsePage(input, limits.maxDepth, "html");
+    const media = new MediaBag();
+    const blocks = yield* readPage(root, { ...limits, format: "html", media });
+    const doc: Doc<HtmlFeature> = trustAs(document(blocks, metaOf(root), media.resources));
+    return yield* limitNestingDepth("html", doc, limits.maxDepth);
   });
   return makeReader({ format: "html", profile: Html, readStream: Option.none(), read });
 };

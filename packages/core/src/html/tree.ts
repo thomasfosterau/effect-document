@@ -33,16 +33,22 @@ export const hasClass = (el: HtmlElement, name: string): boolean =>
 /** Whether an element is one of HTML's own, and not of SVG or MathML. */
 export const isHtml = (el: HtmlElement): boolean => el.namespace === "html";
 
+/** What EPUB calls sections of notes, and a note. */
+const EPUB_SECTIONS = HashSet.make("footnotes", "endnotes", "rearnotes");
+const EPUB_NOTES = HashSet.make("footnote", "endnote", "rearnote");
+
 /** Whether an element has the notes of a page in it, by its role or the class that converters give it. */
 export const isNoteSection = (el: HtmlElement): boolean =>
   wordsIn(el, "role").includes("doc-endnotes") ||
+  wordsIn(el, "epub:type").some((type) => HashSet.has(EPUB_SECTIONS, type)) ||
   hasClass(el, "footnotes") ||
   // a wiki's
   hasClass(el, "references");
 
 /** Whether an element is one note, as in EPUB. */
 const isNote = (el: HtmlElement): boolean =>
-  wordsIn(el, "role").some((role) => role === "doc-footnote" || role === "doc-endnote");
+  wordsIn(el, "role").some((role) => role === "doc-footnote" || role === "doc-endnote") ||
+  wordsIn(el, "epub:type").some((type) => HashSet.has(EPUB_NOTES, type));
 
 /** The id in an address in the page, or nothing for any other. */
 const fragmentOf = (url: string): string => {

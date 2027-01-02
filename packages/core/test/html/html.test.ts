@@ -362,7 +362,7 @@ describe("reading HTML files", () => {
         '<html lang="en"><title> A\n b</title><meta name="Author" content="X"><meta name="author" content="Y"><meta name="description" content="d"><p>',
       ),
       ({ meta }) =>
-        expect(meta).toEqual({ language: "en", title: "A b", author: "X; Y", description: "d" }),
+        expect(meta).toEqual({ lang: "en", title: "A b", author: "X; Y", description: "d" }),
     ),
   );
 
@@ -453,9 +453,7 @@ describe("writing HTML", () => {
   it.effect("a page has the document's metadata and the style sheet given", () =>
     Effect.map(
       makeHtmlWriter({ css: Option.some("p{}</style><script>") }).write(
-        trustAs<HtmlFeature>(
-          document([para(str("a"))], { title: "<T>", author: "A", language: "fr" }),
-        ),
+        trustAs<HtmlFeature>(document([para(str("a"))], { title: "<T>", author: "A", lang: "fr" })),
       ),
       (content) =>
         expect(contentToText(content)).toBe(

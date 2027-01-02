@@ -463,7 +463,7 @@ layer(NodeServices.layer)((it) => {
       expect(Result.isFailure(bundle) && bundle.failure.reason).toBe("LimitExceeded");
     });
 
-    test("limit names, defaults and messages match OOXML's OpcLimits", () => {
+    test("limit names, defaults and messages match the other formats' ZipLimits", () => {
       expect(DEFAULT_BUNDLE_LIMITS).toEqual({
         maxEntries: 10_000,
         maxEntrySize: 256 * 1024 * 1024,

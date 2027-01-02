@@ -8,15 +8,12 @@ import * as Effect from "effect/Effect";
 import { strToU8, zipSync } from "fflate";
 import { bytes, SourcePosition } from "@thomasfosterau/effect-document/Io";
 import {
-  DEFAULT_OPC_LIMITS,
   decodePart,
-  OpcError,
   OpcReader,
   resolveTarget,
   XmlPartError,
-  zipMtime,
-  zipParts,
 } from "../../../src/ooxml/shared/index.ts";
+import { ZipError, zipOf } from "../../../src/zip/archive.ts";
 import { makeDocxReader, makeDocxWriter } from "../../../src/ooxml/docx/index.ts";
 import { makePptxReader } from "../../../src/ooxml/pptx/index.ts";
 import { makeXlsxReader, makeXlsxWriter } from "../../../src/ooxml/xlsx/index.ts";
@@ -49,7 +46,6 @@ describe("OpcReader", () => {
     const pkg = new OpcReader(
       zip({ "Word/Document.xml": "<a/>", "media/big.bin": new Uint8Array(1000) }),
     );
-    expect(pkg.partNames).toContain("media/big.bin");
     expect(pkg.text("word/document.xml")).toEqual(Option.some("<a/>"));
     expect(Option.isSome(pkg.bytes("/WORD/document.XML"))).toBe(true);
     expect(pkg.bytes("missing.xml")).toEqual(Option.none());
@@ -74,7 +70,7 @@ describe("OpcReader", () => {
     expect(bomb.length).toBeLessThan(100 * 1024);
     expect(() =>
       new OpcReader(bomb, { maxEntrySize: Option.some(1024 * 1024) }).bytes("x.xml"),
-    ).toThrow(OpcError);
+    ).toThrow(ZipError);
   });
 
   test("percent-decodes relationship targets and keeps external ones as-is", () => {
@@ -123,23 +119,11 @@ describe("OpcReader", () => {
     expect(Result.getOrUndefined(result)).toMatchObject({ cause: { _tag: "InvalidEntity" } });
   });
 
-  test("the zip timestamp is the DOS epoch in local fields, whatever the zone", () => {
-    // fflate reads these local fields; CI runs this west of UTC (TZ in ci.yml)
-    const date = zipMtime();
-    expect([
-      date.getFullYear(),
-      date.getMonth(),
-      date.getDate(),
-      date.getHours(),
-      date.getMinutes(),
-    ]).toEqual([1980, 0, 1, 0, 0]);
-  });
-
   it.effect("zip output is byte-deterministic", () =>
     Effect.gen(function* () {
-      expect(zipParts({ "a.xml": "<a/>" })).toEqual(zipParts({ "a.xml": "<a/>" }));
-      // Every entry's DOS timestamp is the DOS epoch: time 0, date 1980-01-01.
-      const out = zipParts({ "a.xml": "<a/>", "b.xml": "<b/>" });
+      expect(zipOf({ "a.xml": "<a/>" }, 6)).toEqual(zipOf({ "a.xml": "<a/>" }, 6));
+      // Every entry's DOS timestamp is the DOS epoch: time 0, date 1980-01-01, in any zone: CI runs this west of UTC (TZ in ci.yml).
+      const out = zipOf({ "a.xml": "<a/>", "b.xml": "<b/>" }, 6);
       const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
       const stamps = Array.from({ length: out.length - 3 }, (_, at) => at)
         .filter((at) => view.getUint32(at, true) === 0x04_03_4b_50) // a local file header
@@ -184,11 +168,6 @@ describe("readers", () => {
 
   test("a limit given as none keeps its default", () => {
     const data = zip({ "a.xml": "x".repeat(100) });
-    expect(DEFAULT_OPC_LIMITS).toEqual({
-      maxEntries: 10_000,
-      maxEntrySize: 256 * 1024 * 1024,
-      maxTotalSize: 512 * 1024 * 1024,
-    });
     expect(new OpcReader(data, { maxEntrySize: Option.none() }).text("a.xml")).toEqual(
       Option.some("x".repeat(100)),
     );

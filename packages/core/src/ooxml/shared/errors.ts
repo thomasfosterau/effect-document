@@ -5,6 +5,7 @@
 
 import * as Option from "effect/Option";
 import { DocumentParseError, type ParseErrorCode, SourcePosition } from "../../io/index.ts";
+import { ZipError } from "../../zip/archive.ts";
 import { XmlPartError } from "./opc.ts";
 import { OpcError, type OpcErrorKind } from "./opcError.ts";
 
@@ -36,7 +37,7 @@ export const ooxmlParseError = (format: string, cause: unknown): DocumentParseEr
       cause,
     });
   }
-  if (cause instanceof OpcError) {
+  if (cause instanceof OpcError || cause instanceof ZipError) {
     return new DocumentParseError({
       format,
       reason: `${cause.kind}: ${cause.message}`,
