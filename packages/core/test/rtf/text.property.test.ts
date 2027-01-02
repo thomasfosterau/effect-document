@@ -3,17 +3,9 @@ import * as Arbitrary from "effect/Arbitrary";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { assert, describe } from "vite-plus/test";
-import {
-  blocksToText,
-  bytes,
-  contentToText,
-  document,
-  type FeaturesOf,
-  para,
-  str,
-  text,
-  trustAs,
-} from "@thomasfosterau/effect-document";
+import { blocksToText, document, para, str } from "@thomasfosterau/effect-document/Document";
+import { bytes, contentToText, text } from "@thomasfosterau/effect-document/Io";
+import { type FeaturesOf, trustAs } from "@thomasfosterau/effect-document/Profile";
 import { makeRtfReader, makeRtfWriter, type Rtf } from "../../src/rtf/index.ts";
 
 const between = (minimum: number, maximum: number) =>
