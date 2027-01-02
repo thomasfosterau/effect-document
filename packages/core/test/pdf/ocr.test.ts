@@ -114,10 +114,11 @@ const WORDS = [
 ];
 
 describe("pages without a text layer", () => {
-  it.effect("a scanned page reads as empty and is listed in pagesWithoutText", () =>
+  it.effect("a scanned page reads as its picture and is listed in pagesWithoutText", () =>
     Effect.gen(function* () {
       const back = yield* makePdfReader().read(bytes(scan(grayImage)));
-      expect(back.blocks).toEqual([]);
+      expect(blocksToText(back.blocks)).toBe("");
+      expect(Option.map(back.resources, Object.keys)).toEqual(Option.some([expect.any(String)]));
       expect(back.meta.pagesWithoutText).toEqual([1]);
     }),
   );
@@ -127,7 +128,7 @@ describe("pages without a text layer", () => {
       const back = yield* makePdfReader().read(
         bytes(scan(grayImage, "BT /F1 12 Tf 72 700 Td (Caption) Tj ET")),
       );
-      expect(blocksToText(back.blocks)).toBe("Caption");
+      expect(blocksToText(back.blocks).trim()).toBe("Caption");
       expect(back.meta.pagesWithoutText).toBeUndefined();
     }),
   );

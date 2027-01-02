@@ -23,7 +23,9 @@ import {
   isArray,
   isDict,
   isRef,
+  isString,
 } from "../cos/objects.ts";
+import { decodeTextString } from "./encodings.ts";
 
 /** Marked content on a page: what a structure element owns of the page's glyphs. */
 export interface MarkedContent {
@@ -45,6 +47,8 @@ export interface StructElement {
   readonly listNumbering: Option.Option<string>;
   /** The layout attribute `/Placement` (`Block`, `Inline`, …). */
   readonly placement: Option.Option<string>;
+  /** The alternate text (`/Alt`) of a picture. */
+  readonly alt: Option.Option<string>;
   /** What a table's cell (`TH`, `TD`) says of itself. */
   readonly cell: Option.Option<CellAttributes>;
 }
@@ -203,6 +207,11 @@ export const readStructure = (
       kids,
       listNumbering: attribute(file, elem, "ListNumbering"),
       placement: attribute(file, elem, "Placement"),
+      alt: Option.map(Option.liftPredicate(file.lookup(elem, "Alt"), isString), ({ bytes }) =>
+        decodeTextString(bytes)
+          .replaceAll(/\p{Cc}+/gu, " ")
+          .trim(),
+      ),
       cell:
         type === "TH" || type === "TD" ? Option.some(cellAttributes(file, elem)) : Option.none(),
     });
@@ -229,6 +238,7 @@ export const readStructure = (
     kids: tops,
     listNumbering: Option.none(),
     placement: Option.none(),
+    alt: Option.none(),
     cell: Option.none(),
   });
 };

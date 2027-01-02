@@ -48,6 +48,7 @@ import { inColumns } from "./columns.ts";
 import { centreOf, type LaidGlyph, type LaidPage, turned } from "./direction.ts";
 import { isAnnotationMcid } from "./annotations.ts";
 import type { PageLink, PageText } from "./extract.ts";
+import { type Picture, pictureBlocks, pictureInline, placePictures } from "./pictures.ts";
 import type { MarkedContent, StructElement } from "./structure.ts";
 import { tableBlocks } from "./table.ts";
 import { type OutlineItem, outlineTitle } from "./outline.ts";
@@ -392,6 +393,10 @@ const linesToInlines = (
   return out;
 };
 
+/** Lines without what makes them bold. */
+const unbolded = (lines: ReadonlyArray<Line>): ReadonlyArray<Line> =>
+  lines.map((line) => ({ ...line, runs: line.runs.map((run) => ({ ...run, bold: false })) }));
+
 // ============================================================================
 // Lines -> blocks
 // ============================================================================
@@ -527,19 +532,40 @@ const codeText = (group: ReadonlyArray<Line>): string => {
 /** Whether a line ends a sentence (or a clause): a stop, maybe before a closing quote or bracket. */
 const endsSentence = (line: Line): boolean => /[.!?:;]["'”’)]?$/.test(line.text);
 
+/** Lines that make one block, or the lists that items of several kinds make. */
+interface BlockRun {
+  readonly lines: ReadonlyArray<Line>;
+  readonly blocks: ReadonlyArray<Block>;
+}
+
+/** The blocks of `runs` with `pictures` between them, in paragraphs of their own. */
+const withPictures = (runs: ReadonlyArray<BlockRun>, pictures: ReadonlyArray<Picture>): Block[] => {
+  const placed = placePictures(
+    runs.map(({ lines }) => lines),
+    pictures,
+  );
+  const picturesAt = (index: number): ReadonlyArray<Block> =>
+    pictureBlocks(placed.get(index) ?? []);
+  return [
+    ...runs.flatMap(({ blocks }, index) => [...picturesAt(index), ...blocks]),
+    ...picturesAt(runs.length),
+  ];
+};
+
 /**
  * Infer prose blocks from the text of a document's pages. A heading whose
  * text is an `outline` item's title takes its level from the item's depth;
- * the rest are ranked by size.
+ * the rest are ranked by size. `pictures` go between the blocks.
  */
 export const layoutBlocks = (
   pages: ReadonlyArray<PageText>,
   outline: ReadonlyArray<OutlineItem> = [],
   order: ReadingOrder = "content",
+  pictures: ReadonlyArray<Picture> = [],
 ): Block[] => {
   const linesOf = order === "layout" ? linesInPlace : buildLines;
   const lines = pages.flatMap((page, position) => linesOf(laidOut(page), position));
-  if (Array.isReadonlyArrayEmpty(lines)) return [];
+  if (Array.isReadonlyArrayEmpty(lines)) return withPictures([], pictures);
 
   // the body size: the size most characters of prose are set in (code is often smaller)
   const bySize = new Map<number, number>();
@@ -613,7 +639,7 @@ export const layoutBlocks = (
         : body * 1.2;
   const breakGap = leading * 1.3 + 0.5;
 
-  const blocks: Block[] = [];
+  const runs: BlockRun[] = [];
   let index = 0;
   const gapBefore = (position: number): number => {
     const firstLine = lines[position - 1];
@@ -657,16 +683,13 @@ export const layoutBlocks = (
         group.push(lines[index++]!);
       // headings are usually set bold throughout; that's the heading's look, not emphasis
       const allBold = group.every((left) => left.runs.every((run) => run.bold));
-      const unbolded = allBold
-        ? group.map((left) => ({
-            ...left,
-            runs: left.runs.map((run) => ({ ...run, bold: false })),
-          }))
-        : group;
       const title = outlineTitle(group.map((left) => left.text).join(" "));
       const item = outline.find((outlineItem) => outlineItem.title === title);
       const level = item === undefined ? levelOf(line.size) : Math.min(6, item.depth);
-      blocks.push(new Header({ level, content: linesToInlines(unbolded) }));
+      runs.push({
+        lines: group,
+        blocks: [new Header({ level, content: linesToInlines(allBold ? unbolded(group) : group) })],
+      });
       continue;
     }
 
@@ -680,12 +703,13 @@ export const layoutBlocks = (
         gapBefore(index) <= leading * 3
       )
         group.push(lines[index++]!);
-      blocks.push(new CodeBlock({ text: codeText(group) }));
+      runs.push({ lines: group, blocks: [new CodeBlock({ text: codeText(group) })] });
       continue;
     }
 
     if (Option.exists(markerOf(line), (marker) => marker.begins)) {
       const items: Item[] = [];
+      const start = index;
       while (index < lines.length) {
         const left = lines[index]!;
         const option = markerOf(left);
@@ -718,7 +742,7 @@ export const layoutBlocks = (
           index++;
         }
       }
-      blocks.push(...buildList(items, body));
+      runs.push({ lines: lines.slice(start, index), blocks: buildList(items, body) });
       continue;
     }
 
@@ -739,9 +763,9 @@ export const layoutBlocks = (
       group.push(left);
       index++;
     }
-    blocks.push(new Para({ content: linesToInlines(group) }));
+    runs.push({ lines: group, blocks: [new Para({ content: linesToInlines(group) })] });
   }
-  return blocks;
+  return withPictures(runs, pictures);
 };
 
 // Almost every glyph is one printable ASCII character, which none of the
@@ -829,6 +853,50 @@ const contentKey = (page: number, mcid: number): string => `${page}:${mcid}`;
 const contentOf = (node: StructNode): MarkedContent[] =>
   isElement(node) ? node.kids.flatMap(contentOf) : [node];
 
+/** Whether an element goes on in the paragraph around it: one of inline text, or a picture in a paragraph. */
+const isInline = (elem: StructElement, parent: StructElement): boolean =>
+  (INLINE_TYPES.includes(elem.type) || (elem.type === "Figure" && parent.type === "P")) &&
+  !Option.contains(elem.placement, "Block");
+
+/** The alternate text of each piece of marked content, from the innermost element that has one. */
+const altTexts = (tree: StructElement): ReadonlyMap<string, string> => {
+  const alts = new Map<string, string>();
+  const visit = (elem: StructElement): void => {
+    if (Option.isSome(elem.alt)) {
+      const alt = elem.alt.value;
+      contentOf(elem).forEach(({ page, mcid }) => alts.set(contentKey(page, mcid), alt));
+    }
+    elem.kids.filter(isElement).forEach(visit);
+  };
+  visit(tree);
+  return alts;
+};
+
+/** Pictures by the marked content they are in. */
+interface ContentPictures {
+  readonly pictures: ReadonlyMap<string, ReadonlyArray<Picture>>;
+  /** What stands for the content of those that are in none the tree owns. */
+  readonly loose: ReadonlyArray<MarkedContent>;
+}
+
+const picturesByContent = (
+  pictures: ReadonlyArray<Picture>,
+  owned: HashSet.HashSet<string>,
+): ContentPictures => {
+  const byContent = new Map<string, Array<Picture>>();
+  const loose: Array<MarkedContent> = [];
+  pictures.forEach((picture, index) => {
+    const { page } = picture;
+    const own = Option.filter(picture.mcid, (mcid) => HashSet.has(owned, contentKey(page, mcid)));
+    // one the tree doesn't have gets an id that no other content does
+    const mcid = Option.getOrElse(own, () => -0.5 - index);
+    if (Option.isNone(own)) loose.push({ _tag: "Content", page, mcid });
+    const key = contentKey(page, mcid);
+    byContent.set(key, [...(byContent.get(key) ?? []), picture]);
+  });
+  return { pictures: byContent, loose };
+};
+
 /** A paragraph of some marked content. */
 const paragraphOf = (content: MarkedContent): StructElement => ({
   _tag: "Element",
@@ -837,6 +905,7 @@ const paragraphOf = (content: MarkedContent): StructElement => ({
   kids: [content],
   listNumbering: Option.none(),
   placement: Option.none(),
+  alt: Option.none(),
   cell: Option.none(),
 });
 
@@ -883,6 +952,7 @@ const withLoose = (root: StructElement, loose: ReadonlyArray<MarkedContent>): St
 export const structureBlocks = (
   source: ReadonlyArray<PageText>,
   tree: StructElement,
+  pictures: ReadonlyArray<Picture> = [],
 ): Option.Option<Block[]> => {
   const pages = source.map(laidOut);
   // Each page's glyphs by MCID, in content order, and how much of the
@@ -921,6 +991,10 @@ export const structureBlocks = (
   });
   if (visible === 0 || covered < visible * TREE_COVERAGE) return Option.none();
 
+  const shown = picturesByContent(pictures, owned);
+  loose.push(...shown.loose);
+  const alts = altTexts(tree);
+
   /** The lines the marked content shows: its glyphs, laid out page by page. */
   const linesOf = (content: ReadonlyArray<MarkedContent>): Line[] =>
     // consecutive content on one page is laid out together, so a line made of
@@ -937,20 +1011,41 @@ export const structureBlocks = (
       return pageText === undefined ? [] : buildLines({ ...pageText, glyphs }, page);
     });
 
+  /** What the marked content shows: its text, and its pictures after the text of the content they are in. */
+  const inlinesOf = (
+    content: ReadonlyArray<MarkedContent>,
+    look: (lines: ReadonlyArray<Line>) => ReadonlyArray<Line> = (lines) => lines,
+  ): ReadonlyArray<Inline> => {
+    const parts: Array<ReadonlyArray<Inline>> = [];
+    let text: Array<MarkedContent> = [];
+    const flush = (): void => {
+      parts.push(linesToInlines(look(linesOf(text)), "tagged"));
+      text = [];
+    };
+    content.forEach((marked) => {
+      text.push(marked);
+      const key = contentKey(marked.page, marked.mcid);
+      const own = shown.pictures.get(key);
+      if (own === undefined) return;
+      flush();
+      parts.push(...own.map((picture) => [pictureInline(picture, alts.get(key))]));
+    });
+    flush();
+    return Array.intersperse(parts.filter(Array.isReadonlyArrayNonEmpty), [new SoftBreak()]).flat();
+  };
+
   /** The blocks of a container: inline content between its block elements becomes paragraphs. */
   const blocksOf = (elem: StructElement): Block[] => {
     const out: Block[] = [];
     let pending: MarkedContent[] = [];
     const flush = (): void => {
-      const lines = linesOf(pending);
-      if (Array.isReadonlyArrayNonEmpty(lines))
-        out.push(new Para({ content: linesToInlines(lines, "tagged") }));
+      const content = inlinesOf(pending);
+      if (Array.isReadonlyArrayNonEmpty(content)) out.push(new Para({ content }));
       pending = [];
     };
     elem.kids.forEach((kid) => {
       if (!isElement(kid)) pending.push(kid);
-      else if (INLINE_TYPES.includes(kid.type) && !Option.contains(kid.placement, "Block"))
-        pending.push(...contentOf(kid));
+      else if (isInline(kid, elem)) pending.push(...contentOf(kid));
       else {
         flush();
         out.push(...blockOf(kid));
@@ -961,20 +1056,11 @@ export const structureBlocks = (
   };
 
   const heading = (elem: StructElement, level: number): Block[] => {
-    const lines = linesOf(contentOf(elem));
-    if (Array.isReadonlyArrayEmpty(lines)) return [];
+    const marked = contentOf(elem);
     // a heading is set bold throughout as its look, not as emphasis
-    const allBold = lines.every((line) => line.runs.every((run) => run.bold));
-    const content = linesToInlines(
-      allBold
-        ? lines.map((line) => ({
-            ...line,
-            runs: line.runs.map((run) => ({ ...run, bold: false })),
-          }))
-        : lines,
-      "tagged",
-    );
-    return [new Header({ level, content })];
+    const allBold = linesOf(marked).every((line) => line.runs.every((run) => run.bold));
+    const content = inlinesOf(marked, allBold ? unbolded : undefined);
+    return Array.isReadonlyArrayEmpty(content) ? [] : [new Header({ level, content })];
   };
 
   const list = (elem: StructElement): Block[] => {
@@ -1037,13 +1123,19 @@ export const structureBlocks = (
     if (named !== null) return heading(elem, Number(named[1]));
     if (elem.type === "L") return list(elem);
     if (elem.type === "Table") {
-      const inlinesOf = (caption: StructElement): ReadonlyArray<Inline> =>
-        linesToInlines(linesOf(contentOf(caption)), "tagged");
-      return [...tableBlocks(elem, { blocksOf, inlinesOf })];
+      return [
+        ...tableBlocks(elem, { blocksOf, inlinesOf: (caption) => inlinesOf(contentOf(caption)) }),
+      ];
     }
     if (elem.type === "Code") {
       const lines = linesOf(contentOf(elem));
-      return Array.isReadonlyArrayEmpty(lines) ? [] : [new CodeBlock({ text: codeText(lines) })];
+      const own = contentOf(elem).flatMap(
+        ({ page, mcid }) => shown.pictures.get(contentKey(page, mcid)) ?? [],
+      );
+      return [
+        ...(Array.isReadonlyArrayEmpty(lines) ? [] : [new CodeBlock({ text: codeText(lines) })]),
+        ...pictureBlocks(own),
+      ];
     }
     if (elem.type === "BlockQuote") {
       const content = blocksOf(elem);

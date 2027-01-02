@@ -86,6 +86,10 @@ export interface PageImage {
   readonly matrix: readonly [number, number, number, number, number, number];
   /** The image's stream: its dictionary and its still-encoded data. */
   readonly stream: PdfStream;
+  /** The marked content it is painted in, as a {@link TextGlyph}'s. */
+  readonly mcid: Option.Option<number>;
+  /** Whether it is painted inside an `/Artifact` sequence (page furniture, not content). */
+  readonly artifact: boolean;
 }
 
 /** A page's positioned text, links and images. */
@@ -336,6 +340,10 @@ const pageText = (
     /** The MCID and artifact flag of the content being shown now. */
     const marking = (): Marking => marked[marked.length - 1]?.marking ?? outer;
 
+    const paintImage = (stream: PdfStream, { mcid, artifact }: Marking): void => {
+      images.push({ matrix: gs.ctm, stream, mcid, artifact });
+    };
+
     const show = (bytes: Uint8Array): void => {
       const ts = gs.text;
       if (Option.isNone(ts.font)) return;
@@ -534,8 +542,7 @@ const pageText = (
           const subtype = file.lookupName(xobj.dict, "Subtype");
           const own = marking();
           const hidden = own.hidden || isHidden(xobj.dict.entries.get("OC"));
-          if (Option.contains(subtype, "Image") && !hidden)
-            images.push({ matrix: gs.ctm, stream: xobj });
+          if (Option.contains(subtype, "Image") && !hidden) paintImage(xobj, own);
           if (!Option.contains(subtype, "Form") || forms.has(xobj)) return;
           const parsed = attemptRepairable(() => formContent(file, xobj));
           if (Result.isFailure(parsed)) return;
@@ -555,7 +562,8 @@ const pageText = (
         },
         BI: (operands) => {
           const image = operands[0];
-          if (isStream(image) && !marking().hidden) images.push({ matrix: gs.ctm, stream: image });
+          const own = marking();
+          if (isStream(image) && !own.hidden) paintImage(image, own);
         },
         BMC: (operands) => {
           marked.push({

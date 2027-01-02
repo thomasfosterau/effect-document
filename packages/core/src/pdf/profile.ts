@@ -3,9 +3,9 @@
  * paragraphs, bullet/ordered lists, tables, code blocks, block quotes and rules, with
  * bold/italic/underline/strikeout runs, inline code and links.
  *
- * Writing renders all of it. Reading recovers what survives on the page:
+ * Writing renders all of it but pictures, which are only read. Reading recovers what survives on the page:
  * headings (by font size), paragraphs, lists, code blocks, bold, italic,
- * inline code and links, and tables where the file is tagged; underlines, strikeouts, quotes and rules are only
+ * inline code, links and pictures, and tables where the file is tagged; underlines, strikeouts, quotes and rules are only
  * drawn lines and come back as plain text (or not at all).
  */
 
@@ -35,6 +35,11 @@ export const pdfFeatures = [
   "inline.strikeout",
   "inline.code",
   "inline.link",
+  // read, and not written yet
+  "inline.image",
+  // their width and height
+  "attr.keyValue.image",
+  "doc.resources",
 ] as const;
 
 /** The PDF profile. */

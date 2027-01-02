@@ -5,11 +5,12 @@
  * extracts each page's positioned text, and builds headings, paragraphs,
  * lists, code blocks and quotes from the structure tree of a tagged PDF (see
  * `text/structure`), or else infers them from the layout (see `text/layout`);
- * inline styling always comes from the fonts. The document information dictionary becomes the metadata
+ * inline styling always comes from the fonts. Pictures (see `pictures.ts`) go between the blocks,
+ * or where the structure tree has them. The document information dictionary becomes the metadata
  * (`title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified`).
  *
  * An encrypted file is read when it opens without a password or the one given. A page that paints images but has no text
- * layer (a scan) yields no text unless the reader is given an OCR engine (see
+ * layer (a scan) yields its pictures alone unless the reader is given an OCR engine (see
  * `ocr.ts`); the pages still without text are listed in the document's
  * `pagesWithoutText` metadata.
  */
@@ -45,13 +46,15 @@ import { isString, latin1ToBytes, type PdfDict } from "./cos/objects.ts";
 import { readPdfDate } from "./dates.ts";
 import { decodeTextString } from "./text/encodings.ts";
 import { isAnnotationMcid } from "./text/annotations.ts";
-import { type PageText, type ShownText, extractText } from "./text/extract.ts";
+import { type PageText, type ShownText, type TextGlyph, extractText } from "./text/extract.ts";
+import type { Picture } from "./text/pictures.ts";
 import { withoutRotatedText } from "./text/direction.ts";
 import { withoutFurniture } from "./text/furniture.ts";
 import { layoutBlocks, ReadingOrder, structureBlocks } from "./text/layout.ts";
 import { readStructure } from "./text/structure.ts";
 import { readOutline } from "./text/outline.ts";
 import { OcrEngine, type OcrEngineShape, ocrGlyphs, toOcrImage } from "./ocr.ts";
+import { NO_PICTURES, pageList, readPictures } from "./pictures.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
 import { checked, limitSetting, optionOf, setting, settingOr } from "../io/settings.ts";
 
@@ -151,10 +154,6 @@ export const openPdf = (
     ),
   );
 
-/** The numbers of some pages, for a message. */
-const pageList = (numbers: ReadonlyArray<number>): string =>
-  `pages ${numbers.slice(0, 10).join(", ")}${numbers.length > 10 ? ", …" : ""}`;
-
 /** What the reader reads unless told otherwise. */
 const SHOWN: ShownText = { annotations: true, hiddenLayers: false };
 
@@ -250,7 +249,7 @@ const recognizePage = (
     (placed) =>
       Option.match(toOcrImage(file, placed.stream), {
         // an image no engine could take (an indexed colour space, say) adds no text
-        onNone: () => Effect.succeed([]),
+        onNone: (): Effect.Effect<ReadonlyArray<TextGlyph>> => Effect.succeed([]),
         onSome: (image) =>
           engine.recognize(image).pipe(
             Effect.map((words) => ocrGlyphs(words, placed.matrix, image.width, image.height)),
@@ -265,7 +264,14 @@ const recognizePage = (
           ),
       }),
     { concurrency: 1 },
-  ).pipe(Effect.map((glyphs) => ({ ...page, glyphs: [...glyphs.flat(), ...page.glyphs] })));
+  ).pipe(
+    Effect.map((glyphs) => ({
+      ...page,
+      glyphs: [...glyphs.flat(), ...page.glyphs],
+      // what an image says is read instead of the image
+      images: page.images.filter((_, at) => Array.isReadonlyArrayEmpty(glyphs[at] ?? [])),
+    })),
+  );
 };
 
 const isOcrEngine = (value: unknown): value is OcrEngineShape =>
@@ -291,7 +297,7 @@ export const PdfReaderOptions = Schema.Struct({
    * The OCR engine for pages that paint images but have no text layer: each
    * image such a page paints is recognised, in painting order, and the words
    * become the page's text. Pages that have text are never sent. Without
-   * one, those pages read as empty. Either way, the pages left without text
+   * one, those pages read as their pictures alone. Either way, the pages left without text
    * are listed in the document's `pagesWithoutText` metadata (1-based page
    * numbers), which is absent when there are none.
    */
@@ -329,6 +335,14 @@ export const PdfReaderOptions = Schema.Struct({
    * as a `pdf.hiddenLayers` diagnostic, or `"read"` it with the rest.
    */
   hiddenLayers: setting(Schema.Literals(["skip", "read"])),
+  /**
+   * What to do with the pictures of a page: `"read"` them (the default), each
+   * into the document's media bag, or `"skip"` them, which saves their work.
+   * Images that belong to the page rather than its text (backgrounds, a logo
+   * on every page) are left out either way, reported as a
+   * `pdf.pageDecoration` diagnostic, unless `pageFurniture` is `"read"`.
+   */
+  images: setting(Schema.Literals(["read", "skip"])),
 });
 export type PdfReaderOptions = typeof PdfReaderOptions.Type;
 
@@ -338,6 +352,7 @@ export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> 
   const ocr = optionOf(options.ocr);
   const order = settingOr(options.readingOrder, "content");
   const skipFurniture = settingOr(options.pageFurniture, "skip") === "skip";
+  const readsImages = settingOr(options.images, "read") === "read";
   const skipRotated = settingOr(options.rotatedText, "read") === "skip";
   const shown: ShownText = {
     annotations: settingOr(options.annotations, "read") === "read",
@@ -365,14 +380,19 @@ export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> 
         onEmpty: () => readMeta(file),
         onNonEmpty: (missing) => ({ ...readMeta(file), pagesWithoutText: missing }),
       });
+      const { pictures, resources, diagnostics } = readsImages
+        ? yield* attempt(() => readPictures(file, pages, !skipFurniture))
+        : NO_PICTURES;
       const { blocks, furniture } = yield* attempt(() =>
-        readBlocks(file, skipRotated ? pages.map(withoutRotatedText) : pages, {
-          order,
-          skipFurniture,
-        }),
+        readBlocks(
+          file,
+          skipRotated ? pages.map(withoutRotatedText) : pages,
+          { order, skipFurniture },
+          pictures,
+        ),
       );
-      yield* logDiagnostics(leftOut(furniture));
-      const doc = trustAs<PdfFeature>(document(blocks, meta));
+      yield* logDiagnostics([...leftOut(furniture), ...diagnostics]);
+      const doc = trustAs<PdfFeature>(document(blocks, meta, resources));
       return yield* limitNestingDepth(
         "pdf",
         doc,
@@ -390,6 +410,7 @@ export const readBlocks = (
   file: PdfFile,
   pages: ReadonlyArray<PageText>,
   { order, skipFurniture }: { readonly order: ReadingOrder; readonly skipFurniture: boolean },
+  pictures: ReadonlyArray<Picture> = [],
 ): { readonly blocks: Block[]; readonly furniture: ReadonlyArray<string> } =>
   // a tree the reader trips over is no worse than no tree: the layout still reads
   Result.getSuccess(
@@ -399,7 +420,7 @@ export const readBlocks = (
           file,
           file.pages().map((page) => page.ref),
         ),
-        (tree) => structureBlocks(pages, tree),
+        (tree) => structureBlocks(pages, tree, pictures),
       ),
     ),
   ).pipe(
@@ -412,7 +433,7 @@ export const readBlocks = (
         () => [],
       );
       return {
-        blocks: layoutBlocks(content.pages, outline, order),
+        blocks: layoutBlocks(content.pages, outline, order, pictures),
         furniture: content.texts,
       };
     }),
