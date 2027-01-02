@@ -47,9 +47,7 @@ const mkJson = (cellJson: { readonly _tag: string; readonly value: string }) => 
 describe("profile conformance", () => {
   const csvDoc = document([worksheet("S", [[cell.text("a"), cell.number(1)]])]);
   const richDoc = document([
-    worksheet("S", [
-      [cell.date(DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-02T00:00:00.000Z")))],
-    ]),
+    worksheet("S", [[cell.date(DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"))]]),
     worksheet("S2", [[cell.number(2)]]),
   ]);
 

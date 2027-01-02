@@ -1,9 +1,10 @@
 import { it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { describe, expect, test } from "vite-plus/test";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import {
   cell,
   document,
@@ -24,8 +25,7 @@ import {
 } from "@thomasfosterau/effect-document/Xlsx";
 import { isDateFormat } from "../../../src/ooxml/xlsx/dates.ts";
 
-// oxlint-disable-next-line effect/use-clock-service -- a fixed date
-const day = (iso: string) => cell.date(new Date(iso));
+const day = (iso: string) => cell.date(DateTime.makeUnsafe(iso));
 
 const written = (
   ...cells: Parameters<typeof worksheetFromRows>[1][number] & ReadonlyArray<unknown>
@@ -50,6 +50,18 @@ const patched = (
     zipSync({ ...files, [part]: strToU8(change(strFromU8(files[part] ?? new Uint8Array()))) }),
   );
 };
+
+/** A workbook whose first cell is `xml`. */
+const patchedCell = (xml: string) =>
+  Effect.map(written(1), (content) =>
+    patched(content, "xl/worksheets/sheet1.xml", (sheet) =>
+      sheet.replace(/<c r="A1".*?<\/c>/, () => xml),
+    ),
+  );
+
+/** What a cell with the ISO 8601 date `value` reads as. */
+const isoDate = (value: string) =>
+  Effect.flatMap(patchedCell(`<c r="A1" t="d"><v>${value}</v></c>`), (file) => cellsOf(file));
 
 const serials = { cellDates: Option.some(false), cellStyles: Option.some(false) };
 
@@ -87,6 +99,25 @@ describe("XLSX dates", () => {
       expect(yield* cellsOf(yield* written(...dates))).toEqual(dates);
     }),
   );
+
+  describe.each(["America/Los_Angeles", "Pacific/Kiritimati"])("on a computer in %s", (zone) => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+    it.effect("read as the cell shows them", () =>
+      Effect.gen(function* () {
+        vi.stubEnv("TZ", zone);
+        // oxlint-disable-next-line effect/use-clock-service -- checks that the time zone took effect
+        expect(new Date(0).getTimezoneOffset()).not.toBe(0);
+        expect(yield* isoDate("2023-03-15T10:30:00")).toEqual([day("2023-03-15T10:30:00Z")]);
+        expect(yield* isoDate("2023-03-15")).toEqual([day("2023-03-15")]);
+        expect(yield* isoDate("next week")).toEqual(["next week"]);
+        expect(yield* cellsOf(yield* written(day("2023-03-15T10:30:00Z")))).toEqual([
+          day("2023-03-15T10:30:00Z"),
+        ]);
+      }),
+    );
+  });
 
   it.effect("are the serials Excel gives them", () =>
     Effect.gen(function* () {

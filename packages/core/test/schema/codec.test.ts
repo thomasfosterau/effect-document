@@ -305,7 +305,7 @@ describe("the stack-safe Document codec", () => {
         worksheet("S", [
           [
             cell.text("a"),
-            cell.date(DateTime.toDateUtc(DateTime.makeUnsafe(0))),
+            cell.date(DateTime.makeUnsafe(0)),
             cell.formula("A1", "1"),
             cell.formula("A1", 1),
             cell.formula("1/0", cell.error("#DIV/0!")),

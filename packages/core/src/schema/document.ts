@@ -3,6 +3,7 @@
  * ergonomic constructors and text-collapse utilities.
  */
 
+import * as DateTime from "effect/DateTime";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -168,7 +169,7 @@ export const cell = {
     Predicate.isNumber(value) ? trustedNumber(value) : new CellNumber({ value }),
   boolean: (value: boolean): CellBoolean =>
     Predicate.isBoolean(value) ? trustedBoolean(value) : new CellBoolean({ value }),
-  date: (value: Date): CellDate => new CellDate({ value }),
+  date: (value: DateTime.Utc): CellDate => new CellDate({ value }),
   error: (value: string): CellError => new CellError({ value }),
   blank: (): CellBlank => trustedBlank(),
   formula: (formula: string, result?: FormulaResult): CellFormula =>
@@ -358,7 +359,7 @@ const expandCell = (sheetCell: SheetCell): TextPart[] => {
     CellError: valuePart,
     CellNumber: (cellNumber) => [String(cellNumber.value)],
     CellBoolean: (cellBoolean) => [cellBoolean.value ? "true" : "false"],
-    CellDate: (cellDate) => [cellDate.value.toISOString()],
+    CellDate: (cellDate) => [DateTime.formatIso(cellDate.value)],
     CellBlank: () => [""],
     CellFormula: (cellFormula) => [resultText(cellFormula)],
     CellRichText: (cellRichText) => inlineParts(cellRichText.runs),
@@ -470,7 +471,7 @@ export const cellToText = (sheetCell: SheetCell): string => {
   if (Predicate.isTagged(sheetCell, "CellBoolean")) return sheetCell.value ? "true" : "false";
   if (Predicate.isTagged(sheetCell, "CellBlank")) return "";
   if (Predicate.isTagged(sheetCell, "CellFormula")) return resultText(sheetCell);
-  if (Predicate.isTagged(sheetCell, "CellDate")) return sheetCell.value.toISOString();
+  if (Predicate.isTagged(sheetCell, "CellDate")) return DateTime.formatIso(sheetCell.value);
   return collapse([{ c: sheetCell }]);
 };
 

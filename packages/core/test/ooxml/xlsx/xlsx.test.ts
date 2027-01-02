@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { it } from "@effect/vitest";
 import * as Record from "effect/Record";
@@ -459,7 +460,7 @@ describe("XLSX reader fixes", () => {
       );
       const sheetCell = grid((yield* readSheets(xlsx))[0]!)[0]![0]!;
       expect(sheetCell._tag).toBe("CellDate");
-      expect(Predicate.isTagged(sheetCell, "CellDate") && sheetCell.value.toISOString()).toBe(
+      expect(Predicate.isTagged(sheetCell, "CellDate") && DateTime.formatIso(sheetCell.value)).toBe(
         "2024-03-05T00:00:00.000Z",
       );
     }),

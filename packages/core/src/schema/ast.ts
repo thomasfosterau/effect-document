@@ -844,11 +844,17 @@ export class CellBoolean extends Schema.TaggedClass<
   value: Schema.Boolean,
   style: styleField,
 }) {}
-/** A date/time cell (a genuine date value, distinct from a number). */
+/**
+ * A date/time cell (a genuine date value, distinct from a number). A
+ * spreadsheet's dates have no time zone: the UTC fields of `value` are what
+ * the cell shows, and it is no instant until you say which zone it is in
+ * (`DateTime.setZoneNamed` with `adjustForTimeZone`). A time alone and a
+ * duration are number cells with a format.
+ */
 export class CellDate extends Schema.TaggedClass<CellDate, { readonly brand: unique symbol }>()(
   "CellDate",
   {
-    value: Schema.DateFromString,
+    value: Schema.DateTimeUtcFromString,
     style: styleField,
   },
 ) {}

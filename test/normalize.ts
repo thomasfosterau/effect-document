@@ -27,6 +27,7 @@
  */
 
 import * as Array from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -425,7 +426,7 @@ const normalizeCell = (cell: SheetCell): NormalCell =>
         ),
       )}`,
     })),
-    Match.tag("CellDate", ({ value }) => ({ _tag: "CellDate", value: value.toISOString() })),
+    Match.tag("CellDate", ({ value }) => ({ _tag: "CellDate", value: DateTime.formatIso(value) })),
     // a rich cell is its runs in normal form; one with no mark says what a text cell does
     Match.tag("CellRichText", ({ runs }): NormalCell => {
       const tokens = normalizeInlines(runs);

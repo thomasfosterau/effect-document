@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { describe, expect, test } from "vite-plus/test";
 import {
@@ -9,7 +10,7 @@ import {
 } from "@thomasfosterau/effect-document/Document";
 
 // oxlint-disable-next-line effect/use-clock-service -- a fixed date
-const date = (iso: string) => cell.date(new Date(iso));
+const date = (iso: string) => cell.date(DateTime.makeUnsafe(iso));
 
 // what Excel displays; `test/corpus/number-formats.test.ts` holds many more
 describe("numberFormatter", () => {

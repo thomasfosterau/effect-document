@@ -91,11 +91,12 @@ Document.imageInfo(pngBytes); // Option.some({ mediaType: "image/png", width, he
 A **feature** names one capability (`block.header`, `cell.date`, `attr.style`); a **profile** is a named set of them. A document is phantom-typed `Doc<F>` with the features it may use, and because the phantom is covariant, "is a subset of" is ordinary assignability: widening is free, and handing a writer a document that is too rich is a compile-time error.
 
 ```ts
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { Document, Profile, Profiles } from "@thomasfosterau/effect-document";
 
 const sheet = Document.document([
-  Document.worksheet("S", [[Document.cell.text("a"), Document.cell.date(new Date(0))]]),
+  Document.worksheet("S", [[Document.cell.text("a"), Document.cell.date(DateTime.makeUnsafe(0))]]),
 ]);
 
 Profiles.Csv.is(sheet); // false: CSV has no date cells

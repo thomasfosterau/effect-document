@@ -39,7 +39,7 @@ const program = Effect.fn("document-ast")(function* () {
   yield* Console.log("Conforms to CSV profile?     ", Profiles.Csv.is(doc), "\n");
 
   // --- A spreadsheet is part of the same schema --------------------------
-  const asOf = DateTime.toDateUtc(DateTime.makeUnsafe("2026-06-30"));
+  const asOf = DateTime.makeUnsafe("2026-06-30");
   const sheetDoc = Document.document([
     Document.worksheet(
       "Sales",

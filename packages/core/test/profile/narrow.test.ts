@@ -58,10 +58,7 @@ describe("widen", () => {
 describe("narrow: spreadsheet -> csv (the Excel -> CSV case)", () => {
   const excel = document([
     worksheet("Jan", [
-      [
-        cell.text("item"),
-        cell.date(DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"))),
-      ],
+      [cell.text("item"), cell.date(DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"))],
       [cell.formula("=A1", "cached"), cell.number(3)],
     ]),
     worksheet("Feb", [[cell.number(9)]]),

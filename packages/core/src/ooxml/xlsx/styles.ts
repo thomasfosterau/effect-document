@@ -8,6 +8,7 @@
  * `general` and `bottom` are none.
  */
 
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
@@ -264,7 +265,7 @@ export const cellStyles = (
 };
 
 /** `style` less a number format that only says how a date without one is written. */
-const dateStyle = (style: Style, value: Date): Option.Option<Style> =>
+const dateStyle = (style: Style, value: DateTime.Utc): Option.Option<Style> =>
   Option.contains(style.numberFormat, defaultDateFormat(value))
     ? Option.map(anySet<Style>({ ...style, numberFormat: Option.none() }), (fields) =>
         Style.make(fields),

@@ -6,6 +6,7 @@
  */
 
 import * as Array from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -91,11 +92,11 @@ const CELL_READERS = HashMap.make<ReadonlyArray<readonly [string, CellReader]>>(
         Option.filter(option, (text) => text.trim() !== ""),
         {
           onNone: cell.blank,
-          onSome: (text) => {
-            // oxlint-disable-next-line effect/use-clock-service -- parses the cell's date, never reads the clock
-            const date = new Date(text.trim());
-            return Number.isNaN(date.getTime()) ? cell.text(text) : cell.date(date);
-          },
+          onSome: (text) =>
+            Option.match(DateTime.make(text.trim()), {
+              onNone: () => cell.text(text),
+              onSome: cell.date,
+            }),
         },
       ),
   ],

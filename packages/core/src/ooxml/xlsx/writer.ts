@@ -7,6 +7,7 @@
  */
 
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import * as Array from "effect/Array";
@@ -175,7 +176,7 @@ const undatable = (sheet: string, address: string, { value }: CellDate): Diagnos
   code: "xlsx.dateOutOfRange",
   severity: "converted",
   path: [sheet, address],
-  detail: `${value.toISOString()} in ${sheet}!${address} written as text: Excel's dates run from 1900 to 9999`,
+  detail: `${DateTime.formatIso(value)} in ${sheet}!${address} written as text: Excel's dates run from 1900 to 9999`,
 });
 
 /** The diagnostic for a cell whose number format shows a date and its value is a number, or the other way round. */

@@ -497,8 +497,7 @@ const cellOf = (feature: Feature): Option.Option<Arbitrary.Arbitrary<SheetCell>>
       Option.some(
         Arbitrary.map(
           int(0, 20_000),
-          (days): SheetCell =>
-            new CellDate({ value: DateTime.toDateUtc(DateTime.add(EPOCH_1990, { days })) }),
+          (days): SheetCell => new CellDate({ value: DateTime.add(EPOCH_1990, { days }) }),
         ),
       ),
     ),

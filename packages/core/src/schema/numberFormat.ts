@@ -6,6 +6,7 @@
  */
 
 import * as Array from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import type { FormulaResult, SheetCell } from "./ast.ts";
@@ -473,8 +474,8 @@ const MONTHS = [
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** The number of days a spreadsheet keeps a date as, in UTC, counted from 1900 as Excel does. */
-export const dateSerial = (date: Date): number => {
-  const days = date.getTime() / (DAY * 1000) + UNIX;
+export const dateSerial = (date: DateTime.Utc): number => {
+  const days = date.epochMilliseconds / (DAY * 1000) + UNIX;
   return days < LEAP_DAY + 1 ? days - 1 : days;
 };
 
@@ -703,8 +704,8 @@ export const numberFormatter = (code: string): ((value: number | string) => stri
 };
 
 /** The format of a date that has none: the shortest that shows all of it. */
-const dateFormat = (date: Date): string => {
-  const seconds = date.getTime() / 1000;
+const dateFormat = (date: DateTime.Utc): string => {
+  const seconds = date.epochMilliseconds / 1000;
   return seconds % DAY === 0
     ? "yyyy-mm-dd"
     : Number.isInteger(seconds)
