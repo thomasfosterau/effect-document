@@ -49,6 +49,7 @@ import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
 import * as Html from "@thomasfosterau/effect-document/Html";
+import * as Jupyter from "@thomasfosterau/effect-document/Jupyter";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
 import * as Pdf from "@thomasfosterau/effect-document/Pdf";
 import * as Rtf from "@thomasfosterau/effect-document/Rtf";
@@ -217,6 +218,13 @@ const CASES: ReadonlyArray<Case> = [
     format: "html",
     read: Html.makeHtmlReader().read,
     sample: Effect.orDie(Effect.map(Html.makeHtmlWriter().write(trustAs(PROSE)), bytesOf)),
+    zip: false,
+    asText: true,
+  },
+  {
+    format: "ipynb",
+    read: Jupyter.makeJupyterReader().read,
+    sample: Effect.orDie(Effect.map(Jupyter.makeJupyterWriter().write(trustAs(PROSE)), bytesOf)),
     zip: false,
     asText: true,
   },

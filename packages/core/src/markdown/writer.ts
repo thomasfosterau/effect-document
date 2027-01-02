@@ -110,17 +110,24 @@ const isPlainTable = ({ caption, colSpecs, head, body, foot }: Table): boolean =
     cells.every(({ rowSpan, colSpan }) => Option.isNone(rowSpan) && Option.isNone(colSpan)),
   );
 
+/** How blocks are written. */
+export interface BlockWriterSettings {
+  readonly isGfm: boolean;
+  readonly bullet: Bullet;
+  /** What could not be kept is counted here. */
+  readonly issues: Issues;
+  /** The address an image is written with. */
+  readonly imageUrl: (url: string) => string;
+}
+
 /** Writes the blocks of one document, gathering its footnotes and what it can't keep. */
-class BlockWriter {
-  readonly issues: Issues = new Map();
+export class BlockWriter {
   private readonly notes: globalThis.Array<Note> = [];
 
-  private readonly isGfm: boolean;
-  private readonly bullet: Bullet;
+  private readonly settings: BlockWriterSettings;
 
-  constructor(isGfm: boolean, bullet: Bullet) {
-    this.isGfm = isGfm;
-    this.bullet = bullet;
+  constructor(settings: BlockWriterSettings) {
+    this.settings = settings;
   }
 
   document(blocks: ReadonlyArray<Block>): string {
@@ -137,7 +144,8 @@ class BlockWriter {
 
   private inlines(content: ReadonlyArray<Inline>, place: InlineContext["place"]): string {
     return writeInlines(content, {
-      isGfm: this.isGfm,
+      isGfm: this.settings.isGfm,
+      imageUrl: this.settings.imageUrl,
       place,
       numberOf: (written) => this.notes.push(written),
     });
@@ -168,8 +176,8 @@ class BlockWriter {
   /** A bullet other than those `taken` by the list it is in or the one before it, which it would be part of. */
   private bulletFor(taken: ReadonlyArray<string>): Bullet {
     return (
-      ([this.bullet, "-", "*", "+"] as const).find((bullet) => !taken.includes(bullet)) ??
-      this.bullet
+      ([this.settings.bullet, "-", "*", "+"] as const).find((bullet) => !taken.includes(bullet)) ??
+      this.settings.bullet
     );
   }
 
@@ -211,7 +219,7 @@ class BlockWriter {
 
   private orderedList(list: OrderedList, delimiter: string): string {
     if (Option.exists(list.numberStyle, (style) => style !== "decimal" && style !== "default"))
-      note(this.issues, "listNumbering");
+      note(this.settings.issues, "listNumbering");
     const start = startOf(list);
     return this.list(list.items, (index) => `${start + index}${delimiter}`);
   }
@@ -232,7 +240,7 @@ class BlockWriter {
 
   private item(blocks: ReadonlyArray<Block>, item: Item): string {
     const content = this.blocks(blocks, Option.some(item));
-    if (!this.isGfm) return content;
+    if (!this.settings.isGfm) return content;
     return content.startsWith(TASK.open)
       ? `[ ] ${content.slice(TASK.open.length)}`
       : content.startsWith(TASK.done)
@@ -241,7 +249,7 @@ class BlockWriter {
   }
 
   private table(table: Table): string {
-    if (!isPlainTable(table)) note(this.issues, "tableStructure");
+    if (!isPlainTable(table)) note(this.settings.issues, "tableStructure");
     const rows = [...table.head, ...table.body, ...table.foot];
     const columns = rows.reduce(
       (most, { cells }) => Math.max(most, cells.length),
@@ -279,7 +287,7 @@ class BlockWriter {
           ? [this.inlines(block.content, "cell")]
           : [],
       );
-      if (paragraphs.length > 1) note(this.issues, "cellParagraphs");
+      if (paragraphs.length > 1) note(this.settings.issues, "cellParagraphs");
       return paragraphs.join("<br>").replaceAll("|", "\\|");
     });
   }
@@ -292,14 +300,15 @@ const writerOf =
     const bullet = settingOr(checked(MarkdownWriterOptions, given).bullet, "-");
     return makeWriter(format, profile, (doc: Doc<F>) =>
       Effect.gen(function* () {
-        const writer = new BlockWriter(isGfm, bullet);
+        const issues: Issues = new Map();
+        const writer = new BlockWriter({ isGfm, bullet, issues, imageUrl: (url) => url });
         const markdown = yield* Effect.try({
           try: () => writer.document(doc.blocks),
           // the only throw is a stack overflow
           catch: (cause) =>
             new DocumentWriteError({ format, reason: "Document nests too deep to write", cause }),
         });
-        yield* logIssues(format, "write", writer.issues);
+        yield* logIssues(format, "write", issues);
 
         return text(markdown);
       }),

@@ -89,6 +89,22 @@
       "paths": ["**/*.rtf"],
       "licence": "MIT",
       "vendorable": true
+    },
+    {
+      "id": "nbformat",
+      "repository": "https://github.com/jupyter/nbformat",
+      "commit": "cfb73afdd2a7f358953f2a34f747fd0d0e9d6288",
+      "paths": ["tests/*.ipynb"],
+      "licence": "BSD-3-Clause",
+      "vendorable": true
+    },
+    {
+      "id": "nbconvert",
+      "repository": "https://github.com/jupyter/nbconvert",
+      "commit": "6153a9b20c02dc992f3fcc048ea4c974580b1cb0",
+      "paths": ["tests/**/*.ipynb", "docs/source/*.ipynb"],
+      "licence": "BSD-3-Clause",
+      "vendorable": true
     }
   ]
 }

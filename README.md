@@ -1,6 +1,6 @@
 # effect-document
 
-A universal document schema for [Effect](https://effect.website) 4: one AST spans prose, spreadsheets and presentations, **profiles** name the subset each format supports, and converting between CSV, XLSX, DOCX, PPTX, RTF, PDF, HTML, Pandoc JSON and iWork reports exactly what was lost.
+A universal document schema for [Effect](https://effect.website) 4: one AST spans prose, spreadsheets and presentations, **profiles** name the subset each format supports, and converting between CSV, XLSX, DOCX, PPTX, RTF, PDF, HTML, Jupyter, Pandoc JSON and iWork reports exactly what was lost.
 
 > [!CAUTION]
 > Experimental and pre-1.0, largely written with Claude Code. The API may change between minor versions.
@@ -11,7 +11,7 @@ A universal document schema for [Effect](https://effect.website) 4: one AST span
 pnpm add effect @thomasfosterau/effect-document @thomasfosterau/effect-parse @thomasfosterau/effect-xml
 ```
 
-`effect` is a peer; `@thomasfosterau/effect-parse` is an optional peer, needed by the CSV, RTF, Markdown, Office and iWork entries, and `@thomasfosterau/effect-xml` one needed by the Office entries.
+`effect` is a peer; `@thomasfosterau/effect-parse` is an optional peer, needed by the CSV, RTF, Markdown, Jupyter, Office and iWork entries, and `@thomasfosterau/effect-xml` one needed by the Office entries.
 
 ## Usage
 
@@ -30,7 +30,7 @@ A writer for `Doc<CsvFeature>` won't compile against a document that may hold fe
 
 | Package | Entries |
 | --- | --- |
-| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/Csv`, `/Xlsx`, `/Docx`, `/Pptx`, `/Rtf`, `/Html`, `/Pdf`, `/Pandoc`, `/PandocCli`, `/Pages`, `/Numbers`, `/Keynote` (the last three read-only), `/Markdown`, `/Encoding` |
+| [`@thomasfosterau/effect-document`](packages/core/README.md) | `.` (schema, profiles, pipeline), `/Csv`, `/Xlsx`, `/Docx`, `/Pptx`, `/Rtf`, `/Html`, `/Jupyter`, `/Pdf`, `/Pandoc`, `/PandocCli`, `/Pages`, `/Numbers`, `/Keynote` (the last three read-only), `/Markdown`, `/Encoding` |
 
 The [feature support matrix](packages/core/docs/formats.md) shows what each format reads and writes; runnable programs are in [`examples/`](examples).
 

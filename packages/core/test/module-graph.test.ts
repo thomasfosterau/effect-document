@@ -127,6 +127,7 @@ layer(ModuleGraph.layer)("module graph", (it) => {
         Encoding: ["@thomasfosterau/effect-ext"],
         Markdown: [parse],
         Html: [xml],
+        Jupyter: [parse],
         ooxml: [parse, xml, "fflate"],
         Xlsx: [parse, xml, "fflate"],
         Docx: [parse, xml, "fflate"],

@@ -25,6 +25,8 @@ export interface InlineContext {
   readonly isGfm: boolean;
   /** `block` starts a line of its own; `heading` and `cell` can't break over lines. */
   readonly place: "block" | "heading" | "cell";
+  /** The address an image is written with. */
+  readonly imageUrl: (url: string) => string;
   /** The number of a footnote, whose content is written later. */
   readonly numberOf: (note: Note) => number;
 }
@@ -181,7 +183,7 @@ class Leaves {
   }
 
   private image({ alt, target }: Image): string {
-    return `![${this.escaped(inlinesToText(alt).replace(/\s+/g, " "), "]")}]${targetOf(target)}`;
+    return `![${this.escaped(inlinesToText(alt).replace(/\s+/g, " "), "]")}]${targetOf({ ...target, url: this.context.imageUrl(target.url) })}`;
   }
 
   private link({ content, target }: Link, marks: ReadonlyArray<Mark>): ReadonlyArray<Leaf> {

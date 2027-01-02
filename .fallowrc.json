@@ -13,6 +13,7 @@
     "packages/core/src/encoding/index.ts",
     "packages/core/src/markdown/index.ts",
     "packages/core/src/html/index.ts",
+    "packages/core/src/jupyter/index.ts",
     "packages/core/src/ooxml/index.ts",
     "packages/core/src/ooxml/xlsx/index.ts",
     "packages/core/src/ooxml/docx/index.ts",
@@ -129,6 +130,10 @@
         "patterns": ["packages/core/src/markdown/**", "packages/core/test/markdown/**"]
       },
       {
+        "name": "jupyter",
+        "patterns": ["packages/core/src/jupyter/**", "packages/core/test/jupyter/**"]
+      },
+      {
         "name": "html",
         "patterns": ["packages/core/src/html/**", "packages/core/test/html/**"]
       }
@@ -177,6 +182,10 @@
       {
         "from": "markdown",
         "allow": ["core"]
+      },
+      {
+        "from": "jupyter",
+        "allow": ["core", "markdown"]
       },
       {
         "from": "html",
