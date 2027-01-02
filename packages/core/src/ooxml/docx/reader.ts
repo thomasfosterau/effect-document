@@ -95,6 +95,7 @@ import {
 } from "./tables.ts";
 import { childInt, childVal, leftIndent, Numbering } from "./numbering.ts";
 import { outlineLevel, ParagraphStyles } from "./paragraphStyles.ts";
+import { isOn, type TextMarks, TextStyles } from "./textMarks.ts";
 import { diagramsRead } from "../shared/diagrams.ts";
 import { checked, limitSetting, setting, settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
@@ -120,59 +121,16 @@ const MAIN_CONTENT_TYPES = [
   "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
 ];
 
-interface Fmt {
-  b: boolean;
-  i: boolean;
-  u: boolean;
-  strike: boolean;
-  vert: "superscript" | "subscript" | "baseline";
-  caps: boolean;
-}
-
-const wrap = (node: Inline, fmt: Fmt): Inline => {
+const wrap = (node: Inline, marks: TextMarks): Inline => {
   let currentNode = node;
-  if (fmt.caps) currentNode = new SmallCaps({ content: [currentNode] });
-  if (fmt.vert === "superscript") currentNode = new Superscript({ content: [currentNode] });
-  if (fmt.vert === "subscript") currentNode = new Subscript({ content: [currentNode] });
-  if (fmt.i) currentNode = new Emph({ content: [currentNode] });
-  if (fmt.b) currentNode = new Strong({ content: [currentNode] });
-  if (fmt.u) currentNode = new Underline({ content: [currentNode] });
-  if (fmt.strike) currentNode = new Strikeout({ content: [currentNode] });
+  if (marks.smallCaps) currentNode = new SmallCaps({ content: [currentNode] });
+  if (marks.vertical === "superscript") currentNode = new Superscript({ content: [currentNode] });
+  if (marks.vertical === "subscript") currentNode = new Subscript({ content: [currentNode] });
+  if (marks.italic) currentNode = new Emph({ content: [currentNode] });
+  if (marks.bold) currentNode = new Strong({ content: [currentNode] });
+  if (marks.underline) currentNode = new Underline({ content: [currentNode] });
+  if (marks.strike || marks.doubleStrike) currentNode = new Strikeout({ content: [currentNode] });
   return currentNode;
-};
-
-/** ST_OnOff's explicit "off" values; a toggle with no `w:val` is on. */
-const OFF = new Set(["0", "false", "off"]);
-
-/** Whether an optional ST_OnOff attribute is there and on. */
-const isOn = (value?: string): boolean => value !== undefined && !OFF.has(value);
-
-const readFmt = (xmlElement: XmlElement): Fmt => {
-  const rPr = findChild(xmlElement, "rPr");
-  const has = (name: string): boolean => {
-    if (rPr === undefined) return false;
-    const el = findChild(rPr, name);
-    if (el === undefined) return false;
-    const val = getAttr(el, "val");
-    return val === undefined || !OFF.has(val);
-  };
-  const uEl = rPr === undefined ? undefined : findChild(rPr, "u");
-  const uVal = uEl === undefined ? undefined : getAttr(uEl, "val");
-  const vertEl = rPr === undefined ? undefined : findChild(rPr, "vertAlign");
-  const vertVal = vertEl === undefined ? undefined : getAttr(vertEl, "val");
-  return {
-    b: has("b"),
-    i: has("i"),
-    u: uEl !== undefined && uVal !== "none",
-    strike: has("strike"),
-    caps: has("smallCaps"),
-    vert:
-      vertVal === "superscript"
-        ? "superscript"
-        : vertVal === "subscript"
-          ? "subscript"
-          : "baseline",
-  };
 };
 
 // ============================================================================
@@ -214,6 +172,9 @@ const symbolOf = (el: XmlElement): Option.Option<string> => {
   );
 };
 
+/** The parts of a field that are no text. */
+const FIELD_PARTS: ReadonlyArray<string> = ["fldChar", "instrText"];
+
 /** Wrappers whose runs are visible text: tracked insertions and moves, smart tags, custom XML, text directions. */
 const TRANSPARENT_WRAPPERS = HashSet.make("ins", "moveTo", "smartTag", "customXml", "dir", "bdo");
 
@@ -227,6 +188,9 @@ interface References {
   readonly drawings: DocumentDrawings;
   /** Where the content of text boxes, and diagrams, met on the way are put, to go after the paragraph. */
   readonly anchored: Set<XmlElement>;
+  readonly textStyles: TextStyles;
+  /** Where the runs whose text is hidden are put, to be reported. */
+  readonly hidden: Set<XmlElement>;
 }
 
 /**
@@ -249,10 +213,13 @@ class InlineCollector {
 
   private readonly refs: References;
   private readonly keep: BookmarkFilter;
+  /** Whether the paragraph's style hides its text. */
+  private readonly hides: boolean;
 
-  constructor(refs: References, keep: BookmarkFilter = NO_BOOKMARKS) {
+  constructor(refs: References, keep: BookmarkFilter, hides: boolean) {
     this.refs = refs;
     this.keep = keep;
+    this.hides = hides;
   }
 
   push(piece: Piece): void {
@@ -306,19 +273,24 @@ class InlineCollector {
   }
 
   run(xmlElement: XmlElement): void {
-    const fmt = readFmt(xmlElement);
+    const marks = this.refs.textStyles.ofRun(xmlElement, this.hides);
     for (const child of xmlElement.children) {
-      this.runChild(xmlElement, child, fmt);
+      // the marks of a field are often hidden though its result is not
+      if (marks.hidden && !FIELD_PARTS.includes(child.name)) {
+        if (child.name === "t") this.refs.hidden.add(xmlElement);
+        continue;
+      }
+      this.runChild(xmlElement, child, marks);
       // the rest of the run is the reference's own mark, in place of a number
       if (NOTE_REFERENCES.has(child.name) && isOn(getAttr(child, "customMarkFollows"))) return;
     }
   }
 
   /** A run's text, without the space between a note's number and its text. */
-  private text(text: string, fmt: Fmt): void {
+  private text(text: string, marks: TextMarks): void {
     const own = this.afterMark ? text.replace(/^[ \t]/, "") : text;
     this.afterMark = false;
-    if (own !== "" || text === "") this.push(wrap(str(own), fmt));
+    if (own !== "" || text === "") this.push(wrap(str(own), marks));
   }
 
   private noteReference(el: XmlElement, kind: NoteKind): void {
@@ -326,7 +298,7 @@ class InlineCollector {
     if (Option.isSome(note)) this.push(note.value);
   }
 
-  private runChild(run: XmlElement, child: XmlElement, fmt: Fmt): void {
+  private runChild(run: XmlElement, child: XmlElement, marks: TextMarks): void {
     const text =
       child.name === "t"
         ? Option.some(officeText(child.text, () => runFonts(run)))
@@ -334,7 +306,7 @@ class InlineCollector {
           ? symbolOf(child)
           : HashMap.get(RUN_TEXT, child.name);
     const note = NOTE_REFERENCES.get(child.name);
-    if (Option.isSome(text)) this.text(text.value, fmt);
+    if (Option.isSome(text)) this.text(text.value, marks);
     else if (note !== undefined) this.noteReference(child, note);
     else if (isNoteMark(child)) this.afterMark = true;
     else if (DRAWING_ELEMENTS.includes(child.name)) this.drawing(child);
@@ -388,7 +360,7 @@ class InlineCollector {
 
   /** The inlines inside `el`, collected on their own (fields do not cross it). */
   private inner(el: XmlElement): Piece[] {
-    const inner = new InlineCollector(this.refs, this.keep);
+    const inner = new InlineCollector(this.refs, this.keep, this.hides);
     inner.content(el);
     return inner.finish();
   }
@@ -424,7 +396,8 @@ const paragraphSegments = (
   refs: References,
   keep: BookmarkFilter,
 ): Inline[][] => {
-  const collector = new InlineCollector(refs, keep);
+  const hides = refs.textStyles.hides(paragraphStyle(xmlElement));
+  const collector = new InlineCollector(refs, keep, hides);
   collector.content(xmlElement);
   const segments: Inline[][] = [[]];
   for (const piece of collector.finish()) {
@@ -1136,6 +1109,8 @@ export const makeDocxReader = (given: DocxReaderOptions = {}): Reader<DocxFeatur
           figureCaptions: captionStyles(styles, "image"),
           drawings,
           anchored: new Set(),
+          textStyles: new TextStyles(styles),
+          hidden: new Set(),
           tableStyles: new TableStyles(styles),
           cellStyles: new CellStyles(),
           textWidth: body === undefined ? TEXT_WIDTH : textWidthOf(body),
@@ -1147,6 +1122,7 @@ export const makeDocxReader = (given: DocxReaderOptions = {}): Reader<DocxFeatur
           ...[...Option.toArray(Option.fromUndefinedOr(body)), ...notes.read].flatMap((el) =>
             skippedKinds(el, drawings),
           ),
+          ...globalThis.Array.from(ctx.hidden, () => "pieces of hidden text"),
           ...globalThis.Array.from(drawings.diagrams.values()).flatMap(({ missing }) => missing),
         ]);
         return {
