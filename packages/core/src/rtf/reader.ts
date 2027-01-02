@@ -6,8 +6,8 @@
  * character formatting through groups (`{ }`), turns `\par` into paragraphs
  * and formatted text into runs (Str wrapped in Emph/Strong/Underline/
  * Strikeout), and skips destination groups it doesn't model (font/colour
- * tables, footnotes, field instructions, `\*` destinations). The text of a text
- * box goes after the paragraph the box is anchored in. Cells and rows go
+ * tables, field instructions, `\*` destinations). The text of a text
+ * box goes after the paragraph the box is anchored in, and that of a footnote in a `Note` there. Cells and rows go
  * through a `TableStack`, which makes tables of them. From the
  * stylesheet it reads only which paragraph styles are headings, so `\sN` and
  * `\outlinelevelN` paragraphs become `Header`s. A paragraph in a list (`\lsN`, or
@@ -36,6 +36,7 @@ import {
   Header,
   type Inline,
   LineBreak,
+  Note,
   Para,
   Plain,
   str,
@@ -52,7 +53,7 @@ import {
   makeReader,
   type Reader,
 } from "../io/index.ts";
-import { skippedContent } from "../io/skipped.ts";
+import { endnoteDiagnostics, skippedContent } from "../io/skipped.ts";
 import type { ListEntry } from "../io/lists.ts";
 import { hyperlinkField } from "../io/fields.ts";
 import { limitNestingDepth } from "../io/reader.ts";
@@ -114,6 +115,8 @@ interface Shape {
 
 /** What is being read where a text box starts, to go on with after it. */
 interface Anchor {
+  /** Whether it is a note, which is content of the paragraph itself. */
+  readonly isNote: boolean;
   /** How many groups deep the text box is. */
   readonly depth: number;
   readonly para: ParagraphInlines;
@@ -207,7 +210,7 @@ const DESTINATIONS = new Set([
   "mmathPr",
   "operator",
   "company",
-  // headers, footers and footnotes
+  // headers, footers and the lines between the text and its notes
   "header",
   "headerl",
   "headerr",
@@ -216,7 +219,6 @@ const DESTINATIONS = new Set([
   "footerl",
   "footerr",
   "footerf",
-  "footnote",
   "ftnsep",
   "ftnsepc",
   "ftncn",
@@ -265,7 +267,6 @@ const SKIPPED_CONTENT = HashMap.make(
   ["footerl", "footers"],
   ["footerr", "footers"],
   ["footerf", "footers"],
-  ["footnote", "footnotes"],
   ["annotation", "comments"],
   ["pict", "pictures"],
   // the picture, whose `nonshppict` twin is for older readers
@@ -386,10 +387,11 @@ const fail = (reason: string, code: ParseErrorCode = "MalformedText"): never => 
   throw new DocumentParseError({ format: "rtf", reason, code: Option.some(code) });
 };
 
-/** What an RTF source holds: its blocks, and the kind of each thing left out. */
+/** What an RTF source holds: its blocks, the kind of each thing left out, and how many of its notes are endnotes. */
 interface Parsed {
   readonly blocks: ReadonlyArray<Block>;
   readonly skipped: ReadonlyArray<string>;
+  readonly endnotes: number;
 }
 
 type WordHandler = (state: State, on: boolean, n?: number) => void;
@@ -430,6 +432,9 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   // the current paragraph is the anchor of
   const anchors: Array<Anchor> = [];
   let boxed: ReadonlyArray<Block> = [];
+  let endnotes = 0;
+  // whether a note's own number was just read: the space after it is no part of the note's text
+  let isAfterMark = false;
   // whether a `\*` has been read, and the word after it not yet
   let starred = false;
 
@@ -584,7 +589,10 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     flushText();
     return !para.isEmpty || Array.isReadonlyArrayNonEmpty(boxed);
   };
-  const append = (text: string): void => {
+  const append = (raw: string): void => {
+    const text = isAfterMark ? raw.replace(/^[ \t]/, "") : raw;
+    isAfterMark = false;
+    if (text === "") return;
     // a heading style's own bold (repeated inline for readers that ignore styles) isn't Strong
     const styleBold = Option.isSome(paraHeading()) && styles.get(props.style)?.bold === true;
     const state = top();
@@ -735,27 +743,38 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
     shapes.push(shape);
     state.shape = Option.some(shape);
   };
-  /** The text of a shape's text box, which is read as a document of its own up to the group's end. */
-  const startTextBox: WordHandler = (state) => {
-    if (Option.isNone(state.shape)) return;
-    state.shape.value.hasText = true;
+  /** Content that the paragraph is the anchor of, which is read as a document of its own up to the group's end. */
+  const startAnchored = (state: State, isNote: boolean): void => {
     Object.assign(state, plainFmt, { skip: false, font: Option.none(), shape: Option.none() });
     flushText();
-    anchors.push({ depth: stack.length, para, props, tables, begunItem, boxed });
+    anchors.push({ isNote, depth: stack.length, para, props, tables, begunItem, boxed });
     para = new ParagraphInlines();
     props = plainParagraph();
     begunItem = Option.none();
     tables = new TableStack(textWidth);
     boxed = [];
   };
-  /** End the text boxes the group that has just closed was in, or every one. */
-  const endTextBoxes = (depth: number): void => {
+  /** The text of a shape's text box. */
+  const startTextBox: WordHandler = (state) => {
+    if (Option.isNone(state.shape)) return;
+    state.shape.value.hasText = true;
+    startAnchored(state, false);
+  };
+  /** A footnote, or an endnote. One in another goes after its paragraph, as Word has no such notes. */
+  const startNote: WordHandler = (state) => {
+    state.skip = true;
+    if (isInShown()) startAnchored(state, !anchors.some(({ isNote }) => isNote));
+  };
+  /** End the text boxes and notes the group that has just closed was in, or every one. */
+  const endAnchored = (depth: number): void => {
     for (let anchor = anchors.at(-1); anchor !== undefined; anchor = anchors.at(-1)) {
       if (anchor.depth <= depth) return;
       flushPara();
-      boxed = [...anchor.boxed, ...tables.end()];
+      const content = tables.end();
+      boxed = anchor.isNote ? anchor.boxed : [...anchor.boxed, ...content];
       anchors.pop();
       ({ para, props, tables, begunItem } = anchor);
+      if (anchor.isNote && Array.isReadonlyArrayNonEmpty(content)) para.push(new Note({ content }));
     }
   };
   /** The result of a field, which is the text of a link if the field is one. */
@@ -920,6 +939,13 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       fldrslt: startResult,
       bkmkstart: bookmarkWord("start"),
       bkmkend: bookmarkWord("end"),
+      footnote: startNote,
+      ftnalt: (state) => {
+        if (!state.skip) endnotes += 1;
+      },
+      chftn: () => {
+        isAfterMark = visible() && anchors.at(-1)?.isNote === true && !hasContent();
+      },
       shp: startShape,
       shpgrp: startShape,
       do: startShape,
@@ -1069,7 +1095,7 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       if (closed !== undefined && Option.isSome(closed.bookmark))
         endBookmarkName(closed.bookmark.value);
       para.endGroups(stack.length);
-      endTextBoxes(stack.length);
+      endAnchored(stack.length);
     } else if (Predicate.isTagged(token, "Word"))
       fallback = handleControlWord(token.word, token.param);
     else if (Predicate.isTagged(token, "Symbol")) symbol(token.symbol);
@@ -1087,23 +1113,23 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
       if (stack.length === 1) break;
     }
   }
-  endTextBoxes(0);
+  endAnchored(0);
   flushPara();
   const blocks = tables.end();
   for (const { hasText } of shapes) if (!hasText) skipped.push("shapes");
-  return { blocks, skipped };
+  return { blocks, skipped, endnotes };
 };
 
 /** Read RTF content into a document; a failure is a `DocumentParseError`. */
 const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, DocumentParseError> =>
   Effect.try({
     try: () => {
-      const { blocks, skipped } = Predicate.isTagged(input, "Text")
+      const { blocks, skipped, endnotes } = Predicate.isTagged(input, "Text")
         ? parseRtf(input.text, false)
         : parseRtf(latin1(input.bytes), true);
       return {
         doc: trustAs<RtfFeature>(document(blocks)),
-        diagnostics: skippedContent("rtf", skipped),
+        diagnostics: [...skippedContent("rtf", skipped), ...endnoteDiagnostics("rtf", endnotes)],
       };
     },
     catch: (cause) =>

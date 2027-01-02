@@ -32,6 +32,8 @@ export const rtfFeatures = [
   "inline.span",
   "attr.id.header",
   "attr.id.span",
+  // a footnote, with any of the blocks above; an endnote is read as one
+  "inline.note",
 ] as const;
 
 /**
@@ -52,6 +54,11 @@ export const Rtf = defineProfile("rtf", rtfFeatures, {
       within: "inline.link",
       reason:
         "links are underlined in RTF, so underlining inside one reads back as the link's own look",
+    },
+    {
+      feature: "inline.note",
+      within: "inline.note",
+      reason: "a note in Word has no notes of its own",
     },
   ]),
 });

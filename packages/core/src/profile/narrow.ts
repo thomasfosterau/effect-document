@@ -197,6 +197,10 @@ class Recorder {
   within(reasons: ReadonlyMap<Feature, string>): Recorder {
     return new Recorder(this.entries, new Map([...this.reasons, ...reasons]), this.position);
   }
+  /** A recorder at the same position with `reasons` and no others. */
+  outside(reasons: ReadonlyMap<Feature, string>): Recorder {
+    return new Recorder(this.entries, reasons, this.position);
+  }
   /** The recorder for the child at `segment` of this position. */
   at(segment: LossPathSegment): Recorder {
     return new Recorder(this.entries, this.reasons, Option.some([this, segment]));
@@ -218,6 +222,11 @@ const cellAddress = (col: number, row: number): string => `${columnLetters(col)}
 
 interface Ctx {
   readonly allowed: ReadonlySet<Feature>;
+  /** What is allowed outside any node, and why the rest is not. */
+  readonly outside: {
+    readonly allowed: ReadonlySet<Feature>;
+    readonly reasons: ReadonlyMap<Feature, string>;
+  };
   readonly rec: Recorder;
   /** The target profile's structural rules. */
   readonly rules: ReadonlyArray<NotWithin>;
@@ -263,6 +272,17 @@ const inside = (within: Feature, node: RuleNode, ctx: Ctx): Ctx => {
     rec: ctx.rec.within(new Map(rules.map((rule) => [rule.feature, rule.reason]))),
   };
 };
+
+/**
+ * The context for the contents of a kept note. It is a text of its own, so the
+ * rules for what the note is in don't reach into it.
+ */
+const insideNote = (note: Note, ctx: Ctx): Ctx =>
+  inside("inline.note", note, {
+    ...ctx,
+    allowed: new Set([...ctx.allowed, ...ctx.outside.allowed]),
+    rec: ctx.rec.outside(ctx.outside.reasons),
+  });
 
 /**
  * The `fieldValues` rule `node` (of `feature`) breaks, if any: the profile
@@ -480,7 +500,7 @@ const INLINE: TagHandlers<Inline, [Ctx], Inline[]> = {
   },
   Note: (note, ctx) => {
     if (ctx.allowed.has("inline.note"))
-      return [new Note({ content: narrowBlocks(note.content, inside("inline.note", note, ctx)) })];
+      return [new Note({ content: narrowBlocks(note.content, insideNote(note, ctx)) })];
     ctx.rec.drop("inline.note", "note dropped");
     return [];
   },
@@ -1414,18 +1434,18 @@ export const narrow = <To extends Feature>(doc: Document, to: Profile<To>): Narr
   // a feature an `onlyWithin` rule admits only inside certain nodes starts
   // out disallowed; `inside` allows it again within such a node
   const confined = to.onlyWithin.filter((onlyWithin) => to.features.has(onlyWithin.feature));
-  const ctx: Ctx = {
-    allowed: Array.isReadonlyArrayEmpty(confined)
-      ? to.features
-      : new Set(
-          [...to.features].filter(
-            (feature) => !confined.some((onlyWithin) => onlyWithin.feature === feature),
-          ),
+  const allowed = Array.isReadonlyArrayEmpty(confined)
+    ? to.features
+    : new Set(
+        [...to.features].filter(
+          (feature) => !confined.some((onlyWithin) => onlyWithin.feature === feature),
         ),
-    rec: new Recorder(
-      undefined,
-      new Map(confined.map((onlyWithin) => [onlyWithin.feature, onlyWithin.reason])),
-    ),
+      );
+  const reasons = new Map(confined.map((onlyWithin) => [onlyWithin.feature, onlyWithin.reason]));
+  const ctx: Ctx = {
+    allowed,
+    outside: { allowed, reasons },
+    rec: new Recorder(undefined, reasons),
     rules: to.notWithin,
     onlyWithin: to.onlyWithin,
     fieldValues: to.fieldValues,

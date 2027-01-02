@@ -7,6 +7,7 @@
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import type { Diagnostic } from "../../profile/index.ts";
+import { endnoteDiagnostics } from "../../io/skipped.ts";
 import type { OpcReader, Relationship } from "../shared/opc.ts";
 import { findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 
@@ -87,18 +88,7 @@ export class DocumentNotes {
 
   /** What to report of the notes read: the schema has one kind, which is written as footnotes. */
   get diagnostics(): ReadonlyArray<Diagnostic> {
-    return this.endnotes === 0
-      ? []
-      : [
-          {
-            format: "docx",
-            stage: "read",
-            code: "docx.endnotes",
-            severity: "converted",
-            path: [],
-            detail: `${this.endnotes} endnote(s) read as notes, which are written as footnotes`,
-          },
-        ];
+    return endnoteDiagnostics("docx", this.endnotes);
   }
 }
 

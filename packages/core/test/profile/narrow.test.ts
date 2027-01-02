@@ -17,6 +17,7 @@ import {
   DefinitionList,
   Header,
   Link,
+  Note,
   Placeholder,
   document,
   header,
@@ -403,6 +404,29 @@ describe("narrow: structural rules (notWithin)", () => {
       },
     ]);
     expect(BoldHeadings.is(out)).toBe(true);
+  });
+
+  test("a note is a text of its own, out of reach of the rules for what it is in", () => {
+    const WithNotes = defineProfile(
+      "with-notes",
+      ["block.para", "block.header", "inline.str", "inline.strong", "inline.note"],
+      {
+        notWithin: Option.some([
+          { feature: "inline.strong", within: "block.header", reason: "headings are bold" },
+          { feature: "inline.note", within: "inline.note", reason: "notes have no notes" },
+        ]),
+      },
+    );
+    const bold = para([strong([str("b")])]);
+    const kept = document([header(1, [str("a"), new Note({ content: [bold] })])]);
+    expect(WithNotes.is(kept)).toBe(true);
+    expect(narrow(kept, WithNotes).loss.isLossless).toBe(true);
+
+    const nested = new Note({ content: [para([str("c"), new Note({ content: [bold] })])] });
+    const { document: out, loss } = narrow(document([header(1, [nested])]), WithNotes);
+    expect(WithNotes.is(document([header(1, [nested])]))).toBe(false);
+    expect(out.blocks).toEqual([header(1, [new Note({ content: [para([str("c")])] })])]);
+    expect(loss.entries.map(({ detail }) => detail)).toEqual(["note dropped: notes have no notes"]);
   });
 
   test("keeps the feature outside that node", () => {

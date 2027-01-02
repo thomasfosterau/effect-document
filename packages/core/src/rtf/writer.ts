@@ -25,6 +25,7 @@ import type {
   Header,
   Inline,
   Link,
+  Note,
   OrderedList,
   Para,
   Plain,
@@ -86,6 +87,17 @@ export type RtfWriterOptions = typeof RtfWriterOptions.Type;
 type RtfInline = InlineOf<RtfFeature>;
 type RtfBlock = BlockOf<RtfFeature>;
 
+/** How the document is written, wherever a block is. */
+interface Layout {
+  readonly bodySize: number;
+  readonly eol: string;
+  readonly textWidth: number;
+  /** The lists written so far, whose tables go in the header. */
+  readonly lists: ListTablesWriter;
+  /** How many tables have a foot, which is written as body rows. */
+  feet: number;
+}
+
 /** `\uN` takes a signed 16-bit UTF-16 code unit. */
 const unicodeEscape = (unit: number): string => `\\u${unit > 32767 ? unit - 65536 : unit}?`;
 
@@ -110,7 +122,7 @@ const escapeRtf = (state: string): string => {
 const quotedArgument = (value: string): string => escapeRtf(`"${value.replace(/["\\]/g, "\\$&")}"`);
 
 /** A link: a `HYPERLINK` field whose result has the look of a link. `#name` goes to a bookmark in the document. */
-const renderLink = ({ target, content }: Link): string => {
+const renderLink = ({ target, content }: Link, layout: Layout): string => {
   const { url } = target;
   const address = url.startsWith("#")
     ? `\\\\l ${quotedArgument(url.slice(1))}`
@@ -119,7 +131,7 @@ const renderLink = ({ target, content }: Link): string => {
     onNone: () => "",
     onSome: (title) => ` \\\\o ${quotedArgument(title)}`,
   });
-  return `{\\field{\\*\\fldinst HYPERLINK ${address}${tip}}{\\fldrslt {\\ul\\cf${LINK_COLOR} ${renderInlines(content)}}}}`;
+  return `{\\field{\\*\\fldinst HYPERLINK ${address}${tip}}{\\fldrslt {\\ul\\cf${LINK_COLOR} ${renderInlines(content, layout)}}}}`;
 };
 
 /** `inner` in a bookmark with a node's id: how a heading's or span's id is kept, and what a `#name` link goes to. */
@@ -135,24 +147,39 @@ const bookmarked = (attr: Header["attr"], inner: string): string =>
     },
   );
 
-const renderInline = (rtfInline: RtfInline): string =>
+/**
+ * A note: its number in the text, and its blocks with the number at their
+ * start. The note's end is its last paragraph's, except that a list item needs
+ * a mark of its own, and then the paragraph the note ends with is no item.
+ */
+const renderNote = ({ content }: Note, layout: Layout): string => {
+  const last = content.at(-1);
+  const isListLast =
+    last !== undefined &&
+    (Predicate.isTagged(last, "BulletList") || Predicate.isTagged(last, "OrderedList"));
+  const blocks = renderBlocks(content, { ...FLOW, end: isListLast ? "\\par" : "" }, layout);
+  return `{\\super\\chftn}{\\footnote\\pard\\plain\\fs${layout.bodySize}{\\super\\chftn} ${blocks}${isListLast ? "\\pard" : ""}}`;
+};
+
+const renderInline = (rtfInline: RtfInline, layout: Layout): string =>
   Match.valueTags(rtfInline, {
     Str: (str) => escapeRtf(str.text),
     Space: () => " ",
     SoftBreak: () => " ",
     LineBreak: () => "\\line ",
-    Emph: (emph) => `{\\i ${renderInlines(emph.content)}}`,
-    Strong: (strong) => `{\\b ${renderInlines(strong.content)}}`,
-    Underline: (underline) => `{\\ul ${renderInlines(underline.content)}}`,
-    Link: renderLink,
-    Span: ({ attr, content }) => bookmarked(attr, renderInlines(content)),
-    Strikeout: (strikeout) => `{\\strike ${renderInlines(strikeout.content)}}`,
+    Emph: (emph) => `{\\i ${renderInlines(emph.content, layout)}}`,
+    Strong: (strong) => `{\\b ${renderInlines(strong.content, layout)}}`,
+    Underline: (underline) => `{\\ul ${renderInlines(underline.content, layout)}}`,
+    Link: (link) => renderLink(link, layout),
+    Note: (note) => renderNote(note, layout),
+    Span: ({ attr, content }) => bookmarked(attr, renderInlines(content, layout)),
+    Strikeout: (strikeout) => `{\\strike ${renderInlines(strikeout.content, layout)}}`,
   });
 
 // a profile-conforming document only contains the profile's node types; any
 // other (in a document handed over with `trustAs`) is dropped
-const renderInlines = (ns: ReadonlyArray<Inline>): string =>
-  ns.map((inline) => (isNodeIn(Rtf, inline) ? renderInline(inline) : "")).join("");
+const renderInlines = (ns: ReadonlyArray<Inline>, layout: Layout): string =>
+  ns.map((inline) => (isNodeIn(Rtf, inline) ? renderInline(inline, layout) : "")).join("");
 
 /** A heading's size, in half-points (`\fsN`). */
 const headingSize = (level: number): number => Math.max(20, 36 - (level - 1) * 4);
@@ -166,15 +193,6 @@ const headingStyle = (level: number): string =>
 /** The caption's paragraph style. */
 const CAPTION = 7;
 
-/** How the document is written, wherever a block is. */
-interface Layout {
-  readonly bodySize: number;
-  readonly eol: string;
-  readonly textWidth: number;
-  /** The lists written so far, whose tables go in the header. */
-  readonly lists: ListTablesWriter;
-}
-
 /** Where a paragraph is: the tables and lists it is in, its alignment word, and what ends it. */
 interface Place {
   readonly depth: number;
@@ -184,6 +202,9 @@ interface Place {
   readonly align: string;
   readonly end: string;
 }
+
+/** A place in the text, outside tables and lists. */
+const FLOW: Place = { depth: 0, level: 0, indent: 0, align: "", end: "\\par" };
 
 /** The start of a paragraph: `\pard`, the tables it is in, its alignment, and its indent or what `item` says. */
 const paragraphStart = (
@@ -197,15 +218,16 @@ const captionOf = (block: Table): ReadonlyArray<Inline> =>
 
 /** A heading's paragraph, begun by `start`. */
 const headingParagraph = (start: string, header: Header, end: string, layout: Layout): string =>
-  `${start}${headingStyle(header.level)} ${bookmarked(header.attr, renderInlines(header.content))}\\b0\\fs${layout.bodySize}${end}${layout.eol}`;
+  `${start}${headingStyle(header.level)} ${bookmarked(header.attr, renderInlines(header.content, layout))}\\b0\\fs${layout.bodySize}${end}${layout.eol}`;
 
 const renderTableBlock = (table: Table, place: Place, layout: Layout): string => {
   const caption = captionOf(table);
   const depth = place.depth + 1;
+  if (Array.isReadonlyArrayNonEmpty(table.foot)) layout.feet += 1;
   return (
     (Array.isReadonlyArrayEmpty(caption)
       ? ""
-      : `${paragraphStart(place)}\\s${CAPTION}\\keepn ${renderInlines(caption)}\\par${layout.eol}`) +
+      : `${paragraphStart(place)}\\s${CAPTION}\\keepn ${renderInlines(caption, layout)}\\par${layout.eol}`) +
     renderTable(table, {
       depth,
       left: place.indent,
@@ -242,7 +264,7 @@ const renderItem = (
     onSome: (block) =>
       Predicate.isTagged(block, "Header")
         ? headingParagraph(start, block, end, layout)
-        : `${start} ${renderInlines(block.content)}${end}${layout.eol}`,
+        : `${start} ${renderInlines(block.content, layout)}${end}${layout.eol}`,
   });
   return first + (Array.isReadonlyArrayEmpty(rest) ? "" : renderBlocks(rest, place, layout));
 };
@@ -269,7 +291,7 @@ const renderList = (list: BulletList | OrderedList, place: Place, layout: Layout
 
 const renderBlock = (rtfBlock: RtfBlock, place: Place, layout: Layout): string => {
   const para = (part: { readonly content: ReadonlyArray<Inline> }) =>
-    `${paragraphStart(place)} ${renderInlines(part.content)}${place.end}${layout.eol}`;
+    `${paragraphStart(place)} ${renderInlines(part.content, layout)}${place.end}${layout.eol}`;
   const list = (part: BulletList | OrderedList) => renderList(part, place, layout);
   return Match.valueTags(rtfBlock, {
     Para: para,
@@ -354,26 +376,9 @@ const textWidthOf = (options: RtfWriterOptions): number => {
   return width > 0 ? width : 8640;
 };
 
-/** The blocks in a list's items or a table's cells. */
-const innerBlocks = (block: Block): ReadonlyArray<Block> => {
-  if (Predicate.isTagged(block, "BulletList") || Predicate.isTagged(block, "OrderedList"))
-    return block.items.flat();
-  return Predicate.isTagged(block, "Table")
-    ? [...block.head, ...block.body, ...block.foot].flatMap((row) =>
-        row.cells.flatMap((cell) => cell.content),
-      )
-    : [];
-};
-
-/** The tables, however deep, whose foot is written as body rows. */
-const footDiagnostics = (blocks: ReadonlyArray<Block>): ReadonlyArray<Diagnostic> => {
-  const pending = [...blocks];
-  let feet = 0;
-  for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
-    if (Predicate.isTagged(block, "Table") && Array.isReadonlyArrayNonEmpty(block.foot)) feet += 1;
-    for (const inner of innerBlocks(block)) pending.push(inner);
-  }
-  return feet === 0
+/** What is reported of the tables whose foot is written as body rows. */
+const footDiagnostics = (feet: number): ReadonlyArray<Diagnostic> =>
+  feet === 0
     ? []
     : [
         {
@@ -385,7 +390,6 @@ const footDiagnostics = (blocks: ReadonlyArray<Block>): ReadonlyArray<Diagnostic
           detail: `the foot of ${feet} table(s) written as body rows: RTF's tables have none`,
         },
       ];
-};
 
 /** Create an RTF Writer. */
 export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> => {
@@ -394,12 +398,12 @@ export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> 
   const bodySize = Math.round(settingOr(options.fontSize, 12) * 2);
   const textWidth = textWidthOf(options);
   const write = (doc: Doc<RtfFeature>): Effect.Effect<Content, DocumentWriteError> =>
-    Effect.sync(() => {
-      const layout: Layout = { bodySize, eol, textWidth, lists: new ListTablesWriter() };
-      const place = { depth: 0, level: 0, indent: 0, align: "", end: "\\par" };
-      const body = renderBlocks(doc.blocks, place, layout);
-      return text(`${renderHeader(options, layout)}${body}}`);
-    }).pipe(Effect.tap(() => logDiagnostics(footDiagnostics(doc.blocks))));
+    Effect.suspend(() => {
+      const layout: Layout = { bodySize, eol, textWidth, lists: new ListTablesWriter(), feet: 0 };
+      const body = renderBlocks(doc.blocks, FLOW, layout);
+      const content = text(`${renderHeader(options, layout)}${body}}`);
+      return Effect.as(logDiagnostics(footDiagnostics(layout.feet)), content);
+    });
   return makeWriter("rtf", Rtf, write);
 };
 

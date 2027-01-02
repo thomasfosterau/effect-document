@@ -44,6 +44,7 @@ import {
   type Inline,
   LineBlock,
   LineBreak,
+  Note,
   Link,
   OrderedList,
   BulletList,
@@ -188,6 +189,15 @@ const inlines = (
       );
     }
   }
+  if (depth > 0 && has("inline.note")) {
+    segments.push(
+      // made only when one is drawn: every run of text may have a note, and a note many
+      Arbitrary.map(
+        Arbitrary.flatMap(Arbitrary.Constant(ctx), noteBlocks),
+        (content): Inline => new Note({ content }),
+      ),
+    );
+  }
   if (has("inline.code")) {
     segments.push(Arbitrary.map(phrase(3), (text): Inline => new Code({ text })));
   }
@@ -210,10 +220,29 @@ const inlines = (
   );
 };
 
+/** A note's blocks. Headings are left out, as the formats' limits are for those outside notes. */
+const noteBlocks = (ctx: Ctx): Arbitrary.Arbitrary<ReadonlyArray<Block>> => {
+  // the rules for what the note is in don't reach into it
+  const { has } = inside(
+    { ...ctx, has: (feature) => ctx.has(feature) || ctx.outside(feature) },
+    "inline.note",
+  );
+  return blocks(
+    {
+      ...ctx,
+      has: (feature) => feature !== "inline.note" && feature !== "block.header" && has(feature),
+    },
+    1,
+    2,
+  );
+};
+
 /** What the prose generators draw from: the profile's features and the shape options. */
 interface Ctx {
   readonly has: (f: Feature) => boolean;
   readonly options: ShapeOptions;
+  /** The features the profile allows outside any node. */
+  readonly outside: (f: Feature) => boolean;
   /** The profile's structural rules: features it keeps out of certain nodes. */
   readonly rules: ReadonlyArray<NotWithin>;
   /** Features the profile allows only inside certain nodes; `has` starts without them. */
@@ -730,6 +759,7 @@ export const arbitraryDocument = (
     profile.features.has(feature) && !confined.includes(feature);
   const ctx: Ctx = {
     has,
+    outside: has,
     options,
     rules: profile.notWithin,
     onlyWithin: profile.onlyWithin,

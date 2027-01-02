@@ -330,7 +330,8 @@ export const collectFeatures = (doc: Document): Set<Feature> => {
 /**
  * The features a document uses inside nodes of the feature `within` (their
  * descendants, not the nodes themselves): what a profile's `notWithin` rules
- * check.
+ * check. A note is a text of its own, so what is in one is inside the note,
+ * and not inside what the note is in.
  */
 export const collectFeaturesWithin = (doc: Document, within: Feature): Set<Feature> => {
   const inside = new Set<Feature>();
@@ -341,7 +342,12 @@ export const collectFeaturesWithin = (doc: Document, within: Feature): Set<Featu
     // the node's own features go nowhere; its descendants' are what's inside it
     const sub: Stack = [];
     walk(work, new Set(), sub);
-    drain(sub, inside);
+    for (let inner = sub.pop(); inner !== undefined; inner = sub.pop())
+      walk(
+        inner,
+        inside,
+        Predicate.isTagged(inner.n, "Note") && within !== "inline.note" ? [] : sub,
+      );
   });
   return inside;
 };
