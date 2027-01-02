@@ -46,6 +46,7 @@ import { hasCjk, meetUnspaced } from "./cjk.ts";
 import { inReadingOrder } from "./bidi.ts";
 import { inColumns } from "./columns.ts";
 import { centreOf, type LaidGlyph, type LaidPage, turned } from "./direction.ts";
+import { isAnnotationMcid } from "./annotations.ts";
 import type { PageLink, PageText } from "./extract.ts";
 import type { MarkedContent, StructElement } from "./structure.ts";
 import { type OutlineItem, outlineTitle } from "./outline.ts";
@@ -790,6 +791,17 @@ const INLINE_TYPES: ReadonlyArray<string> = [
   "Strong",
   "Sub",
   "Formula",
+  "Form",
+];
+
+/** Structure types that only group the blocks in them. */
+const GROUPING_TYPES: ReadonlyArray<string> = [
+  "Document",
+  "Part",
+  "Art",
+  "Sect",
+  "Div",
+  "NonStruct",
 ];
 
 /** `/ListNumbering` values of an ordered list, and of a bulleted one. */
@@ -816,6 +828,48 @@ const contentKey = (page: number, mcid: number): string => `${page}:${mcid}`;
 const contentOf = (node: StructNode): MarkedContent[] =>
   isElement(node) ? node.kids.flatMap(contentOf) : [node];
 
+/** A paragraph of some marked content. */
+const paragraphOf = (content: MarkedContent): StructElement => ({
+  _tag: "Element",
+  type: "P",
+  ownType: "P",
+  kids: [content],
+  listNumbering: Option.none(),
+  placement: Option.none(),
+});
+
+/**
+ * The tree with `loose` content in it, which it does not own: text that was put
+ * on a page later, each after the last block that has anything on that page.
+ */
+const withLoose = (root: StructElement, loose: ReadonlyArray<MarkedContent>): StructElement => {
+  if (Array.isReadonlyArrayEmpty(loose)) return root;
+  const isGroup = (node: StructNode): node is StructElement =>
+    isElement(node) && GROUPING_TYPES.includes(node.type);
+  const lastOn = new Map<number, StructNode>();
+  const visit = (elem: StructElement): void =>
+    elem.kids.forEach((kid) => {
+      if (isGroup(kid)) visit(kid);
+      else contentOf(kid).forEach(({ page }) => lastOn.set(page, kid));
+    });
+  visit(root);
+  const after = new Map<StructNode, Array<StructElement>>();
+  const rest: Array<StructElement> = [];
+  for (const content of loose) {
+    const block = lastOn.get(content.page);
+    if (block === undefined) rest.push(paragraphOf(content));
+    else after.set(block, [...(after.get(block) ?? []), paragraphOf(content)]);
+  }
+  const rebuilt = (elem: StructElement): StructElement => ({
+    ...elem,
+    kids: elem.kids.flatMap((kid) =>
+      isGroup(kid) ? [rebuilt(kid)] : [kid, ...(after.get(kid) ?? [])],
+    ),
+  });
+  const whole = rebuilt(root);
+  return { ...whole, kids: [...whole.kids, ...rest] };
+};
+
 /**
  * Blocks from a tagged PDF's structure tree: headings at their tagged level,
  * paragraphs, lists (ordered or not by their `/ListNumbering`), block code
@@ -826,7 +880,7 @@ const contentOf = (node: StructNode): MarkedContent[] =>
  */
 export const structureBlocks = (
   source: ReadonlyArray<PageText>,
-  root: StructElement,
+  tree: StructElement,
 ): Option.Option<Block[]> => {
   const pages = source.map(laidOut);
   // Each page's glyphs by MCID, in content order, and how much of the
@@ -835,8 +889,10 @@ export const structureBlocks = (
   // glyph.
   const byContent: Record<string, Array<LaidGlyph>> = {};
   const owned = HashSet.fromIterable(
-    contentOf(root).map((markedContent) => contentKey(markedContent.page, markedContent.mcid)),
+    contentOf(tree).map((markedContent) => contentKey(markedContent.page, markedContent.mcid)),
   );
+  /** The annotations the tree has no place for, as those added to the file later. */
+  const loose: Array<MarkedContent> = [];
   let visible = 0;
   let covered = 0;
   pages.forEach((page, index) => {
@@ -850,9 +906,12 @@ export const structureBlocks = (
         const key = contentKey(index, runMcid);
         run = byContent[key] ??= [];
         runOwned = HashSet.has(owned, key);
+        if (isAnnotationMcid(runMcid) && !runOwned && Array.isReadonlyArrayEmpty(run))
+          loose.push({ _tag: "Content", page: index, mcid: runMcid });
       }
       if (glyph.artifact) return;
       if (Option.isSome(glyph.mcid)) run.push(glyph);
+      if (!runOwned && Option.exists(glyph.mcid, isAnnotationMcid)) return;
       if (!glyph.upright || (!isPrintableAscii(glyph.text) && glyph.text.trim() === "")) return;
       visible++;
       if (Option.isSome(glyph.mcid) && runOwned) covered++;
@@ -987,5 +1046,5 @@ export const structureBlocks = (
     return blocksOf(elem);
   };
 
-  return Option.some(blocksOf(root));
+  return Option.some(blocksOf(withLoose(tree, loose)));
 };

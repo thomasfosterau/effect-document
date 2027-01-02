@@ -7,6 +7,7 @@ import {
   pdfDict,
   pdfName,
   type PdfObject,
+  type PdfRef,
   pdfStream,
 } from "../../src/pdf/cos/index.ts";
 
@@ -22,11 +23,27 @@ export const somePages = (
   contents: ReadonlyArray<string>,
   resources: Record<string, PdfObject>,
   page: Record<string, PdfObject> = {},
+): Uint8Array => buildPages(contents, () => ({ resources, page, catalog: {} }));
+
+/** A PDF as {@link somePages} makes it, whose parts may refer to objects that `parts` adds. */
+export const buildPages = (
+  contents: ReadonlyArray<string>,
+  parts: (
+    pdf: PdfBuilder,
+    pages: ReadonlyArray<PdfRef>,
+  ) => {
+    readonly resources: Record<string, PdfObject>;
+    readonly page: Record<string, PdfObject>;
+    readonly catalog: Record<string, PdfObject>;
+  },
 ): Uint8Array => {
   const pdf = new PdfBuilder();
+  const kids = contents.map(() => pdf.alloc());
+  const { resources, page, catalog } = parts(pdf, kids);
   const pages = pdf.alloc();
-  const kids = contents.map((content) =>
-    pdf.add(
+  contents.forEach((content, index) =>
+    pdf.set(
+      kids[index]!,
       pdfDict({
         Type: pdfName("Page"),
         Parent: pages,
@@ -38,5 +55,6 @@ export const somePages = (
     ),
   );
   pdf.set(pages, pdfDict({ Type: pdfName("Pages"), Kids: pdfArray(kids), Count: kids.length }));
-  return pdf.build({ root: pdf.add(pdfDict({ Type: pdfName("Catalog"), Pages: pages })) });
+  const root = pdfDict({ Type: pdfName("Catalog"), Pages: pages, ...catalog });
+  return pdf.build({ root: pdf.add(root) });
 };

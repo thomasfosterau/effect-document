@@ -9,6 +9,7 @@
  * to inferring structure from the layout.
  */
 
+import { annotationMcid } from "./annotations.ts";
 import * as Option from "effect/Option";
 import * as Array from "effect/Array";
 import * as MutableHashSet from "effect/MutableHashSet";
@@ -18,6 +19,7 @@ import {
   type PdfDict,
   type PdfObject,
   type PdfRef,
+  dictOf,
   isArray,
   isDict,
   isRef,
@@ -116,6 +118,23 @@ export const readStructure = (
       : [{ _tag: "Content", page: option.value, mcid: mcid.value }];
   };
 
+  /** The text an annotation shows; a link has none, and is placed by its rectangle. */
+  const annotationRef = (pdfDict: PdfDict, ownPage: Option.Option<number>): MarkedContent[] => {
+    const ref = pdfDict.entries.get("Obj");
+    const annotation = dictOf(file.resolve(ref));
+    const page = Option.orElse(pageOf(pdfDict.entries.get("Pg")), () =>
+      Option.orElse(
+        Option.flatMap(annotation, ({ entries }) => pageOf(entries.get("P"))),
+        () => ownPage,
+      ),
+    );
+    return !isRef(ref) ||
+      Option.isNone(page) ||
+      Option.exists(annotation, (dict) => Option.contains(file.lookupName(dict, "Subtype"), "Link"))
+      ? []
+      : [{ _tag: "Content", page: page.value, mcid: annotationMcid(ref.num) }];
+  };
+
   /** One kid of an element on `ownPage`: content, a marked-content reference, or an element. */
   const kidOf = (
     kid: PdfObject,
@@ -129,8 +148,8 @@ export const readStructure = (
     if (!isDict(data)) return [];
     const type = file.lookupName(data, "Type");
     if (Option.contains(type, "MCR")) return markedRef(data, ownPage);
-    // an annotation (OBJR) adds nothing: links are placed by their rectangles
-    if (Option.contains(type, "OBJR") || Option.isNone(file.lookupName(data, "S"))) return [];
+    if (Option.contains(type, "OBJR")) return annotationRef(data, ownPage);
+    if (Option.isNone(file.lookupName(data, "S"))) return [];
     return Option.toArray(element(data, ownPage, depth + 1));
   };
 
