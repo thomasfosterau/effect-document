@@ -388,16 +388,13 @@ layer(NodeServices.layer)((it) => {
       }),
     );
 
-    it.effect("rotated pages are read upright; rotated text is skipped", () =>
+    it.effect("rotated pages are read upright", () =>
       Effect.gen(function* () {
         // on a /Rotate 90 page, text running up the page reads left to right
         const upright = "BT /F1 12 Tf 0 1 -1 0 300 100 Tm (Sideways page) Tj ET";
         expect(
           yield* textOf(onePage(upright, { Font: pdfDict({ F1: helvetica }) }, { Rotate: 90 })),
         ).toBe("Sideways page");
-        const diagonal =
-          "BT /F1 12 Tf 72 700 Td (kept) Tj ET BT /F1 40 Tf 0.7 0.7 -0.7 0.7 200 300 Tm (WATERMARK) Tj ET";
-        expect(yield* textOf(onePage(diagonal, { Font: pdfDict({ F1: helvetica }) }))).toBe("kept");
       }),
     );
 

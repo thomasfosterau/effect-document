@@ -30,7 +30,7 @@ import {
   isName,
   isStream,
 } from "./cos/objects.ts";
-import type { PageImage, TextGlyph } from "./text/extract.ts";
+import { angleOf, isUpright, type PageImage, type TextGlyph } from "./text/extract.ts";
 
 /** An OCR engine could not recognise an image: why, and the engine's own failure if any. */
 export class OcrError extends Schema.TaggedError<OcrError, { readonly brand: unique symbol }>()(
@@ -335,6 +335,7 @@ export const ocrGlyphs = (
     const [xValue, yValue] = place(left, line.bottom);
     const [ex, ey] = place(line.right, line.bottom);
     const [tx, ty] = place(left, line.bottom - (heights[Math.floor(heights.length / 2)] ?? 0));
+    const upright = isUpright(ex - xValue, ey - yValue);
     return {
       text: line.words.map((word) => word.text.trim()).join(" "),
       x: xValue,
@@ -344,7 +345,9 @@ export const ocrGlyphs = (
       bold: false,
       italic: false,
       monospace: false,
-      upright: Math.abs(ey - yValue) <= Math.abs(ex - xValue) * 0.05 + 1e-6 && ex >= xValue,
+      upright,
+      angle: upright ? 0 : angleOf(ex - xValue, ey - yValue),
+      vertical: false,
       mcid: Option.none(),
       artifact: false,
     };

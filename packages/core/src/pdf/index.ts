@@ -30,7 +30,7 @@ export {
   extractPageText,
 } from "./text/extract.ts";
 export { type Glyph, type PdfFont, loadFont } from "./text/font.ts";
-export { layoutBlocks } from "./text/layout.ts";
+export { layoutBlocks, type ReadingOrder } from "./text/layout.ts";
 
 /** The PDF profile. */
 export const profile = Pdf;

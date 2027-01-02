@@ -46,7 +46,8 @@ import { PdfEncryptedError } from "./cos/serialize.ts";
 import { isString, latin1ToBytes } from "./cos/objects.ts";
 import { decodeTextString } from "./text/encodings.ts";
 import { type PageText, extractText } from "./text/extract.ts";
-import { layoutBlocks, structureBlocks } from "./text/layout.ts";
+import { withoutRotatedText } from "./text/direction.ts";
+import { layoutBlocks, type ReadingOrder, structureBlocks } from "./text/layout.ts";
 import { readStructure } from "./text/structure.ts";
 import { readOutline } from "./text/outline.ts";
 import { OcrEngine, type OcrEngineShape, ocrGlyphs, toOcrImage } from "./ocr.ts";
@@ -222,11 +223,27 @@ export interface PdfReaderOptions {
    * numbers), which is absent when there are none.
    */
   readonly ocr?: Option.Option<OcrEngineShape>;
+  /**
+   * What to do with text that runs in another direction than the rest of its
+   * page, such as the labels of an axis or a diagonal watermark: `"read"` it
+   * (the default), each run as a paragraph, or `"skip"` it. Vertical writing
+   * is always read.
+   */
+  readonly rotatedText?: Option.Option<"read" | "skip">;
+  /**
+   * The order to read the text of an untagged page in: `"content"`, the order
+   * the file shows it in (the default), which is right for almost all files,
+   * or `"layout"`, down the page and one column after another, for files whose
+   * producer jumps about the page.
+   */
+  readonly readingOrder?: Option.Option<ReadingOrder>;
 }
 
 /** Create a PDF Reader. */
 export const makePdfReader = (options: PdfReaderOptions = {}): Reader<PdfFeature> => {
   const ocr = optionOf(options.ocr);
+  const order = settingOr(options.readingOrder, "content");
+  const skipRotated = settingOr(options.rotatedText, "read") === "skip";
   const read = (input: Content): Effect.Effect<Doc<PdfFeature>, ParseError> =>
     Effect.gen(function* () {
       const file = yield* openPdf(input, settingOr(options.limits, {}));
@@ -246,7 +263,12 @@ export const makePdfReader = (options: PdfReaderOptions = {}): Reader<PdfFeature
         onNonEmpty: (missing) => ({ ...readMeta(file), pagesWithoutText: missing }),
       });
       const doc = yield* attempt(() =>
-        trustAs<PdfFeature>(document(readBlocks(file, pages), meta)),
+        trustAs<PdfFeature>(
+          document(
+            readBlocks(file, skipRotated ? pages.map(withoutRotatedText) : pages, order),
+            meta,
+          ),
+        ),
       );
       return yield* limitNestingDepth(
         "pdf",
@@ -261,7 +283,11 @@ export const makePdfReader = (options: PdfReaderOptions = {}): Reader<PdfFeature
  * A document's blocks: from its structure tree when it is a tagged PDF whose
  * tree owns its text, else inferred from the layout.
  */
-export const readBlocks = (file: PdfFile, pages: ReadonlyArray<PageText>): Block[] =>
+export const readBlocks = (
+  file: PdfFile,
+  pages: ReadonlyArray<PageText>,
+  order: ReadingOrder = "content",
+): Block[] =>
   // a tree the reader trips over is no worse than no tree: the layout still reads
   Result.getSuccess(
     attemptRepairable(() =>
@@ -282,6 +308,7 @@ export const readBlocks = (file: PdfFile, pages: ReadonlyArray<PageText>): Block
           attemptRepairable(() => readOutline(file)),
           () => [],
         ),
+        order,
       ),
     ),
   );
