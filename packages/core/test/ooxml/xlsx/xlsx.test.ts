@@ -275,7 +275,7 @@ describe("XLSX reader sparse worksheets", () => {
       );
       // A10 and J10 valued (Z10 is style-only): a row ten positions wide
       const error = yield* Effect.flip(makeXlsxReader({ maxCells: Option.some(9) }).read(xlsx));
-      expect(error._tag).toBe("ParseError");
+      expect(error._tag).toBe("DocumentParseError");
       expect(error.reason).toContain("maxCells");
       const ws = worksheets(yield* makeXlsxReader({ maxCells: Option.some(10) }).read(xlsx))[0]!;
       expect(held(ws)).toBe(2);
@@ -309,7 +309,7 @@ describe("XLSX reader sparse worksheets", () => {
         { name: "C", xml: sheet },
       ]);
       const error = yield* Effect.flip(makeXlsxReader({ maxCells: Option.some(14) }).read(xlsx));
-      expect(error._tag).toBe("ParseError");
+      expect(error._tag).toBe("DocumentParseError");
       expect(error.reason).toContain('"C"');
       expect(error.reason).toContain("maxCells");
       const read = worksheets(yield* makeXlsxReader({ maxCells: Option.some(15) }).read(xlsx));

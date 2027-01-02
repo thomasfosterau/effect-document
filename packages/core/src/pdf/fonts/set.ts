@@ -4,12 +4,13 @@
  * font files supplied for everything else, embedded with the glyphs used.
  */
 
+import * as Schema from "effect/Schema";
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as String from "effect/String";
-import { optionOf, settingOr } from "../../io/settings.ts";
+import { optionOf, setting, settingOr } from "../../io/settings.ts";
 import {
   type PdfDict,
   type PdfObject,
@@ -25,26 +26,28 @@ import { type StandardFont, baseEncoding, standardWidths, winAnsiCode } from "..
 import { type FontProgram, readFont } from "./sfnt.ts";
 
 /** A font family: TrueType or OpenType font files (`.ttf`, `.otf`, or the first font of a `.ttc`). */
-export interface PdfFontFamily {
-  readonly regular: Uint8Array;
+export const PdfFontFamily = Schema.Struct({
+  regular: Schema.Uint8Array,
   /** Without it, bold text is the regular face with thickened outlines. */
-  readonly bold?: Option.Option<Uint8Array>;
+  bold: setting(Schema.Uint8Array),
   /** Without it, italic text is the regular face, slanted. */
-  readonly italic?: Option.Option<Uint8Array>;
-  readonly boldItalic?: Option.Option<Uint8Array>;
-}
+  italic: setting(Schema.Uint8Array),
+  boldItalic: setting(Schema.Uint8Array),
+});
+export type PdfFontFamily = typeof PdfFontFamily.Type;
 
 /**
  * The fonts to embed. Each character is set in the first family that has it;
  * one that none has falls back to the standard font (Helvetica, or Courier for
  * code), then to the families given for the other kind of text.
  */
-export interface PdfFonts {
+export const PdfFonts = Schema.Struct({
   /** Families for headings and prose, in order of preference. */
-  readonly text?: Option.Option<ReadonlyArray<PdfFontFamily>>;
+  text: setting(Schema.Array(PdfFontFamily)),
   /** Families for code, in order of preference. */
-  readonly mono?: Option.Option<ReadonlyArray<PdfFontFamily>>;
-}
+  mono: setting(Schema.Array(PdfFontFamily)),
+});
+export type PdfFonts = typeof PdfFonts.Type;
 
 /** What of a text's style picks its font. */
 export interface FontStyle {
@@ -341,14 +344,14 @@ export class FontSet {
     const placed = settings.get(ch);
     if (placed !== undefined) return placed;
     const missing = winAnsiCode(ch) === undefined;
-    const setting = Option.getOrElse(
+    const chosen = Option.getOrElse(
       Option.orElse(settingIn(ch, preferred), () =>
         missing ? settingIn(ch, fallback) : Option.none(),
       ),
       () => ({ face: standard, width: standardWidth(ch, standard.font), glyph: 0, missing }),
     );
-    settings.set(ch, setting);
-    return setting;
+    settings.set(ch, chosen);
+    return chosen;
   }
 
   /** The advance of text, in thousandths of the font size. */

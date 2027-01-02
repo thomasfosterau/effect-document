@@ -98,12 +98,12 @@ describe("deep nesting", () => {
     expect(nestingDepth(document([slideShow([slide([shape])])]))).toBe(3 + 5); // SlideShow > TableShape > Table > 3 quotes > Para > Str
   });
 
-  it.effect("limitNestingDepth fails with a LimitExceeded ParseError", () =>
+  it.effect("limitNestingDepth fails with a LimitExceeded DocumentParseError", () =>
     Effect.gen(function* () {
       const deep = document([quoted(DEFAULT_MAX_NESTING_DEPTH)]);
       const error = yield* Effect.flip(limitNestingDepth("test", deep));
       expect(error).toMatchObject({
-        _tag: "ParseError",
+        _tag: "DocumentParseError",
         format: "test",
         code: Option.some("LimitExceeded"),
       });

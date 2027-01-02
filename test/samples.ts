@@ -78,7 +78,7 @@ import {
   Underline,
   worksheet,
   Worksheet,
-  type WriteError,
+  type DocumentWriteError,
 } from "@thomasfosterau/effect-document";
 
 const callback = (text: string) => new Str({ text });
@@ -350,7 +350,7 @@ export const sampleFor = (feature: Feature, family: Family): Option.Option<Docum
 /** What a suite needs of a writer, with its profile erased (writers are contravariant in it). */
 export interface AnyWriter {
   readonly profile: { readonly features: ReadonlySet<Feature> };
-  readonly write: (doc: Doc<never>) => Effect.Effect<Content, WriteError>;
+  readonly write: (doc: Doc<never>) => Effect.Effect<Content, DocumentWriteError>;
 }
 
 /** A feature's sample document and the bytes a writer made of it. */
@@ -364,7 +364,7 @@ export interface WrittenSample {
 export const writeSamples = (
   writer: AnyWriter,
   family: Family,
-): Effect.Effect<ReadonlyArray<WrittenSample>, WriteError> =>
+): Effect.Effect<ReadonlyArray<WrittenSample>, DocumentWriteError> =>
   Effect.map(
     Effect.forEach(
       [...writer.profile.features],

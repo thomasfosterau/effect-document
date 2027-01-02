@@ -2,7 +2,12 @@ import { describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { expect } from "vite-plus/test";
-import { type Block, blocksToText, bytes, type ParseError } from "@thomasfosterau/effect-document";
+import {
+  type Block,
+  blocksToText,
+  bytes,
+  type DocumentParseError,
+} from "@thomasfosterau/effect-document";
 import { makePdfReader, type PdfReaderOptions } from "../../src/pdf/index.ts";
 import {
   latin1ToBytes,
@@ -42,7 +47,7 @@ const read = (
     readonly page?: Record<string, PdfObject>;
     readonly japanese?: Record<string, PdfObject>;
   } = {},
-): Effect.Effect<ReadonlyArray<Block>, ParseError> =>
+): Effect.Effect<ReadonlyArray<Block>, DocumentParseError> =>
   Effect.map(
     makePdfReader(options).read(
       bytes(onePage(content, { Font: pdfDict({ F1: helvetica, F2: tategaki(japanese) }) }, page)),

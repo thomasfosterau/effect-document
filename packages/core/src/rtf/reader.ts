@@ -17,6 +17,7 @@
  * 950) combine lead and trail bytes.
  */
 
+import * as Context from "effect/Context";
 import * as Record from "effect/Record";
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
@@ -36,10 +37,10 @@ import {
   type Inline,
   LineBreak,
   logDiagnostics,
-  makeReaderTag,
   Para,
-  ParseError,
+  DocumentParseError,
   type ParseErrorCode,
+  makeReader,
   type Reader,
   str,
   Strikeout,
@@ -454,7 +455,7 @@ const rtfTokens = Compiler.jit(Parser.repeat(rtfToken));
 // ============================================================================
 
 const fail = (reason: string, code: ParseErrorCode = "MalformedText"): never => {
-  throw new ParseError({ format: "rtf", reason, code: Option.some(code) });
+  throw new DocumentParseError({ format: "rtf", reason, code: Option.some(code) });
 };
 
 /** What an RTF source holds: its blocks, and the kind of each thing left out. */
@@ -909,8 +910,8 @@ const parseRtf = (rtf: string, binary: boolean): Parsed => {
   return { blocks, skipped };
 };
 
-/** Read RTF content into a document; a failure is a `ParseError`. */
-const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, ParseError> =>
+/** Read RTF content into a document; a failure is a `DocumentParseError`. */
+const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, DocumentParseError> =>
   Effect.try({
     try: () => {
       const { blocks, skipped } = Predicate.isTagged(input, "Text")
@@ -922,9 +923,9 @@ const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, ParseError> =>
       };
     },
     catch: (cause) =>
-      cause instanceof ParseError
+      cause instanceof DocumentParseError
         ? cause
-        : new ParseError({
+        : new DocumentParseError({
             format: "rtf",
             reason: `Failed to read rtf: ${String(cause)}`,
             cause,
@@ -935,14 +936,13 @@ const readRtf = (input: Content): Effect.Effect<Doc<RtfFeature>, ParseError> =>
   );
 
 /** Create an RTF Reader. */
-export const makeRtfReader = (): Reader<RtfFeature> => ({
-  format: "rtf",
-  profile: Rtf,
-  readStream: Option.none(),
-  read: readRtf,
-});
+export const makeRtfReader = (): Reader<RtfFeature> =>
+  makeReader({ format: "rtf", profile: Rtf, readStream: Option.none(), read: readRtf });
 
-/** The Context tag for the RTF reader, so a program can depend on an RTF reader and have one provided. */
-export const RtfReaderTag = makeReaderTag<RtfFeature>("rtf");
-/** A Layer providing the default RTF reader for {@link RtfReaderTag}. */
-export const RtfReaderLive = Layer.succeed(RtfReaderTag, makeRtfReader());
+/** An RTF reader, as a service: a program that depends on it can have one provided. */
+export class RtfReader extends Context.Service<RtfReader, Reader<RtfFeature>>()(
+  "@thomasfosterau/effect-document/RtfReader",
+) {
+  /** The RTF reader with its default options. */
+  static readonly layer = Layer.sync(RtfReader, () => makeRtfReader());
+}

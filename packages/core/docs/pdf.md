@@ -29,7 +29,7 @@ const program = Effect.gen(function* () {
 
 **Reading** recovers prose from the page layout: headings (ranked by font size), paragraphs (including ones broken across pages), bullet/ordered/nested lists, code blocks (runs of monospaced lines, indentation kept), bold, italic, inline code and links (from link annotations), plus the document information dictionary as metadata. A tagged PDF (one with a structure tree, as Word, LibreOffice, Chrome and this package's writer produce) is read from its tags instead: headings at their tagged level, paragraphs, lists (ordered or bulleted by their numbering or labels), code blocks and block quotes come from the structure elements, through the file's `/RoleMap`, and only the inline styling still comes from the fonts. As Tagged PDF specifies, only a soft hyphen (U+00AD) at a tagged line end joins a word across lines; a plain hyphen there is text, and the space after it is kept. The reader falls back to the layout when the tree is missing, unreadable, or owns less than 98% of the visible text; there, a heading whose text is a bookmark's title takes its level from the outline's depth, and the rest are ranked by size. It handles simple and composite (Type 0) fonts, `/ToUnicode` CMaps, standard and custom encodings, `/ActualText`, Form XObjects and rotated pages. Vertical writing is read down its columns, from right to left. Text that runs in another direction than the rest of its page, such as the labels of an axis, makes paragraphs of its own; `rotatedText: Option.some("skip")` leaves it out, as it may be a watermark. Rotated text that the file marks as an artifact is always left out. Hebrew and Arabic are read in their logical order, whichever way the file shows them. An untagged page is read in the order the file shows its text, which is right for almost all files; `readingOrder: Option.some("layout")` reads it by the places of its lines instead, one column after another, for a file whose columns come out mixed. A font without a `/ToUnicode` map is read through the font program the file embeds (its built-in encoding, character map or glyph names), the predefined CMaps of the older Chinese, Japanese and Korean character sets (through the platform's `TextDecoder`), or the known glyph order of Arial, Times New Roman and Courier New. Characters that none of these give a text for are left out and counted in a `pdf.unreadableText` diagnostic; among them are ideographs a font selects by their CIDs alone, as Adobe's large tables of those are not included. Damaged files are repaired by scanning for objects, and a cut-short compressed stream is read as far as it goes. Encrypted files are refused.
 
-**Scanned pages** (images with no text layer) read as empty unless you give the reader an OCR engine. Either way, the pages left without text are listed in the document's `pagesWithoutText` metadata (1-based page numbers). No engine is bundled: implement `OcrEngineShape` over the one you use (Tesseract.js, a cloud OCR API, …) and pass it as `ocr`, or provide it as the `OcrEngine` service and use `PdfOcrReaderLive`:
+**Scanned pages** (images with no text layer) read as empty unless you give the reader an OCR engine. Either way, the pages left without text are listed in the document's `pagesWithoutText` metadata (1-based page numbers). No engine is bundled: implement `OcrEngineShape` over the one you use (Tesseract.js, a cloud OCR API, …) and pass it as `ocr`, or provide it as the `OcrEngine` service and use `PdfReader.layerWithOcr()`:
 
 ```ts
 import * as Effect from "effect/Effect";
@@ -41,10 +41,12 @@ declare const myEngine: Pdf.OcrEngineShape; // recognize(image) => Effect<Readon
 
 const reader = Pdf.makePdfReader({ ocr: Option.some(myEngine) });
 // or, as a service:
-const ReaderLive = Pdf.PdfOcrReaderLive.pipe(Layer.provide(Layer.succeed(Pdf.OcrEngine, myEngine)));
+const ReaderLive = Pdf.PdfReader.layerWithOcr().pipe(
+  Layer.provide(Layer.succeed(Pdf.OcrEngine, myEngine)),
+);
 ```
 
-The engine is called once for each image a textless page paints, in painting order, and never for pages that have text. It gets the image as the PDF stores it. JPEG, JPEG 2000, CCITT fax and JBIG2 data arrive still encoded (`_tag: "Encoded"`, with the codec's `parameters` and any JBIG2 `globals`). Other images arrive as decoded gray, RGB or CMYK samples (`_tag: "Samples"`). Images in other colour spaces (indexed, separation, …) are skipped. The engine returns words with pixel boxes (origin at the top-left), which the reader places on the page and lays out like any other text. An `OcrError` fails the read with a `ParseError` naming the page.
+The engine is called once for each image a textless page paints, in painting order, and never for pages that have text. It gets the image as the PDF stores it. JPEG, JPEG 2000, CCITT fax and JBIG2 data arrive still encoded (`_tag: "Encoded"`, with the codec's `parameters` and any JBIG2 `globals`). Other images arrive as decoded gray, RGB or CMYK samples (`_tag: "Samples"`). Images in other colour spaces (indexed, separation, …) are skipped. The engine returns words with pixel boxes (origin at the top-left), which the reader places on the page and lays out like any other text. An `OcrError` fails the read with a `DocumentParseError` naming the page.
 
 **Writing** typesets a document onto pages (headings are bold, so `PdfWrite` keeps `Strong` out of headings, and `convert` unwraps it there with a loss entry): word-wrapped paragraphs, headings, nested lists, code blocks, block quotes, rules, bold/italic/underline/strikeout, inline code and clickable links. Unless you supply fonts, it uses the standard 14 (Helvetica, Courier) with WinAnsiEncoding, so nothing is embedded; characters outside WinAnsiEncoding (Greek, Cyrillic, Chinese, Japanese, Korean, most symbols) are written as `?`, and a `pdf.charactersReplaced` diagnostic says how many and which.
 
@@ -69,7 +71,7 @@ const writer = Pdf.makePdfWriter({
 
 Each character is set in the first family that has it: those given for its kind of text (`text` for headings and prose, `mono` for code), then the standard font, then those given for the other kind, and only then `?`. A family needs just its `regular` file: bold is then drawn with thicker outlines, and italic slanted. Only the glyphs used are embedded, with a `/ToUnicode` map so the text can be copied, searched and read back. Lines of Chinese and Japanese end between characters, keeping closing punctuation off the start of a line.
 
-A write fails with a `WriteError` when a file is not a font it can use (WOFF, bitmap-only and CFF2 fonts are not) or its `OS/2` table forbids embedding; a font that may only be embedded whole is. A variable font is set in its default instance. Characters are set one by one, left to right, with no kerning or ligatures, so text in scripts that join, reorder or run right to left (Arabic, Hebrew, Indic scripts) comes out wrong to read, though it still copies and reads back; a `pdf.textNotShaped` diagnostic reports it.
+A write fails with a `DocumentWriteError` when a file is not a font it can use (WOFF, bitmap-only and CFF2 fonts are not) or its `OS/2` table forbids embedding; a font that may only be embedded whole is. A variable font is set in its default instance. Characters are set one by one, left to right, with no kerning or ligatures, so text in scripts that join, reorder or run right to left (Arabic, Hebrew, Indic scripts) comes out wrong to read, though it still copies and reads back; a `pdf.textNotShaped` diagnostic reports it.
 
 The output is a tagged PDF: a structure tree (`/StructTreeRoot`) records each heading (`H1`–`H6`), paragraph (`P`), list (`L` / `LI` / `Lbl` / `LBody`, with its numbering), code block (`Code`), block quote and link, and marks the text each owns, so screen readers and other tools see the document's structure; rules, underlines and quote bars are marked as artifacts. A document's `lang` metadata becomes the catalog's `/Lang`. The headings also become the document outline (bookmarks), nested by level, each going to its heading.
 
@@ -87,7 +89,7 @@ const saved = rewritePdf(file); // re-serialize (optionally with replaced object
 
 `lookup` and `resolve` return `null` for an entry that is absent, which PDF makes equivalent to one that is null; the typed lookups (`lookupDict`, `lookupArray`, `lookupNumber`, `lookupName`) return an `Option`.
 
-The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `offset`, and `code: Option.some("LimitExceeded")` when arrays and dictionaries nest deeper than `MAX_OBJECT_NESTING`), `PdfFilterError` (with the `filter`, and `code: Option.some("LimitExceeded")` when a stream decodes past the `PdfLimits` given to `PdfFile.open`) and `PdfEncryptedError`. The reader and writer turn those into a `ParseError` / `WriteError` in the error channel.
+The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `offset`, and `code: Option.some("LimitExceeded")` when arrays and dictionaries nest deeper than `MAX_OBJECT_NESTING`), `PdfFilterError` (with the `filter`, and `code: Option.some("LimitExceeded")` when a stream decodes past the `PdfLimits` given to `PdfFile.open`) and `PdfEncryptedError`. The reader and writer turn those into a `DocumentParseError` / `DocumentWriteError` in the error channel.
 
 ## API reference
 
@@ -115,18 +117,16 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 | `PdfWriteFeature` | type | The features of `PdfWrite`, what the PDF writer accepts, as a type. |
 | `pdfBytes` | function | PDF bytes from content; text is taken one byte per character (Latin-1). |
 | `readMeta` | function | The document information dictionary as metadata. |
-| `openPdf` | function | Open a PDF, failing with a `ParseError` if it can't be read or is encrypted. |
+| `openPdf` | function | Open a PDF, failing with a `DocumentParseError` if it can't be read or is encrypted. |
 | `readPages` | function | The positioned text of every page. |
 | `pagesWithoutText` | function | The 1-based numbers of the pages that paint images but have no text. |
-| `PdfReaderOptions` | interface | Options for the PDF reader: the decompression, repeated-work and nesting-depth limits, and the OCR engine. |
-| `PdfLimits` | interface | Limits against hostile files: stream size, total size, filters per stream and repeated work. |
+| `PdfReaderOptions` | schema | Options for the PDF reader: the decompression, repeated-work and nesting-depth limits, and the OCR engine. |
+| `PdfLimits` | schema | Limits against hostile files: stream size, total size, filters per stream and repeated work. |
 | `ResolvedPdfLimits` | type | `PdfLimits` with every limit filled in. |
 | `DEFAULT_PDF_LIMITS` | const | The default `PdfLimits`: 256 MiB a stream, 512 MiB in total, 8 filters, 10 million repeated operators and characters. |
 | `makePdfReader` | function | Create a PDF Reader. |
 | `sniffPdf` | const | The PDF sniffer for `detect`: the `%PDF-` header in the first kilobyte. |
-| `PdfReaderTag` | const | The Context tag for the PDF reader, so a program can depend on a PDF reader and have one provided. |
-| `PdfReaderLive` | const | A Layer providing the default PDF reader for `PdfReaderTag`. |
-| `PdfOcrReaderLive` | const | A Layer providing a PDF reader for `PdfReaderTag` that OCRs scanned pages with the `OcrEngine` it requires. |
+| `PdfReader` | class | The reader as a service: `PdfReader.layer` provides the default one, and `PdfReader.layerWith(options)` one with options. `layerWithOcr(options)` needs an `OcrEngine` and reads scanned pages with it. |
 | `OcrError` | class | An OCR engine could not recognise an image: why, and the engine's own failure if any. |
 | `OcrCodec` | type | The image codecs passed to an `OcrEngine` still encoded. |
 | `OcrEncodedImage` | interface | An image in a codec the PDF reader does not decode, passed through as the file stores it. |
@@ -138,14 +138,13 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 | `toOcrImage` | function | A page image as an `OcrImage`, or none when it can't be given to an engine. |
 | `ocrGlyphs` | function | Recognised words as page glyphs, one per line of text. |
 | `PAGE_SIZES` | const | Page sizes in points. |
-| `PdfWriterOptions` | interface | Options for the PDF writer. |
-| `PdfFonts` | interface | The font files to embed: families for prose and for code, in order of preference. |
-| `PdfFontFamily` | interface | A font family: its regular file, and optional bold, italic and bold italic ones. |
-| `PdfFontError` | class | A font file the writer can't use, or may not embed: the `cause` of the `WriteError`. |
+| `PdfWriterOptions` | schema | Options for the PDF writer. |
+| `PdfFonts` | schema | The font files to embed: families for prose and for code, in order of preference. |
+| `PdfFontFamily` | schema | A font family: its regular file, and optional bold, italic and bold italic ones. |
+| `PdfFontError` | class | A font file the writer can't use, or may not embed: the `cause` of the `DocumentWriteError`. |
 | `renderPdf` | function | Render a PDF-profile document to PDF bytes. |
 | `makePdfWriter` | function | Create a PDF Writer. |
-| `PdfWriterTag` | const | The Context tag for the PDF writer, so a program can depend on a PDF writer and have one provided. |
-| `PdfWriterLive` | const | A Layer providing the default PDF writer for `PdfWriterTag`. |
+| `PdfWriter` | class | The writer as a service: `PdfWriter.layer` provides the default one, and `PdfWriter.layerWith(options)` one with options. |
 
 ### `@thomasfosterau/effect-document/pdf/cos`
 
@@ -192,7 +191,7 @@ The object layer is synchronous and throws: `PdfSyntaxError` (with the byte `off
 | `Operation` | interface | One content-stream operation. |
 | `parseContentStream` | function | Tokenize a content stream into operations (§7.8.2). |
 | `PdfFilterError` | class | A stream could not be decoded, or decodes past a limit. |
-| `PdfLimits` | interface | Limits against hostile files: stream size, total size, filters per stream and repeated work. |
+| `PdfLimits` | schema | Limits against hostile files: stream size, total size, filters per stream and repeated work. |
 | `ResolvedPdfLimits` | type | `PdfLimits` with every limit filled in. |
 | `DEFAULT_PDF_LIMITS` | const | The default `PdfLimits`: 256 MiB a stream, 512 MiB in total, 8 filters, 10 million repeated operators and characters. |
 | `IMAGE_FILTERS` | const | Filters whose output is an encoded image, left for the caller. |

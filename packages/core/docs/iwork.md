@@ -72,7 +72,7 @@ Each app has its own subpath (`/iwork/keynote`, `/iwork/pages`, `/iwork/numbers`
 
 Every reader takes `IworkReaderOptions`, each member an `Option`:
 
-- `limits` (`BundleLimits`): `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed entry (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `none` takes its default (`DEFAULT_BUNDLE_LIMITS`). A zip bomb fails with `LimitExceeded` instead of exhausting memory, and the reader's `ParseError` has `code: "LimitExceeded"`. The names, defaults and messages are the same as the OOXML readers' `limits`. Only `Index/*.iwa` components are inflated; media is read on demand with `bundle.readEntry`.
+- `limits` (`BundleLimits`): `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed entry (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `none` takes its default (`DEFAULT_BUNDLE_LIMITS`). A zip bomb fails with `LimitExceeded` instead of exhausting memory, and the reader's `DocumentParseError` has `code: "LimitExceeded"`. The names, defaults and messages are the same as the OOXML readers' `limits`. Only `Index/*.iwa` components are inflated; media is read on demand with `bundle.readEntry`.
 - `lenient`: skip a component that fails to decode, reporting an `iwork.componentSkipped` diagnostic (a logged warning that `convert` collects), instead of failing the whole read.
 
 A document whose `fileFormatVersion` (from `Index/Metadata.iwa`) has a major version outside the range its reader is known to read is still read, with an `iwork.unknownFormatVersion` `notice` diagnostic. The ranges are provisional, the majors of the documents the readers have been run on: Numbers 11 to 26 (its version follows the app's), Keynote 3. Pages has no range yet, so it is not checked.
@@ -135,7 +135,7 @@ The same composition works with `makePagesReader` and `makeNumbersReader`, and w
 
 ## Errors
 
-Malformed input fails with the codec's `IworkError`, a `Schema.TaggedError` whose `reason` is one of `NotZip`, `NotIwork` (a zip without `.iwa` components, such as a `.docx`), `LegacyIwork09Unsupported`, `WrongIworkApp` (a document of another iWork app than the reader's, such as a `.key` read as Pages), `Encrypted`, `LimitExceeded`, `Truncated`, `Malformed` or `Io`, and which names the component, object and byte offset it happened at (`component`, `objectId` and `offset`, each an `Option`). The readers wrap it in a `ParseError` whose `reason` repeats the `IworkError`'s reason and location, whose `cause` is the `IworkError`, and whose `code` is `Option.some("LimitExceeded")` when a limit was exceeded.
+Malformed input fails with the codec's `IworkError`, a `Schema.TaggedError` whose `reason` is one of `NotZip`, `NotIwork` (a zip without `.iwa` components, such as a `.docx`), `LegacyIwork09Unsupported`, `WrongIworkApp` (a document of another iWork app than the reader's, such as a `.key` read as Pages), `Encrypted`, `LimitExceeded`, `Truncated`, `Malformed` or `Io`, and which names the component, object and byte offset it happened at (`component`, `objectId` and `offset`, each an `Option`). The readers wrap it in a `DocumentParseError` whose `reason` repeats the `IworkError`'s reason and location, whose `cause` is the `IworkError`, and whose `code` is `Option.some("LimitExceeded")` when a limit was exceeded.
 
 ## The container codec
 
@@ -161,7 +161,7 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `IworkReaderOptions` | interface | Options shared by the Pages, Numbers and Keynote readers. |
+| `IworkReaderOptions` | schema | Options shared by the Pages, Numbers and Keynote readers. |
 | `pagesFeatures` | const | The features the Pages profile allows, as a list. |
 | `Pages` | const | The Pages (read) profile. |
 | `PagesFeature` | type | The features the Pages profile allows, as a type. |
@@ -169,30 +169,28 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `sniffPages` | const | The Pages sniffer for `detect`: an iWork package whose root is a `TP.DocumentArchive`. |
 | `profile` | const | The Pages profile (alias of `Pages`). |
 | `format` | const | The Pages format bundle (read-only) for use with `convert`. |
-| `PagesReaderTag` | const | The Context tag for the Pages reader, so a program can depend on a Pages reader and have one provided. |
-| `PagesReaderLive` | const | A Layer providing the default Pages reader for `PagesReaderTag`. |
+| `PagesReader` | class | The reader as a service: `PagesReader.layer` provides the default one, and `PagesReader.layerWith(options)` one with options. |
 
 ### `@thomasfosterau/effect-document/iwork/numbers`
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `IworkReaderOptions` | interface | Options shared by the Pages, Numbers and Keynote readers. |
+| `IworkReaderOptions` | schema | Options shared by the Pages, Numbers and Keynote readers. |
 | `numbersFeatures` | const | The features the Numbers profile allows, as a list. |
 | `Numbers` | const | The Numbers (read) profile. |
 | `NumbersFeature` | type | The features the Numbers profile allows, as a type. |
-| `NumbersReaderOptions` | interface | Options of the Numbers reader. |
+| `NumbersReaderOptions` | schema | Options of the Numbers reader. |
 | `makeNumbersReader` | function | Create a Numbers Reader. |
 | `sniffNumbers` | const | The Numbers sniffer for `detect`: an iWork package with a Keynote/Numbers root and no slide components. |
 | `profile` | const | The Numbers profile (alias of `Numbers`). |
 | `format` | const | The Numbers format bundle (read-only) for use with `convert`. |
-| `NumbersReaderTag` | const | The Context tag for the Numbers reader, so a program can depend on a Numbers reader and have one provided. |
-| `NumbersReaderLive` | const | A Layer providing the default Numbers reader for `NumbersReaderTag`. |
+| `NumbersReader` | class | The reader as a service: `NumbersReader.layer` provides the default one, and `NumbersReader.layerWith(options)` one with options. |
 
 ### `@thomasfosterau/effect-document/iwork/keynote`
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| `IworkReaderOptions` | interface | Options shared by the Pages, Numbers and Keynote readers. |
+| `IworkReaderOptions` | schema | Options shared by the Pages, Numbers and Keynote readers. |
 | `keynoteFeatures` | const | The features the Keynote profile allows, as a list. |
 | `Keynote` | const | The Keynote (read) profile. |
 | `KeynoteFeature` | type | The features the Keynote profile allows, as a type. |
@@ -200,8 +198,7 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `sniffKeynote` | const | The Keynote sniffer for `detect`: an iWork package with slide components. |
 | `profile` | const | The Keynote profile (alias of `Keynote`). |
 | `format` | const | The Keynote format bundle (read-only) for use with `convert`. |
-| `KeynoteReaderTag` | const | The Context tag for the Keynote reader, so a program can depend on a Keynote reader and have one provided. |
-| `KeynoteReaderLive` | const | A Layer providing the default Keynote reader for `KeynoteReaderTag`. |
+| `KeynoteReader` | class | The reader as a service: `KeynoteReader.layer` provides the default one, and `KeynoteReader.layerWith(options)` one with options. |
 
 ### `@thomasfosterau/effect-document/iwork/codec`
 
@@ -251,8 +248,8 @@ The root entry exports the namespaces `Pages`, `Numbers`, `Keynote` and `Codec`;
 | `decodeArchiveStream` | function | Decode a decompressed object stream into its archived objects. |
 | `decodeIwa` | function | Decode an `.iwa` file (dechunk + parse the object stream). |
 | `IworkBundle` | interface | An opened iWork document. |
-| `BundleLimits` | interface | Zip-bomb limits for opening a bundle; any left out (or `none`) take the `DEFAULT_BUNDLE_LIMITS` value. |
-| `OpenBundleOptions` | interface | Options for `openBundle` and `openBundleDirectory`. |
+| `BundleLimits` | schema | Zip-bomb limits for opening a bundle; any left out (or `none`) take the `DEFAULT_BUNDLE_LIMITS` value. |
+| `OpenBundleOptions` | schema | Options for `openBundle` and `openBundleDirectory`. |
 | `DEFAULT_BUNDLE_LIMITS` | const | The default `BundleLimits`. |
 | `ResolvedBundleLimits` | type | `BundleLimits` with every limit filled in. |
 | `openBundle` | function | Open an iWork bundle, inflating only its `.iwa` components. |

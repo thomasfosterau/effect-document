@@ -6,6 +6,8 @@
  * fflate. The input type guarantees only worksheet blocks reach the writer.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -24,7 +26,6 @@ import {
   isThreadComment,
   logDiagnostics,
   makeWriter,
-  makeWriterTag,
   rowCellsOf,
   rowEntries,
   isPlainRow,
@@ -33,7 +34,7 @@ import {
   sheetExtent,
   type SheetVisibility,
   type Worksheet,
-  WriteError,
+  DocumentWriteError,
   type Writer,
 } from "../../index.ts";
 import { dateWidth } from "./dates.ts";
@@ -78,7 +79,7 @@ import {
   reshapedDiagnostic,
   unkeptDiagnostic,
 } from "./comments.ts";
-import { settingOr } from "../../io/settings.ts";
+import { checked, setting, settingOr } from "../../io/settings.ts";
 
 const NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
@@ -502,43 +503,48 @@ const commentsOf = (ws: Worksheet): ReadonlyArray<CellComment> =>
 // ============================================================================
 
 /** Options for the XLSX writer. */
-export interface XlsxWriterOptions {
+export const XlsxWriterOptions = Schema.Struct({
   /** Zip compression level 0-9 (defaults to 6). */
-  readonly compressionLevel?: Option.Option<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>;
-}
+  compressionLevel: setting(Schema.Literals([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])),
+});
+export type XlsxWriterOptions = typeof XlsxWriterOptions.Type;
 
 /** Create an XLSX Writer with the given options baked in. */
-export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeature> => {
+export const makeXlsxWriter = (given: XlsxWriterOptions = {}): Writer<XlsxFeature> => {
+  const options = checked(XlsxWriterOptions, given);
   const level = settingOr(options.compressionLevel, 6);
 
-  const write = (doc: Doc<XlsxFeature>): Effect.Effect<Content, WriteError> => {
+  const write = (doc: Doc<XlsxFeature>): Effect.Effect<Content, DocumentWriteError> => {
     const worksheets = doc.blocks.filter((block): block is Worksheet =>
       Predicate.isTagged(block, "Worksheet"),
     );
     if (Array.isReadonlyArrayEmpty(worksheets))
       return Effect.fail(
-        new WriteError({ format: "xlsx", reason: "document contains no worksheets to write" }),
+        new DocumentWriteError({
+          format: "xlsx",
+          reason: "document contains no worksheets to write",
+        }),
       );
     const badHeight = worksheets.find((ws) =>
       ws.rows.some((row) => !isPlainRow(row) && !isRowHeight(row.height)),
     );
     if (badHeight !== undefined)
       return Effect.fail(
-        new WriteError({
+        new DocumentWriteError({
           format: "xlsx",
           reason: `worksheet "${badHeight.name}" has a row height that is not a finite, non-negative number of points`,
         }),
       );
     if (worksheets.every((ws) => Option.isSome(ws.visibility)))
       return Effect.fail(
-        new WriteError({
+        new DocumentWriteError({
           format: "xlsx",
           reason: "every worksheet is hidden: a workbook must show at least one",
         }),
       );
     const merges = Result.all(worksheets.map((ws) => mergeCellsXml(ws.merges)));
     if (Result.isFailure(merges))
-      return Effect.fail(new WriteError({ format: "xlsx", reason: merges.failure }));
+      return Effect.fail(new DocumentWriteError({ format: "xlsx", reason: merges.failure }));
     // each sheet with comments, numbered from 1 as Excel numbers their parts
     const withComments = worksheets.map((ws) => Array.isReadonlyArrayNonEmpty(commentsOf(ws)));
     const commentPart = withComments.map((has, index) =>
@@ -567,7 +573,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
       ),
     );
     if (Result.isFailure(comments))
-      return Effect.fail(new WriteError({ format: "xlsx", reason: comments.failure }));
+      return Effect.fail(new DocumentWriteError({ format: "xlsx", reason: comments.failure }));
     return Effect.try({
       try: () => {
         const sharedStrings = new SharedStrings();
@@ -668,7 +674,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
         ] as const;
       },
       catch: (cause) =>
-        new WriteError({
+        new DocumentWriteError({
           format: "xlsx",
           reason: `Failed to generate xlsx package: ${String(cause)}`,
           cause,
@@ -677,7 +683,7 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
       Effect.flatMap(([content, notes, partial]) =>
         Array.isReadonlyArrayNonEmpty(partial)
           ? Effect.fail(
-              new WriteError({
+              new DocumentWriteError({
                 format: "xlsx",
                 reason: `${partial.join(", ")} link only part of their text, which SpreadsheetML can't hold: narrow the document to the Xlsx profile first, which widens each link over its cell`,
               }),
@@ -690,12 +696,14 @@ export const makeXlsxWriter = (options: XlsxWriterOptions = {}): Writer<XlsxFeat
   return makeWriter("xlsx", Xlsx, write);
 };
 
-/** Context tag for dependency-injection style usage. */
-export const XlsxWriterTag = makeWriterTag<XlsxFeature>("xlsx");
+/** An XLSX writer, as a service: a program that depends on it can have one provided. */
+export class XlsxWriter extends Context.Service<XlsxWriter, Writer<XlsxFeature>>()(
+  "@thomasfosterau/effect-document/XlsxWriter",
+) {
+  /** The XLSX writer with its default options. */
+  static readonly layer = Layer.sync(XlsxWriter, () => makeXlsxWriter());
 
-/** Layer providing an XLSX Writer with default options. */
-export const XlsxWriterLive = Layer.succeed(XlsxWriterTag, makeXlsxWriter());
-
-/** Layer providing an XLSX Writer with custom options. */
-export const makeXlsxWriterLayer = (options: XlsxWriterOptions = {}) =>
-  Layer.succeed(XlsxWriterTag, makeXlsxWriter(options));
+  /** An XLSX writer with `options`. */
+  static readonly layerWith = (options: XlsxWriterOptions): Layer.Layer<XlsxWriter> =>
+    Layer.sync(XlsxWriter, () => makeXlsxWriter(options));
+}

@@ -1,3 +1,4 @@
+import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 /**
  * The PDF Writer: a PDF-profile document -> .pdf bytes.
@@ -36,8 +37,7 @@ import {
   isNodeIn,
   logDiagnostics,
   makeWriter,
-  makeWriterTag,
-  WriteError,
+  DocumentWriteError,
   type Writer,
   type Meta,
   type BulletList,
@@ -57,10 +57,10 @@ import {
   pdfTextString,
 } from "./cos/objects.ts";
 import { PdfBuilder, fileId, flateStream } from "./cos/serialize.ts";
-import { FontSet, type FontStyle, type PdfFonts, num } from "./fonts/set.ts";
+import { FontSet, type FontStyle, PdfFonts, num } from "./fonts/set.ts";
 import { hasCjk, mayBreakBetween } from "./text/cjk.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
-import { optionOf, settingOr } from "../io/settings.ts";
+import { checked, NonNegative, optionOf, Positive, setting, settingOr } from "../io/settings.ts";
 
 /** Page sizes in points. */
 export const PAGE_SIZES = {
@@ -71,22 +71,28 @@ export const PAGE_SIZES = {
 } as const;
 
 /** Options for the PDF writer. */
-export interface PdfWriterOptions {
+export const PdfWriterOptions = Schema.Struct({
   /** Page size: a named size or `[width, height]` in points (default `a4`). */
-  readonly pageSize?: Option.Option<keyof typeof PAGE_SIZES | readonly [number, number]>;
+  pageSize: setting(
+    Schema.Union([
+      Schema.Literals(["a4", "letter", "legal", "a5"]),
+      Schema.Tuple([Positive, Positive]),
+    ]),
+  ),
   /** Page margin in points (default 72, one inch). */
-  readonly margin?: Option.Option<number>;
+  margin: setting(NonNegative),
   /** Body font size in points (default 11). */
-  readonly fontSize?: Option.Option<number>;
+  fontSize: setting(Positive),
   /** Flate-compress page content (default true). */
-  readonly compress?: Option.Option<boolean>;
+  compress: setting(Schema.Boolean),
   /**
    * Font files to set the text in and embed, for characters the standard
    * fonts lack (they hold only WinAnsiEncoding's: Western European Latin).
    * None by default.
    */
-  readonly fonts?: Option.Option<PdfFonts>;
-}
+  fonts: setting(PdfFonts),
+});
+export type PdfWriterOptions = typeof PdfWriterOptions.Type;
 
 // ============================================================================
 // Styles
@@ -1059,12 +1065,13 @@ const fontDiagnostics = (fonts: FontSet): ReadonlyArray<Diagnostic> => {
 };
 
 /** Create a PDF Writer. */
-export const makePdfWriter = (options: PdfWriterOptions = {}): Writer<PdfFeature> => {
-  const write = (doc: Doc<PdfFeature>): Effect.Effect<Content, WriteError> =>
+export const makePdfWriter = (given: PdfWriterOptions = {}): Writer<PdfFeature> => {
+  const options = checked(PdfWriterOptions, given);
+  const write = (doc: Doc<PdfFeature>): Effect.Effect<Content, DocumentWriteError> =>
     Effect.try({
       try: () => render(doc, options),
       catch: (cause) =>
-        new WriteError({
+        new DocumentWriteError({
           format: "pdf",
           reason: describeCause(cause),
           cause,
@@ -1077,7 +1084,14 @@ export const makePdfWriter = (options: PdfWriterOptions = {}): Writer<PdfFeature
   return makeWriter("pdf", Pdf, write);
 };
 
-/** The Context tag for the PDF writer, so a program can depend on a PDF writer and have one provided. */
-export const PdfWriterTag = makeWriterTag<PdfFeature>("pdf");
-/** A Layer providing the default PDF writer for {@link PdfWriterTag}. */
-export const PdfWriterLive = Layer.succeed(PdfWriterTag, makePdfWriter());
+/** A PDF writer, as a service: a program that depends on it can have one provided. */
+export class PdfWriter extends Context.Service<PdfWriter, Writer<PdfFeature>>()(
+  "@thomasfosterau/effect-document/PdfWriter",
+) {
+  /** The PDF writer with its default options. */
+  static readonly layer = Layer.sync(PdfWriter, () => makePdfWriter());
+
+  /** A PDF writer with `options`. */
+  static readonly layerWith = (options: PdfWriterOptions): Layer.Layer<PdfWriter> =>
+    Layer.sync(PdfWriter, () => makePdfWriter(options));
+}

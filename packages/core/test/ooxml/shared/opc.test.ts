@@ -158,7 +158,7 @@ describe("readers", () => {
       }),
   );
 
-  it.effect("reader limits apply and fail with a ParseError", () =>
+  it.effect("reader limits apply and fail with a DocumentParseError", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
         makeDocxReader({ limits: Option.some({ maxEntrySize: Option.some(10) }) }).read(
@@ -166,7 +166,7 @@ describe("readers", () => {
         ),
       );
       expect(error).toMatchObject({
-        _tag: "ParseError",
+        _tag: "DocumentParseError",
         format: "docx",
         code: Option.some("LimitExceeded"),
       });

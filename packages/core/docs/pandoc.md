@@ -17,7 +17,7 @@ const docxToPandoc = (file: Uint8Array) =>
   );
 ```
 
-The reader takes API versions 1.22 to 1.24 (Pandoc 2.11 and later) and fails with an `"Unsupported"` `ParseError` on any other. The writer writes `Pandoc.ApiVersion`, 1.23.1, which Pandoc 3.0 and later read.
+The reader takes API versions 1.22 to 1.24 (Pandoc 2.11 and later) and fails with an `"Unsupported"` `DocumentParseError` on any other. The writer writes `Pandoc.ApiVersion`, 1.23.1, which Pandoc 3.0 and later read.
 
 ## Mapping
 
@@ -50,11 +50,10 @@ Each name in brackets is a diagnostic, with the code `pandoc-json.<name>`, that 
 | `pandocFeatures` | const | The features the Pandoc profile allows, as a list. |
 | `PandocFeature` | type | The features the Pandoc profile allows, as a type. |
 | `makePandocReader` | function | Create a Pandoc JSON Reader. |
-| `PandocReaderOptions` | interface | Options for the reader: `maxDepth`, the deepest nesting read. |
+| `PandocReaderOptions` | schema | Options for the reader: `maxDepth`, the deepest nesting read. |
 | `makePandocWriter` | function | Create a Pandoc JSON Writer. |
 | `sniffPandoc` | const | The Pandoc JSON sniffer for `detect`: an object with `pandoc-api-version`, `meta` and `blocks`. |
-| `PandocReaderTag`, `PandocWriterTag` | const | The Context tags for the reader and the writer. |
-| `PandocReaderLive`, `PandocWriterLive` | const | Layers providing the default reader and writer. |
+| `PandocReader`, `PandocWriter` | class | The reader and the writer as services. `layer` provides the default one, and the reader's `layerWith` one with options. |
 | `ApiVersion` | const | The `pandoc-types` API version written. |
 | `ReadableApiVersions` | const | The API versions read, by their first two numbers. |
 | `PandocDocument`, `PandocBlock`, `PandocInline`, `PandocMetaValue`, `PandocAttr`, `PandocTarget`, `PandocCitation` | schema and type | Pandoc's model in its JSON form, for working with it directly. |

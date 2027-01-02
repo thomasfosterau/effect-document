@@ -108,19 +108,19 @@ export interface OcrWord {
  * An OCR engine: recognises the words in an image, in reading order. An
  * image it cannot handle (an unsupported codec, say) may succeed with no
  * words rather than fail; a failure fails the whole read with a
- * `ParseError` whose `cause` is the {@link OcrError}.
+ * `DocumentParseError` whose `cause` is the {@link OcrError}.
  */
 export interface OcrEngineShape {
   readonly recognize: (image: OcrImage) => Effect.Effect<ReadonlyArray<OcrWord>, OcrError>;
 }
 
 /**
- * The Context tag for the OCR engine the PDF reader uses on scanned pages;
- * `PdfOcrReaderLive` builds a PDF reader from it.
+ * The OCR engine the PDF reader uses on scanned pages, as a service:
+ * `PdfReader.layerWithOcr` builds a PDF reader from it.
  */
-export const OcrEngine = Context.Service<OcrEngineShape>(
-  "@thomasfosterau/effect-document/pdf/OcrEngine",
-);
+export class OcrEngine extends Context.Service<OcrEngine, OcrEngineShape>()(
+  "@thomasfosterau/effect-document/OcrEngine",
+) {}
 
 /** The codec an image filter (full or abbreviated name) leaves the data in. */
 const codecOf = (filter: string): Option.Option<OcrCodec> =>

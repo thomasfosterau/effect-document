@@ -38,9 +38,7 @@ The writer gives every table thin borders, and a column without a width as much 
 | `RtfFeature` | type | The features the RTF profile allows, as a type. |
 | `makeRtfReader` | function | Create an RTF Reader. |
 | `sniffRtf` | const | The RTF sniffer for `detect`: text that opens with `{\rtf`. |
-| `RtfReaderTag` | const | The Context tag for the RTF reader, so a program can depend on an RTF reader and have one provided. |
-| `RtfReaderLive` | const | A Layer providing the default RTF reader for `RtfReaderTag`. |
-| `RtfWriterOptions` | interface | Options for the RTF writer. |
+| `RtfReader` | class | The reader as a service: `RtfReader.layer` provides the default one. |
+| `RtfWriterOptions` | schema | Options for the RTF writer. |
 | `makeRtfWriter` | function | Create an RTF Writer. |
-| `RtfWriterTag` | const | The Context tag for the RTF writer, so a program can depend on an RTF writer and have one provided. |
-| `RtfWriterLive` | const | A Layer providing the default RTF writer for `RtfWriterTag`. |
+| `RtfWriter` | class | The writer as a service: `RtfWriter.layer` provides the default one, and `RtfWriter.layerWith(options)` one with options. |

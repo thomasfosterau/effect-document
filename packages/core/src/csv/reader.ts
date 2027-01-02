@@ -7,6 +7,8 @@
  * normalizes the trailing newline, so text is not necessarily byte-identical).
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as Array from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Effect from "effect/Effect";
@@ -24,8 +26,8 @@ import {
   type Doc,
   document,
   type FeaturesOf,
-  makeReaderTag,
-  type ParseError,
+  type DocumentParseError,
+  makeReader,
   type Reader,
   type SheetCell,
   type PlainRow,
@@ -33,14 +35,14 @@ import {
   worksheetOfTrustedRows,
 } from "../index.ts";
 import { Csv } from "../profile/profiles.ts";
-import { optionOf, settingOr } from "../io/settings.ts";
-import { StandardDialect, type CsvDialect } from "./dialect.ts";
+import { checked, NonNegative, optionOf, setting, settingOr } from "../io/settings.ts";
+import { StandardDialect, CsvDialect } from "./dialect.ts";
 import {
   csvPrefix,
   scanSettings,
   scanStreamWith,
   scanWith,
-  type CsvScanOptions,
+  CsvScanOptions,
   type ScannedTable,
   type ScanSettings,
   type TextWindow,
@@ -62,7 +64,7 @@ import {
 export type CsvFeature = FeaturesOf<typeof Csv>;
 
 /** How raw strings become typed values. The option names follow CSVW where it has one. */
-export interface CsvInferenceOptions {
+export const CsvInferenceOptions = Schema.Struct({
   /**
    * `column` (the default): a column is numeric only if every non-null value
    * in it is a number, and boolean only if every one is a boolean; otherwise
@@ -71,25 +73,27 @@ export interface CsvInferenceOptions {
    * a column may mix types. A header row is left out of inference (see
    * `treatFirstRowAsHeader` on the reader options for how it is found).
    */
-  readonly inference?: Option.Option<"column" | "cell">;
+  inference: setting(Schema.Literals(["column", "cell"])),
   /**
    * The spellings of true and false, matched case-insensitively unless
    * `booleansCaseSensitive` is set (defaults to `["true", "false"]`). `false`
    * turns boolean inference off.
    */
-  readonly booleans?: Option.Option<readonly [truthy: string, falsy: string] | false>;
-  readonly booleansCaseSensitive?: Option.Option<boolean>;
+  booleans: setting(
+    Schema.Union([Schema.Tuple([Schema.String, Schema.String]), Schema.Literal(false)]),
+  ),
+  booleansCaseSensitive: setting(Schema.Boolean),
   /** The decimal separator of numbers (defaults to "."). */
-  readonly decimalChar?: Option.Option<string>;
+  decimalChar: setting(Schema.String),
   /**
    * The digit-group separator of numbers, such as "," for `1,234.56` (none by
    * default). Groups must be three digits; ungrouped numbers still parse.
    */
-  readonly groupChar?: Option.Option<string>;
+  groupChar: setting(Schema.String),
   /** Read a trailing `%` as a percentage: `12%` becomes 0.12. Off by default. */
-  readonly percent?: Option.Option<boolean>;
+  percent: setting(Schema.Boolean),
   /** Values read as blank cells, matched exactly (defaults to `[""]`). */
-  readonly nullValues?: Option.Option<ReadonlyArray<string>>;
+  nullValues: setting(Schema.Array(Schema.String)),
   /**
    * Whether a number must hold the digits it is written with (the default,
    * `true`): a decimal a double cannot hold, such as a 20-digit ID or
@@ -98,11 +102,14 @@ export interface CsvInferenceOptions {
    * its digits, as d3-dsv's `autoType` and uDSV do: faster on full-precision
    * floats, which then need no check, and lossy for digits past a double's.
    */
-  readonly exactNumbers?: Option.Option<boolean>;
-}
+  exactNumbers: setting(Schema.Boolean),
+});
+export type CsvInferenceOptions = typeof CsvInferenceOptions.Type;
 
 /** Options for the CSV reader: the dialect, the scan options and type inference. */
-export interface CsvReaderOptions extends CsvScanOptions, CsvInferenceOptions {
+export const CsvReaderOptions = Schema.Struct({
+  ...CsvScanOptions.fields,
+  ...CsvInferenceOptions.fields,
   /**
    * Whether the first row is the header. Unset (the default), the reader
    * sniffs it, as Python's `csv.Sniffer.has_header` does: the first row is the
@@ -113,9 +120,9 @@ export interface CsvReaderOptions extends CsvScanOptions, CsvInferenceOptions {
    * header row is read as text cells and left out of inference. (`readStream`
    * does not infer types, so it does not sniff: unset means no header there.)
    */
-  readonly treatFirstRowAsHeader?: Option.Option<boolean>;
+  treatFirstRowAsHeader: setting(Schema.Boolean),
   /** The CSV dialect to parse with (defaults to StandardDialect). */
-  readonly dialect?: Option.Option<CsvDialect>;
+  dialect: setting(CsvDialect),
   /**
    * Infer cell types from string values: numbers, booleans and null values
    * (-> blank cells), shaped by the {@link CsvInferenceOptions}. Set to false to
@@ -128,9 +135,9 @@ export interface CsvReaderOptions extends CsvScanOptions, CsvInferenceOptions {
    * still lose their written form: `1.10` reads as 1.1 and `1e3` as 1000.
    * With `treatFirstRowAsHeader: false`, a numeric first row is read as numbers.
    */
-  readonly inferTypes?: Option.Option<boolean>;
+  inferTypes: setting(Schema.Boolean),
   /** Name of the produced worksheet (defaults to "Sheet1"). */
-  readonly sheetName?: Option.Option<string>;
+  sheetName: setting(Schema.String),
   /**
    * A preview read: read at most this many records after `skipRows`,
    * a header row counting as one, and none of the rest of the input. When
@@ -138,8 +145,9 @@ export interface CsvReaderOptions extends CsvScanOptions, CsvInferenceOptions {
    * `isTruncated`), so a preview never passes for the whole file. Types are
    * inferred, and the header sniffed, from the rows read. Unset reads all.
    */
-  readonly maxRows?: Option.Option<number>;
-}
+  maxRows: setting(NonNegative),
+});
+export type CsvReaderOptions = typeof CsvReaderOptions.Type;
 
 /** {@link CsvInferenceOptions} with every default filled in. */
 interface InferenceSettings {
@@ -635,7 +643,7 @@ const scanTable = (
   text: string,
   options: ReaderSettings,
   classifier: Classifier,
-): Effect.Effect<ScannedTable, ParseError> =>
+): Effect.Effect<ScannedTable, DocumentParseError> =>
   // a header to sniff: scan headerless, then sniff from the types
   Effect.map(scanWith(text, options.dialect, options), (scanned) => {
     const first = scanned.rows[0];
@@ -648,7 +656,8 @@ const scanTable = (
   });
 
 /** Create a CSV Reader with the given options baked in. */
-export const makeCsvReader = (options: CsvReaderOptions = {}): Reader<CsvFeature> => {
+export const makeCsvReader = (given: CsvReaderOptions = {}): Reader<CsvFeature> => {
+  const options = checked(CsvReaderOptions, given);
   const settings = readerSettings(options);
   const sheetName = settingOr(options.sheetName, "Sheet1");
   const classifier = makeClassifier(settings);
@@ -661,7 +670,10 @@ export const makeCsvReader = (options: CsvReaderOptions = {}): Reader<CsvFeature
     trustAs<CsvFeature>(document([worksheetOfTrustedRows(sheetName, rows)]));
 
   /** A preview read: the first `maxRows` records only, the document marked when more followed. */
-  const readFirst = (input: Content, maxRows: number): Effect.Effect<Doc<CsvFeature>, ParseError> =>
+  const readFirst = (
+    input: Content,
+    maxRows: number,
+  ): Effect.Effect<Doc<CsvFeature>, DocumentParseError> =>
     Effect.suspend(() => {
       const records = Math.max(0, Math.floor(maxRows));
       const prefix = csvPrefix(windowOf(input), settings.dialect, settings, records);
@@ -670,13 +682,13 @@ export const makeCsvReader = (options: CsvReaderOptions = {}): Reader<CsvFeature
       );
     });
 
-  const read = (input: Content): Effect.Effect<Doc<CsvFeature>, ParseError> =>
+  const read = (input: Content): Effect.Effect<Doc<CsvFeature>, DocumentParseError> =>
     Option.match(optionOf(options.maxRows), {
       onNone: () => readAll(input),
       onSome: (maxRows) => readFirst(input, maxRows),
     });
 
-  const readAll = (input: Content): Effect.Effect<Doc<CsvFeature>, ParseError> =>
+  const readAll = (input: Content): Effect.Effect<Doc<CsvFeature>, DocumentParseError> =>
     Effect.suspend(() => {
       const source = contentToText(input);
       return Option.match(
@@ -689,7 +701,7 @@ export const makeCsvReader = (options: CsvReaderOptions = {}): Reader<CsvFeature
     });
 
   /** The general path: scan, then type by column, then build. */
-  const generalRead = (source: string): Effect.Effect<Doc<CsvFeature>, ParseError> =>
+  const generalRead = (source: string): Effect.Effect<Doc<CsvFeature>, DocumentParseError> =>
     pipe(
       scanTable(source, settings, classifier),
       Effect.map(({ headers, rows }) => {
@@ -703,10 +715,10 @@ export const makeCsvReader = (options: CsvReaderOptions = {}): Reader<CsvFeature
       }),
     );
 
-  const readStream = (input: Content): Stream.Stream<ReadonlyArray<string>, ParseError> =>
+  const readStream = (input: Content): Stream.Stream<ReadonlyArray<string>, DocumentParseError> =>
     scanStreamWith(Stream.make(contentToText(input)), settings.dialect, settings);
 
-  return { format: "csv", profile: Csv, read, readStream: Option.some(readStream) };
+  return makeReader({ format: "csv", profile: Csv, read, readStream: Option.some(readStream) });
 };
 
 /** A typed CSV value, as {@link readCsvRows} returns it: `null` for a null spelling. */
@@ -727,7 +739,7 @@ export interface CsvRows {
  * the reader's options and finds the header and every value's type as `read`
  * does (a value here is the `value` of the cell `read` gives, `null` for a
  * blank and the text itself for a text cell); `inferTypes: false` keeps every
- * value a string. Fails with the reader's `ParseError`s.
+ * value a string. Fails with the reader's `DocumentParseError`s.
  *
  * @example
  * ```ts
@@ -741,7 +753,7 @@ export interface CsvRows {
 export const readCsvRows = (
   text: string,
   options: CsvReaderOptions = {},
-): Effect.Effect<CsvRows, ParseError> =>
+): Effect.Effect<CsvRows, DocumentParseError> =>
   Effect.suspend(() => {
     const settings = readerSettings(options);
     const classifier = makeClassifier(settings);
@@ -760,7 +772,7 @@ const generalRows = (
   text: string,
   options: ReaderSettings,
   classifier: Classifier,
-): Effect.Effect<CsvRows, ParseError> =>
+): Effect.Effect<CsvRows, DocumentParseError> =>
   Effect.map(scanTable(text, options, classifier), ({ headers, rows }) => ({
     headers,
     rows: typedValues(rows, options, classifier),
@@ -781,12 +793,14 @@ const typedValues = (
   return rows.map((row) => row.map((raw, index) => (columnValue[index] ?? asText)(raw)));
 };
 
-/** Context tag for dependency-injection style usage. */
-export const CsvReaderTag = makeReaderTag<CsvFeature>("csv");
+/** A CSV reader, as a service: a program that depends on it can have one provided. */
+export class CsvReader extends Context.Service<CsvReader, Reader<CsvFeature>>()(
+  "@thomasfosterau/effect-document/CsvReader",
+) {
+  /** The CSV reader with its default options. */
+  static readonly layer = Layer.sync(CsvReader, () => makeCsvReader());
 
-/** Layer providing a CSV Reader with default options. */
-export const CsvReaderLive = Layer.succeed(CsvReaderTag, makeCsvReader());
-
-/** Layer providing a CSV Reader with custom options. */
-export const makeCsvReaderLayer = (options?: CsvReaderOptions) =>
-  Layer.succeed(CsvReaderTag, makeCsvReader(options));
+  /** A CSV reader with `options`. */
+  static readonly layerWith = (options: CsvReaderOptions): Layer.Layer<CsvReader> =>
+    Layer.sync(CsvReader, () => makeCsvReader(options));
+}

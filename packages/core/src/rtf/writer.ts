@@ -10,6 +10,8 @@
  * groups (`{\b ...}`), which keeps the on/off bookkeeping trivial.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -27,33 +29,33 @@ import {
   isNodeIn,
   logDiagnostics,
   makeWriter,
-  makeWriterTag,
   type Table,
   text,
-  type WriteError,
+  type DocumentWriteError,
   type Writer,
 } from "../index.ts";
 import { Rtf, type RtfFeature } from "./profile.ts";
 import { renderTable } from "./tableWriter.ts";
-import { optionOf, settingOr } from "../io/settings.ts";
+import { checked, NonNegative, optionOf, Positive, setting, settingOr } from "../io/settings.ts";
 
 /** Options for the RTF writer. Lengths are in twips (1/1440 inch). */
-export interface RtfWriterOptions {
+export const RtfWriterOptions = Schema.Struct({
   /** The line ending written after the header and each paragraph. Default `"\n"`. */
-  readonly lineEnding?: Option.Option<"\n" | "\r\n">;
+  lineEnding: setting(Schema.Literals(["\n", "\r\n"])),
   /** The default (body) font's name. Default `"Helvetica"`. */
-  readonly font?: Option.Option<string>;
+  font: setting(Schema.String),
   /** The default font size, in points. Default 12. */
-  readonly fontSize?: Option.Option<number>;
+  fontSize: setting(Positive),
   /** Paper size (`\paperw`, `\paperh`); omitted, the reader's default applies. */
-  readonly paperWidth?: Option.Option<number>;
-  readonly paperHeight?: Option.Option<number>;
+  paperWidth: setting(Positive),
+  paperHeight: setting(Positive),
   /** Page margins (`\margl`, `\margr`, `\margt`, `\margb`). */
-  readonly marginLeft?: Option.Option<number>;
-  readonly marginRight?: Option.Option<number>;
-  readonly marginTop?: Option.Option<number>;
-  readonly marginBottom?: Option.Option<number>;
-}
+  marginLeft: setting(NonNegative),
+  marginRight: setting(NonNegative),
+  marginTop: setting(NonNegative),
+  marginBottom: setting(NonNegative),
+});
+export type RtfWriterOptions = typeof RtfWriterOptions.Type;
 
 // The node types the profile allows. Branches over these use the exhaustive
 // `Match.valueTags`, so a feature added to the profile but not to the writer
@@ -248,11 +250,12 @@ const footDiagnostics = (blocks: ReadonlyArray<Block>): ReadonlyArray<Diagnostic
 };
 
 /** Create an RTF Writer. */
-export const makeRtfWriter = (options: RtfWriterOptions = {}): Writer<RtfFeature> => {
+export const makeRtfWriter = (given: RtfWriterOptions = {}): Writer<RtfFeature> => {
+  const options = checked(RtfWriterOptions, given);
   const eol = settingOr(options.lineEnding, "\n");
   const bodySize = Math.round(settingOr(options.fontSize, 12) * 2);
   const textWidth = textWidthOf(options);
-  const write = (doc: Doc<RtfFeature>): Effect.Effect<Content, WriteError> =>
+  const write = (doc: Doc<RtfFeature>): Effect.Effect<Content, DocumentWriteError> =>
     Effect.sync(() => {
       const body = renderBlocks(
         doc.blocks,
@@ -264,7 +267,14 @@ export const makeRtfWriter = (options: RtfWriterOptions = {}): Writer<RtfFeature
   return makeWriter("rtf", Rtf, write);
 };
 
-/** The Context tag for the RTF writer, so a program can depend on an RTF writer and have one provided. */
-export const RtfWriterTag = makeWriterTag<RtfFeature>("rtf");
-/** A Layer providing the default RTF writer for {@link RtfWriterTag}. */
-export const RtfWriterLive = Layer.succeed(RtfWriterTag, makeRtfWriter());
+/** An RTF writer, as a service: a program that depends on it can have one provided. */
+export class RtfWriter extends Context.Service<RtfWriter, Writer<RtfFeature>>()(
+  "@thomasfosterau/effect-document/RtfWriter",
+) {
+  /** The RTF writer with its default options. */
+  static readonly layer = Layer.sync(RtfWriter, () => makeRtfWriter());
+
+  /** An RTF writer with `options`. */
+  static readonly layerWith = (options: RtfWriterOptions): Layer.Layer<RtfWriter> =>
+    Layer.sync(RtfWriter, () => makeRtfWriter(options));
+}

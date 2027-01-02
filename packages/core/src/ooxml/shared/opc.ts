@@ -6,6 +6,7 @@
  * relationships on the way in, and zip a set of parts on the way out.
  */
 
+import * as Schema from "effect/Schema";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -14,7 +15,7 @@ import type { ParseError as XmlSyntaxError } from "@thomasfosterau/effect-parse"
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { findChildren, getAttr, parseXmlResult, type XmlElement } from "./xml.ts";
-import { settingOr } from "../../io/settings.ts";
+import { NonNegative, setting, settingOr } from "../../io/settings.ts";
 
 /** A resolved relationship from a `.rels` file. */
 export interface Relationship {
@@ -67,14 +68,15 @@ export const relsPartOf = (partPath: string): string => {
  * {@link DEFAULT_OPC_LIMITS} value. The names and defaults match iWork's
  * `BundleLimits`, so every zip-based format is configured the same way.
  */
-export interface OpcLimits {
+export const OpcLimits = Schema.Struct({
   /** The most entries the zip may list. Defaults to 10,000. */
-  readonly maxEntries?: Option.Option<number>;
+  maxEntries: setting(NonNegative),
   /** The largest uncompressed size of any one part read. Defaults to 256 MiB. */
-  readonly maxEntrySize?: Option.Option<number>;
+  maxEntrySize: setting(NonNegative),
   /** The most uncompressed bytes inflated for the parts read, in total. Defaults to 512 MiB. */
-  readonly maxTotalSize?: Option.Option<number>;
-}
+  maxTotalSize: setting(NonNegative),
+});
+export type OpcLimits = typeof OpcLimits.Type;
 
 /** {@link OpcLimits} with every limit filled in. */
 export interface ResolvedOpcLimits {

@@ -238,13 +238,13 @@ const deepTables = (depth: number) => {
 const nestedDocx = (count: number) => makeDocxWriter().write(doc([nestedTables(count)]));
 
 describe("DOCX nesting limit", () => {
-  it.effect("tables nested past maxDepth fail with a LimitExceeded ParseError", () =>
+  it.effect("tables nested past maxDepth fail with a LimitExceeded DocumentParseError", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
         makeDocxReader({ maxDepth: Option.some(10) }).read(yield* nestedDocx(10)),
       );
       expect(error).toMatchObject({
-        _tag: "ParseError",
+        _tag: "DocumentParseError",
         format: "docx",
         code: Option.some("LimitExceeded"),
       });

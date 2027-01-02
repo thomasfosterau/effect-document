@@ -46,11 +46,11 @@ const program = Effect.gen(function* () {
 });
 ```
 
-`trustAs` asserts a document's profile without checking it; use a profile's `validate` (or `narrow`) on documents you did not build yourself. Each namespace's `format` plugs into `convert`, and converting between them reports what the target cannot hold: DOCX → PPTX wraps loose prose into a single slide, unless `transform: Option.some(toSlides)` splits it at its headings (see [Slides from prose](guide.md#slides-from-prose)). A missing or malformed part fails with a `ParseError` whose `cause` says which.
+`trustAs` asserts a document's profile without checking it; use a profile's `validate` (or `narrow`) on documents you did not build yourself. Each namespace's `format` plugs into `convert`, and converting between them reports what the target cannot hold: DOCX → PPTX wraps loose prose into a single slide, unless `transform: Option.some(toSlides)` splits it at its headings (see [Slides from prose](guide.md#slides-from-prose)). A missing or malformed part fails with a `DocumentParseError` whose `cause` says which.
 
 Every option is an `Option`: `makeXlsxReader({ maxRows: Option.some(100) })`, and one left out keeps its default.
 
-Every reader takes a `limits` option against zip bombs: `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed part read (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `none` keeps its default. Parts are inflated only when read, after their declared size is checked, so a zip bomb fails with a `ParseError` whose `code` is `"LimitExceeded"`. The names, defaults and messages are the same as the iWork readers' `limits`.
+Every reader takes a `limits` option against zip bombs: `maxEntries`, the most zip entries (default 10,000); `maxEntrySize`, the largest uncompressed part read (256 MiB); and `maxTotalSize`, the most uncompressed bytes inflated in total (512 MiB). A limit left out or `none` keeps its default. Parts are inflated only when read, after their declared size is checked, so a zip bomb fails with a `DocumentParseError` whose `code` is `"LimitExceeded"`. The names, defaults and messages are the same as the iWork readers' `limits`.
 
 The XLSX entry also exports its A1-notation helpers (`parseA1`, `parseA1Range`, `toA1`, `indexToCol`, `colToIndex`) and the SpreadsheetML cell codec.
 
@@ -82,7 +82,7 @@ The root entry exports the three namespaces `Xlsx`, `Docx` and `Pptx`; each subp
 | `escapeAttr` | function | Escape an attribute value for XML |
 | `unescapeXml` | function | Unescape XML text content and attribute values |
 | `XmlElement` | interface | A parsed XML element |
-| `parseXmlResult` | function | Parse an XML document into its root element, or a `ParseError` that points at the problem (line, column and what was expected). |
+| `parseXmlResult` | function | Parse an XML document into its root element, or a `DocumentParseError` that points at the problem (line, column and what was expected). |
 | `parseXml` | function | Parse an XML document and return its root element. |
 | `findChild` | function | The first direct child with the given local name, if there is one |
 | `findChildren` | function | Find all direct children with the given local name |
@@ -101,19 +101,15 @@ The root entry exports the three namespaces `Xlsx`, `Docx` and `Pptx`; each subp
 | `XlsxRead` | const | What the XLSX reader produces. |
 | `XlsxReadFeature` | type | The features of `XlsxRead`, what the XLSX reader produces, as a type. |
 | `SpreadsheetFeature` | type | The XLSX reader's features under their old name. |
-| `XlsxReaderOptions` | interface | Options for the XLSX reader. |
+| `XlsxReaderOptions` | schema | Options for the XLSX reader. |
 | `DEFAULT_MAX_CELLS` | const | The default `XlsxReaderOptions.maxCells`. |
 | `makeXlsxReader` | function | Create an XLSX Reader with the given options baked in. |
 | `sniffXlsx` | const | The XLSX sniffer for `detect`: a zip whose main part is a SpreadsheetML workbook. |
-| `XlsxReaderTag` | const | Context tag for dependency-injection style usage. |
-| `XlsxReaderLive` | const | Layer providing an XLSX Reader with default options. |
-| `makeXlsxReaderLayer` | function | Layer providing an XLSX Reader with custom options. |
+| `XlsxReader` | class | The reader as a service: `XlsxReader.layer` provides the default one, and `XlsxReader.layerWith(options)` one with options. |
 | `sanitizeSheetNames` | function | Make sheet names Excel accepts, deterministically. |
-| `XlsxWriterOptions` | interface | Options for the XLSX writer. |
+| `XlsxWriterOptions` | schema | Options for the XLSX writer. |
 | `makeXlsxWriter` | function | Create an XLSX Writer with the given options baked in. |
-| `XlsxWriterTag` | const | Context tag for dependency-injection style usage. |
-| `XlsxWriterLive` | const | Layer providing an XLSX Writer with default options. |
-| `makeXlsxWriterLayer` | function | Layer providing an XLSX Writer with custom options. |
+| `XlsxWriter` | class | The writer as a service: `XlsxWriter.layer` provides the default one, and `XlsxWriter.layerWith(options)` one with options. |
 
 ### `@thomasfosterau/effect-document/ooxml/docx`
 
@@ -126,15 +122,13 @@ The root entry exports the three namespaces `Xlsx`, `Docx` and `Pptx`; each subp
 | `docxFeatures` | const | The features the DOCX profile allows, as a list. |
 | `Docx` | const | The DOCX (WordprocessingML) profile. |
 | `DocxFeature` | type | The features the DOCX profile allows, as a type. |
-| `DocxReaderOptions` | interface | Options for the DOCX reader. |
+| `DocxReaderOptions` | schema | Options for the DOCX reader. |
 | `makeDocxReader` | function | Create a DOCX Reader. |
 | `sniffDocx` | const | The DOCX sniffer for `detect`: a zip whose main part is a WordprocessingML document. |
-| `DocxReaderTag` | const | The Context tag for the DOCX reader, so a program can depend on a DOCX reader and have one provided. |
-| `DocxReaderLive` | const | A Layer providing the default DOCX reader for `DocxReaderTag`. |
-| `DocxWriterOptions` | interface | Options for the DOCX writer. |
+| `DocxReader` | class | The reader as a service: `DocxReader.layer` provides the default one, and `DocxReader.layerWith(options)` one with options. |
+| `DocxWriterOptions` | schema | Options for the DOCX writer. |
 | `makeDocxWriter` | function | Create a DOCX Writer. |
-| `DocxWriterTag` | const | The Context tag for the DOCX writer, so a program can depend on a DOCX writer and have one provided. |
-| `DocxWriterLive` | const | A Layer providing the default DOCX writer for `DocxWriterTag`. |
+| `DocxWriter` | class | The writer as a service: `DocxWriter.layer` provides the default one, and `DocxWriter.layerWith(options)` one with options. |
 
 ### `@thomasfosterau/effect-document/ooxml/pptx`
 
@@ -150,12 +144,10 @@ The root entry exports the three namespaces `Xlsx`, `Docx` and `Pptx`; each subp
 | `TITLE_PLACEHOLDER_TYPES` | const | The placeholder types whose text is a slide's title, which the reader takes as headers. |
 | `PptxRead` | const | What the PPTX reader produces: `Pptx` plus `deck.layout`, the name of a slide's layout. |
 | `PptxReadFeature` | type | The features of `PptxRead`, what the PPTX reader produces, as a type. |
-| `PptxReaderOptions` | interface | Options for the PPTX reader. |
+| `PptxReaderOptions` | schema | Options for the PPTX reader. |
 | `makePptxReader` | function | Create a PPTX Reader. |
 | `sniffPptx` | const | The PPTX sniffer for `detect`: a zip whose main part is a PresentationML presentation. |
-| `PptxReaderTag` | const | The Context tag for the PPTX reader, so a program can depend on a PPTX reader and have one provided. |
-| `PptxReaderLive` | const | A Layer providing the default PPTX reader for `PptxReaderTag`. |
-| `PptxWriterOptions` | interface | Options for the PPTX writer. |
+| `PptxReader` | class | The reader as a service: `PptxReader.layer` provides the default one, and `PptxReader.layerWith(options)` one with options. |
+| `PptxWriterOptions` | schema | Options for the PPTX writer. |
 | `makePptxWriter` | function | Create a PPTX Writer. |
-| `PptxWriterTag` | const | The Context tag for the PPTX writer, so a program can depend on a PPTX writer and have one provided. |
-| `PptxWriterLive` | const | A Layer providing the default PPTX writer for `PptxWriterTag`. |
+| `PptxWriter` | class | The writer as a service: `PptxWriter.layer` provides the default one, and `PptxWriter.layerWith(options)` one with options. |

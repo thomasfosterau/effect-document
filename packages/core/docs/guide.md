@@ -218,7 +218,24 @@ Each loss entry says where it was (`path`: block indexes from the document's top
 
 Readers and writers report what they meet along the way as **diagnostics**: a `Diagnostic` has the `format`, the `stage` (`read` or `write`), a stable `code` (`xlsx.nonFiniteNumber` for a `NaN` written as `#NUM!`, `xlsx.sheetRenamed` for a sheet name Excel refuses, `docx.contentSkipped`, `pptx.contentSkipped` and `rtf.contentSkipped` for each kind of content those readers leave out, such as charts or comments, `pdf.unreadableText` for characters a PDF gives no text for, `iwork.componentSkipped` for a component a lenient iWork read skipped, `iwork.unknownFormatVersion` for an iWork document from a version the reader has not been checked against), a `severity` (a loss severity; or, when nothing was lost, `repaired` for malformed input read anyway, or `notice` for something worth knowing), a `path` and a `detail`. Each is a warning log record annotated with the diagnostic (`logDiagnostic`, under `DIAGNOSTIC_ANNOTATION`), so no signature changes: `convert` gathers them into `loss.diagnostics`, and any diagnostic but a `repaired` or `notice` one (`losesNothing`) makes the report lossy and fails `onLoss: Option.some("fail")` (one from the writer is known only once it has run, but no content is returned). A direct `reader.read` or `writer.write` call shows them through the app's loggers; `collectDiagnostics(effect)` returns them beside the result. A `MinimumLogLevel` above `Warn` filters them out before any logger, `convert`'s included.
 
-Failures are tagged errors in the error channel: `ParseError` (with the format, a `code` saying what kind of failure it is, and where known a source position), `WriteError`, `ProfileViolation` and `ConversionError` (a format with no reader or writer, or a loss under `onLoss: Option.some("fail")`). Every reader and writer is also available as a Context tag with a default `Layer` (`CsvReaderTag` / `CsvReaderLive`, …) for programs that inject them. A `ParseError`'s `code` is the same across readers: `InvalidContainer` (not a zip), `WrongFormat` (another format's file), `MissingPart`, `Encrypted`, `MalformedXml`, `MalformedBinary`, `MalformedText`, `LimitExceeded` (a configured limit, not malformed input) or `Unsupported`; its `position` can name a package `part`, a byte `offset`, an iWork `component` and `object`, or a `sheet` and `cell`, besides `row` and `column`. Each of these is an `Option`, and so are `code`, `position` and a `ConversionError`'s `loss`: `Option.flatMap(error.position, (p) => p.row)`. An error's `cause` is JavaScript's own `Error` property, so it stays a plain value, `undefined` when there is none.
+Failures are tagged errors in the error channel: `DocumentParseError` (with the format, a `code` saying what kind of failure it is, and where known a source position), `DocumentWriteError`, `ProfileViolation` and `ConversionError` (a format with no reader or writer, or a loss under `onLoss: Option.some("fail")`). A `DocumentParseError`'s `code` is the same across readers: `InvalidContainer` (not a zip), `WrongFormat` (another format's file), `MissingPart`, `Encrypted`, `MalformedXml`, `MalformedBinary`, `MalformedText`, `LimitExceeded` (a configured limit, not malformed input) or `Unsupported`; its `position` can name a package `part`, a byte `offset`, an iWork `component` and `object`, or a `sheet` and `cell`, besides `row` and `column`. Each of these is an `Option`, and so are `code`, `position` and a `ConversionError`'s `loss`: `Option.flatMap(error.position, (p) => p.row)`. An error's `cause` is JavaScript's own `Error` property, so it stays a plain value, `undefined` when there is none.
+
+### Services, options and tracing
+
+Each reader and writer is also a service, for programs that have them provided: `CsvReader`, `XlsxWriter` and so on, with a `layer` for the default options and `layerWith` for others.
+
+```ts
+const rows = Effect.gen(function* () {
+  const reader = yield* Csv.CsvReader;
+  return yield* reader.read(input);
+});
+
+rows.pipe(Effect.provide(Csv.CsvReader.layerWith({ inferTypes: Option.some(false) })));
+```
+
+The options are schemas of the same name as their type. They are checked when a reader or writer is made, so a negative limit throws there and not in the middle of a read. They also decode from plain JSON, which suits a configuration file: `Schema.decodeUnknownEffect(Csv.CsvReaderOptions)({ maxRows: 100 })`.
+
+Every read and write has its own span, such as `csv.read` or `xlsx.write`, with the format and the size of the content as attributes (`document.format`, and `document.bytes` or `document.characters`).
 
 ### Slides from prose
 
@@ -269,7 +286,7 @@ const program = Effect.gen(function* () {
 
 For text whose separator isn't known, `Csv.sniffDialect(text)` reads the first 64 KiB and returns `CsvReaderOptions` for it: the separator (comma, semicolon, tab or pipe), the line break, how many preamble lines to skip, and whether the first row is a header (the reader's own rule). It also gives a confidence and an evidence string. A line the sample cuts off isn't judged, so the options it returns read the whole file as they read the sample.
 
-For bytes whose text encoding isn't known, `detectEncoding` (from `/encoding`) looks at the first 64 KiB. A byte-order mark settles it; otherwise UTF-16 is told by its zero bytes, then UTF-8 if the sample is valid UTF-8, and Windows-1252 if it is not. The guess comes with a `confidence` and an `evidence` string ("not valid UTF-8 at byte 312; read as Windows-1252") for a UI to show and the user to override. `decodeText(content, { encoding })` then decodes with that encoding, or the detected one, strictly: a byte the encoding doesn't define fails with a `ParseError` (code `MalformedText`, at its byte offset) rather than becoming U+FFFD. Hand the `Text` it gives to any text reader. `contentToText` and the readers still decode bytes as UTF-8; this is the opt-in path.
+For bytes whose text encoding isn't known, `detectEncoding` (from `/encoding`) looks at the first 64 KiB. A byte-order mark settles it; otherwise UTF-16 is told by its zero bytes, then UTF-8 if the sample is valid UTF-8, and Windows-1252 if it is not. The guess comes with a `confidence` and an `evidence` string ("not valid UTF-8 at byte 312; read as Windows-1252") for a UI to show and the user to override. `decodeText(content, { encoding })` then decodes with that encoding, or the detected one, strictly: a byte the encoding doesn't define fails with a `DocumentParseError` (code `MalformedText`, at its byte offset) rather than becoming U+FFFD. Hand the `Text` it gives to any text reader. `contentToText` and the readers still decode bytes as UTF-8; this is the opt-in path.
 
 ```ts
 import { bytes } from "@thomasfosterau/effect-document";

@@ -393,7 +393,7 @@ describe("pandoc errors", () => {
   ] as const)("%s fails with a typed error", ([, input, code]) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(makePandocReader().read(text(input)));
-      expect(error).toMatchObject({ _tag: "ParseError", format: "pandoc-json" });
+      expect(error).toMatchObject({ _tag: "DocumentParseError", format: "pandoc-json" });
       expect(error.code).toEqual(Option.some(code));
     }),
   );

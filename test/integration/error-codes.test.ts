@@ -1,5 +1,5 @@
 /**
- * Every reader classifies its failures with the same `ParseError` codes,
+ * Every reader classifies its failures with the same `DocumentParseError` codes,
  * so a caller can branch on `code` instead of the message, and a
  * failure's `position` says where it happened when the reader knows.
  */
@@ -14,9 +14,9 @@ import {
   bytes,
   type Content,
   type Document,
-  type ParseError,
+  type DocumentParseError,
   type ParseErrorCode,
-  type WriteError,
+  type DocumentWriteError,
   document,
   para,
   str,
@@ -33,7 +33,7 @@ import { makeXlsxReader } from "@thomasfosterau/effect-document/ooxml/xlsx";
 
 /** A reader's failure for `input`. */
 const failure = (
-  reader: { readonly read: (c: Content) => Effect.Effect<Document, ParseError> },
+  reader: { readonly read: (c: Content) => Effect.Effect<Document, DocumentParseError> },
   input: Content,
 ) => Effect.flip(reader.read(input));
 
@@ -45,7 +45,7 @@ const DOCX = makeDocxWriter().write(trustAs(document([para([str("hi")])])));
 
 /** A reader's failure for the package `input` writes. */
 const failureOf = <E>(
-  reader: { readonly read: (c: Content) => Effect.Effect<Document, ParseError> },
+  reader: { readonly read: (c: Content) => Effect.Effect<Document, DocumentParseError> },
   input: Effect.Effect<Content, E>,
 ) => Effect.flatMap(input, (content) => failure(reader, content));
 
@@ -82,7 +82,11 @@ const TRUNCATED = Effect.map(DOCX, (docx) =>
 );
 
 const CASES: ReadonlyArray<
-  readonly [string, () => Effect.Effect<ParseError, Document | WriteError>, ParseErrorCode]
+  readonly [
+    string,
+    () => Effect.Effect<DocumentParseError, Document | DocumentWriteError>,
+    ParseErrorCode,
+  ]
 > = [
   [
     "OOXML: bytes that aren't a zip",
@@ -140,11 +144,11 @@ const CASES: ReadonlyArray<
   ],
 ];
 
-describe("ParseError codes", () => {
+describe("DocumentParseError codes", () => {
   it.effect.each(CASES)("%s", ([, fail, code]) =>
     Effect.gen(function* () {
       const error = yield* fail();
-      expect(error._tag).toBe("ParseError");
+      expect(error._tag).toBe("DocumentParseError");
       expect(error.code).toEqual(Option.some(code));
     }),
   );

@@ -6,6 +6,7 @@
  * objects (a partial one) is read as the text of its slide components.
  */
 
+import * as Context from "effect/Context";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,9 +22,9 @@ import {
   type FeaturesOf,
   type Format,
   logDiagnostic,
-  makeReaderTag,
   Para,
-  type ParseError,
+  type DocumentParseError,
+  makeReader,
   type Reader,
   Slide,
   SlideShow,
@@ -38,7 +39,7 @@ import { readImages, reportMalformed, tolerantly } from "./placed.ts";
 import {
   attempt,
   eachComponent,
-  type IworkReaderOptions,
+  IworkReaderOptions,
   loadObjects,
   openInput,
   reportFormatVersion,
@@ -52,9 +53,9 @@ export { sniffKeynote } from "./sniff.ts";
 import { TSWP_STORAGE_ARCHIVE } from "./registry.ts";
 import { makeTableReader, noLosses, reportTableLosses, TABLE_TYPES } from "./tables.ts";
 import { storageParagraphs } from "./text.ts";
-import { settingOr } from "../io/settings.ts";
+import { checked, settingOr } from "../io/settings.ts";
 
-export type { IworkReaderOptions } from "./read.ts";
+export { IworkReaderOptions } from "./read.ts";
 
 /** The features the Keynote profile allows, as a list. */
 export const keynoteFeatures = [
@@ -114,7 +115,7 @@ const componentSlides = (
   bundle: IworkBundle,
   paths: ReadonlyArray<string>,
   options: IworkReaderOptions,
-): Effect.Effect<ReadonlyArray<Slide>, ParseError> =>
+): Effect.Effect<ReadonlyArray<Slide>, DocumentParseError> =>
   Effect.map(
     eachComponent(
       "keynote",
@@ -153,8 +154,9 @@ const report = (
   });
 
 /** Create a Keynote Reader. A component that fails to decode fails the read unless `lenient`. */
-export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<KeynoteFeature> => {
-  const read = (input: Content): Effect.Effect<Doc<KeynoteFeature>, ParseError> =>
+export const makeKeynoteReader = (given: IworkReaderOptions = {}): Reader<KeynoteFeature> => {
+  const options = checked(IworkReaderOptions, given);
+  const read = (input: Content): Effect.Effect<Doc<KeynoteFeature>, DocumentParseError> =>
     Effect.gen(function* () {
       const bundle = yield* openInput("keynote", input, options);
       yield* reportFormatVersion("keynote", bundle);
@@ -234,7 +236,7 @@ export const makeKeynoteReader = (options: IworkReaderOptions = {}): Reader<Keyn
         ),
       );
     });
-  return { format: "keynote", profile: Keynote, read, readStream: Option.none() };
+  return makeReader({ format: "keynote", profile: Keynote, read, readStream: Option.none() });
 };
 
 /** The Keynote profile (alias of {@link Keynote}). */
@@ -252,7 +254,14 @@ export const format: Format<KeynoteFeature> = {
   writer: Option.none(),
 };
 
-/** The Context tag for the Keynote reader, so a program can depend on a Keynote reader and have one provided. */
-export const KeynoteReaderTag = makeReaderTag<KeynoteFeature>("keynote");
-/** A Layer providing the default Keynote reader for {@link KeynoteReaderTag}. */
-export const KeynoteReaderLive = Layer.succeed(KeynoteReaderTag, makeKeynoteReader());
+/** A Keynote reader, as a service: a program that depends on it can have one provided. */
+export class KeynoteReader extends Context.Service<KeynoteReader, Reader<KeynoteFeature>>()(
+  "@thomasfosterau/effect-document/KeynoteReader",
+) {
+  /** The Keynote reader with its default options. */
+  static readonly layer = Layer.sync(KeynoteReader, () => makeKeynoteReader());
+
+  /** A Keynote reader with `options`. */
+  static readonly layerWith = (options: IworkReaderOptions): Layer.Layer<KeynoteReader> =>
+    Layer.sync(KeynoteReader, () => makeKeynoteReader(options));
+}

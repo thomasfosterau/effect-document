@@ -15,12 +15,7 @@ import { makePandocWriter } from "./writer.ts";
 
 export * from "./ast.ts";
 export * from "./profile.ts";
-export {
-  makePandocReader,
-  PandocReaderLive,
-  type PandocReaderOptions,
-  PandocReaderTag,
-} from "./reader.ts";
+export { makePandocReader, PandocReader, PandocReaderOptions } from "./reader.ts";
 export * from "./sniff.ts";
 export * from "./writer.ts";
 

@@ -1,6 +1,6 @@
 /**
  * Mutation fuzzing: every reader, fed seeded mutations of a valid file
- * of its format, ends in `Success` or a typed `ParseError`, never a defect.
+ * of its format, ends in `Success` or a typed `DocumentParseError`, never a defect.
  * Zip-based formats are mutated inside an entry (the XML or IWA), not in the
  * zip's own bytes, so the corruption reaches the reader rather than the CRC
  * check. A failing case names its format, seed and mutation, so it replays.
@@ -29,7 +29,7 @@ import {
   header,
   link,
   para,
-  type ParseError,
+  type DocumentParseError,
   slide,
   slideShow,
   str,
@@ -136,7 +136,7 @@ const bytesOf = (content: Content): Uint8Array =>
 
 interface Case {
   readonly format: string;
-  readonly read: (c: Content) => Effect.Effect<Document, ParseError>;
+  readonly read: (c: Content) => Effect.Effect<Document, DocumentParseError>;
   /** A valid file of the format; a failure to make it is a defect of the test. */
   readonly sample: Effect.Effect<Uint8Array, never, FileSystem.FileSystem | Path.Path>;
   /** Whether to mutate inside a zip entry. */
@@ -252,7 +252,7 @@ const defectAt = (current: Case, sample: Uint8Array, seed: number) => {
 layer(NodeServices.layer)((it) => {
   describe("mutation fuzzing", () => {
     it.effect.each(CASES)(
-      "$format: every mutated input reads or fails with a ParseError",
+      "$format: every mutated input reads or fails with a DocumentParseError",
       (current) =>
         Effect.gen(function* () {
           const sample = yield* current.sample;

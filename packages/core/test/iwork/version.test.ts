@@ -7,7 +7,7 @@ import {
   bytes,
   collectDiagnostics,
   lossReport,
-  type ParseError,
+  type DocumentParseError,
 } from "@thomasfosterau/effect-document";
 import { chunk } from "../../src/iwork/iwa.ts";
 import * as Keynote from "../../src/iwork/keynote.ts";
@@ -40,7 +40,7 @@ const numbersOf = (version: ReadonlyArray<number>): Uint8Array =>
   });
 
 /** The diagnostics a read reports. */
-const diagnosticsOf = (read: Effect.Effect<unknown, ParseError>) =>
+const diagnosticsOf = (read: Effect.Effect<unknown, DocumentParseError>) =>
   Effect.map(collectDiagnostics(read), ([, found]) => found);
 
 layer(NodeServices.layer)((it) => {

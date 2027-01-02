@@ -31,7 +31,7 @@ import {
   textBox,
   trustAs,
   worksheet,
-  type WriteError,
+  type DocumentWriteError,
 } from "@thomasfosterau/effect-document";
 import * as Csv from "@thomasfosterau/effect-document/csv";
 import { Keynote, Numbers, Pages } from "@thomasfosterau/effect-document/iwork";
@@ -68,7 +68,7 @@ const best = (content: Content, hints: DetectHints = {}) =>
 const writeWith = (
   format: {
     readonly writer: Option.Option<{
-      readonly write: (d: Doc<never>) => Effect.Effect<Content, WriteError>;
+      readonly write: (d: Doc<never>) => Effect.Effect<Content, DocumentWriteError>;
     }>;
   },
   doc: Doc<never>,

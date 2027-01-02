@@ -202,7 +202,7 @@ describe("XLSX column widths and merged ranges", () => {
     }),
   );
 
-  it.effect("a bad merge ref's ParseError is MalformedXml, at its sheet and part", () =>
+  it.effect("a bad merge ref's DocumentParseError is MalformedXml, at its sheet and part", () =>
     Effect.gen(function* () {
       const written = bytesOf(yield* makeXlsxWriter().write(trustAs(document([SHEET]))));
       const edited = editSheet(written, (xml) =>
@@ -234,7 +234,7 @@ describe("XLSX column widths and merged ranges", () => {
             const error = yield* Effect.flip(
               makeXlsxWriter().write(trustAs(document([withSheetLayout(SHEET, [], [mergeRange])]))),
             );
-            expect(error._tag).toBe("WriteError");
+            expect(error._tag).toBe("DocumentWriteError");
           }),
         { concurrency: "unbounded" },
       );

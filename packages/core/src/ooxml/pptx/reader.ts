@@ -22,6 +22,8 @@
  * Speaker notes are the text of the notes slide's body placeholder.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import { sniffOpc } from "../shared/sniff.ts";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -37,11 +39,11 @@ import {
   document,
   Header,
   logDiagnostics,
-  makeReaderTag,
   Para,
-  ParseError,
+  DocumentParseError,
   Placeholder,
   Plain,
+  makeReader,
   type Reader,
   type Shape,
   Slide,
@@ -56,7 +58,7 @@ import {
 import {
   OpcError,
   requiredXml,
-  type OpcLimits,
+  OpcLimits,
   OpcReader,
   readPackageMeta,
   relsPartOf,
@@ -87,14 +89,15 @@ import { pictureExtras, readPicture } from "./pictures.ts";
 import { readTable, tableSize } from "./tables.ts";
 import { MediaReader } from "../shared/media.ts";
 import { PptxRead, type PptxReadFeature, TITLE_PLACEHOLDER_TYPES } from "./profile.ts";
-import { settingOr } from "../../io/settings.ts";
+import { checked, setting, settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the PPTX reader: zip resource limits. */
-export interface PptxReaderOptions {
+export const PptxReaderOptions = Schema.Struct({
   /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  readonly limits?: Option.Option<OpcLimits>;
-}
+  limits: setting(OpcLimits),
+});
+export type PptxReaderOptions = typeof PptxReaderOptions.Type;
 
 /** The width in EMU of a deck's slides when it doesn't say: 10 inches. */
 const DEFAULT_SLIDE_WIDTH = 9_144_000;
@@ -439,8 +442,9 @@ const slideParts = (
 };
 
 /** Create a PPTX Reader. */
-export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxReadFeature> => {
-  const read = (input: Content): Effect.Effect<Doc<PptxReadFeature>, ParseError> =>
+export const makePptxReader = (given: PptxReaderOptions = {}): Reader<PptxReadFeature> => {
+  const options = checked(PptxReaderOptions, given);
+  const read = (input: Content): Effect.Effect<Doc<PptxReadFeature>, DocumentParseError> =>
     Effect.try({
       try: () => {
         const pkg = new OpcReader(contentToBytes(input), settingOr(options.limits, {}));
@@ -523,13 +527,8 @@ export const makePptxReader = (options: PptxReaderOptions = {}): Reader<PptxRead
       },
       catch: (cause) => ooxmlParseError("pptx", cause),
     }).pipe(Effect.flatMap(({ doc, diagnostics }) => Effect.as(logDiagnostics(diagnostics), doc)));
-  return { format: "pptx", profile: PptxRead, read, readStream: Option.none() };
+  return makeReader({ format: "pptx", profile: PptxRead, read, readStream: Option.none() });
 };
-
-/** The Context tag for the PPTX reader, so a program can depend on a PPTX reader and have one provided. */
-export const PptxReaderTag = makeReaderTag<PptxReadFeature>("pptx");
-/** A Layer providing the default PPTX reader for {@link PptxReaderTag}. */
-export const PptxReaderLive = Layer.succeed(PptxReaderTag, makePptxReader());
 
 /**
  * The PPTX sniffer, for `detect`: a zip whose main part (found as
@@ -542,3 +541,15 @@ export const sniffPptx: Sniffer = (content) =>
     fallback: "ppt/presentation.xml",
     contentTypes: MAIN_CONTENT_TYPES,
   });
+
+/** A PPTX reader, as a service: a program that depends on it can have one provided. */
+export class PptxReader extends Context.Service<PptxReader, Reader<PptxReadFeature>>()(
+  "@thomasfosterau/effect-document/PptxReader",
+) {
+  /** The PPTX reader with its default options. */
+  static readonly layer = Layer.sync(PptxReader, () => makePptxReader());
+
+  /** A PPTX reader with `options`. */
+  static readonly layerWith = (options: PptxReaderOptions): Layer.Layer<PptxReader> =>
+    Layer.sync(PptxReader, () => makePptxReader(options));
+}

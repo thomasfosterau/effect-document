@@ -8,6 +8,8 @@
  * has notes.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as Match from "effect/Match";
 import * as Predicate from "effect/Predicate";
@@ -25,7 +27,6 @@ import {
   type InlineOf,
   isNodeIn,
   makeWriter,
-  makeWriterTag,
   type Diagnostic,
   Para,
   type Picture,
@@ -37,7 +38,7 @@ import {
   type TableShape,
   Slide,
   TextBox,
-  WriteError,
+  DocumentWriteError,
   logDiagnostics,
   type Writer,
 } from "../../index.ts";
@@ -91,7 +92,7 @@ import { writePicture } from "./pictures.ts";
 import { sectionsXml } from "./sections.ts";
 import { writeTable } from "./tables.ts";
 import { Pptx, type PptxFeature } from "./profile.ts";
-import { settingOr } from "../../io/settings.ts";
+import { checked, setting, settingOr } from "../../io/settings.ts";
 
 interface Fmt {
   b?: boolean;
@@ -597,14 +598,16 @@ const changeDiagnostics = ({
 };
 
 /** Options for the PPTX writer. */
-export interface PptxWriterOptions {
-  readonly compressionLevel?: Option.Option<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9>;
-}
+export const PptxWriterOptions = Schema.Struct({
+  compressionLevel: setting(Schema.Literals([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])),
+});
+export type PptxWriterOptions = typeof PptxWriterOptions.Type;
 
 /** Create a PPTX Writer. */
-export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeature> => {
+export const makePptxWriter = (given: PptxWriterOptions = {}): Writer<PptxFeature> => {
+  const options = checked(PptxWriterOptions, given);
   const level = settingOr(options.compressionLevel, 6);
-  const write = (doc: Doc<PptxFeature>): Effect.Effect<Content, WriteError> => {
+  const write = (doc: Doc<PptxFeature>): Effect.Effect<Content, DocumentWriteError> => {
     const changes: Changes = {
       pictures: new PictureFiles(Option.getOrElse(doc.resources, () => ({}))),
       attributed: 0,
@@ -663,7 +666,7 @@ export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeat
         return bytes(zipParts(files, level));
       },
       catch: (cause) =>
-        new WriteError({
+        new DocumentWriteError({
           format: "pptx",
           reason: `Failed to generate pptx: ${String(cause)}`,
           cause,
@@ -677,7 +680,14 @@ export const makePptxWriter = (options: PptxWriterOptions = {}): Writer<PptxFeat
   return makeWriter("pptx", Pptx, write);
 };
 
-/** The Context tag for the PPTX writer, so a program can depend on a PPTX writer and have one provided. */
-export const PptxWriterTag = makeWriterTag<PptxFeature>("pptx");
-/** A Layer providing the default PPTX writer for {@link PptxWriterTag}. */
-export const PptxWriterLive = Layer.succeed(PptxWriterTag, makePptxWriter());
+/** A PPTX writer, as a service: a program that depends on it can have one provided. */
+export class PptxWriter extends Context.Service<PptxWriter, Writer<PptxFeature>>()(
+  "@thomasfosterau/effect-document/PptxWriter",
+) {
+  /** The PPTX writer with its default options. */
+  static readonly layer = Layer.sync(PptxWriter, () => makePptxWriter());
+
+  /** A PPTX writer with `options`. */
+  static readonly layerWith = (options: PptxWriterOptions): Layer.Layer<PptxWriter> =>
+    Layer.sync(PptxWriter, () => makePptxWriter(options));
+}

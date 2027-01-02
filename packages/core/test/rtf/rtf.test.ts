@@ -312,12 +312,12 @@ describe("RTF reader: character decoding", () => {
     }),
   );
 
-  it.effect("an out-of-range \\u parameter fails with a ParseError, not a defect", () =>
+  it.effect("an out-of-range \\u parameter fails with a DocumentParseError, not a defect", () =>
     Effect.forEach(
       ["-99999", "-32769", "65536", "99999999999"],
       (param) =>
         Effect.map(readError(text(`{\\rtf1 \\u${param}?\\par}`)), (error) =>
-          expect(error._tag).toBe("ParseError"),
+          expect(error._tag).toBe("DocumentParseError"),
         ),
       { concurrency: 1, discard: true },
     ),
@@ -440,9 +440,9 @@ describe("RTF reader: lexer and robustness", () => {
     }),
   );
 
-  it.effect("non-RTF input fails with a ParseError", () =>
+  it.effect("non-RTF input fails with a DocumentParseError", () =>
     Effect.gen(function* () {
-      expect((yield* readError(text("hello world")))._tag).toBe("ParseError");
+      expect((yield* readError(text("hello world")))._tag).toBe("DocumentParseError");
     }),
   );
 });

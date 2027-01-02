@@ -11,7 +11,7 @@ import {
   bytes,
   collectDiagnostics,
   type Content,
-  type ParseError,
+  type DocumentParseError,
 } from "@thomasfosterau/effect-document";
 import { ComponentPathOrder, openBundle } from "../../src/iwork/bundle.ts";
 import { isIworkError } from "../../src/iwork/errors.ts";
@@ -28,7 +28,7 @@ const storageIwa = (id: number, text: string): Uint8Array =>
   chunk(new Uint8Array(record(id, [{ type: 2001, payload: lenField(3, utf8(text)) }])));
 
 /** The reason of the `IworkError` behind a reader's failure. */
-const failureReason = (read: Effect.Effect<unknown, ParseError>) =>
+const failureReason = (read: Effect.Effect<unknown, DocumentParseError>) =>
   Effect.gen(function* () {
     const result = yield* Effect.result(read);
 

@@ -305,7 +305,7 @@ describe("PPTX reader fixes", () => {
         delete files["ppt/slides/slide1.xml"];
       });
       const error = yield* Effect.flip(makePptxReader().read(content));
-      expect(error._tag).toBe("ParseError");
+      expect(error._tag).toBe("DocumentParseError");
       expect(error.reason).toContain("slide1.xml");
     }),
   );

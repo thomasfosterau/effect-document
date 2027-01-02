@@ -9,7 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import { unzipSync, zipSync } from "fflate";
-import { bytes, type ParseError } from "@thomasfosterau/effect-document";
+import { bytes, type DocumentParseError } from "@thomasfosterau/effect-document";
 import { decodeArchiveStream, decodeIwa } from "../../src/iwork/archive.ts";
 import {
   type BundleLimits,
@@ -488,7 +488,7 @@ layer(NodeServices.layer)((it) => {
       expect(detail({ maxEntrySize: Option.none() })).toBe("ok");
     });
 
-    it.effect("a reader's limit failure is a ParseError with code LimitExceeded", () =>
+    it.effect("a reader's limit failure is a DocumentParseError with code LimitExceeded", () =>
       Effect.gen(function* () {
         const result = yield* Effect.result(
           Keynote.makeKeynoteReader({
@@ -497,7 +497,7 @@ layer(NodeServices.layer)((it) => {
         );
         assert(Result.isFailure(result), "expected a failure");
         expect(result.failure).toMatchObject({
-          _tag: "ParseError",
+          _tag: "DocumentParseError",
           format: "keynote",
           code: Option.some("LimitExceeded"),
         });
@@ -540,7 +540,7 @@ layer(NodeServices.layer)((it) => {
         const deck = yield* corrupted("Index/Slide-8060.iwa", new Uint8Array([0x00, 5, 0, 0, 1]));
         const result = yield* Effect.result(Keynote.makeKeynoteReader().read(bytes(deck)));
         assert(Result.isFailure(result), "expected a failure");
-        const error: ParseError = result.failure;
+        const error: DocumentParseError = result.failure;
         expect(error.reason).toMatch(
           /^Failed to read keynote: Truncated: Index\/Slide-8060\.iwa, offset 4: /,
         );

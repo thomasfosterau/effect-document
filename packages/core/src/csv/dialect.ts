@@ -1,14 +1,16 @@
 /**
  * CSV dialect configuration - format variations like separators and quoting.
  */
+import * as Schema from "effect/Schema";
 
-export interface CsvDialect {
-  readonly separator: string;
+export const CsvDialect = Schema.Struct({
+  separator: Schema.String,
   /** The line break the writer ends rows with. The reader accepts CRLF, LF and CR. */
-  readonly linebreak: string;
-  readonly wrapper: string;
-  readonly doubleWrapper: string;
-}
+  linebreak: Schema.String,
+  wrapper: Schema.String,
+  doubleWrapper: Schema.String,
+});
+export type CsvDialect = typeof CsvDialect.Type;
 
 /** Standard comma-separated values, written with LF line breaks */
 export const StandardDialect: CsvDialect = {

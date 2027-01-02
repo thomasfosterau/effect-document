@@ -4,7 +4,7 @@ import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { imageInfo, logDiagnostic, type ParseError, Resource } from "../index.ts";
+import { imageInfo, logDiagnostic, type DocumentParseError, Resource } from "../index.ts";
 import type { IworkApp } from "./app.ts";
 import type { IworkBundle } from "./bundle.ts";
 import { type IworkError, withLocation } from "./errors.ts";
@@ -69,7 +69,7 @@ export const readImages = (
   bundle: IworkBundle,
   placedIn: () => ReadonlySet<bigint>,
   lenient: boolean,
-): Effect.Effect<ReadonlyMap<bigint, Resource>, ParseError> =>
+): Effect.Effect<ReadonlyMap<bigint, Resource>, DocumentParseError> =>
   Effect.gen(function* () {
     const found = attempt(placedIn);
     if (Result.isFailure(found) && !lenient) return yield* toParseError(format, found.failure);

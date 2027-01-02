@@ -11,8 +11,8 @@ import {
   type Document,
   type Meta,
   document,
-  type ParseError,
-  type WriteError,
+  type DocumentParseError,
+  type DocumentWriteError,
   para,
   Slide,
   SlideShow,
@@ -44,8 +44,8 @@ const FULL = {
 interface Case {
   readonly id: "docx" | "xlsx" | "pptx";
   readonly doc: (meta: Meta) => Document;
-  readonly write: (doc: Document) => Effect.Effect<Content, WriteError>;
-  readonly read: (content: Content) => Effect.Effect<Document, ParseError>;
+  readonly write: (doc: Document) => Effect.Effect<Content, DocumentWriteError>;
+  readonly read: (content: Content) => Effect.Effect<Document, DocumentParseError>;
 }
 
 // The readers and writers are typed by profile; these samples conform to each.

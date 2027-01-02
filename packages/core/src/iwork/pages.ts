@@ -7,6 +7,7 @@
  * the text.
  */
 
+import * as Context from "effect/Context";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,8 +22,8 @@ import {
   type Format,
   logDiagnostic,
   type LossSeverity,
-  makeReaderTag,
-  type ParseError,
+  type DocumentParseError,
+  makeReader,
   type Reader,
   trustAs,
 } from "../index.ts";
@@ -33,7 +34,7 @@ import { readImages, reportMalformed, tolerantly } from "./placed.ts";
 import { parseMessage } from "./protobuf.ts";
 import {
   attempt,
-  type IworkReaderOptions,
+  IworkReaderOptions,
   loadObjects,
   openInput,
   reportFormatVersion,
@@ -51,9 +52,9 @@ import {
 } from "./registry.ts";
 import { makeTableReader, noLosses, reportTableLosses, TABLE_TYPES } from "./tables.ts";
 import { storageKind } from "./text.ts";
-import { settingOr } from "../io/settings.ts";
+import { checked, settingOr } from "../io/settings.ts";
 
-export type { IworkReaderOptions } from "./read.ts";
+export { IworkReaderOptions } from "./read.ts";
 
 /** The features the Pages profile allows, as a list. */
 export const pagesFeatures = [
@@ -126,10 +127,11 @@ const report = (code: string, severity: LossSeverity, detail: string): Effect.Ef
  * A component, table or image that fails to decode fails the read unless
  * `lenient`.
  */
-export const makePagesReader = (options: IworkReaderOptions = {}): Reader<PagesFeature> => {
+export const makePagesReader = (given: IworkReaderOptions = {}): Reader<PagesFeature> => {
+  const options = checked(IworkReaderOptions, given);
   const lenient = settingOr(options.lenient, false);
 
-  const read = (input: Content): Effect.Effect<Doc<PagesFeature>, ParseError> =>
+  const read = (input: Content): Effect.Effect<Doc<PagesFeature>, DocumentParseError> =>
     Effect.gen(function* () {
       const bundle = yield* openInput("pages", input, options);
       yield* reportFormatVersion("pages", bundle);
@@ -166,7 +168,7 @@ export const makePagesReader = (options: IworkReaderOptions = {}): Reader<PagesF
 
       return trustAs<PagesFeature>(document(blocks.success, {}, reader.resources()));
     });
-  return { format: "pages", profile: Pages, read, readStream: Option.none() };
+  return makeReader({ format: "pages", profile: Pages, read, readStream: Option.none() });
 };
 
 /** The Pages profile (alias of {@link Pages}). */
@@ -184,7 +186,14 @@ export const format: Format<PagesFeature> = {
   writer: Option.none(),
 };
 
-/** The Context tag for the Pages reader, so a program can depend on a Pages reader and have one provided. */
-export const PagesReaderTag = makeReaderTag<PagesFeature>("pages");
-/** A Layer providing the default Pages reader for {@link PagesReaderTag}. */
-export const PagesReaderLive = Layer.succeed(PagesReaderTag, makePagesReader());
+/** A Pages reader, as a service: a program that depends on it can have one provided. */
+export class PagesReader extends Context.Service<PagesReader, Reader<PagesFeature>>()(
+  "@thomasfosterau/effect-document/PagesReader",
+) {
+  /** The Pages reader with its default options. */
+  static readonly layer = Layer.sync(PagesReader, () => makePagesReader());
+
+  /** A Pages reader with `options`. */
+  static readonly layerWith = (options: IworkReaderOptions): Layer.Layer<PagesReader> =>
+    Layer.sync(PagesReader, () => makePagesReader(options));
+}

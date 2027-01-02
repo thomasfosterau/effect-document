@@ -14,6 +14,8 @@
  * `pagesWithoutText` metadata.
  */
 
+import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
@@ -30,29 +32,29 @@ import {
   type Diagnostic,
   limitNestingDepth,
   logDiagnostics,
-  makeReaderTag,
   type Meta,
-  ParseError,
+  DocumentParseError,
   SourcePosition,
   type ParseErrorCode,
+  makeReader,
   type Reader,
   trustAs,
 } from "../index.ts";
 import { describeCause } from "./describe.ts";
 import { PdfFile } from "./cos/file.ts";
 import { PdfSyntaxError } from "./cos/parser.ts";
-import { attemptRepairable, PdfFilterError, type PdfLimits } from "./cos/limits.ts";
+import { attemptRepairable, PdfFilterError, PdfLimits } from "./cos/limits.ts";
 import { PdfEncryptedError } from "./cos/serialize.ts";
 import { isString, latin1ToBytes } from "./cos/objects.ts";
 import { decodeTextString } from "./text/encodings.ts";
 import { type PageText, extractText } from "./text/extract.ts";
 import { withoutRotatedText } from "./text/direction.ts";
-import { layoutBlocks, type ReadingOrder, structureBlocks } from "./text/layout.ts";
+import { layoutBlocks, ReadingOrder, structureBlocks } from "./text/layout.ts";
 import { readStructure } from "./text/structure.ts";
 import { readOutline } from "./text/outline.ts";
 import { OcrEngine, type OcrEngineShape, ocrGlyphs, toOcrImage } from "./ocr.ts";
 import { Pdf, type PdfFeature } from "./profile.ts";
-import { optionOf, settingOr } from "../io/settings.ts";
+import { checked, NonNegative, optionOf, setting, settingOr } from "../io/settings.ts";
 
 /** PDF bytes from content; text is taken one byte per character (Latin-1). */
 export const pdfBytes = (input: Content): Uint8Array =>
@@ -85,7 +87,7 @@ export const readMeta = (file: PdfFile): Meta => {
 };
 
 /**
- * A PDF failure's `ParseError` code: `LimitExceeded` when the parser
+ * A PDF failure's `DocumentParseError` code: `LimitExceeded` when the parser
  * refused input nested too deeply or the file went past the
  * {@link PdfLimits}, `MalformedBinary` for any other syntax or
  * filter failure, `Encrypted` for an encrypted file.
@@ -104,17 +106,17 @@ const pdfPosition = (cause: unknown): Option.Option<SourcePosition> =>
     : Option.none();
 
 /**
- * Open a PDF, failing with a `ParseError` if it can't be read or is encrypted,
+ * Open a PDF, failing with a `DocumentParseError` if it can't be read or is encrypted,
  * or if its streams decode past `limits`, which reading its text keeps to as well.
  */
 export const openPdf = (
   input: Content,
   limits: PdfLimits = {},
-): Effect.Effect<PdfFile, ParseError> =>
+): Effect.Effect<PdfFile, DocumentParseError> =>
   Effect.try({
     try: () => PdfFile.open(pdfBytes(input), limits),
     catch: (cause) =>
-      new ParseError({
+      new DocumentParseError({
         format: "pdf",
         reason: describeCause(cause),
         code: pdfCode(cause),
@@ -125,7 +127,7 @@ export const openPdf = (
     Effect.filterOrFail(
       (file) => !file.encrypted,
       () =>
-        new ParseError({
+        new DocumentParseError({
           format: "pdf",
           reason: "encrypted PDFs are not supported",
           code: Option.some("Encrypted"),
@@ -178,7 +180,7 @@ const recognizePage = (
   engine: OcrEngineShape,
   page: PageText,
   index: number,
-): Effect.Effect<PageText, ParseError> => {
+): Effect.Effect<PageText, DocumentParseError> => {
   if (hasText(page) || Array.isReadonlyArrayEmpty(page.images)) return Effect.succeed(page);
   // one image at a time: OCR engines are heavy, and the order is the reading order
   return Effect.forEach(
@@ -192,7 +194,7 @@ const recognizePage = (
             Effect.map((words) => ocrGlyphs(words, placed.matrix, image.width, image.height)),
             Effect.mapError(
               (cause) =>
-                new ParseError({
+                new DocumentParseError({
                   format: "pdf",
                   reason: `OCR failed on page ${index + 1}: ${cause.reason}`,
                   cause,
@@ -204,16 +206,19 @@ const recognizePage = (
   ).pipe(Effect.map((glyphs) => ({ ...page, glyphs: glyphs.flat() })));
 };
 
+const isOcrEngine = (value: unknown): value is OcrEngineShape =>
+  Predicate.hasProperty(value, "recognize") && Predicate.isFunction(value.recognize);
+
 /** Options for the PDF reader: the decompression, repeated-work and nesting-depth limits, and the OCR engine. */
-export interface PdfReaderOptions {
+export const PdfReaderOptions = Schema.Struct({
   /** Limits on stream size, total size, filters and repeated work; see `PdfLimits`. */
-  readonly limits?: Option.Option<PdfLimits>;
+  limits: setting(PdfLimits),
   /**
    * The deepest nesting (e.g. lists inside lists) the reader accepts before
-   * failing with a `"LimitExceeded"` ParseError. Defaults to
+   * failing with a `"LimitExceeded"` DocumentParseError. Defaults to
    * `DEFAULT_MAX_NESTING_DEPTH` (128).
    */
-  readonly maxDepth?: Option.Option<number>;
+  maxDepth: setting(NonNegative),
   /**
    * The OCR engine for pages that paint images but have no text layer: each
    * image such a page paints is recognised, in painting order, and the words
@@ -222,29 +227,31 @@ export interface PdfReaderOptions {
    * are listed in the document's `pagesWithoutText` metadata (1-based page
    * numbers), which is absent when there are none.
    */
-  readonly ocr?: Option.Option<OcrEngineShape>;
+  ocr: setting(Schema.declare(isOcrEngine)),
   /**
    * What to do with text that runs in another direction than the rest of its
    * page, such as the labels of an axis or a diagonal watermark: `"read"` it
    * (the default), each run as a paragraph, or `"skip"` it. Vertical writing
    * is always read.
    */
-  readonly rotatedText?: Option.Option<"read" | "skip">;
+  rotatedText: setting(Schema.Literals(["read", "skip"])),
   /**
    * The order to read the text of an untagged page in: `"content"`, the order
    * the file shows it in (the default), which is right for almost all files,
    * or `"layout"`, down the page and one column after another, for files whose
    * producer jumps about the page.
    */
-  readonly readingOrder?: Option.Option<ReadingOrder>;
-}
+  readingOrder: setting(ReadingOrder),
+});
+export type PdfReaderOptions = typeof PdfReaderOptions.Type;
 
 /** Create a PDF Reader. */
-export const makePdfReader = (options: PdfReaderOptions = {}): Reader<PdfFeature> => {
+export const makePdfReader = (given: PdfReaderOptions = {}): Reader<PdfFeature> => {
+  const options = checked(PdfReaderOptions, given);
   const ocr = optionOf(options.ocr);
   const order = settingOr(options.readingOrder, "content");
   const skipRotated = settingOr(options.rotatedText, "read") === "skip";
-  const read = (input: Content): Effect.Effect<Doc<PdfFeature>, ParseError> =>
+  const read = (input: Content): Effect.Effect<Doc<PdfFeature>, DocumentParseError> =>
     Effect.gen(function* () {
       const file = yield* openPdf(input, settingOr(options.limits, {}));
       const extracted = yield* attempt(() => readPages(file));
@@ -276,7 +283,7 @@ export const makePdfReader = (options: PdfReaderOptions = {}): Reader<PdfFeature
         settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH),
       );
     });
-  return { format: "pdf", profile: Pdf, read, readStream: Option.none() };
+  return makeReader({ format: "pdf", profile: Pdf, read, readStream: Option.none() });
 };
 
 /**
@@ -313,12 +320,12 @@ export const readBlocks = (
     ),
   );
 
-/** Run a synchronous step of the reader, turning a throw into a `ParseError`. */
-const attempt = <A>(transform: () => A): Effect.Effect<A, ParseError> =>
+/** Run a synchronous step of the reader, turning a throw into a `DocumentParseError`. */
+const attempt = <A>(transform: () => A): Effect.Effect<A, DocumentParseError> =>
   Effect.try({
     try: transform,
     catch: (cause) =>
-      new ParseError({
+      new DocumentParseError({
         format: "pdf",
         reason: describeCause(cause),
         code: pdfCode(cause),
@@ -327,15 +334,23 @@ const attempt = <A>(transform: () => A): Effect.Effect<A, ParseError> =>
       }),
   });
 
-/** The Context tag for the PDF reader, so a program can depend on a PDF reader and have one provided. */
-export const PdfReaderTag = makeReaderTag<PdfFeature>("pdf");
-/** A Layer providing the default PDF reader for {@link PdfReaderTag}. */
-export const PdfReaderLive = Layer.succeed(PdfReaderTag, makePdfReader());
-/**
- * A Layer providing a PDF reader for {@link PdfReaderTag} that OCRs scanned
- * pages with the {@link OcrEngine} it requires.
- */
-export const PdfOcrReaderLive = Layer.effect(
-  PdfReaderTag,
-  Effect.map(OcrEngine, (ocr) => makePdfReader({ ocr: Option.some(ocr) })),
-);
+/** A PDF reader, as a service: a program that depends on it can have one provided. */
+export class PdfReader extends Context.Service<PdfReader, Reader<PdfFeature>>()(
+  "@thomasfosterau/effect-document/PdfReader",
+) {
+  /** The PDF reader with its default options. */
+  static readonly layer = Layer.sync(PdfReader, () => makePdfReader());
+
+  /** A PDF reader with `options`. */
+  static readonly layerWith = (options: PdfReaderOptions): Layer.Layer<PdfReader> =>
+    Layer.sync(PdfReader, () => makePdfReader(options));
+
+  /** A PDF reader with `options` that reads scanned pages with the {@link OcrEngine} it requires. */
+  static readonly layerWithOcr = (
+    options: PdfReaderOptions = {},
+  ): Layer.Layer<PdfReader, never, OcrEngine> =>
+    Layer.effect(
+      PdfReader,
+      Effect.map(OcrEngine, (ocr) => makePdfReader({ ...options, ocr: Option.some(ocr) })),
+    );
+}
