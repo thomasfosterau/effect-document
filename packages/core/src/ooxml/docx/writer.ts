@@ -39,6 +39,7 @@ import {
   makeWriterTag,
   type Quoted,
   type Note,
+  type OrderedList,
   type PlacedCell,
   type Style,
   type Table,
@@ -85,7 +86,6 @@ const REL_FOOTNOTES = NS_REL_DOC + "/footnotes";
 const REL_STYLES = NS_REL_DOC + "/styles";
 
 const ABSTRACT_BULLET = 0;
-const ABSTRACT_ORDERED = 1;
 /** WordprocessingML list levels run 0-8. */
 const MAX_ILVL = 8;
 
@@ -143,6 +143,12 @@ interface PartLink {
   readonly external: boolean;
 }
 
+/** A list to write, none for a bullet list, and the level its items are at. */
+interface ListInstance {
+  readonly list: Option.Option<OrderedList>;
+  readonly ilvl: number;
+}
+
 /** Collects hyperlink relationships and list numbering while rendering. */
 class RelCollector {
   /** How many tables have a foot, and how many cells a font or number format. */
@@ -166,8 +172,8 @@ class RelCollector {
     swap();
     return this.notes.length;
   }
-  /** Each list's numbering instance, in numId order: a bullet list, or an ordered list's start. */
-  private readonly lists: Array<number | "bullet"> = [];
+  /** Each list's numbering instance, in numId order. */
+  readonly lists: Array<ListInstance> = [];
   addLink(type: string, target: string, external: boolean): string {
     const id = `rIdH${this.entries.length + 1}`;
     this.entries.push({ id, type, target, external });
@@ -184,17 +190,13 @@ class RelCollector {
     return this.entries;
   }
   /**
-   * A fresh numbering instance for one list: a bullet list, or an ordered
-   * list starting at `start`. Every list gets its own, so adjacent lists of
-   * the same kind stay separate lists and each ordered list restarts.
+   * A fresh numbering instance for one list, whose items are at level `ilvl`.
+   * Every list gets its own, so adjacent lists of the same kind stay separate
+   * lists and each ordered list restarts.
    */
-  addList(start: number | "bullet"): number {
-    this.lists.push(start);
+  addList(list: ListInstance["list"], ilvl: number): number {
+    this.lists.push({ list, ilvl });
     return this.lists.length;
-  }
-  /** The numbering instances as (numId, bullet or start). */
-  get numberings(): ReadonlyArray<{ numId: number; start: number | "bullet" }> {
-    return this.lists.map((start, index) => ({ numId: index + 1, start }));
   }
   private bookmarks = 0;
   /**
@@ -582,11 +584,11 @@ const docxBlock = (
     Header: (h) =>
       `<w:p>${pPrXml(`Heading${h.level}`, place)}${rel.bookmarked(idOf(h), inlineRuns(h.content, {}, rel))}</w:p>`,
     BulletList: (bulletList) =>
-      renderList(bulletList.items, rel.addList("bullet"), ilvl, rel, place.align),
+      renderList(bulletList.items, rel.addList(Option.none(), ilvl), ilvl, rel, place.align),
     OrderedList: (orderedList) =>
       renderList(
         orderedList.items,
-        rel.addList(Option.getOrElse(orderedList.start, () => 1)),
+        rel.addList(Option.some(orderedList), ilvl),
         ilvl,
         rel,
         place.align,
@@ -658,24 +660,60 @@ const footnotesXml = (rel: RelCollector): string =>
   rel.notes.map((xml, index) => `<w:footnote w:id="${index + 1}">${xml}</w:footnote>`).join("") +
   `</w:footnotes>`;
 
-const numberingXml = (rel: RelCollector): string =>
-  XML_DECL +
-  `<w:numbering xmlns:w="${NS_W}">` +
-  `<w:abstractNum w:abstractNumId="${ABSTRACT_BULLET}">` +
-  levels(() => `<w:numFmt w:val="bullet"/><w:lvlText w:val="&#8226;"/>`) +
-  `</w:abstractNum>` +
-  `<w:abstractNum w:abstractNumId="${ABSTRACT_ORDERED}">` +
-  levels((ilvl) => `<w:numFmt w:val="decimal"/><w:lvlText w:val="%${ilvl + 1}."/>`) +
-  `</w:abstractNum>` +
-  rel.numberings
-    .map(({ numId, start }) =>
-      start === "bullet"
-        ? `<w:num w:numId="${numId}"><w:abstractNumId w:val="${ABSTRACT_BULLET}"/></w:num>`
-        : `<w:num w:numId="${numId}"><w:abstractNumId w:val="${ABSTRACT_ORDERED}"/>` +
-          `<w:lvlOverride w:ilvl="0"><w:startOverride w:val="${start}"/></w:lvlOverride></w:num>`,
-    )
-    .join("") +
-  `</w:numbering>`;
+/** The number format (`w:numFmt`) and text of each level of an ordered list. */
+interface OrderedFormat {
+  readonly numFmt: string;
+  readonly text: (number: string) => string;
+}
+
+const orderedFormat = (list: OrderedList): OrderedFormat => ({
+  numFmt: Match.value(Option.getOrElse(list.numberStyle, () => "default" as const)).pipe(
+    Match.when("lower-roman", () => "lowerRoman"),
+    Match.when("upper-roman", () => "upperRoman"),
+    Match.when("lower-alpha", () => "lowerLetter"),
+    Match.when("upper-alpha", () => "upperLetter"),
+    Match.orElse(() => "decimal"),
+  ),
+  text: Match.value(Option.getOrElse(list.numberDelim, () => "default" as const)).pipe(
+    Match.when("one-paren", () => (number: string) => `${number})`),
+    Match.when("two-parens", () => (number: string) => `(${number})`),
+    Match.orElse(() => (number: string) => `${number}.`),
+  ),
+});
+
+/** A definition for bullet lists and one for each format of the ordered lists, then the lists. */
+const numberingXml = (rel: RelCollector): string => {
+  const ids = new Map<string, number>();
+  const definitions = [levels(() => `<w:numFmt w:val="bullet"/><w:lvlText w:val="&#8226;"/>`)];
+  const idOfFormat = ({ numFmt, text }: OrderedFormat): number => {
+    const key = text(numFmt);
+    const known = ids.get(key);
+    if (known !== undefined) return known;
+    ids.set(key, definitions.length);
+    definitions.push(
+      levels((ilvl) => `<w:numFmt w:val="${numFmt}"/><w:lvlText w:val="${text(`%${ilvl + 1}`)}"/>`),
+    );
+    return definitions.length - 1;
+  };
+  const instances = rel.lists.map(({ list, ilvl }, index) =>
+    Option.match(list, {
+      onNone: () =>
+        `<w:num w:numId="${index + 1}"><w:abstractNumId w:val="${ABSTRACT_BULLET}"/></w:num>`,
+      onSome: (ordered) =>
+        `<w:num w:numId="${index + 1}"><w:abstractNumId w:val="${idOfFormat(orderedFormat(ordered))}"/>` +
+        `<w:lvlOverride w:ilvl="${ilvl}"><w:startOverride w:val="${Option.getOrElse(ordered.start, () => 1)}"/></w:lvlOverride></w:num>`,
+    }),
+  );
+  return (
+    XML_DECL +
+    `<w:numbering xmlns:w="${NS_W}">` +
+    definitions
+      .map((xml, id) => `<w:abstractNum w:abstractNumId="${id}">${xml}</w:abstractNum>`)
+      .join("") +
+    instances.join("") +
+    `</w:numbering>`
+  );
+};
 
 const headingStyle = (level: number): string =>
   `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/>` +

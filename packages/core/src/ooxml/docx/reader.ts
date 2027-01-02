@@ -1,9 +1,9 @@
 /**
  * The DOCX Reader: .docx bytes -> a prose document in the DOCX profile.
  *
- * Parses `word/document.xml`: paragraphs (headings via `w:pStyle`, list items
- * via `w:numPr`, their kind and nesting from `word/numbering.xml` and
- * `w:ilvl`, with a paragraph or table indented to an open list's level read
+ * Parses `word/document.xml`: paragraphs (headings by outline level or
+ * style, list items via `w:numPr` or a style, their kind, numbers and nesting
+ * from `word/numbering.xml` and `w:ilvl`, with a paragraph or table indented to an open list's level read
  * as a continuation of its last item), runs (bold/italic/underline/strike/super/sub/small-caps, with
  * OOXML's explicit "off" toggle values), hyperlinks (external through the
  * document relationships, internal `w:anchor`s as `#anchor`; a bookmark
@@ -57,6 +57,7 @@ import {
   TableCell,
   TableRow,
   trustAs,
+  type Diagnostic,
   Underline,
   type Sniffer,
 } from "../../index.ts";
@@ -88,6 +89,8 @@ import {
   TEXT_WIDTH,
   textWidthOf,
 } from "./tables.ts";
+import { childInt, childVal, leftIndent, Numbering } from "./numbering.ts";
+import { outlineLevel, ParagraphStyles } from "./paragraphStyles.ts";
 import { diagramsRead } from "../shared/diagrams.ts";
 import { settingOr } from "../../io/settings.ts";
 import { skippedContent } from "../../io/skipped.ts";
@@ -420,93 +423,6 @@ const paragraphInlines = (
 ): Inline[] => paragraphSegments(xmlElement, refs, keep).flat();
 
 // ============================================================================
-// Numbering
-// ============================================================================
-
-/** List kind, start number and left indent per (numId, ilvl), from `word/numbering.xml`. */
-interface Numbering {
-  readonly kind: (numId: string, ilvl: number) => "bullet" | "ordered";
-  readonly start: (numId: string, ilvl: number) => number;
-  /** The level's left indent in twentieths of a point (720 per level when the part gives none). */
-  readonly indent: (numId: string, ilvl: number) => number;
-}
-
-const intAttr = (el: XmlElement, name: string): Option.Option<number> =>
-  Option.liftPredicate(Number.parseInt(getAttr(el, name) ?? "", 10), Number.isFinite);
-
-/** An integer attribute of an element's child `child`. */
-const childInt = (el: XmlElement, child: string, name: string): Option.Option<number> =>
-  Option.flatMap(Option.fromUndefinedOr(findChild(el, child)), (xmlElement) =>
-    intAttr(xmlElement, name),
-  );
-
-/** The left indent `el`'s `w:pPr` sets (`w:left`, or `w:start` as Strict and newer Word write it). */
-const leftIndent = (el: XmlElement): Option.Option<number> => {
-  const pPr = findChild(el, "pPr");
-  if (pPr === undefined) return Option.none();
-  return Option.orElse(childInt(pPr, "ind", "left"), () => childInt(pPr, "ind", "start"));
-};
-
-interface Level {
-  readonly fmt: string;
-  readonly start: number;
-  readonly indent: Option.Option<number>;
-}
-
-const parseNumbering = (part: Option.Option<XmlElement>): Numbering => {
-  const abstractFormats = new Map<string, Map<number, Level>>();
-  const nums = new Map<string, { abstractId: string; starts: Map<number, number> }>();
-  if (Option.isSome(part)) {
-    const root = part.value;
-    for (const abs of findChildren(root, "abstractNum")) {
-      const levels = new Map<number, Level>();
-      for (const lvl of findChildren(abs, "lvl")) {
-        const numFmt = findChild(lvl, "numFmt");
-        levels.set(
-          Option.getOrElse(intAttr(lvl, "ilvl"), () => 0),
-          {
-            fmt: numFmt === undefined ? "" : (getAttr(numFmt, "val") ?? ""),
-            start: Option.getOrElse(childInt(lvl, "start", "val"), () => 1),
-            indent: leftIndent(lvl),
-          },
-        );
-      }
-      abstractFormats.set(getAttr(abs, "abstractNumId") ?? "", levels);
-    }
-    for (const num of findChildren(root, "num")) {
-      const abs = findChild(num, "abstractNumId");
-      const starts = new Map<number, number>();
-      for (const child of findChildren(num, "lvlOverride")) {
-        const start = childInt(child, "startOverride", "val");
-        if (Option.isSome(start))
-          starts.set(
-            Option.getOrElse(intAttr(child, "ilvl"), () => 0),
-            start.value,
-          );
-      }
-      nums.set(getAttr(num, "numId") ?? "", {
-        abstractId: abs === undefined ? "" : (getAttr(abs, "val") ?? ""),
-        starts,
-      });
-    }
-  }
-  const level = (numId: string, ilvl: number) =>
-    abstractFormats.get(nums.get(numId)?.abstractId ?? "")?.get(ilvl);
-  return {
-    start: (numId, ilvl) => nums.get(numId)?.starts.get(ilvl) ?? level(numId, ilvl)?.start ?? 1,
-    indent: (numId, ilvl) =>
-      Option.getOrElse(level(numId, ilvl)?.indent ?? Option.none(), () => 720 * (ilvl + 1)),
-    kind: (numId, ilvl) => {
-      const fmt = level(numId, ilvl)?.fmt;
-      if (fmt !== undefined) return fmt === "bullet" || fmt === "none" ? "bullet" : "ordered";
-      // Without a numbering part, fall back to this writer's old convention
-      // (numId 1 = bullets, 2 = numbered); an unknown definition is a bullet.
-      return Option.isNone(part) && numId === "2" ? "ordered" : "bullet";
-    },
-  };
-};
-
-// ============================================================================
 // Blocks
 // ============================================================================
 
@@ -514,6 +430,9 @@ interface Ctx extends References {
   /** The note of a reference where none can be: always none, and reported. */
   readonly noNote: References["note"];
   readonly numbering: Numbering;
+  readonly paragraphStyles: ParagraphStyles;
+  /** The headings met that are deeper than the schema's. */
+  readonly deepHeadings: Set<XmlElement>;
   /** The bookmarks the document's internal links go to (`w:anchor`, `HYPERLINK \l`). */
   readonly anchors: HashSet.HashSet<string>;
   /** The ids of the paragraph styles for a table's caption. */
@@ -665,26 +584,86 @@ const paragraphStyle = (xmlElement: XmlElement): string => {
   return pStyle === undefined ? "" : (getAttr(pStyle, "val") ?? "");
 };
 
-/** The level of a heading style (`Heading1` to `Heading6`). */
-const headingLevel = (style: string): Option.Option<number> =>
-  Option.map(Option.fromNullOr(style.match(/^Heading([1-6])$/)), (match) => Number(match[1]));
+/** The deepest heading the schema has; Word has nine levels. */
+const MAX_HEADING = 6;
 
-/** A paragraph's list membership; `numId="0"` explicitly means "not a list". */
-const listInfo = (xmlElement: XmlElement): Option.Option<{ numId: string; ilvl: number }> => {
+/** The level of a paragraph that is a heading: what it says itself, or else its style, the schema's deepest for one deeper. */
+const headingLevel = (xmlElement: XmlElement, ctx: Ctx): Option.Option<number> =>
+  Option.orElse(
+    outlineLevel(xmlElement),
+    () => ctx.paragraphStyles.of(paragraphStyle(xmlElement)).heading,
+  ).pipe(
+    Option.filter((level) => level > 0),
+    Option.map((level) => {
+      if (level > MAX_HEADING) ctx.deepHeadings.add(xmlElement);
+      return Math.min(level, MAX_HEADING);
+    }),
+  );
+
+/** A paragraph's place in a list. */
+interface ListItem {
+  readonly numId: string;
+  readonly ilvl: number;
+  /** How many levels deeper than `ilvl` the item nests. */
+  readonly depth: number;
+}
+
+const listLevel = (ilvl: Option.Option<number>): number =>
+  Math.min(
+    Math.max(
+      Option.getOrElse(Option.filter(ilvl, Number.isFinite), () => 0),
+      0,
+    ),
+    8,
+  );
+
+/** The list a paragraph's style puts it in. */
+const styleListInfo = (xmlElement: XmlElement, ctx: Ctx): Option.Option<ListItem> =>
+  Option.map(
+    ctx.paragraphStyles.of(paragraphStyle(xmlElement)).numbering,
+    ({ numId, ilvl, styleId, depth }) => ({
+      numId,
+      ilvl: listLevel(Option.orElse(ctx.numbering.levelOfStyle(numId, styleId), () => ilvl)),
+      depth,
+    }),
+  );
+
+/** The numbering a paragraph gives itself (`w:numPr`), each part of it that it gives. */
+const ownNumbering = (xmlElement: XmlElement) => {
   const pPr = findChild(xmlElement, "pPr");
-  if (pPr === undefined) return Option.none();
-  const numPr = findChild(pPr, "numPr");
-  if (numPr === undefined) return Option.none();
-  const numIdEl = findChild(numPr, "numId");
-  const numId = numIdEl === undefined ? "1" : (getAttr(numIdEl, "val") ?? "1");
-  if (numId === "0") return Option.none();
-  const ilvlEl = findChild(numPr, "ilvl");
-  const ilvl = Number.parseInt(ilvlEl === undefined ? "0" : (getAttr(ilvlEl, "val") ?? "0"), 10);
-  return Option.some({
-    numId,
-    ilvl: Number.isFinite(ilvl) ? Math.min(Math.max(ilvl, 0), 8) : 0,
-  });
+  const numPr = pPr === undefined ? undefined : findChild(pPr, "numPr");
+  return Option.map(Option.fromUndefinedOr(numPr), (el) => ({
+    numId: childVal(el, "numId"),
+    ilvl: childInt(el, "ilvl", "val"),
+  }));
 };
+
+/** A paragraph's list membership, its own or its style's; `numId="0"` explicitly means "not a list". */
+const listInfo = (xmlElement: XmlElement, ctx: Ctx): Option.Option<ListItem> =>
+  Option.match(ownNumbering(xmlElement), {
+    // a heading's style numbers it, and it is no list item
+    onNone: () =>
+      Option.isSome(headingLevel(xmlElement, ctx)) ? Option.none() : styleListInfo(xmlElement, ctx),
+    onSome: (own) =>
+      Option.match(own.numId, {
+        // another level of its style's list
+        onNone: () =>
+          Option.map(
+            Option.orElse(styleListInfo(xmlElement, ctx), () =>
+              Option.some<ListItem>({ numId: "1", ilvl: 0, depth: 0 }),
+            ),
+            (item) =>
+              Option.match(own.ilvl, {
+                onNone: () => item,
+                onSome: () => ({ ...item, ilvl: listLevel(own.ilvl), depth: 0 }),
+              }),
+          ),
+        onSome: (numId) =>
+          numId === "0"
+            ? Option.none()
+            : Option.some({ numId, ilvl: listLevel(own.ilvl), depth: 0 }),
+      }),
+  });
 
 const paragraphToBlocks = (xmlElement: XmlElement, ctx: Ctx): Block[] => {
   const style = paragraphStyle(xmlElement);
@@ -697,7 +676,7 @@ const paragraphToBlocks = (xmlElement: XmlElement, ctx: Ctx): Block[] => {
       }),
     ];
   }
-  const heading = headingLevel(style);
+  const heading = headingLevel(xmlElement, ctx);
   const { attr, spans } = paragraphBookmarks(xmlElement, ctx, Option.isSome(heading));
   const segments = paragraphSegments(xmlElement, ctx, spans);
   return segments.map((inlines, index) =>
@@ -728,7 +707,7 @@ const figureOf = (
 
 /** A list paragraph as its item's lead block: a `Header` in a heading style, else a `Plain`. */
 const listItemBlock = (xmlElement: XmlElement, ctx: Ctx): Block => {
-  const heading = headingLevel(paragraphStyle(xmlElement));
+  const heading = headingLevel(xmlElement, ctx);
   const { attr, spans } = paragraphBookmarks(xmlElement, ctx, Option.isSome(heading));
   const content = paragraphInlines(xmlElement, ctx, spans);
   return Option.isSome(heading)
@@ -866,7 +845,7 @@ const isBlank = (el: XmlElement): boolean =>
   el.name === "p" &&
   !el.children.some(isParagraphContent) &&
   paragraphStyle(el) === "" &&
-  Option.isNone(listInfo(el));
+  Option.isNone(ownNumbering(el));
 
 /** Whether a paragraph is the one that keeps two tables apart, which Word would join: the first, where there are only blank ones between them. */
 const isSeparator = (
@@ -904,19 +883,20 @@ const CAPTION_FIELDS = {
 };
 
 /** Whether a paragraph is numbered as a caption of a `kind`, and is no heading or list item, nor holds a picture. */
-const isNumberedCaption = (xmlElement: XmlElement, kind: keyof typeof CAPTION_FIELDS): boolean =>
+const isNumberedCaption = (
+  xmlElement: XmlElement,
+  kind: keyof typeof CAPTION_FIELDS,
+  ctx: Ctx,
+): boolean =>
   fieldsOf(xmlElement).some((instr) => CAPTION_FIELDS[kind].test(instr)) &&
-  Option.isNone(headingLevel(paragraphStyle(xmlElement))) &&
-  Option.isNone(listInfo(xmlElement)) &&
+  Option.isNone(headingLevel(xmlElement, ctx)) &&
+  Option.isNone(listInfo(xmlElement, ctx)) &&
   !elementsOf(xmlElement).some((el) => DRAWING_ELEMENTS.includes(el.name));
 
 /** Whether a paragraph is in a caption's style, or numbered as one, and says something. */
-const isCaption = (
-  xmlElement: XmlElement,
-  styles: HashSet.HashSet<string>,
-  kind: keyof typeof CAPTION_FIELDS,
-): boolean =>
-  (HashSet.has(styles, paragraphStyle(xmlElement)) || isNumberedCaption(xmlElement, kind)) &&
+const isCaption = (xmlElement: XmlElement, ctx: Ctx, kind: keyof typeof CAPTION_FIELDS): boolean =>
+  (HashSet.has(kind === "table" ? ctx.captions : ctx.figureCaptions, paragraphStyle(xmlElement)) ||
+    isNumberedCaption(xmlElement, kind, ctx)) &&
   elementsOf(xmlElement).some((el) => el.name === "t" && el.text.trim() !== "");
 
 /**
@@ -951,17 +931,22 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
   };
 
   /** A numbered paragraph: a new item, in a new list when its `numId` or kind changes at its level. */
-  const listParagraph = (xmlElement: XmlElement, li: { numId: string; ilvl: number }): void => {
+  const listParagraph = (
+    xmlElement: XmlElement,
+    { numId, ilvl, depth: deeper }: ListItem,
+  ): void => {
     // a paragraph or table indented to the level continues the item
-    const indent = Option.some(ctx.numbering.indent(li.numId, li.ilvl));
+    const indent = Option.some(ctx.numbering.indent(numId, ilvl));
     lists.item(
       {
-        kind: ctx.numbering.kind(li.numId, li.ilvl),
-        level: li.ilvl,
-        key: li.numId,
+        kind: ctx.numbering.kind(numId, ilvl),
+        level: ilvl + deeper,
+        key: numId,
         restart: false,
-        start: ctx.numbering.start(li.numId, li.ilvl),
+        start: ctx.numbering.next(numId, ilvl),
         indent,
+        numberStyle: ctx.numbering.numberStyle(numId, ilvl),
+        numberDelim: ctx.numbering.numberDelim(numId, ilvl),
       },
       listItemBlock(xmlElement, ctx),
     );
@@ -969,24 +954,30 @@ const bodyToBlocks = (parent: XmlElement, outer: Ctx, depth: Depth): Block[] => 
   };
 
   const paragraph = (xmlElement: XmlElement): void => {
-    const li = listInfo(xmlElement);
-    if (Option.isNone(li))
-      lists.place(leftIndent(xmlElement), () => withAnchored(paragraphToBlocks(xmlElement, ctx)));
-    else listParagraph(xmlElement, li.value);
+    const li = listInfo(xmlElement, ctx);
+    if (Option.isSome(li)) {
+      listParagraph(xmlElement, li.value);
+      return;
+    }
+    // a numbered heading counts, as the levels under it start over at it
+    if (Option.isNone(ownNumbering(xmlElement)))
+      Option.map(styleListInfo(xmlElement, ctx), ({ numId, ilvl }) =>
+        ctx.numbering.next(numId, ilvl),
+      );
+    lists.place(leftIndent(xmlElement), () => withAnchored(paragraphToBlocks(xmlElement, ctx)));
   };
 
   const visit = (el: XmlElement): void => {
     const captions = tableCaptions(el.children, (xmlElement) =>
-      isCaption(xmlElement, ctx.captions, "table"),
+      isCaption(xmlElement, ctx, "table"),
     );
     const figures = figureCaptions(
       el.children,
       new Set(captions.values()),
       // an item's or a heading's picture stays in it
       (xmlElement) =>
-        Option.isNone(listInfo(xmlElement)) &&
-        Option.isNone(headingLevel(paragraphStyle(xmlElement))),
-      (xmlElement) => isCaption(xmlElement, ctx.figureCaptions, "image"),
+        Option.isNone(listInfo(xmlElement, ctx)) && Option.isNone(headingLevel(xmlElement, ctx)),
+      (xmlElement) => isCaption(xmlElement, ctx, "image"),
     );
     const taken = new Set([...captions.values(), ...figures.values()]);
     for (const [index, child] of el.children.entries()) {
@@ -1055,6 +1046,21 @@ const skippedKinds = (body: XmlElement, drawings: DocumentDrawings): ReadonlyArr
   return out;
 };
 
+/** The report of `count` headings below the deepest level the schema has. */
+const headingsRaised = (count: number): ReadonlyArray<Diagnostic> =>
+  count === 0
+    ? []
+    : [
+        {
+          format: "docx",
+          stage: "read",
+          code: "docx.headingLevel",
+          severity: "converted",
+          path: [],
+          detail: `${count} heading(s) of levels 7 to 9 read as level ${MAX_HEADING}`,
+        },
+      ];
+
 /** Create a DOCX Reader. */
 export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeature> => {
   const maxDepth = settingOr(options.maxDepth, DEFAULT_MAX_NESTING_DEPTH);
@@ -1067,7 +1073,7 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
         const root = requiredXml(pkg, docPath, "document");
         const docRels = pkg.rels(docPath);
         const notes = new DocumentNotes(pkg, docRels);
-        const numbering = parseNumbering(
+        const numbering = new Numbering(
           Option.flatMap(
             Array.findLast(docRels, (docRel) => docRel.type.endsWith("/numbering")),
             (relationship) => pkg.xml(relationship.target),
@@ -1098,6 +1104,8 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
             ),
           noNote,
           numbering,
+          paragraphStyles: new ParagraphStyles(styles),
+          deepHeadings: new Set(),
           anchors: roots
             .map(linkAnchors)
             .reduce<HashSet.HashSet<string>>(HashSet.union, HashSet.empty()),
@@ -1123,6 +1131,7 @@ export const makeDocxReader = (options: DocxReaderOptions = {}): Reader<DocxFeat
           diagnostics: [
             ...skipped,
             ...diagramsRead("docx", drawings.diagrams.size),
+            ...headingsRaised(ctx.deepHeadings.size),
             ...notes.diagnostics,
             ...diagnostics,
           ],
