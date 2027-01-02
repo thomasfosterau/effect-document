@@ -55,9 +55,9 @@ import {
   XML_DECL,
   escapeAttr,
   escapeXml,
-  zipParts,
   flatPackage,
 } from "../shared/index.ts";
+import { zipOf } from "../../zip/archive.ts";
 import {
   NS_A,
   NS_P,
@@ -701,7 +701,7 @@ export const makePptxWriter = (given: PptxWriterOptions = {}): Writer<PptxFeatur
 
         return isFlat
           ? textContent(flatPackage(files, "PowerPoint.Show"))
-          : bytes(zipParts(files, level));
+          : bytes(zipOf(files, level));
       },
       catch: (cause) =>
         new DocumentWriteError({

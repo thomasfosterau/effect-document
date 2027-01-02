@@ -72,7 +72,6 @@ import { hyperlinkField } from "../../io/fields.ts";
 import { isCharacter, officeText, symbolCharacter, symbolFont } from "../../io/symbolFonts.ts";
 import {
   requiredXml,
-  OpcLimits,
   OpcReader,
   readPackageMeta,
   type XmlElement,
@@ -83,6 +82,7 @@ import {
   ooxmlParseError,
   macrosIn,
 } from "../shared/index.ts";
+import { ZipLimits } from "../../zip/archive.ts";
 import { MAIN_TYPES } from "./mainPart.ts";
 import { Docx, type DocxFeature } from "./profile.ts";
 import { CellStyles } from "./cellStyle.ts";
@@ -112,8 +112,8 @@ import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the DOCX reader: zip resource limits and the nesting-depth limit. */
 export const DocxReaderOptions = Schema.Struct({
-  /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  limits: setting(OpcLimits),
+  /** Zip-bomb limits (entry count, entry size, total size). */
+  limits: setting(ZipLimits),
   /** The password of a protected file. */
   password: setting(Schema.RedactedFromValue(Schema.String)),
   /**

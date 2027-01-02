@@ -9,6 +9,7 @@ import * as Result from "effect/Result";
 import { type Content, contentToBytes, type Sniff } from "../../io/index.ts";
 import { decodePart } from "./decodePart.ts";
 import { isFlatPackage } from "./flat.ts";
+import { isZip } from "../../zip/archive.ts";
 import { OpcReader } from "./opc.ts";
 
 /** What one OOXML format's main part looks like. */
@@ -20,10 +21,6 @@ export interface OpcSignature {
   /** The main part's content types that mean this format. */
   readonly contentTypes: ReadonlyArray<string>;
 }
-
-/** Whether `bytes` opens as a zip: a local file header, or an empty archive's end record. */
-const isZip = (bytes: Uint8Array): boolean =>
-  bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05);
 
 /** Whether a package that is one XML file has a part of one of the format's types. */
 const sniffFlat = (

@@ -14,6 +14,7 @@
     "packages/core/src/markdown/index.ts",
     "packages/core/src/html/index.ts",
     "packages/core/src/jupyter/index.ts",
+    "packages/core/src/epub/index.ts",
     "packages/core/src/ooxml/index.ts",
     "packages/core/src/ooxml/xlsx/index.ts",
     "packages/core/src/ooxml/docx/index.ts",
@@ -136,6 +137,14 @@
       {
         "name": "html",
         "patterns": ["packages/core/src/html/**", "packages/core/test/html/**"]
+      },
+      {
+        "name": "zip",
+        "patterns": ["packages/core/src/zip/**"]
+      },
+      {
+        "name": "epub",
+        "patterns": ["packages/core/src/epub/**", "packages/core/test/epub/**"]
       }
     ],
     "rules": [
@@ -161,7 +170,7 @@
       },
       {
         "from": "ooxml",
-        "allow": ["core", "crypto", "math"]
+        "allow": ["core", "crypto", "math", "zip"]
       },
       {
         "from": "pdf",
@@ -190,6 +199,14 @@
       {
         "from": "html",
         "allow": ["core", "math"]
+      },
+      {
+        "from": "zip",
+        "allow": ["core"]
+      },
+      {
+        "from": "epub",
+        "allow": ["core", "html", "zip", "crypto"]
       }
     ]
   },

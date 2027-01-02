@@ -31,7 +31,7 @@ Elements that say what something is become nodes, and the ones that only lay out
 - **Equations**: the TeX in `span.math`, in KaTeX's output and in MathML's annotations. MathML without TeX is turned into TeX. Its colours, sizes and `mphantom` are not read.
 - **Images**: one that has its file in its address (`data:`) has it in the document's media bag. Others keep their address, and nothing is fetched.
 - **Code**: a `pre`'s language is from the class of it or the `code` in it (`language-ts`, `lang-ts`).
-- **Metadata**: the title, `lang` (as `language`), and the `meta` elements for the author, description and keywords.
+- **Metadata**: the title, `lang`, and the `meta` elements for the author, description and keywords.
 
 Scripts and style sheets are left out. So are hidden elements, form controls (a check box is ☐ or ☒), drawings, sounds and videos, which are reported as `html.contentSkipped`.
 

@@ -55,12 +55,12 @@ import type { SharedString } from "./cellText.ts";
 import { sharedStringOf } from "./richText.ts";
 import {
   OpcError,
-  OpcLimits,
   OpcReader,
   ooxmlParseError,
   readPackageMeta,
   macrosIn,
 } from "../shared/index.ts";
+import { ZipLimits } from "../../zip/archive.ts";
 import { findChild, findChildren, getAttr, type XmlElement } from "../shared/xml.ts";
 import { parseWithScannedContent } from "../shared/xml.ts";
 import {
@@ -119,8 +119,8 @@ export const XlsxReaderOptions = Schema.Struct({
    * Defaults to {@link DEFAULT_MAX_CELLS}.
    */
   maxCells: limitSetting,
-  /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  limits: setting(OpcLimits),
+  /** Zip-bomb limits (entry count, entry size, total size). */
+  limits: setting(ZipLimits),
   /** The password of a protected file. */
   password: setting(Schema.RedactedFromValue(Schema.String)),
   /**

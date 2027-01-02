@@ -128,6 +128,7 @@ layer(ModuleGraph.layer)("module graph", (it) => {
         Markdown: [parse],
         Html: [xml],
         Jupyter: [parse],
+        Epub: [xml, "fflate"],
         ooxml: [parse, xml, "fflate"],
         Xlsx: [parse, xml, "fflate"],
         Docx: [parse, xml, "fflate"],

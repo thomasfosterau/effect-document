@@ -57,6 +57,7 @@
       "@thomasfosterau/effect-document/Encoding": ["./packages/core/src/encoding/index.ts"],
       "@thomasfosterau/effect-document/Markdown": ["./packages/core/src/markdown/index.ts"],
       "@thomasfosterau/effect-document/Html": ["./packages/core/src/html/index.ts"],
+      "@thomasfosterau/effect-document/Epub": ["./packages/core/src/epub/index.ts"],
       "@thomasfosterau/effect-document/Jupyter": ["./packages/core/src/jupyter/index.ts"],
       "@thomasfosterau/effect-document/Xlsx": ["./packages/core/src/ooxml/xlsx/index.ts"],
       "@thomasfosterau/effect-document/Docx": ["./packages/core/src/ooxml/docx/index.ts"],

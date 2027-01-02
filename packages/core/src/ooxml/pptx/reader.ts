@@ -61,7 +61,6 @@ import {
 import {
   OpcError,
   requiredXml,
-  OpcLimits,
   OpcReader,
   readPackageMeta,
   relsPartOf,
@@ -74,6 +73,7 @@ import {
   ooxmlParseError,
   macrosIn,
 } from "../shared/index.ts";
+import { ZipLimits } from "../../zip/archive.ts";
 import {
   buOf,
   EMPTY_LEVEL,
@@ -99,8 +99,8 @@ import { skippedContent } from "../../io/skipped.ts";
 
 /** Options for the PPTX reader: zip resource limits. */
 export const PptxReaderOptions = Schema.Struct({
-  /** Zip-bomb limits (entry count, entry size, total size); see `OpcLimits`. */
-  limits: setting(OpcLimits),
+  /** Zip-bomb limits (entry count, entry size, total size). */
+  limits: setting(ZipLimits),
   /** The password of a protected file. */
   password: setting(Schema.RedactedFromValue(Schema.String)),
 });

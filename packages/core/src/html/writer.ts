@@ -45,11 +45,11 @@ import {
 } from "../profile/index.ts";
 import { logDiagnostics, makeWriter, text as textContent, type Writer } from "../io/index.ts";
 import { metadataDiagnostics, metaText } from "../io/metaDates.ts";
-import { pictureContent } from "../io/pictures.ts";
+import { type PictureContent, pictureContent } from "../io/pictures.ts";
 import { checked, optionOf, setting, settingOr } from "../io/settings.ts";
 import type { MathElement } from "../math/element.ts";
 import { mathmlOf } from "../math/writeMathml.ts";
-import { ADDRESS_ATTRIBUTE, attributeOf, JSON_ATTRIBUTE } from "./attributes.ts";
+import { ADDRESS_ATTRIBUTE, attributeOf, encodeData, JSON_ATTRIBUTE } from "./attributes.ts";
 import { META_NAMES, MATH_ENDS } from "./conventions.ts";
 import { Html, type HtmlFeature } from "./profile.ts";
 
@@ -94,10 +94,11 @@ const escaping =
       Option.getOrElse(HashMap.get(ESCAPES, character), () => character),
     );
 
-const escapeText = escaping(/[&<>\r\0]/g);
+export const escapeText = escaping(/[&<>\r\0]/g);
 const escapeValue = escaping(/[&<>"\r\0]/g);
 
-const attribute = (name: string, value: string): string => ` ${name}="${escapeValue(value)}"`;
+export const attribute = (name: string, value: string): string =>
+  ` ${name}="${escapeValue(value)}"`;
 
 const optional = (name: string, value: Option.Option<string>): string =>
   Option.match(value, { onNone: () => "", onSome: (given) => attribute(name, given) });
@@ -124,18 +125,31 @@ const mathml = ({ name, attrs, children, text }: MathElement): string =>
 /** What of an attribute's keys a caller takes itself. */
 type Taken = ReadonlyArray<string>;
 
-const encodeData = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, AttrValue)),
-);
+const encodeBase64 = Schema.encodeSync(Schema.Uint8ArrayFromBase64);
 
 const valueText = (value: AttrValue): Option.Option<string> =>
   Option.liftPredicate(value, Predicate.isString);
 
+/** How a document's content is written. */
+interface ContentSettings {
+  readonly resources: Resources;
+  readonly isUnsafe: boolean;
+  readonly isMathml: boolean;
+  /** Where a picture is that has the address `url`, or nothing if it can't be shown. */
+  readonly addressOf: (content: PictureContent, url: string) => Option.Option<string>;
+}
+
+/** A picture's file in its address. */
+const inPage = (content: PictureContent, url: string): Option.Option<string> =>
+  Option.some(
+    Predicate.isTagged(content, "Address") || url.startsWith("data:")
+      ? url
+      : `data:${content.resource.mediaType};base64,${encodeBase64(content.resource.bytes)}`,
+  );
+
 class HtmlRenderer {
-  private readonly resources: Resources;
-  private readonly isUnsafe: boolean;
-  private readonly isMathml: boolean;
-  private readonly notes: Array<Note> = [];
+  private readonly settings: ContentSettings;
+  private notes: Array<Note> = [];
   /** How many of the notes have their text written. */
   private written = 0;
   /** In a link, which can't have another in it. */
@@ -146,10 +160,8 @@ class HtmlRenderer {
   raw = 0;
   addresses = 0;
 
-  constructor(resources: Resources, isUnsafe: boolean, isMathml: boolean) {
-    this.resources = resources;
-    this.isUnsafe = isUnsafe;
-    this.isMathml = isMathml;
+  constructor(settings: ContentSettings) {
+    this.settings = settings;
   }
 
   // -- attributes ------------------------------------------------------------
@@ -183,7 +195,7 @@ class HtmlRenderer {
       if (taken.includes(key)) continue;
       const text = valueText(value);
       const isScript = key === "style" || /^on[a-z]+$/.test(key);
-      const name = this.isUnsafe && isScript ? key : attributeOf(element, key);
+      const name = this.settings.isUnsafe && isScript ? key : attributeOf(element, key);
       if (Option.isSome(text) && name !== "") out += attribute(name, text.value);
       else others[key] = value;
     }
@@ -192,7 +204,7 @@ class HtmlRenderer {
 
   // -- inlines ---------------------------------------------------------------
 
-  inlines(inlines: ReadonlyArray<Inline>): string {
+  private inlines(inlines: ReadonlyArray<Inline>): string {
     let out = "";
     for (const inline of inlines) if (isNodeIn(Html, inline)) out += this.inline(inline);
     return out;
@@ -231,7 +243,7 @@ class HtmlRenderer {
   }
 
   private link({ attr, target, content }: Link): string {
-    const isUnsafe = !this.isUnsafe && isUnsafeAddress(target.url);
+    const isUnsafe = !this.settings.isUnsafe && isUnsafeAddress(target.url);
     if (isUnsafe) this.addresses += 1;
     const element = this.isInLink ? "span" : "a";
     const name = isUnsafe || this.isInLink ? ADDRESS_ATTRIBUTE : "href";
@@ -245,16 +257,13 @@ class HtmlRenderer {
   /** An image, its file in its address. One that the media bag lacks is its alternate text. */
   private image({ attr, alt, target }: Image): string {
     const words = inlinesToText(alt);
-    const content = pictureContent(this.resources, target.url);
-    if (Option.isNone(content)) {
+    const address = Option.flatMap(pictureContent(this.settings.resources, target.url), (content) =>
+      this.settings.addressOf(content, target.url),
+    );
+    if (Option.isNone(address)) {
       this.missing += 1;
       return escapeText(words);
     }
-    const url = Predicate.isTagged(content.value, "Address")
-      ? target.url
-      : target.url.startsWith("data:")
-        ? target.url
-        : `data:${content.value.resource.mediaType};base64,${Schema.encodeSync(Schema.Uint8ArrayFromBase64)(content.value.resource.bytes)}`;
     const data = Option.getOrElse(
       Option.flatMap(attr, (given) => given.data),
       (): Readonly<Record<string, AttrValue>> => ({}),
@@ -273,7 +282,7 @@ class HtmlRenderer {
       [],
       styles.map(([side]) => side),
     );
-    return `<img${attribute("src", url)}${attribute("alt", words)}${optional("title", target.title)}${size}${others}>`;
+    return `<img${attribute("src", address.value)}${attribute("alt", words)}${optional("title", target.title)}${size}${others}>`;
   }
 
   private note(note: Note): string {
@@ -290,7 +299,7 @@ class HtmlRenderer {
   /** Content in another format, which a page shows nothing of, or raw HTML. */
   private rawContent(format: string, text: string, kind: "block" | "inline"): string {
     if (format === "html") {
-      if (this.isUnsafe) return text;
+      if (this.settings.isUnsafe) return text;
       this.raw += 1;
     }
     return `<template data-raw="${kind}"${attribute("data-format", format)}>${escapeText(text)}</template>`;
@@ -328,7 +337,11 @@ class HtmlRenderer {
         ),
       Math: (equation) => {
         // a reader of MathML takes the space off the ends of its TeX
-        if (this.isMathml && equation.text !== "" && equation.text.trim() === equation.text)
+        if (
+          this.settings.isMathml &&
+          equation.text !== "" &&
+          equation.text.trim() === equation.text
+        )
           return this.shown(mathml(mathmlOf(equation)));
         const { mathType, text } = equation;
         const [open, close] = MATH_ENDS[mathType];
@@ -347,7 +360,7 @@ class HtmlRenderer {
   // -- blocks ----------------------------------------------------------------
 
   /** Blocks on lines of their own. Plain text beside other plain text is a paragraph, so as not to run into it. */
-  blocks(blocks: ReadonlyArray<Block>): string {
+  private blocks(blocks: ReadonlyArray<Block>): string {
     const known = blocks.filter((block) => isNodeIn(Html, block));
     return known
       .map((block, index) => {
@@ -492,8 +505,16 @@ class HtmlRenderer {
     });
   }
 
+  /** The markup of blocks and, after them, of their notes. */
+  page(blocks: ReadonlyArray<Block>): string {
+    this.notes = [];
+    this.written = 0;
+    const body = this.blocks(blocks);
+    return body + this.footnotes();
+  }
+
   /** The text of the notes, those in them included, each with a link back to its place. */
-  footnotes(): string {
+  private footnotes(): string {
     if (Array.isReadonlyArrayEmpty(this.notes)) return "";
     let items = "";
     while (this.written < this.notes.length) {
@@ -587,31 +608,34 @@ const page = (meta: Meta, css: Option.Option<string>, content: string): string =
     onSome: (sheet) => `<style>\n${sheet.replaceAll(/<(?=\/style|!--)/gi, "\\3c ")}\n</style>\n`,
   });
   return (
-    `<!DOCTYPE html>\n<html${optional("lang", metaText(meta, "language"))}>\n<head>\n<meta charset="utf-8">\n` +
+    `<!DOCTYPE html>\n<html${optional("lang", metaText(meta, "lang"))}>\n<head>\n<meta charset="utf-8">\n` +
     `${metaTag("viewport", "width=device-width, initial-scale=1")}${title}${names.join("")}${style}</head>\n` +
     `<body>\n${content}\n</body>\n</html>\n`
   );
 };
 
 /** What was written as something else, one diagnostic for each kind. */
-const diagnosticsOf = ({ missing, raw, addresses }: HtmlRenderer): ReadonlyArray<Diagnostic> =>
+const diagnosticsOf = (
+  format: string,
+  { missing, raw, addresses }: HtmlRenderer,
+): ReadonlyArray<Diagnostic> =>
   (
     [
       [
         missing,
-        "html.imageMissing",
+        "imageMissing",
         "dropped-content",
-        "image(s) written as their alternate text: the document has no file for them",
+        "image(s) written as their alternate text: the document has no file for them that a page can show",
       ],
       [
         raw,
-        "html.rawNotShown",
+        "rawNotShown",
         "converted",
         "piece(s) of raw HTML kept in the page but not shown: set `unsafe` for a document you trust",
       ],
       [
         addresses,
-        "html.unsafeAddress",
+        "unsafeAddress",
         "converted",
         "link(s) to a script kept in the page but not as links: set `unsafe` for a document you trust",
       ],
@@ -621,9 +645,9 @@ const diagnosticsOf = ({ missing, raw, addresses }: HtmlRenderer): ReadonlyArray
       ? []
       : [
           {
-            format: "html",
+            format,
             stage: "write" as const,
-            code,
+            code: `${format}.${code}`,
             severity,
             path: [],
             detail: `${count} ${detail}`,
@@ -631,22 +655,33 @@ const diagnosticsOf = ({ missing, raw, addresses }: HtmlRenderer): ReadonlyArray
         ],
   );
 
+/** The markup of pages, each with its own notes, and what is to be reported of them. */
+export const pagesOf = (
+  format: string,
+  pages: ReadonlyArray<ReadonlyArray<Block>>,
+  settings: ContentSettings,
+) => {
+  const renderer = new HtmlRenderer(settings);
+  const written = pages.map((blocks) => renderer.page(blocks));
+  return { pages: written, diagnostics: diagnosticsOf(format, renderer) };
+};
+
 /** Create an HTML Writer. */
 export const makeHtmlWriter = (given: HtmlWriterOptions = {}): Writer<HtmlFeature> => {
   const options = checked(HtmlWriterOptions, given);
   const isFragment = settingOr(options.fragment, false);
   const write = (doc: Doc<HtmlFeature>) =>
     Effect.suspend(() => {
-      const renderer = new HtmlRenderer(
-        Option.getOrElse(doc.resources, () => ({})),
-        settingOr(options.unsafe, false),
-        settingOr(options.math, "mathml") === "mathml",
-      );
-      const body = renderer.blocks(doc.blocks);
-      const content = body + renderer.footnotes();
+      const { pages, diagnostics } = pagesOf("html", [doc.blocks], {
+        resources: Option.getOrElse(doc.resources, () => ({})),
+        isUnsafe: settingOr(options.unsafe, false),
+        isMathml: settingOr(options.math, "mathml") === "mathml",
+        addressOf: inPage,
+      });
+      const content = pages.join("");
       return Effect.as(
         logDiagnostics([
-          ...diagnosticsOf(renderer),
+          ...diagnostics,
           ...(isFragment ? [] : metadataDiagnostics("html", doc.meta)),
         ]),
         textContent(isFragment ? `${content}\n` : page(doc.meta, optionOf(options.css), content)),

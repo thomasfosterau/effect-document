@@ -5,6 +5,9 @@
 
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { AttrValue } from "../schema/index.ts";
 
 /** The attributes of any element that are kept in `data` under their own name. */
 const COMMON = HashSet.make("lang", "dir", "role");
@@ -26,6 +29,17 @@ const isOwn = (element: string, name: string): boolean =>
 /** What holds the attributes that HTML has no names or values for, as JSON. */
 export const JSON_ATTRIBUTE = "data-attributes";
 
+const DataJson = Schema.fromJsonString(Schema.Record(Schema.String, AttrValue));
+const encodeJson = Schema.encodeSync(DataJson);
+const decodeJson = Schema.decodeOption(DataJson);
+
+/** The value of {@link JSON_ATTRIBUTE} for some attributes. */
+export const encodeData = (data: typeof DataJson.Type): string => encodeJson(data);
+
+/** The attributes in the value of {@link JSON_ATTRIBUTE}. */
+export const decodeData = (json: string): typeof DataJson.Type =>
+  Option.getOrElse(decodeJson(json), () => ({}));
+
 /** What holds an address that is not safe to follow. */
 export const ADDRESS_ATTRIBUTE = "data-href";
 
@@ -39,13 +53,13 @@ const RESERVED = HashSet.make(
   "data-format",
 );
 
-/** The attribute for a key of `data`, or nothing if none can be: a name has no capitals. */
+/** The attribute for a key of `data`, or nothing if none can be: a name has no capitals, and XML takes a colon for a namespace. */
 export const attributeOf = (element: string, key: string): string => {
   const name =
     isOwn(element, key) || (key.startsWith("data-") && isOwn(element, key.slice(5)))
       ? key
       : `data-${key}`;
-  return /^[a-z][a-z0-9_.:-]*$/.test(key) && !HashSet.has(RESERVED, name) ? name : "";
+  return /^[a-z][a-z0-9_.-]*$/.test(key) && !HashSet.has(RESERVED, name) ? name : "";
 };
 
 /** The key of `data` for an attribute, or nothing for one that is not kept. */

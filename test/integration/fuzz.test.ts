@@ -48,6 +48,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Epub from "@thomasfosterau/effect-document/Epub";
 import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Jupyter from "@thomasfosterau/effect-document/Jupyter";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
@@ -220,6 +221,13 @@ const CASES: ReadonlyArray<Case> = [
     sample: Effect.orDie(Effect.map(Html.makeHtmlWriter().write(trustAs(PROSE)), bytesOf)),
     zip: false,
     asText: true,
+  },
+  {
+    format: "epub",
+    read: Epub.makeEpubReader().read,
+    sample: Effect.orDie(Effect.map(Epub.makeEpubWriter().write(trustAs(PROSE)), bytesOf)),
+    zip: true,
+    asText: false,
   },
   {
     format: "ipynb",

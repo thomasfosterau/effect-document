@@ -33,6 +33,7 @@ import * as Docx from "@thomasfosterau/effect-document/Docx";
 import * as Pptx from "@thomasfosterau/effect-document/Pptx";
 import * as Xlsx from "@thomasfosterau/effect-document/Xlsx";
 import * as Markdown from "@thomasfosterau/effect-document/Markdown";
+import * as Epub from "@thomasfosterau/effect-document/Epub";
 import * as Html from "@thomasfosterau/effect-document/Html";
 import * as Jupyter from "@thomasfosterau/effect-document/Jupyter";
 import * as Pandoc from "@thomasfosterau/effect-document/Pandoc";
@@ -212,20 +213,22 @@ const flatThreads = (normal: Normal): Normal =>
       : normalBlock,
   );
 
-/** Where a picture's file is: PDF has its pixels, and the reader makes a file of its own of them. */
-const pictureAddresses = (normal: Normal): Normal =>
-  mapBlocks(normal, (normalBlock) =>
-    Predicate.isTagged(normalBlock, "Para") || Predicate.isTagged(normalBlock, "Header")
-      ? {
-          ...normalBlock,
-          text: normalBlock.text.map((token) =>
-            Predicate.isTagged(token, "Word")
-              ? { ...token, text: token.text.replace(/<Image \S+/g, "<Image") }
-              : token,
-          ),
-        }
-      : normalBlock,
+const withoutAddresses = (tokens: ReadonlyArray<Token>): ReadonlyArray<Token> =>
+  tokens.map((token) =>
+    Predicate.isTagged(token, "Word")
+      ? { ...token, text: token.text.replace(/<Image \S+/g, "<Image") }
+      : token,
   );
+
+/** Where a picture's file is: PDF has its pixels, EPUB a file, and the reader has its own address for it. */
+const pictureAddresses = (normal: Normal): Normal =>
+  mapBlocks(normal, (normalBlock) => {
+    if (Predicate.isTagged(normalBlock, "Lines"))
+      return { ...normalBlock, lines: normalBlock.lines.map(withoutAddresses) };
+    return Predicate.isTagged(normalBlock, "Para") || Predicate.isTagged(normalBlock, "Header")
+      ? { ...normalBlock, text: withoutAddresses(normalBlock.text) }
+      : normalBlock;
+  });
 
 const isSpan = (mark: string): boolean => mark.startsWith("span:");
 
@@ -315,6 +318,13 @@ const CASES: ReadonlyArray<Case> = [
   { format: Markdown.format, family: "prose", runs: 200 },
   { format: Markdown.commonmarkFormat, family: "prose", runs: 100 },
   { format: Html.format, family: "prose", runs: 200 },
+  {
+    format: Epub.format,
+    family: "prose",
+    options: { embedsPictures: true },
+    limits: [{ erase: pictureAddresses }],
+    runs: 100,
+  },
   {
     format: Jupyter.format,
     family: "prose",

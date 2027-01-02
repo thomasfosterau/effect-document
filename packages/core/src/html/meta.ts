@@ -14,7 +14,7 @@ export const metaOf = (root: HtmlElement): Meta => {
     if (text !== "" && meta[key] === undefined) meta[key] = text;
   };
   const [head] = root.childElements("head");
-  put("language", attributeValue(root, "lang"));
+  put("lang", attributeValue(root, "lang"));
   if (head === undefined) return meta;
   put(
     "title",

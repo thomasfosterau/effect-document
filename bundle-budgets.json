@@ -47,6 +47,10 @@
     "gzip": 48300,
     "unused": 15200
   },
+  "@thomasfosterau/effect-document/Epub": {
+    "gzip": 57100,
+    "unused": 15200
+  },
   "@thomasfosterau/effect-document/Jupyter": {
     "gzip": 61200,
     "unused": 19200
